@@ -1,0 +1,100 @@
+import { createSupabase } from "@/lib/supabase"
+import type { CourseLoop, RaceEntry } from "@/lib/types"
+
+type RaceRow = Record<string, unknown>
+
+function text(row: RaceRow, key: string) {
+  const value = row[key]
+  return value === null || value === undefined ? "" : String(value)
+}
+
+function number(row: RaceRow, key: string) {
+  const value = row[key]
+  return typeof value === "number" ? value : Number(value)
+}
+
+function optionalNumber(row: RaceRow, key: string) {
+  const value = row[key]
+  if (value === null || value === undefined || value === "") return null
+  return typeof value === "number" ? value : Number(value)
+}
+
+export function raceEntryFromRow(row: RaceRow): RaceEntry {
+  const loop = text(row, "loop")
+  return {
+    id: text(row, "id"),
+    date: text(row, "date").slice(0, 10),
+    raceName: text(row, "race_name"),
+    horse: text(row, "horse"),
+    venue: text(row, "venue") as RaceEntry["venue"],
+    surface: text(row, "surface") as RaceEntry["surface"],
+    distance: number(row, "distance"),
+    direction: text(row, "direction") as RaceEntry["direction"],
+    loop: loop === "内" || loop === "外" ? (loop as CourseLoop) : null,
+    courseCode: text(row, "course_code") as RaceEntry["courseCode"],
+    meetingDay: number(row, "meeting_day"),
+    raceClass: text(row, "race_class") as RaceEntry["raceClass"],
+    fieldSize: number(row, "field_size"),
+    sire: text(row, "sire") as RaceEntry["sire"],
+    sireLine: text(row, "sire_line") as RaceEntry["sireLine"],
+    broodmareSire: text(row, "broodmare_sire") as RaceEntry["broodmareSire"],
+    broodmareSireLine: text(row, "broodmare_sire_line") as RaceEntry["sireLine"],
+    farm: text(row, "farm") as RaceEntry["farm"],
+    sex: text(row, "sex") as RaceEntry["sex"],
+    age: number(row, "age"),
+    bodyWeight: number(row, "body_weight"),
+    weightDiff: number(row, "weight_diff"),
+    prevFinish: optionalNumber(row, "prev_finish"),
+    distanceChange: text(row, "distance_change") as RaceEntry["distanceChange"],
+    interval: text(row, "interval") as RaceEntry["interval"],
+    jockey: text(row, "jockey"),
+    jockeyChange: text(row, "jockey_change") as RaceEntry["jockeyChange"],
+    trainer: text(row, "trainer") as RaceEntry["trainer"],
+    center: text(row, "center") as RaceEntry["center"],
+    owner: text(row, "owner") as RaceEntry["owner"],
+    gate: number(row, "gate"),
+    runningStyle: text(row, "running_style") as RaceEntry["runningStyle"],
+    popularity: number(row, "popularity"),
+    trackCondition: text(row, "track_condition") as RaceEntry["trackCondition"],
+    cushion: optionalNumber(row, "cushion"),
+    first3f: number(row, "first_3f"),
+    last3f: number(row, "last_3f"),
+    lapType: text(row, "lap_type") as RaceEntry["lapType"],
+    finish: number(row, "finish"),
+    winOdds: number(row, "win_odds"),
+    placeOdds: number(row, "place_odds"),
+  }
+}
+
+export function explainRaceLoadError(message: string) {
+  if (/invalid api key/i.test(message)) {
+    return "Supabaseがこの公開キーを拒否しました。同じプロジェクトの Connect 画面から URL と Publishable key をコピーし直し、.env.local を更新して開発サーバーを再起動してください。"
+  }
+  if (/relation|schema cache|does not exist|PGRST205|PGRST204/i.test(message)) {
+    return "race_entries テーブルがまだありません。SupabaseのSQL Editorで supabase/race_entries.sql をすべて実行してから、ページを再読み込みしてください。"
+  }
+  return `データベースから出走データを読めませんでした。${message}`
+}
+
+export async function loadRaceEntries(): Promise<{ entries: RaceEntry[]; error: string | null }> {
+  try {
+    const supabase = createSupabase()
+    const pageSize = 1000
+    const rows: RaceRow[] = []
+    for (let from = 0; ; from += pageSize) {
+      const { data, error } = await supabase
+        .from("race_entries")
+        .select("*")
+        .order("date", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, from + pageSize - 1)
+      if (error) return { entries: [], error: explainRaceLoadError(error.message) }
+      rows.push(...((data ?? []) as RaceRow[]))
+      if (!data || data.length < pageSize) break
+    }
+    return { entries: rows.map(raceEntryFromRow), error: null }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "不明なエラー"
+    return { entries: [], error: explainRaceLoadError(message) }
+  }
+}

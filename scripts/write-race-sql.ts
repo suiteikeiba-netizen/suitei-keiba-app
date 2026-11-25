@@ -1,0 +1,199 @@
+import { mkdirSync, writeFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { races } from "../src/lib/races"
+
+function quote(value: string) {
+  return `'${value.replaceAll("'", "''")}'`
+}
+
+function num(value: number | null) {
+  return value === null ? "null" : String(value)
+}
+
+function text(value: string | null) {
+  return value === null ? "null" : quote(value)
+}
+
+const columns = [
+  "id",
+  "date",
+  "race_name",
+  "horse",
+  "venue",
+  "surface",
+  "distance",
+  "direction",
+  "loop",
+  "course_code",
+  "meeting_day",
+  "race_class",
+  "field_size",
+  "sire",
+  "sire_line",
+  "broodmare_sire",
+  "broodmare_sire_line",
+  "farm",
+  "sex",
+  "age",
+  "body_weight",
+  "weight_diff",
+  "prev_finish",
+  "distance_change",
+  "interval",
+  "jockey",
+  "jockey_change",
+  "trainer",
+  "center",
+  "owner",
+  "gate",
+  "running_style",
+  "popularity",
+  "track_condition",
+  "cushion",
+  "first_3f",
+  "last_3f",
+  "lap_type",
+  "finish",
+  "win_odds",
+  "place_odds",
+  "win_payout",
+  "place_payout",
+]
+
+const values = races.map((row) => {
+  const winPayout = row.finish === 1 ? Math.round(row.winOdds * 100) : 0
+  const placePayout = row.finish <= 3 ? Math.round(row.placeOdds * 100) : 0
+  const cells = [
+    quote(row.id),
+    quote(row.date),
+    quote(row.raceName),
+    quote(row.horse),
+    quote(row.venue),
+    quote(row.surface),
+    String(row.distance),
+    quote(row.direction),
+    text(row.loop),
+    quote(row.courseCode),
+    String(row.meetingDay),
+    quote(row.raceClass),
+    String(row.fieldSize),
+    quote(row.sire),
+    quote(row.sireLine),
+    quote(row.broodmareSire),
+    quote(row.broodmareSireLine),
+    quote(row.farm),
+    quote(row.sex),
+    String(row.age),
+    String(row.bodyWeight),
+    String(row.weightDiff),
+    num(row.prevFinish),
+    quote(row.distanceChange),
+    quote(row.interval),
+    quote(row.jockey),
+    quote(row.jockeyChange),
+    quote(row.trainer),
+    quote(row.center),
+    quote(row.owner),
+    String(row.gate),
+    quote(row.runningStyle),
+    String(row.popularity),
+    quote(row.trackCondition),
+    num(row.cushion),
+    String(row.first3f),
+    String(row.last3f),
+    quote(row.lapType),
+    String(row.finish),
+    String(row.winOdds),
+    String(row.placeOdds),
+    String(winPayout),
+    String(placePayout),
+  ]
+  return `  (${cells.join(", ")})`
+})
+
+const sql = `-- 翠蹄 race_entries
+-- Supabase の SQL Editor にこのファイルをすべて貼り付けて Run してください。
+-- 1行が1頭の出走です。再実行するとテーブルを作り直し、初期の150走を入れ直します。
+-- 本物のデータを追加したあとに再実行すると、そのデータも消えます。
+
+drop table if exists public.race_entries;
+
+create table public.race_entries (
+  id text primary key,
+  date date not null,
+  race_name text not null,
+  horse text not null,
+  venue text not null,
+  surface text not null,
+  distance integer not null,
+  direction text not null,
+  loop text,
+  course_code text not null,
+  meeting_day integer not null,
+  race_class text not null,
+  field_size integer not null,
+  sire text not null,
+  sire_line text not null,
+  broodmare_sire text not null,
+  broodmare_sire_line text not null,
+  farm text not null,
+  sex text not null,
+  age integer not null,
+  body_weight integer not null,
+  weight_diff integer not null,
+  prev_finish integer,
+  distance_change text not null,
+  interval text not null,
+  jockey text not null,
+  jockey_change text not null,
+  trainer text not null,
+  center text not null,
+  owner text not null,
+  gate integer not null,
+  running_style text not null,
+  popularity integer not null,
+  track_condition text not null,
+  cushion numeric(4, 1),
+  first_3f numeric(5, 1) not null,
+  last_3f numeric(5, 1) not null,
+  lap_type text not null,
+  finish integer not null,
+  win_odds numeric(8, 1) not null,
+  place_odds numeric(8, 1) not null,
+  win_payout integer not null,
+  place_payout integer not null
+);
+
+comment on table public.race_entries is '出走単位の競馬データ。1行が1頭のレース結果。';
+comment on column public.race_entries.win_odds is '単勝オッズ。1着の払戻倍率。';
+comment on column public.race_entries.place_odds is '複勝オッズ。3着以内の払戻倍率。着外は0。';
+comment on column public.race_entries.win_payout is '単勝配当（円）。1着以外は0。100円あたり。';
+comment on column public.race_entries.place_payout is '複勝配当（円）。3着以内以外は0。100円あたり。';
+
+create index race_entries_date_idx on public.race_entries (date);
+create index race_entries_course_idx on public.race_entries (venue, surface, distance);
+create index race_entries_jockey_idx on public.race_entries (jockey);
+create index race_entries_trainer_idx on public.race_entries (trainer);
+create index race_entries_sire_idx on public.race_entries (sire);
+create index race_entries_popularity_idx on public.race_entries (popularity);
+create index race_entries_finish_idx on public.race_entries (finish);
+
+alter table public.race_entries enable row level security;
+
+create policy "public can read race entries"
+  on public.race_entries
+  for select
+  to anon, authenticated
+  using (true);
+
+grant select on table public.race_entries to anon, authenticated;
+
+insert into public.race_entries (${columns.join(", ")})
+values
+${values.join(",\n")};
+`
+
+const target = resolve("supabase/race_entries.sql")
+mkdirSync(dirname(target), { recursive: true })
+writeFileSync(target, sql, "utf8")
+console.log(`wrote ${races.length} rows to ${target}`)

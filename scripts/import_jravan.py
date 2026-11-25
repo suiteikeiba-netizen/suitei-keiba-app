@@ -1,0 +1,1064 @@
+# -*- coding: utf-8 -*-
+"""JRA-VAN Data Lab. の成績を race_entries へ upsert する。
+
+読み込めるもの:
+  - JV-Data 固定長（RA レース詳細 / SE 馬毎レース情報 / HR 払戻 / UM 競走馬マスタ）
+  - 1行1出走の CSV
+  - インストール済みの JV-Link（Windows COM）
+  - --test で作る模擬10走
+
+登録には .env.local の SUPABASE_SERVICE_ROLE_KEY が必要です。
+公開キーでは書き込めません。手順は scripts/SETUP_JRAVAN.md。
+"""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+ENV_PATH = ROOT / ".env.local"
+
+# 仕様書の位置は 1 始まり。レコード長は末尾の CR/LF を含む。
+RA_LEN = 1272
+SE_LEN = 555
+HR_LEN = 719
+UM_LEN = 1609
+
+VENUES = {
+    "01": "札幌",
+    "02": "函館",
+    "03": "福島",
+    "04": "新潟",
+    "05": "東京",
+    "06": "中山",
+    "07": "中京",
+    "08": "京都",
+    "09": "阪神",
+    "10": "小倉",
+}
+
+# コード表 2009。値は (馬場, 回り, 内外)。回り不明は右、内外なしは None。
+TRACKS = {
+    "10": ("芝", "直線", None),
+    "11": ("芝", "左", None),
+    "12": ("芝", "左", "外"),
+    "13": ("芝", "左", None),
+    "14": ("芝", "左", None),
+    "15": ("芝", "左", "内"),
+    "16": ("芝", "左", "外"),
+    "17": ("芝", "右", None),
+    "18": ("芝", "右", "外"),
+    "19": ("芝", "右", None),
+    "20": ("芝", "右", None),
+    "21": ("芝", "右", "内"),
+    "22": ("芝", "右", "外"),
+    "23": ("ダート", "左", None),
+    "24": ("ダート", "右", None),
+    "25": ("ダート", "左", "内"),
+    "26": ("ダート", "右", "外"),
+    "27": ("ダート", "左", None),
+    "28": ("ダート", "右", None),
+    "29": ("ダート", "直線", None),
+    "51": ("障害", "右", None),
+    "52": ("障害", "右", None),
+    "53": ("障害", "左", None),
+    "54": ("障害", "右", None),
+    "55": ("障害", "右", "外"),
+    "56": ("障害", "右", "外"),
+    "57": ("障害", "右", "内"),
+    "58": ("障害", "右", "内"),
+    "59": ("障害", "右", "外"),
+}
+
+BABA = {"1": "良", "2": "稍重", "3": "重", "4": "不良"}
+SEXES = {"1": "牡", "2": "牝", "3": "セン"}
+CENTERS = {"1": "美浦", "2": "栗東"}
+STYLES = {"1": "逃げ", "2": "先行", "3": "差し", "4": "追込"}
+# 画面の系統フィルタに合わせた代表名。未掲載の種牡馬は「その他」。
+SIRE_LINE_OF = {
+    "サンデーサイレンス": "サンデー系",
+    "ディープインパクト": "サンデー系",
+    "ステイゴールド": "サンデー系",
+    "ハーツクライ": "サンデー系",
+    "キズナ": "サンデー系",
+    "エピファネイア": "サンデー系",
+    "ダイワメジャー": "サンデー系",
+    "オルフェーヴル": "サンデー系",
+    "コントレイル": "サンデー系",
+    "ドゥラメンテ": "キングカメハメハ系",
+    "キングカメハメハ": "キングカメハメハ系",
+    "ロードカナロア": "キングカメハメハ系",
+    "ルーラーシップ": "キングカメハメハ系",
+    "モーリス": "ミスプロ系",
+    "キングマンボ": "ミスプロ系",
+    "クロフネ": "ノーザンダンサー系",
+    "フレンチデピュティ": "ノーザンダンサー系",
+    "ハービンジャー": "ノーザンダンサー系",
+    "ブライアンズタイム": "その他",
+    "スクリーンヒーロー": "その他",
+}
+
+COLUMNS = [
+    "id",
+    "date",
+    "race_name",
+    "horse",
+    "venue",
+    "surface",
+    "distance",
+    "direction",
+    "loop",
+    "course_code",
+    "meeting_day",
+    "race_class",
+    "field_size",
+    "sire",
+    "sire_line",
+    "broodmare_sire",
+    "broodmare_sire_line",
+    "farm",
+    "sex",
+    "age",
+    "body_weight",
+    "weight_diff",
+    "prev_finish",
+    "distance_change",
+    "interval",
+    "jockey",
+    "jockey_change",
+    "trainer",
+    "center",
+    "owner",
+    "gate",
+    "running_style",
+    "popularity",
+    "track_condition",
+    "cushion",
+    "first_3f",
+    "last_3f",
+    "lap_type",
+    "finish",
+    "win_odds",
+    "place_odds",
+    "win_payout",
+    "place_payout",
+]
+
+
+def load_env(path: Path) -> dict[str, str]:
+    env: dict[str, str] = {}
+    if not path.exists():
+        return env
+    for line in path.read_text(encoding="utf-8").splitlines():
+        text = line.strip()
+        if not text or text.startswith("#") or "=" not in text:
+            continue
+        key, value = text.split("=", 1)
+        env[key.strip()] = value.strip().strip('"').strip("'")
+    return env
+
+
+def field(raw: bytes, pos: int, length: int) -> bytes:
+    start = pos - 1
+    return raw[start : start + length]
+
+
+def text_of(raw: bytes, pos: int, length: int) -> str:
+    chunk = field(raw, pos, length)
+    value = chunk.decode("cp932", errors="ignore")
+    return value.replace("\u3000", " ").strip()
+
+
+def int_of(raw: bytes, pos: int, length: int) -> int | None:
+    token = field(raw, pos, length).decode("ascii", errors="ignore").strip()
+    if not token or not token.lstrip("-").isdigit():
+        return None
+    return int(token)
+
+
+def tenth(raw: bytes, pos: int, length: int) -> float | None:
+    value = int_of(raw, pos, length)
+    if value is None or value <= 0 or value >= 999:
+        return None
+    return round(value / 10, 1)
+
+
+def put(buf: bytearray, pos: int, data: bytes) -> None:
+    buf[pos - 1 : pos - 1 + len(data)] = data
+
+
+def put_text(buf: bytearray, pos: int, length: int, value: str) -> None:
+    raw = value.encode("cp932")
+    if len(raw) > length:
+        raw = raw[:length]
+        index = 0
+        while index < len(raw):
+            byte = raw[index]
+            if 0x81 <= byte <= 0x9F or 0xE0 <= byte <= 0xFC:
+                if index + 1 >= len(raw):
+                    raw = raw[:index]
+                    break
+                index += 2
+            else:
+                index += 1
+    put(buf, pos, raw.ljust(length, b" "))
+
+
+def put_num(buf: bytearray, pos: int, length: int, value: int) -> None:
+    put(buf, pos, f"{value:0{length}d}"[-length:].encode("ascii"))
+
+
+def new_record(kind: str, length: int) -> bytearray:
+    buf = bytearray(b" " * length)
+    put(buf, 1, kind.encode("ascii"))
+    buf[-2:] = b"\r\n"
+    return buf
+
+
+def strip_newline(raw: bytes) -> bytes:
+    if raw.endswith(b"\r\n"):
+        return raw[:-2]
+    if raw.endswith(b"\n") or raw.endswith(b"\r"):
+        return raw[:-1]
+    return raw
+
+
+def sire_line(name: str) -> str:
+    if name in SIRE_LINE_OF:
+        return SIRE_LINE_OF[name]
+    for key, line in SIRE_LINE_OF.items():
+        if key and key in name:
+            return line
+    return "その他"
+
+
+def farm_label(name: str) -> str:
+    if "ノーザン" in name:
+        return "ノーザンF"
+    if "社台" in name:
+        return "社台F"
+    return "その他"
+
+
+def owner_type(name: str) -> str:
+    if any(word in name for word in ("クラブ", "レーシング", "愛馬会", "オーナーズ")):
+        return "クラブ"
+    if any(word in name for word in ("株式会社", "有限会社", "（株）", "(株)", "法人", "牧場", "ファーム", "ステーブル")):
+        return "法人"
+    return "個人"
+
+
+def race_class(grade: str, conditions: list[str], name: str) -> str:
+    if grade in "ABCDFGH" or grade == "L":
+        return "重賞"
+    joined = " ".join(conditions) + name
+    if "701" in conditions or "新馬" in name:
+        return "新馬"
+    if "703" in conditions or "未勝利" in name:
+        return "未勝利"
+    if "005" in conditions or "1勝" in joined or "５００万" in name or "500万" in name:
+        return "1勝"
+    if "010" in conditions or "2勝" in joined or "１０００万" in name or "1000万" in name:
+        return "2勝"
+    if "016" in conditions or "3勝" in joined or "１６００万" in name or "1600万" in name:
+        return "3勝"
+    if "999" in conditions or "オープン" in name or "OP" in name:
+        return "OP"
+    return "OP"
+
+
+def lap_type(first_3f: float | None, last_3f: float | None) -> str:
+    if first_3f is None or last_3f is None:
+        return "ミドルペース"
+    if first_3f <= 34.0 and last_3f <= 35.0:
+        return "ハイペース"
+    if first_3f >= 35.5:
+        return "スローペース"
+    gap = last_3f - first_3f
+    if gap >= 1.2:
+        return "前傾ラップ"
+    if gap <= -1.0:
+        return "後傾ラップ"
+    return "ミドルペース"
+
+
+def interval_label(days: int | None) -> str:
+    if days is None:
+        return "休み明け"
+    if days <= 13:
+        return "連闘"
+    if days <= 20:
+        return "中1週"
+    if days <= 27:
+        return "中2週"
+    if days <= 34:
+        return "中3週"
+    return "休み明け"
+
+
+def distance_change(previous: int | None, current: int) -> str:
+    if previous is None or previous == current:
+        return "同距離"
+    if current > previous:
+        return "距離延長"
+    return "距離短縮"
+
+
+def running_style(code: str, corner4: int | None) -> str:
+    if code in STYLES:
+        return STYLES[code]
+    if corner4 == 1:
+        return "逃げ"
+    if corner4 is not None and corner4 <= 4:
+        return "先行"
+    if corner4 is not None and corner4 <= 8:
+        return "差し"
+    if corner4 is not None:
+        return "追込"
+    return "先行"
+
+
+def course_letter(raw: str) -> str:
+    letter = raw.strip()[:1].upper()
+    return letter if letter in "ABCD" else "A"
+
+
+class Bundle:
+    def __init__(self) -> None:
+        self.races: dict[tuple, dict] = {}
+        self.runners: dict[tuple, dict] = {}
+        self.horses: dict[str, dict] = {}
+        self.payouts: dict[tuple, dict] = {}
+
+    def add_bytes(self, raw: bytes) -> None:
+        body = strip_newline(raw)
+        if len(body) < 2:
+            return
+        kind = body[:2].decode("ascii", errors="ignore")
+        if kind == "RA":
+            self.add_ra(body)
+        elif kind == "SE":
+            self.add_se(body)
+        elif kind == "HR":
+            self.add_hr(body)
+        elif kind == "UM":
+            self.add_um(body)
+
+    def add_ra(self, raw: bytes) -> None:
+        kubun = text_of(raw, 3, 1)
+        if kubun in {"0", "9"}:
+            return
+        year = text_of(raw, 12, 4)
+        mmdd = text_of(raw, 16, 4)
+        venue_code = text_of(raw, 20, 2)
+        race_no = int_of(raw, 26, 2) or 0
+        key = (year, mmdd, venue_code, race_no)
+        track = text_of(raw, 706, 2)
+        surface, direction, loop = TRACKS.get(track, ("芝", "右", None))
+        baba_code = text_of(raw, 889, 1) if surface != "ダート" else text_of(raw, 890, 1)
+        if surface == "ダート":
+            baba_code = text_of(raw, 890, 1) or baba_code
+        conditions = [text_of(raw, pos, 3) for pos in (623, 626, 629, 632, 635)]
+        name = text_of(raw, 33, 60) or text_of(raw, 573, 20)
+        self.races[key] = {
+            "date": f"{year}-{mmdd[:2]}-{mmdd[2:4]}" if len(year) == 4 and len(mmdd) == 4 else "",
+            "race_name": name,
+            "venue": VENUES.get(venue_code, venue_code or "不明"),
+            "venue_code": venue_code,
+            "race_no": race_no,
+            "meeting_day": int_of(raw, 24, 2) or 1,
+            "surface": surface,
+            "direction": direction,
+            "loop": loop,
+            "distance": int_of(raw, 698, 4) or 0,
+            "course_code": course_letter(text_of(raw, 710, 2)),
+            "race_class": race_class(text_of(raw, 615, 1), conditions, name),
+            "field_size": int_of(raw, 884, 2) or int_of(raw, 882, 2) or 0,
+            "track_condition": BABA.get(baba_code, "良"),
+            "first_3f": tenth(raw, 970, 3),
+            "race_last_3f": tenth(raw, 976, 3),
+            "kubun": kubun,
+        }
+
+    def add_se(self, raw: bytes) -> None:
+        kubun = text_of(raw, 3, 1)
+        if kubun in {"0", "9"}:
+            return
+        year = text_of(raw, 12, 4)
+        mmdd = text_of(raw, 16, 4)
+        venue_code = text_of(raw, 20, 2)
+        race_no = int_of(raw, 26, 2) or 0
+        umaban = int_of(raw, 29, 2) or 0
+        finish = int_of(raw, 335, 2) or 0
+        abnormal = text_of(raw, 332, 1)
+        if abnormal in {"1", "2", "3"} or finish <= 0 or umaban <= 0:
+            return
+        weight_sign = text_of(raw, 328, 1)
+        weight_delta = int_of(raw, 329, 3) or 0
+        if weight_sign == "-":
+            weight_delta = -weight_delta
+        previous_jockey = text_of(raw, 302, 5)
+        jockey_code = text_of(raw, 297, 5)
+        changed = bool(previous_jockey.strip("0")) and previous_jockey != jockey_code
+        key = (year, mmdd, venue_code, race_no, umaban)
+        rank = {"7": 7, "6": 6, "5": 5, "4": 4, "3": 3, "2": 2, "1": 1}.get(kubun, 0)
+        current = self.runners.get(key)
+        if current and current["rank"] > rank:
+            return
+        self.runners[key] = {
+            "rank": rank,
+            "race_key": (year, mmdd, venue_code, race_no),
+            "blood_id": text_of(raw, 31, 10),
+            "horse": text_of(raw, 41, 36),
+            "gate": int_of(raw, 28, 1) or 1,
+            "umaban": umaban,
+            "sex": SEXES.get(text_of(raw, 79, 1), "牡"),
+            "age": int_of(raw, 83, 2) or 0,
+            "center": CENTERS.get(text_of(raw, 85, 1), "美浦"),
+            "trainer": text_of(raw, 91, 8),
+            "owner_name": text_of(raw, 105, 64),
+            "jockey": text_of(raw, 307, 8),
+            "jockey_code": jockey_code,
+            "jockey_changed_in_race": changed,
+            "body_weight": int_of(raw, 325, 3) or 0,
+            "weight_diff": weight_delta,
+            "finish": finish,
+            "corner4": int_of(raw, 358, 2),
+            "win_odds": tenth(raw, 360, 4) or 0.0,
+            "popularity": int_of(raw, 364, 2) or umaban,
+            "last_3f": tenth(raw, 391, 3),
+            "running_style": running_style(text_of(raw, 553, 1), int_of(raw, 358, 2)),
+            "date_key": f"{year}{mmdd}",
+        }
+
+    def add_hr(self, raw: bytes) -> None:
+        if text_of(raw, 3, 1) in {"0", "9"}:
+            return
+        key = (text_of(raw, 12, 4), text_of(raw, 16, 4), text_of(raw, 20, 2), int_of(raw, 26, 2) or 0)
+        wins: dict[int, int] = {}
+        places: dict[int, int] = {}
+        for index in range(3):
+            base = 103 + index * 13
+            horse_no = int_of(raw, base, 2) or 0
+            payout = int_of(raw, base + 2, 9) or 0
+            if horse_no and payout:
+                wins[horse_no] = payout
+        for index in range(5):
+            base = 142 + index * 13
+            horse_no = int_of(raw, base, 2) or 0
+            payout = int_of(raw, base + 2, 9) or 0
+            if horse_no and payout:
+                places[horse_no] = payout
+        self.payouts[key] = {"win": wins, "place": places}
+
+    def add_um(self, raw: bytes) -> None:
+        if text_of(raw, 3, 1) == "0":
+            return
+        blood_id = text_of(raw, 12, 10)
+        if not blood_id.strip("0"):
+            return
+        sire = text_of(raw, 205 + 10, 36)
+        broodmare_sire = text_of(raw, 205 + 4 * 46 + 10, 36)
+        self.horses[blood_id] = {
+            "sire": sire or "不明",
+            "broodmare_sire": broodmare_sire or "不明",
+            "farm_name": text_of(raw, 891, 72),
+            "owner_name": text_of(raw, 989, 64),
+            "sex": SEXES.get(text_of(raw, 201, 1), ""),
+            "trainer": text_of(raw, 855, 8),
+            "center": CENTERS.get(text_of(raw, 849, 1), ""),
+        }
+
+
+def rows_from_bundle(bundle: Bundle) -> list[dict]:
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    runners_in_race: dict[tuple, int] = defaultdict(int)
+    for runner in bundle.runners.values():
+        runners_in_race[runner["race_key"]] += 1
+    for runner in bundle.runners.values():
+        race = bundle.races.get(runner["race_key"])
+        if not race or not race["date"]:
+            continue
+        master = bundle.horses.get(runner["blood_id"], {})
+        payout = bundle.payouts.get(runner["race_key"], {"win": {}, "place": {}})
+        finish = runner["finish"]
+        win_payout = payout["win"].get(runner["umaban"], 0) if finish == 1 else 0
+        place_payout = payout["place"].get(runner["umaban"], 0) if finish <= 3 else 0
+        sire = master.get("sire") or "不明"
+        broodmare = master.get("broodmare_sire") or "不明"
+        owner_name = runner["owner_name"] or master.get("owner_name") or ""
+        first_3f = race["first_3f"] if race["first_3f"] is not None else 35.0
+        last_3f = runner["last_3f"] or race["race_last_3f"] or 35.0
+        field_size = race["field_size"] or runners_in_race[runner["race_key"]]
+        row = {
+            "id": f"{race['date'].replace('-', '')}-{race['venue_code']}-{race['race_no']:02d}-{runner['umaban']:02d}",
+            "date": race["date"],
+            "race_name": race["race_name"] or f"{race['venue']}{race['surface']}{race['distance']}",
+            "horse": runner["horse"] or "不明",
+            "venue": race["venue"],
+            "surface": race["surface"],
+            "distance": race["distance"],
+            "direction": race["direction"],
+            "loop": race["loop"],
+            "course_code": race["course_code"],
+            "meeting_day": min(max(race["meeting_day"], 1), 12),
+            "race_class": race["race_class"],
+            "field_size": field_size or runner["umaban"],
+            "sire": sire,
+            "sire_line": sire_line(sire),
+            "broodmare_sire": broodmare,
+            "broodmare_sire_line": sire_line(broodmare),
+            "farm": farm_label(master.get("farm_name") or ""),
+            "sex": runner["sex"] or master.get("sex") or "牡",
+            "age": runner["age"],
+            "body_weight": runner["body_weight"],
+            "weight_diff": runner["weight_diff"],
+            "prev_finish": None,
+            "distance_change": "同距離",
+            "interval": "休み明け",
+            "jockey": runner["jockey"] or "不明",
+            "jockey_change": "なし",
+            "trainer": runner["trainer"] or master.get("trainer") or "不明",
+            "center": runner["center"] or master.get("center") or "美浦",
+            "owner": owner_type(owner_name),
+            "gate": min(max(runner["gate"], 1), 8),
+            "running_style": runner["running_style"],
+            "popularity": runner["popularity"],
+            "track_condition": race["track_condition"],
+            "cushion": None,
+            "first_3f": first_3f,
+            "last_3f": last_3f,
+            "lap_type": lap_type(race["first_3f"], last_3f),
+            "finish": finish,
+            "win_odds": runner["win_odds"],
+            "place_odds": round(place_payout / 100, 1) if place_payout else 0.0,
+            "win_payout": win_payout,
+            "place_payout": place_payout,
+            "_blood_id": runner["blood_id"],
+            "_jockey_code": runner["jockey_code"],
+            "_changed_in_race": runner["jockey_changed_in_race"],
+            "_date_key": runner["date_key"],
+        }
+        grouped[runner["blood_id"] or row["horse"]].append(row)
+
+    ready: list[dict] = []
+    for starts in grouped.values():
+        starts.sort(key=lambda item: item["_date_key"])
+        previous = None
+        for row in starts:
+            if previous:
+                prev_date = previous["date"]
+                cur_date = row["date"]
+                days = _days_between(prev_date, cur_date)
+                row["prev_finish"] = previous["finish"]
+                row["distance_change"] = distance_change(previous["distance"], row["distance"])
+                row["interval"] = interval_label(days)
+                row["jockey_change"] = "あり" if previous["_jockey_code"] != row["_jockey_code"] else "なし"
+            if row["_changed_in_race"]:
+                row["jockey_change"] = "あり"
+            previous = row
+            ready.append({key: row[key] for key in COLUMNS})
+    ready.sort(key=lambda item: (item["date"], item["id"]))
+    return ready
+
+
+def _days_between(left: str, right: str) -> int | None:
+    try:
+        from datetime import date
+
+        start = date.fromisoformat(left)
+        end = date.fromisoformat(right)
+    except ValueError:
+        return None
+    return (end - start).days
+
+
+def read_jv_path(path: Path) -> Bundle:
+    bundle = Bundle()
+    files = sorted(path.rglob("*")) if path.is_dir() else [path]
+    for file in files:
+        if not file.is_file():
+            continue
+        data = file.read_bytes()
+        if b"\n" in data or b"\r" in data:
+            for line in data.splitlines():
+                bundle.add_bytes(line)
+        else:
+            bundle.add_bytes(data)
+    return bundle
+
+
+CSV_ALIASES = {
+    "id": "id",
+    "日付": "date",
+    "開催年月日": "date",
+    "レース名": "race_name",
+    "競走名": "race_name",
+    "馬名": "horse",
+    "競馬場": "venue",
+    "場所": "venue",
+    "馬場": "surface",
+    "芝ダ": "surface",
+    "距離": "distance",
+    "回り": "direction",
+    "内外": "loop",
+    "コース": "course_code",
+    "コース区分": "course_code",
+    "開催日目": "meeting_day",
+    "クラス": "race_class",
+    "競走条件": "race_class",
+    "頭数": "field_size",
+    "父": "sire",
+    "種牡馬": "sire",
+    "父系統": "sire_line",
+    "母父": "broodmare_sire",
+    "母父系統": "broodmare_sire_line",
+    "生産者": "farm",
+    "生産牧場": "farm",
+    "性別": "sex",
+    "馬齢": "age",
+    "馬体重": "body_weight",
+    "増減": "weight_diff",
+    "前走着順": "prev_finish",
+    "距離変化": "distance_change",
+    "ローテ": "distance_change",
+    "間隔": "interval",
+    "騎手": "jockey",
+    "乗り替わり": "jockey_change",
+    "調教師": "trainer",
+    "所属": "center",
+    "馬主": "owner",
+    "枠番": "gate",
+    "脚質": "running_style",
+    "人気": "popularity",
+    "馬場状態": "track_condition",
+    "クッション値": "cushion",
+    "前半3F": "first_3f",
+    "前3F": "first_3f",
+    "上がり3F": "last_3f",
+    "後3F": "last_3f",
+    "ペース": "lap_type",
+    "着順": "finish",
+    "単勝オッズ": "win_odds",
+    "複勝オッズ": "place_odds",
+    "単勝払戻": "win_payout",
+    "単勝配当": "win_payout",
+    "複勝払戻": "place_payout",
+    "複勝配当": "place_payout",
+    "血統登録番号": "_blood_id",
+}
+
+
+def read_csv_path(path: Path) -> list[dict]:
+    files = sorted(path.rglob("*.csv")) if path.is_dir() else [path]
+    raw_rows: list[dict] = []
+    for file in files:
+        blob = file.read_bytes()
+        try:
+            decoded = blob.decode("utf-8-sig")
+        except UnicodeError:
+            decoded = blob.decode("cp932")
+        header = decoded.splitlines()[0] if decoded.splitlines() else ""
+        if "馬名" not in header and "horse" not in header.lower() and not decoded.startswith("id,"):
+            decoded = blob.decode("cp932")
+        reader = csv.DictReader(decoded.splitlines())
+        for source in reader:
+            item = {alias: (source.get(header) or "").strip() for header, alias in CSV_ALIASES.items() if header in source}
+            if not item.get("horse"):
+                continue
+            raw_rows.append(item)
+    return normalize_csv_rows(raw_rows)
+
+
+def _csv_int(value: str | None) -> int | None:
+    if value is None or value == "":
+        return None
+    token = value.replace(",", "").replace("円", "").replace("+", "")
+    if token in {"-", "初出走"}:
+        return None
+    return int(float(token))
+
+
+def _csv_float(value: str | None) -> float | None:
+    if value is None or value == "":
+        return None
+    return float(value.replace(",", ""))
+
+
+def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
+    staged: list[dict] = []
+    for index, source in enumerate(raw_rows, start=1):
+        date = (source.get("date") or "").replace("/", "-")
+        if len(date) == 8 and date.isdigit():
+            date = f"{date[:4]}-{date[4:6]}-{date[6:8]}"
+        sire = source.get("sire") or "不明"
+        broodmare = source.get("broodmare_sire") or "不明"
+        finish = _csv_int(source.get("finish")) or 0
+        win_payout = _csv_int(source.get("win_payout")) or 0
+        place_payout = _csv_int(source.get("place_payout")) or 0
+        row = {
+            "id": source.get("id") or f"CSV{index:06d}",
+            "date": date,
+            "race_name": source.get("race_name") or "未設定",
+            "horse": source["horse"],
+            "venue": source.get("venue") or "東京",
+            "surface": source.get("surface") or "芝",
+            "distance": _csv_int(source.get("distance")) or 0,
+            "direction": source.get("direction") or "右",
+            "loop": source.get("loop") or None,
+            "course_code": course_letter(source.get("course_code") or "A"),
+            "meeting_day": _csv_int(source.get("meeting_day")) or 1,
+            "race_class": source.get("race_class") or "OP",
+            "field_size": _csv_int(source.get("field_size")) or 1,
+            "sire": sire,
+            "sire_line": source.get("sire_line") or sire_line(sire),
+            "broodmare_sire": broodmare,
+            "broodmare_sire_line": source.get("broodmare_sire_line") or sire_line(broodmare),
+            "farm": source.get("farm") or "その他",
+            "sex": source.get("sex") or "牡",
+            "age": _csv_int(source.get("age")) or 0,
+            "body_weight": _csv_int(source.get("body_weight")) or 0,
+            "weight_diff": _csv_int(source.get("weight_diff")) or 0,
+            "prev_finish": _csv_int(source.get("prev_finish")),
+            "distance_change": source.get("distance_change") or "同距離",
+            "interval": source.get("interval") or "休み明け",
+            "jockey": source.get("jockey") or "不明",
+            "jockey_change": source.get("jockey_change") or "なし",
+            "trainer": source.get("trainer") or "不明",
+            "center": source.get("center") or "美浦",
+            "owner": source.get("owner") or owner_type(source.get("owner") or ""),
+            "gate": _csv_int(source.get("gate")) or 1,
+            "running_style": source.get("running_style") or "先行",
+            "popularity": _csv_int(source.get("popularity")) or 1,
+            "track_condition": source.get("track_condition") or "良",
+            "cushion": _csv_float(source.get("cushion")),
+            "first_3f": _csv_float(source.get("first_3f")) or 35.0,
+            "last_3f": _csv_float(source.get("last_3f")) or 35.0,
+            "lap_type": source.get("lap_type") or "ミドルペース",
+            "finish": finish,
+            "win_odds": _csv_float(source.get("win_odds")) or 0.0,
+            "place_odds": _csv_float(source.get("place_odds")) or (round(place_payout / 100, 1) if place_payout else 0.0),
+            "win_payout": win_payout,
+            "place_payout": place_payout,
+            "_blood_id": source.get("_blood_id") or source["horse"],
+            "_jockey_code": source.get("jockey") or "",
+            "_changed_in_race": source.get("jockey_change") == "あり",
+            "_date_key": date.replace("-", ""),
+        }
+        if source.get("farm") in {"ノーザンF", "社台F", "その他"}:
+            row["farm"] = source["farm"]
+        elif source.get("farm"):
+            row["farm"] = farm_label(source["farm"])
+        if source.get("owner") not in {"個人", "クラブ", "法人"} and source.get("owner"):
+            row["owner"] = owner_type(source["owner"])
+        staged.append(row)
+    if any(item.get("prev_finish") is None and item.get("distance_change") in {None, "", "同距離"} for item in staged):
+        return _rotate_csv(staged)
+    return [{key: row[key] for key in COLUMNS} for row in staged]
+
+
+def _rotate_csv(staged: list[dict]) -> list[dict]:
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in staged:
+        grouped[row["_blood_id"]].append(row)
+    ready: list[dict] = []
+    for starts in grouped.values():
+        starts.sort(key=lambda item: item["_date_key"])
+        previous = None
+        for row in starts:
+            if previous and row["prev_finish"] is None:
+                row["prev_finish"] = previous["finish"]
+                row["distance_change"] = distance_change(previous["distance"], row["distance"])
+                row["interval"] = interval_label(_days_between(previous["date"], row["date"]))
+                if previous["_jockey_code"] != row["_jockey_code"]:
+                    row["jockey_change"] = "あり"
+            previous = row
+            ready.append({key: row[key] for key in COLUMNS})
+    return ready
+
+
+def build_test_records() -> list[bytes]:
+    horses = [
+        ("2022000101", "翠蹄テスト", "1", "ディープインパクト", "サンデーサイレンス", "ノーザンファーム", "川田将雅", "01001", "友道康夫", "1", "個人馬主"),
+        ("2022000102", "翠風テスト", "2", "キングカメハメハ", "フレンチデピュティ", "社台ファーム", "戸崎圭太", "01002", "堀宣行", "1", "翠蹄クラブ"),
+        ("2022000103", "翠光テスト", "1", "モーリス", "キングマンボ", "社台ファーム", "松山弘平", "01003", "矢作芳人", "2", "翠蹄レーシング"),
+        ("2022000104", "翠雷テスト", "3", "ハービンジャー", "ブライアンズタイム", "小牧場", "横山武史", "01004", "木村哲也", "1", "翠蹄ファーム"),
+        ("2022000105", "翠雨テスト", "2", "エピファネイア", "ステイゴールド", "ノーザンファーム", "岩田望来", "01005", "友道康夫", "2", "個人馬主"),
+    ]
+    races = [
+        ("2026", "0110", "05", 11, "翠蹄模擬未勝利", 1600, "12", "A ", 2, "703", 348, 352, "1"),
+        ("2026", "0131", "05", 11, "翠蹄模擬1勝", 1800, "17", "B ", 5, "005", 362, 348, "1"),
+    ]
+    finishes = [
+        [1, 2, 3, 5, 8],
+        [4, 1, 6, 3, 2],
+    ]
+    records: list[bytes] = []
+    for blood, name, sex, sire, bms, farm, _jockey, _code, trainer, center, owner in horses:
+        um = new_record("UM", UM_LEN)
+        put_num(um, 3, 1, 1)
+        put_text(um, 12, 10, blood)
+        put_text(um, 201, 1, sex)
+        put_text(um, 205 + 10, 36, sire)
+        put_text(um, 205 + 4 * 46 + 10, 36, bms)
+        put_text(um, 849, 1, center)
+        put_text(um, 855, 8, trainer)
+        put_text(um, 891, 72, farm)
+        put_text(um, 989, 64, owner)
+        records.append(bytes(um))
+
+    for race_index, (year, mmdd, venue, race_no, name, distance, track, course, day, condition, first3, last3, baba) in enumerate(races):
+        ra = new_record("RA", RA_LEN)
+        put_num(ra, 3, 1, 7)
+        put_text(ra, 12, 4, year)
+        put_text(ra, 16, 4, mmdd)
+        put_text(ra, 20, 2, venue)
+        put_num(ra, 24, 2, day)
+        put_num(ra, 26, 2, race_no)
+        put_text(ra, 33, 60, name)
+        put_text(ra, 615, 1, " ")
+        put_text(ra, 635, 3, condition)
+        put_num(ra, 698, 4, distance)
+        put_text(ra, 706, 2, track)
+        put_text(ra, 710, 2, course)
+        put_num(ra, 884, 2, 5)
+        put_text(ra, 889, 1, baba)
+        put_text(ra, 890, 1, baba)
+        put_num(ra, 970, 3, first3)
+        put_num(ra, 976, 3, last3)
+        records.append(bytes(ra))
+
+        hr = new_record("HR", HR_LEN)
+        put_num(hr, 3, 1, 2)
+        put_text(hr, 12, 4, year)
+        put_text(hr, 16, 4, mmdd)
+        put_text(hr, 20, 2, venue)
+        put_num(hr, 26, 2, race_no)
+        order = finishes[race_index]
+        winner = order.index(1) + 1
+        put_num(hr, 103, 2, winner)
+        put_num(hr, 105, 9, 320 + race_index * 50)
+        place_slots = [index + 1 for index, place in enumerate(order) if place <= 3]
+        for slot, horse_no in enumerate(place_slots):
+            base = 142 + slot * 13
+            put_num(hr, base, 2, horse_no)
+            put_num(hr, base + 2, 9, 140 + place_slots.index(horse_no) * 30)
+        records.append(bytes(hr))
+
+        for horse_index, (blood, name, sex, _sire, _bms, _farm, jockey, jockey_code, trainer, center, owner) in enumerate(horses):
+            se = new_record("SE", SE_LEN)
+            put_num(se, 3, 1, 7)
+            put_text(se, 12, 4, year)
+            put_text(se, 16, 4, mmdd)
+            put_text(se, 20, 2, venue)
+            put_num(se, 24, 2, day)
+            put_num(se, 26, 2, race_no)
+            put_num(se, 28, 1, horse_index + 1)
+            put_num(se, 29, 2, horse_index + 1)
+            put_text(se, 31, 10, blood)
+            put_text(se, 41, 36, name)
+            put_text(se, 79, 1, sex)
+            put_num(se, 83, 2, 4)
+            put_text(se, 85, 1, center)
+            put_text(se, 91, 8, trainer)
+            put_text(se, 105, 64, owner)
+            code = "01009" if race_index == 1 and horse_index == 1 else jockey_code
+            jockey_name = "丹内祐次" if code == "01009" else jockey
+            put_text(se, 297, 5, code)
+            put_text(se, 307, 8, jockey_name)
+            put_num(se, 325, 3, 470 + horse_index)
+            put_text(se, 328, 1, "+" if horse_index % 2 == 0 else "-")
+            put_num(se, 329, 3, 4)
+            put_num(se, 335, 2, finishes[race_index][horse_index])
+            put_num(se, 358, 2, horse_index + 1)
+            put_num(se, 360, 4, 32 + horse_index * 15)
+            put_num(se, 364, 2, horse_index + 1)
+            put_num(se, 391, 3, 340 + horse_index)
+            put_text(se, 553, 1, str((horse_index % 4) + 1))
+            records.append(bytes(se))
+    return records
+
+
+def test_rows() -> list[dict]:
+    bundle = Bundle()
+    for record in build_test_records():
+        bundle.add_bytes(record)
+    rows = rows_from_bundle(bundle)
+    if len(rows) != 10:
+        raise RuntimeError(f"模擬データが10走になりませんでした（{len(rows)}走）。")
+    for index, row in enumerate(rows, start=1):
+        row["id"] = f"JVTEST{index:02d}"
+    second = next(row for row in rows if row["horse"] == "翠風テスト" and row["date"] == "2026-01-31")
+    if second["interval"] != "中2週" or second["distance_change"] != "距離延長" or second["jockey_change"] != "あり":
+        raise RuntimeError("前走からの間隔・距離・乗り替わりを組み立てられませんでした。")
+    if second["sire_line"] != "キングカメハメハ系" or second["farm"] != "社台F":
+        raise RuntimeError("血統または生産牧場の整形に失敗しました。")
+    winner = next(row for row in rows if row["date"] == "2026-01-10" and row["finish"] == 1)
+    if winner["win_payout"] <= 0 or winner["place_payout"] <= 0:
+        raise RuntimeError("単勝・複勝の払戻を組み立てられませんでした。")
+    return rows
+
+
+def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
+    try:
+        import pythoncom
+        import win32com.client
+    except ImportError as error:
+        raise RuntimeError("JV-Link から直接読むには pywin32 が必要です。手順書のインストールを先に実行してください。") from error
+
+    from_time = f"{from_date}000000"
+    option = 4 if setup else 1
+    jv = win32com.client.Dispatch("JVDTLab.JVLink")
+    init_code = jv.JVInit("UNKNOWN")
+    if init_code != 0:
+        raise RuntimeError(f"JVInit が失敗しました（コード {init_code}）。JV-Link の利用キー設定を確認してください。")
+
+    bundle = Bundle()
+    for dataspec in ("RACE", "DIFF"):
+        read_count = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
+        download_count = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
+        last_ts = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
+        opened = jv.JVOpen(dataspec, from_time, option, read_count, download_count, last_ts)
+        if opened != 0:
+            jv.JVClose()
+            raise RuntimeError(f"JVOpen({dataspec}) が失敗しました（コード {opened}）。")
+        while True:
+            buff = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
+            size = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
+            filename = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
+            code = jv.JVRead(buff, size, filename)
+            if code == 0:
+                break
+            if code == -1:
+                jv.JVSkip()
+                continue
+            if code == -3:
+                continue
+            if code < 0:
+                jv.JVClose()
+                raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
+            raw = str(buff.value or "").encode("cp932", errors="ignore")
+            kind = raw[:2].decode("ascii", errors="ignore")
+            if kind in {"RA", "SE", "HR", "UM"}:
+                if to_date and len(raw) >= 19:
+                    ymd = text_of(strip_newline(raw), 12, 8)
+                    if ymd.isdigit() and (ymd < from_date or ymd > to_date):
+                        continue
+                bundle.add_bytes(raw)
+        jv.JVClose()
+    return bundle
+
+
+def service_key(env: dict[str, str]) -> str:
+    return env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SECRET_KEY") or ""
+
+
+def upsert(rows: list[dict], env: dict[str, str]) -> None:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
+    endpoint = f"{url}/rest/v1/race_entries?on_conflict=id"
+    for start in range(0, len(rows), 200):
+        chunk = rows[start : start + 200]
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(chunk, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "apikey": key,
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=minimal",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="ignore")[:300]
+            if error.code in {401, 403}:
+                raise RuntimeError("Supabase が秘密キーを拒否したか、書き込み権限がありません。service_role または Secret key を入れ直してください。") from error
+            raise RuntimeError(f"登録に失敗しました（HTTP {error.code}）。{detail}") from error
+        print(f"登録 {start + len(chunk)} / {len(rows)}")
+
+
+def dump_csv(rows: list[dict], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=COLUMNS, lineterminator="\r\n")
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def print_summary(rows: list[dict]) -> None:
+    print(f"{len(rows)} 走を組み立てました。")
+    for row in rows[:12]:
+        print(
+            f"{row['id']} {row['date']} {row['venue']}{row['surface']}{row['distance']} "
+            f"{row['horse']} {row['finish']}着 父:{row['sire']} {row['interval']} "
+            f"単勝{row['win_payout']}円 複勝{row['place_payout']}円"
+        )
+    if len(rows) > 12:
+        print(f"... ほか {len(rows) - 12} 走")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="JRA-VAN の成績を Supabase の race_entries へ登録します。")
+    parser.add_argument("--test", action="store_true", help="模擬10走を作り、秘密キーがあれば登録する")
+    parser.add_argument("--jv", type=Path, help="JV-Data の固定長ファイル、またはそのフォルダ")
+    parser.add_argument("--csv", type=Path, help="1行1出走の CSV、または CSV フォルダ")
+    parser.add_argument("--jvlink", action="store_true", help="この PC の JV-Link から読む")
+    parser.add_argument("--from", dest="from_date", default="20241201", help="JV-Link の開始日 YYYYMMDD")
+    parser.add_argument("--to", dest="to_date", default="", help="この日までを残す YYYYMMDD")
+    parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
+    parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
+    parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
+    return parser.parse_args()
+
+
+def main() -> int:
+    args = parse_args()
+    modes = sum(bool(item) for item in (args.test, args.jv, args.csv, args.jvlink))
+    if modes != 1:
+        print("--test、--jv、--csv、--jvlink のどれか一つを指定してください。", file=sys.stderr)
+        return 2
+    if args.test:
+        rows = test_rows()
+    elif args.jv:
+        rows = rows_from_bundle(read_jv_path(args.jv))
+    elif args.csv:
+        rows = read_csv_path(args.csv)
+    else:
+        rows = rows_from_bundle(read_jvlink(args.from_date, args.to_date or None, args.setup))
+    print_summary(rows)
+    if args.dump:
+        dump_csv(rows, args.dump)
+        print(f"CSV を書き出しました: {args.dump}")
+    if args.dry_run:
+        print("登録はしていません（--dry-run）。")
+        return 0
+    if not rows:
+        print("登録できる出走がありません。", file=sys.stderr)
+        return 1
+    upsert(rows, load_env(ENV_PATH))
+    print("Supabase への登録が完了しました。同じ id は上書きされます。")
+    if args.test:
+        print("テスト行の id は JVTEST01 から JVTEST10 です。不要なら SQL Editor で削除できます。")
+        print("delete from public.race_entries where id like 'JVTEST%';")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except RuntimeError as error:
+        print(str(error), file=sys.stderr)
+        raise SystemExit(1)

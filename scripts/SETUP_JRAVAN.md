@@ -1,0 +1,140 @@
+# JRA-VAN の成績を race_entries に入れる
+
+12月1日に Data Lab. を契約したあと、この手順の順に進めれば、過去レースを今の Supabase に追加できます。画面の見た目は変わりません。検索はこれまでどおり `race_entries` を読みます。
+
+公式のレコード名は次のとおりです。
+
+| レコード | 中身 |
+| --- | --- |
+| RA | レース詳細（競馬場、距離、回り、クラス、頭数、馬場、前半3F） |
+| SE | 馬毎レース情報（馬名、騎手、調教師、馬体重、着順、単勝オッズ、上がり3F、脚質） |
+| HR | 払戻（単勝払戻、複勝払戻） |
+| UM | 競走馬マスタ（父、母父、生産牧場、馬主） |
+
+前走着順、距離の延長・短縮、間隔、乗り替わりは、同じ馬の出走を日付順に並べてスクリプトが計算します。クッション値は JV-Data にないので、CSV に列があるときだけ入ります。
+
+## 1. Python を入れる
+
+まだなら [python.org](https://www.python.org/downloads/windows/) から Python 3.11 以上を入れます。インストール画面で **Add python.exe to PATH** にチェックを入れてください。
+
+PowerShell で確認します。
+
+```powershell
+py --version
+```
+
+`py` が使えないときは `python --version` でもかまいません。以降のコマンドは、動いたほうに読み替えてください。
+
+CSV と模擬データは、Python の標準機能だけで動きます。追加の `pip install` は不要です。
+
+JV-Link をスクリプトから直接呼ぶときだけ、次を一度実行します。
+
+```powershell
+py -m pip install pywin32
+```
+
+## 2. 秘密キーを .env.local に足す
+
+プロジェクトのフォルダにある `.env.local` を開きます。すでに入っている URL と公開キーはそのまま残します。
+
+Supabase の同じプロジェクトで、左の歯車 **Project Settings** → **API Keys** を開きます。
+
+- **Secret key**（`sb_secret_` で始まるもの）が見える場合は、それをコピーします。
+- 古い画面で **service_role** と書かれた鍵が見える場合は、それをコピーします。
+
+公開キー（Publishable / anon）は画面を読む専用です。登録には使えません。
+
+`.env.local` の末尾に、コピーした鍵を1行で足します。
+
+```env
+SUPABASE_SERVICE_ROLE_KEY=ここに秘密キーを貼る
+```
+
+このファイルは Git に含まれません。鍵をチャットや手順書には書かないでください。
+
+## 3. 契約前に模擬10走で試す
+
+秘密キーを保存してから、プロジェクトのフォルダで実行します。
+
+```powershell
+cd C:\Users\user\keiba-app
+py scripts\import_jravan.py --test
+```
+
+成功すると `JVTEST01` から `JVTEST10` の10走が追加されます。http://localhost:3000 を再読み込みすると、登録数が150に10を足した数になります。中身は「翠蹄テスト」など、本物と区別できる名前です。
+
+登録せず中身だけ見るときは、次です。
+
+```powershell
+py scripts\import_jravan.py --test --dry-run
+```
+
+テスト行が不要になったら、Supabase の **SQL Editor** に次を貼って Run します。初期の150走は残ります。
+
+```sql
+delete from public.race_entries where id like 'JVTEST%';
+```
+
+## 4. 12月1日以降の本番
+
+先に JV-Link をインストールし、Data Lab. の利用キーを JV-Link の画面で保存しておきます。セットアップを一度完了させてから、スクリプトを使います。
+
+### 4-A. JV-Link から直接入れる
+
+まず1日だけ試します。日付は欲しい開催日に変えます。
+
+```powershell
+py scripts\import_jravan.py --jvlink --from 20241201 --to 20241201
+```
+
+問題なければ、期間を広げます。
+
+```powershell
+py scripts\import_jravan.py --jvlink --from 20240101 --to 20241231
+```
+
+初めて過去分をまとめて取るときは `--setup` を付けます。ダウンロードに時間がかかります。
+
+```powershell
+py scripts\import_jravan.py --jvlink --setup --from 20200101 --to 20241231
+```
+
+同じ出走は `日付-競馬場コード-レース番号-馬番` の id で上書きされます。やり直しても二重にはなりません。
+
+血統が「不明」のままのときは、競走馬マスタ（UM）がその期間の差分に入っていません。`--setup` で DIFF も取るか、下の固定長ファイルに UM を含めて再実行してください。再実行で同じ id が上書きされます。
+
+### 4-B. 固定長ファイルから入れる
+
+JV-Link が保存した RA / SE / HR / UM のファイル、またはそれを一つのフォルダに置いたものを指定します。文字コードは Shift_JIS です。
+
+```powershell
+py scripts\import_jravan.py --jv C:\jvdata\2024
+```
+
+### 4-C. CSV から入れる
+
+1行が1頭の出走になっている CSV も読めます。文字コードは UTF-8（Excel 向けの BOM 付きも可）または Shift_JIS です。先頭行は列名にします。
+
+使える列名の例: 日付、レース名、馬名、競馬場、馬場、距離、回り、内外、コース、開催日目、クラス、頭数、父、母父、生産者、性別、馬齢、馬体重、増減、前走着順、騎手、調教師、所属、馬主、枠番、脚質、人気、馬場状態、クッション値、前半3F、上がり3F、ペース、着順、単勝オッズ、単勝払戻、複勝払戻、血統登録番号。
+
+```powershell
+py scripts\import_jravan.py --csv C:\jvdata\entries.csv
+```
+
+前走着順や間隔の列が空でも、血統登録番号（なければ馬名）が同じ行を日付順に見て埋めます。
+
+## 5. 登録のあと
+
+開発サーバーが止まっていれば、次で起動します。
+
+```powershell
+npx next dev --port 3000
+```
+
+ブラウザで http://localhost:3000 を再読み込みします。右上の登録数が増えていれば、検索と集計はその行を含みます。
+
+組み立てた内容をファイルでも残すときは `--dump` を足します。登録せず中身だけ見るときは `--dry-run` も付けます。
+
+```powershell
+py scripts\import_jravan.py --test --dry-run --dump C:\Users\user\keiba-app\scripts\jravan-preview.csv
+```
