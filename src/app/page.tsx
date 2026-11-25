@@ -1,6 +1,7 @@
 import { Suspense } from "react"
 import { RaceExplorer } from "@/components/race-explorer"
 import { loadRaceEntries } from "@/lib/race-entries"
+import { loadUpcomingRaces } from "@/lib/upcoming-load"
 
 export default function Home() {
   return (
@@ -17,6 +18,13 @@ export default function Home() {
 }
 
 async function RaceBoard() {
-  const { entries, error } = await loadRaceEntries()
-  return <RaceExplorer entries={entries} loadError={error} />
+  const [{ entries, error }, upcoming] = await Promise.all([loadRaceEntries(), loadUpcomingRaces()])
+  return (
+    <RaceExplorer
+      entries={entries}
+      loadError={error}
+      upcoming={upcoming.races}
+      upcomingSource={upcoming.source}
+    />
+  )
 }

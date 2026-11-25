@@ -29,6 +29,7 @@ import {
   writeSavedConditions,
 } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
+import { CardBoard } from "@/components/card-board"
 import { RoiChart } from "@/components/roi-chart"
 import {
   breakdown,
@@ -84,6 +85,7 @@ import {
   type PickMode,
   type RaceEntry,
 } from "@/lib/types"
+import type { UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 
 let historyPop = 0
@@ -658,17 +660,38 @@ function ChoiceRow<K extends keyof ChipFilters>({
   options,
   format,
   layout = "wrap",
+  searchable = false,
+  searchLabel,
 }: {
   field: K
   options: readonly ChipFilters[K][number][]
   format?: (value: ChipFilters[K][number]) => ReactNode
   layout?: "wrap" | "grid"
+  searchable?: boolean
+  searchLabel?: string
 }) {
   const context = useContext(FilterContext)
+  const [query, setQuery] = useState("")
   if (!context) return null
   const include = context.filters[field] as ChipFilters[K][number][]
   const excluded = context.filters.exclude[field] as ChipFilters[K][number][]
+  const needle = query.trim()
+  const shown = needle
+    ? options.filter((option) => String(option).toLowerCase().includes(needle.toLowerCase()))
+    : options
   return (
+    <div className="space-y-2">
+      {searchable ? (
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="名前で絞り込む"
+          aria-label={searchLabel ?? "候補を検索"}
+        />
+      ) : null}
+      {searchable && needle && shown.length === 0 ? (
+        <p className="text-xs text-muted-foreground">該当する候補がありません</p>
+      ) : null}
     <div
       className={
         layout === "grid"
@@ -676,7 +699,7 @@ function ChoiceRow<K extends keyof ChipFilters>({
           : "flex flex-wrap gap-1.5"
       }
     >
-      {options.map((option) => {
+      {shown.map((option) => {
         const tone = excluded.includes(option) ? "exclude" : include.includes(option) ? "include" : "off"
         return (
           <Chip
@@ -690,6 +713,7 @@ function ChoiceRow<K extends keyof ChipFilters>({
           </Chip>
         )
       })}
+    </div>
     </div>
   )
 }
@@ -761,9 +785,13 @@ function yen(value: number, ready: boolean) {
 export function RaceExplorer({
   entries,
   loadError,
+  upcoming,
+  upcomingSource,
 }: {
   entries: RaceEntry[]
   loadError: string | null
+  upcoming: UpcomingRace[]
+  upcomingSource: "database" | "sample"
 }) {
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
   const historyMark = useSyncExternalStore(subscribeUrl, readHistoryPop, () => 0)
@@ -778,6 +806,7 @@ export function RaceExplorer({
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [conditionName, setConditionName] = useState("")
   const [notice, setNotice] = useState("")
+  const [mode, setMode] = useState<"analysis" | "card">("analysis")
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
@@ -891,7 +920,9 @@ export function RaceExplorer({
               翠蹄
             </h1>
             <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
-              コース、血統、ローテ、人気までを6つの条件に分けて絞り込み、勝率と回収率を読む分析画面です。表示中の出走はデータベースに登録した初期データです。
+              {mode === "analysis"
+                ? "コース、血統、ローテ、人気までを6つの条件に分けて絞り込み、勝率と回収率を読む分析画面です。"
+                : "出走全頭を、登録済みの過去成績と照合して総合評価します。週末の予想時間を短くするための画面です。"}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -899,6 +930,34 @@ export function RaceExplorer({
               登録 {entries.length} 走
             </Badge>
             <Badge className="bg-[#f4e4b3] text-[#6d5316]">回収率 100%超を強調</Badge>
+          </div>
+        </div>
+        <div className="relative mx-auto flex max-w-7xl flex-col gap-2 px-4 pb-4 sm:flex-row sm:px-6 lg:px-8">
+          <div role="tablist" aria-label="表示モード" className="inline-flex flex-wrap gap-2">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "analysis"}
+              onClick={() => setMode("analysis")}
+              className={cn(
+                "rounded-full px-4 py-2 text-sm font-medium",
+                mode === "analysis" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
+              )}
+            >
+              📊 条件検索・データベース分析
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "card"}
+              onClick={() => setMode("card")}
+              className={cn(
+                "rounded-full px-4 py-2 text-sm font-medium",
+                mode === "card" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
+              )}
+            >
+              🏇 出走表・全頭一括評価（時短予想）
+            </button>
           </div>
         </div>
       </header>
@@ -909,6 +968,10 @@ export function RaceExplorer({
             {loadError}
           </p>
         ) : null}
+        {mode === "card" ? (
+          <CardBoard entries={entries} races={upcoming} source={upcomingSource} />
+        ) : (
+        <>
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
         <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
           <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -1186,11 +1249,15 @@ export function RaceExplorer({
                 <FilterBlock title="父">
                   <ChoiceRow field="sires"
                     options={SIRES}
+                    searchable
+                    searchLabel="種牡馬を検索"
                   />
                 </FilterBlock>
                 <FilterBlock title="母父">
                   <ChoiceRow field="broodmareSires"
                     options={BROODMARE_SIRES}
+                    searchable
+                    searchLabel="母父を検索"
                   />
                 </FilterBlock>
                 <FilterBlock title="父系統">
@@ -1257,6 +1324,8 @@ export function RaceExplorer({
                 <FilterBlock title="騎手">
                   <ChoiceRow field="jockeys"
                     options={JOCKEYS}
+                    searchable
+                    searchLabel="騎手を検索"
                   />
                 </FilterBlock>
                 <FilterBlock title="乗り替わり">
@@ -1268,6 +1337,8 @@ export function RaceExplorer({
                 <FilterBlock title="調教師">
                   <ChoiceRow field="trainers"
                     options={TRAINERS}
+                    searchable
+                    searchLabel="調教師を検索"
                   />
                 </FilterBlock>
                 <FilterBlock title="所属">
@@ -1629,6 +1700,8 @@ export function RaceExplorer({
             )}
           </CardContent>
         </Card>
+        </>
+        )}
       </main>
     </div>
   )
