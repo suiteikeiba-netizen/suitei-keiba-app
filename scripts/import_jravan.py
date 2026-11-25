@@ -9,6 +9,10 @@
 
 登録には .env.local の SUPABASE_SERVICE_ROLE_KEY が必要です。
 公開キーでは書き込めません。手順は scripts/SETUP_JRAVAN.md。
+
+取り込みの既定は実行日から過去5年です。本番の登録が成功したあと、
+それより前の race_entries を削除し、データベースを直近5年に保ちます。
+--test と --dry-run では削除しません。
 """
 
 from __future__ import annotations
@@ -20,10 +24,12 @@ import sys
 import urllib.error
 import urllib.request
 from collections import defaultdict
+from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
+ROLLING_YEARS = 5
 
 # 仕様書の位置は 1 始まり。レコード長は末尾の CR/LF を含む。
 RA_LEN = 1272
@@ -906,6 +912,46 @@ def test_rows() -> list[dict]:
     return rows
 
 
+def shift_years(day: date, years: int) -> date:
+    try:
+        return day.replace(year=day.year - years)
+    except ValueError:
+        return day.replace(year=day.year - years, day=28)
+
+
+def rolling_start(today: date | None = None) -> str:
+    return shift_years(today or date.today(), ROLLING_YEARS).strftime("%Y%m%d")
+
+
+def iso_from_ymd(ymd: str) -> str:
+    return f"{ymd[0:4]}-{ymd[4:6]}-{ymd[6:8]}"
+
+
+def resolve_window(from_date: str) -> tuple[str, str]:
+    window = rolling_start()
+    requested = from_date or window
+    if len(requested) != 8 or not requested.isdigit():
+        raise RuntimeError("--from は YYYYMMDD で指定してください。")
+    if requested < window:
+        print(f"--from {requested} は直近{ROLLING_YEARS}年より前です。開始日を {window} に合わせます。")
+        requested = window
+    return requested, window
+
+
+def keep_in_range(rows: list[dict], start_ymd: str, end_ymd: str) -> list[dict]:
+    start = iso_from_ymd(start_ymd)
+    end = iso_from_ymd(end_ymd) if end_ymd else ""
+    kept = []
+    for row in rows:
+        raw = str(row.get("date") or "")[:10]
+        if len(raw) < 10 or raw < start:
+            continue
+        if end and raw > end:
+            continue
+        kept.append(row)
+    return kept
+
+
 def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
     try:
         import pythoncom
@@ -990,6 +1036,30 @@ def upsert(rows: list[dict], env: dict[str, str]) -> None:
         print(f"登録 {start + len(chunk)} / {len(rows)}")
 
 
+def delete_before(cutoff_iso: str, env: dict[str, str]) -> None:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。古い出走を削除できません。")
+    endpoint = f"{url}/rest/v1/race_entries?date=lt.{cutoff_iso}"
+    request = urllib.request.Request(
+        endpoint,
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Prefer": "return=minimal",
+        },
+        method="DELETE",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            response.read()
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"{cutoff_iso} より前の削除に失敗しました（HTTP {error.code}）。{detail}") from error
+    print(f"{cutoff_iso} より前の出走を race_entries から削除しました。")
+
+
 def dump_csv(rows: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8-sig", newline="") as handle:
@@ -1016,7 +1086,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--jv", type=Path, help="JV-Data の固定長ファイル、またはそのフォルダ")
     parser.add_argument("--csv", type=Path, help="1行1出走の CSV、または CSV フォルダ")
     parser.add_argument("--jvlink", action="store_true", help="この PC の JV-Link から読む")
-    parser.add_argument("--from", dest="from_date", default="20241201", help="JV-Link の開始日 YYYYMMDD")
+    parser.add_argument("--from", dest="from_date", default="", help="開始日 YYYYMMDD。空なら実行日から5年前。それより古くは指定できない")
     parser.add_argument("--to", dest="to_date", default="", help="この日までを残す YYYYMMDD")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
@@ -1030,6 +1100,10 @@ def main() -> int:
     if modes != 1:
         print("--test、--jv、--csv、--jvlink のどれか一つを指定してください。", file=sys.stderr)
         return 2
+    start, window = resolve_window(args.from_date)
+    if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
+        print("--to は YYYYMMDD で指定してください。", file=sys.stderr)
+        return 2
     if args.test:
         rows = test_rows()
     elif args.jv:
@@ -1037,19 +1111,28 @@ def main() -> int:
     elif args.csv:
         rows = read_csv_path(args.csv)
     else:
-        rows = rows_from_bundle(read_jvlink(args.from_date, args.to_date or None, args.setup))
+        rows = rows_from_bundle(read_jvlink(start, args.to_date or None, args.setup))
+    before = len(rows)
+    rows = keep_in_range(rows, start, args.to_date)
+    if before != len(rows):
+        print(f"期間外の {before - len(rows)} 走を除きました。対象は {start} 以降です。")
     print_summary(rows)
     if args.dump:
         dump_csv(rows, args.dump)
         print(f"CSV を書き出しました: {args.dump}")
     if args.dry_run:
-        print("登録はしていません（--dry-run）。")
+        print("登録はしていません（--dry-run）。5年より前の削除もしません。")
         return 0
-    if not rows:
-        print("登録できる出走がありません。", file=sys.stderr)
-        return 1
-    upsert(rows, load_env(ENV_PATH))
-    print("Supabase への登録が完了しました。同じ id は上書きされます。")
+    env = load_env(ENV_PATH)
+    if rows:
+        upsert(rows, env)
+        print("Supabase への登録が完了しました。同じ id は上書きされます。")
+    else:
+        print("今回の期間に登録する出走はありません。")
+    if args.test:
+        print("テスト実行では、5年より前の出走は削除しません。")
+    else:
+        delete_before(iso_from_ymd(window), env)
     if args.test:
         print("テスト行の id は JVTEST01 から JVTEST10 です。不要なら SQL Editor で削除できます。")
         print("delete from public.race_entries where id like 'JVTEST%';")

@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
+import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const RANK_CLASS: Record<CardRank, string> = {
@@ -26,22 +27,28 @@ export function CardBoard({
   entries,
   races,
   source,
+  asOf,
 }: {
   entries: RaceEntry[]
   races: UpcomingRace[]
   source: "database" | "sample"
+  asOf: string
 }) {
   const [raceId, setRaceId] = useState(races[0]?.id ?? "")
   const [sort, setSort] = useState<"score" | "number">("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const race = races.find((item) => item.id === raceId) ?? races[0]
+  const recent = useMemo(
+    () => entries.filter((entry) => inDataWindow(entry.date, "5", asOf)),
+    [asOf, entries]
+  )
   const rows = useMemo(() => {
     if (!race) return []
-    const evaluated = evaluateRace(race, entries)
+    const evaluated = evaluateRace(race, recent)
     return [...evaluated].sort((a, b) =>
       sort === "number" ? a.horse.number - b.horse.number : b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
     )
-  }, [entries, race, sort])
+  }, [race, recent, sort])
 
   if (!race) {
     return <p className="text-sm text-muted-foreground">出走表がありません。</p>
@@ -55,8 +62,9 @@ export function CardBoard({
             <p className="font-heading text-lg">対象レース</p>
             <p className="text-xs text-muted-foreground">
               {source === "database"
-                ? "Supabase の upcoming_races を読み、race_entries の過去成績と照合しています。"
-                : "テスト用のサンプル出走表です。upcoming_races に行が入ると、そちらを優先して読みます。"}
+                ? "Supabase の upcoming_races を読み、直近5年の race_entries と照合しています。"
+                : "テスト用のサンプル出走表です。スコアは直近5年の成績だけを参照します。"}
+              {` 参照 ${recent.length} 走。`}
             </p>
           </div>
           <div role="radiogroup" aria-label="並び順" className="inline-flex rounded-xl bg-muted/80 p-1">

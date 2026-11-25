@@ -28,8 +28,10 @@ import {
   VENUES,
   WEIGHT_BANDS,
   WEIGHT_DELTAS,
+  DATA_WINDOWS,
   emptyFilters,
   type ChipFilters,
+  type DataWindow,
   type Filters,
 } from "@/lib/types"
 
@@ -120,6 +122,9 @@ export function normalizeFilters(value: unknown): Filters {
     const item = raw[key]
     if (typeof item === "string" && item.length <= 16) next[key] = item
   }
+  if (typeof raw.window === "string" && (DATA_WINDOWS as readonly string[]).includes(raw.window)) {
+    next.window = raw.window as DataWindow
+  }
   return next
 }
 
@@ -136,6 +141,7 @@ export function filtersToQuery(filters: Filters) {
   for (const key of RANGE_KEYS) {
     if (filters[key].trim()) payload[key] = filters[key]
   }
+  if (filters.window !== "5") payload.window = filters.window
   if (Object.keys(payload).length === 0) return ""
   return `q=${encodeURIComponent(JSON.stringify(payload))}`
 }

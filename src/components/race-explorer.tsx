@@ -81,13 +81,22 @@ import {
   toggleChip,
   type ChipFilters,
   type CourseLoop,
+  type DataWindow,
   type FilterTab,
   type Filters,
   type PickMode,
   type RaceEntry,
 } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
+import { windowStart } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+const PERIODS: { id: DataWindow; label: string }[] = [
+  { id: "5", label: "直近5年（標準）" },
+  { id: "3", label: "直近3年" },
+  { id: "1", label: "直近1年" },
+  { id: "all", label: "全期間" },
+]
 
 let historyPop = 0
 
@@ -788,11 +797,13 @@ export function RaceExplorer({
   loadError,
   upcoming,
   upcomingSource,
+  asOf,
 }: {
   entries: RaceEntry[]
   loadError: string | null
   upcoming: UpcomingRace[]
   upcomingSource: "database" | "sample"
+  asOf: string
 }) {
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
   const historyMark = useSyncExternalStore(subscribeUrl, readHistoryPop, () => 0)
@@ -823,7 +834,12 @@ export function RaceExplorer({
     if (current !== next) window.history.replaceState(null, "", next)
   }, [draft, urlSearch])
 
-  const matched = useMemo(() => filterRaces(entries, filters), [entries, filters])
+  const matched = useMemo(() => filterRaces(entries, filters, asOf), [asOf, entries, filters])
+  const periodStart = windowStart(filters.window, asOf)
+  const periodCount = useMemo(
+    () => (periodStart ? entries.filter((entry) => entry.date.slice(0, 10) >= periodStart).length : entries.length),
+    [entries, periodStart]
+  )
   const summary = useMemo(() => summarize(matched), [matched])
   const ranking = useMemo(
     () => sortBreakdown(breakdown(matched, rank), sortKey),
@@ -974,7 +990,7 @@ export function RaceExplorer({
           </p>
         ) : null}
         {mode === "card" ? (
-          <CardBoard entries={entries} races={upcoming} source={upcomingSource} />
+          <CardBoard entries={entries} races={upcoming} source={upcomingSource} asOf={asOf} />
         ) : (
         <>
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
@@ -983,7 +999,7 @@ export function RaceExplorer({
             <div>
               <p className="font-heading text-lg">絞り込み</p>
               <p className="text-xs text-muted-foreground">
-                未選択の項目はすべて含みます。緑が含む条件、赤が除外条件です。いま {matched.length} / {entries.length} 走
+                未選択の項目はすべて含みます。緑が含む条件、赤が除外条件です。いま {matched.length} / {periodCount} 走
               </p>
             </div>
             <Button
@@ -999,6 +1015,37 @@ export function RaceExplorer({
             >
               クリア{applied > 0 ? ` ${applied}` : ""}
             </Button>
+          </div>
+
+          <div className="border-b px-4 py-4 sm:px-5">
+            <p className="text-xs font-medium text-foreground">集計期間</p>
+            <div role="radiogroup" aria-label="集計期間" className="mt-2 flex flex-wrap gap-2">
+              {PERIODS.map((item) => {
+                const selected = filters.window === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => patch({ window: item.id })}
+                    className={cn(
+                      "rounded-full px-3 py-1.5 text-xs font-medium ring-1",
+                      selected
+                        ? "bg-primary text-primary-foreground ring-primary"
+                        : "bg-card text-muted-foreground ring-border hover:text-foreground"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
+            </div>
+            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
+              {periodStart
+                ? `${periodStart.replaceAll("-", "/")} 以降を集計します。データベースは直近5年を残す運用です。`
+                : "登録されている全期間を集計します。取り込み後のデータベースは直近5年分です。"}
+            </p>
           </div>
 
           <div className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">

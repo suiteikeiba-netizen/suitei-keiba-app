@@ -2,6 +2,7 @@ import { Suspense } from "react"
 import { RaceExplorer } from "@/components/race-explorer"
 import { loadRaceEntries } from "@/lib/race-entries"
 import { loadUpcomingRaces } from "@/lib/upcoming-load"
+import { todayInTokyo } from "@/lib/window"
 
 export default function Home() {
   return (
@@ -25,6 +26,7 @@ async function RaceBoard() {
       loadError={error}
       upcoming={upcoming.races}
       upcomingSource={upcoming.source}
+      asOf={todayInTokyo()}
     />
   )
 }

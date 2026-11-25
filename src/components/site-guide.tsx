@@ -75,7 +75,7 @@ export function GuideButton() {
               <div>
                 <dt className="font-medium text-primary">6カテゴリー詳細分析</dt>
                 <dd className="text-muted-foreground">
-                  コース、ラップ、血統、ローテ、人馬、人気をタブで分けています。選んでいない項目はすべて含みます。
+                  コース、ラップ、血統、ローテ、人馬、人気をタブで分けています。選んでいない項目はすべて含みます。集計期間は直近5年が標準で、3年・1年・全期間に切り替えられます。
                 </dd>
               </div>
               <div>
@@ -87,7 +87,7 @@ export function GuideButton() {
               <div>
                 <dt className="font-medium text-primary">出走表・一括スコア評価</dt>
                 <dd className="text-muted-foreground">
-                  画面上のタブを切り替えると、そのレースの全頭を過去成績と照合し、SからCの評価とスコアを並べます。馬名を開くと内訳が出ます。
+                  画面上のタブを切り替えると、そのレースの全頭を直近5年の成績と照合し、SからCの評価とスコアを並べます。馬名を開くと内訳が出ます。
                 </dd>
               </div>
             </dl>
