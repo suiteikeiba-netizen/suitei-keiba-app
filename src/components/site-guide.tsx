@@ -1,0 +1,123 @@
+"use client"
+
+import { useEffect, useId, useState } from "react"
+
+const STRENGTHS = ["6カテゴリー詳細分析", "除外（NOT）検索", "出走表・一括スコア評価"]
+
+export function FeatureMarks() {
+  return (
+    <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="翠蹄の特徴">
+      {STRENGTHS.map((label) => (
+        <li
+          key={label}
+          className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#f4e4b3] ring-1 ring-[#d7c27a]/40"
+        >
+          {label}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+export function GuideButton() {
+  const [open, setOpen] = useState(false)
+  const titleId = useId()
+
+  useEffect(() => {
+    if (!open) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setOpen(false)
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [open])
+
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-white/25 hover:bg-white/16"
+      >
+        ？ 翠蹄とは・使い方
+      </button>
+      {open ? (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[oklch(0.2_0.03_165/0.46)] p-4 sm:items-center"
+          onClick={() => setOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            className="max-h-[min(40rem,calc(100vh-2rem))] w-full max-w-xl overflow-y-auto rounded-2xl bg-card p-5 text-card-foreground shadow-xl ring-1 ring-foreground/10 sm:p-6"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="text-[11px] font-medium tracking-[0.22em] text-primary">SUITEI TURF LAB</p>
+                <h2 id={titleId} className="mt-1 font-heading text-2xl">
+                  翠蹄とは
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOpen(false)}
+                className="rounded-full px-2.5 py-1 text-xs text-muted-foreground ring-1 ring-border hover:bg-muted"
+              >
+                閉じる
+              </button>
+            </div>
+            <p className="mt-3 text-sm leading-6 text-muted-foreground">
+              翠蹄は、条件を細かく切る検索と、レース前の全頭スコアを一つの画面に置いた競馬データ分析です。条件集計に慣れた方にも、除外検索と出走前の一括評価をそのまま使えます。
+            </p>
+            <dl className="mt-5 space-y-3 text-sm leading-6">
+              <div>
+                <dt className="font-medium text-primary">6カテゴリー詳細分析</dt>
+                <dd className="text-muted-foreground">
+                  コース、ラップ、血統、ローテ、人馬、人気をタブで分けています。選んでいない項目はすべて含みます。
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-primary">除外（NOT）検索</dt>
+                <dd className="text-muted-foreground">
+                  上部の「除外選択」に切り替えると、選んだ条件以外を集めます。含む条件と同時に使えます。
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium text-primary">出走表・一括スコア評価</dt>
+                <dd className="text-muted-foreground">
+                  画面上のタブを切り替えると、そのレースの全頭を過去成績と照合し、SからCの評価とスコアを並べます。馬名を開くと内訳が出ます。
+                </dd>
+              </div>
+            </dl>
+            <p className="mt-5 text-xs leading-5 text-muted-foreground">
+              気に入った条件は名前をつけて保存でき、URLでも共有できます。集計とランキングはCSVで書き出せます。
+            </p>
+          </div>
+        </div>
+      ) : null}
+    </>
+  )
+}
+
+export function SiteFooter() {
+  return (
+    <footer className="mt-auto border-t border-foreground/8 bg-card">
+      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8">
+        <div>
+          <p className="font-heading text-lg">翠蹄</p>
+          <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
+            コース、血統、ローテ、騎手、人気を分けて読み、出走前には全頭のスコアを一覧する競馬データ分析です。集計は公開データをもとに翠蹄が独自に加工しています。
+          </p>
+        </div>
+        <div className="rounded-2xl bg-muted/70 px-4 py-3 text-xs leading-5 text-muted-foreground ring-1 ring-foreground/8">
+          <p className="font-medium text-foreground">ご利用にあたって</p>
+          <p className="mt-1">
+            表示される成績は、JRAが公開するレース情報をもとにした独自集計です。現在の画面には動作確認用の初期データも含まれます。数字は参考情報であり、的中や利益を保証するものではありません。馬券の購入はご自身の判断と責任で行ってください。
+          </p>
+        </div>
+      </div>
+    </footer>
+  )
+}

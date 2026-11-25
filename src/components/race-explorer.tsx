@@ -30,6 +30,7 @@ import {
 } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { CardBoard } from "@/components/card-board"
+import { FeatureMarks, GuideButton, SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
 import {
   breakdown,
@@ -901,7 +902,7 @@ export function RaceExplorer({
   }
 
   return (
-    <div className="min-h-full bg-[radial-gradient(circle_at_top_left,oklch(0.94_0.03_158),transparent_32%),linear-gradient(180deg,oklch(0.975_0.012_155),oklch(0.99_0.004_140))]">
+    <div className="flex min-h-full flex-1 flex-col bg-[radial-gradient(circle_at_top_left,oklch(0.94_0.03_158),transparent_32%),linear-gradient(180deg,oklch(0.975_0.012_155),oklch(0.99_0.004_140))]">
       <header className="relative overflow-hidden border-b border-white/10 bg-[oklch(0.32_0.055_163)] text-white">
         <div
           aria-hidden
@@ -912,24 +913,28 @@ export function RaceExplorer({
           }}
         />
         <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
-          <div>
+          <div className="order-2 min-w-0 flex-1 lg:order-1">
             <p className="text-[11px] font-medium tracking-[0.28em] text-[#d7c27a]">
               SUITEI TURF LAB
             </p>
             <h1 className="mt-2 font-heading text-4xl font-semibold tracking-wide sm:text-5xl">
               翠蹄
             </h1>
+            <FeatureMarks />
             <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
               {mode === "analysis"
                 ? "コース、血統、ローテ、人気までを6つの条件に分けて絞り込み、勝率と回収率を読む分析画面です。"
                 : "出走全頭を、登録済みの過去成績と照合して総合評価します。週末の予想時間を短くするための画面です。"}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge className="bg-white/12 text-white ring-1 ring-white/20">
-              登録 {entries.length} 走
-            </Badge>
-            <Badge className="bg-[#f4e4b3] text-[#6d5316]">回収率 100%超を強調</Badge>
+          <div className="order-1 flex flex-col items-end gap-3 lg:order-2">
+            <GuideButton />
+            <div className="flex flex-wrap items-center gap-2">
+              <Badge className="bg-white/12 text-white ring-1 ring-white/20">
+                登録 {entries.length} 走
+              </Badge>
+              <Badge className="bg-[#f4e4b3] text-[#6d5316]">回収率 100%超を強調</Badge>
+            </div>
           </div>
         </div>
         <div className="relative mx-auto flex max-w-7xl flex-col gap-2 px-4 pb-4 sm:flex-row sm:px-6 lg:px-8">
@@ -962,7 +967,7 @@ export function RaceExplorer({
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}
@@ -1703,6 +1708,7 @@ export function RaceExplorer({
         </>
         )}
       </main>
+      <SiteFooter />
     </div>
   )
 }
