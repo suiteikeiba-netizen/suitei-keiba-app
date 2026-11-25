@@ -264,10 +264,10 @@ export type ChipFilters = {
   popularities: number[]
 }
 
-/** 集計に使う過去の長さ。all はデータベースに残っている全期間。 */
-export type DataWindow = "5" | "3" | "1" | "all"
+/** standard は平場5年・重賞10年。3 と 1 は全クラス同じ年数。all は登録済みの全期間。 */
+export type DataWindow = "standard" | "3" | "1" | "all"
 
-export const DATA_WINDOWS = ["5", "3", "1", "all"] as const satisfies readonly DataWindow[]
+export const DATA_WINDOWS = ["standard", "3", "1", "all"] as const satisfies readonly DataWindow[]
 
 export type Filters = ChipFilters & {
   window: DataWindow
@@ -324,7 +324,7 @@ export function emptyChips(): ChipFilters {
 export function emptyFilters(): Filters {
   return {
     ...emptyChips(),
-    window: "5",
+    window: "standard",
     cushionMin: "",
     cushionMax: "",
     first3fMin: "",
@@ -488,7 +488,7 @@ export function filterTabCount(filters: Filters, tab: FilterTab) {
 
 export function totalFilterCount(filters: Filters) {
   return (
-    (filters.window === "5" ? 0 : 1) +
+    (filters.window === "standard" ? 0 : 1) +
     filterTabCount(filters, "course") +
     filterTabCount(filters, "pace") +
     filterTabCount(filters, "blood") +

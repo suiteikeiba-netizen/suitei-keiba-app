@@ -1,4 +1,6 @@
-import type { DataWindow } from "@/lib/types"
+import type { DataWindow, RaceClass } from "@/lib/types"
+
+const STAKES_CLASS: RaceClass = "重賞"
 
 /** 日本時間の今日。集計期間の起点を画面とサーバーで揃える。 */
 export function todayInTokyo(now = new Date()) {
@@ -20,13 +22,24 @@ export function yearsAgo(asOf: string, years: number) {
   return new Date(Date.UTC(targetYear, month - 1, safeDay)).toISOString().slice(0, 10)
 }
 
-export function windowStart(window: DataWindow, asOf: string) {
-  if (window === "all") return null
-  return yearsAgo(asOf, Number(window))
+export function inDataWindow(
+  entry: { date: string; raceClass: string },
+  window: DataWindow,
+  asOf: string
+) {
+  if (window === "all") return true
+  const years =
+    window === "standard" ? (entry.raceClass === STAKES_CLASS ? 10 : 5) : Number(window)
+  return entry.date.slice(0, 10) >= yearsAgo(asOf, years)
 }
 
-export function inDataWindow(date: string, window: DataWindow, asOf: string) {
-  const start = windowStart(window, asOf)
-  if (!start) return true
-  return date.slice(0, 10) >= start
+export function windowCaption(window: DataWindow, asOf: string) {
+  const slash = (years: number) => yearsAgo(asOf, years).replaceAll("-", "/")
+  if (window === "all") {
+    return "登録されている全期間を集計します。取り込み後は重賞10年、それ以外は5年です。"
+  }
+  if (window === "standard") {
+    return `平場・特別は ${slash(5)} 以降、重賞（G1・G2・G3・J.G1・J.G2・J.G3）は ${slash(10)} 以降を集計します。`
+  }
+  return `${slash(Number(window))} 以降の全クラスを集計します。`
 }

@@ -10,9 +10,9 @@
 登録には .env.local の SUPABASE_SERVICE_ROLE_KEY が必要です。
 公開キーでは書き込めません。手順は scripts/SETUP_JRAVAN.md。
 
-取り込みの既定は実行日から過去5年です。本番の登録が成功したあと、
-それより前の race_entries を削除し、データベースを直近5年に保ちます。
---test と --dry-run では削除しません。
+取り込みの既定は、重賞（G1・G2・G3・J.G1・J.G2・J.G3）が過去10年、
+それ以外が過去5年です。本番の登録が成功したあと、同じ境界より前の
+race_entries を削除します。--test と --dry-run では削除しません。
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ import csv
 import json
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import defaultdict
 from datetime import date
@@ -29,7 +30,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
-ROLLING_YEARS = 5
+FLAT_YEARS = 5
+STAKES_YEARS = 10
+STAKES_CLASS = "重賞"
 
 # 仕様書の位置は 1 始まり。レコード長は末尾の CR/LF を含む。
 RA_LEN = 1272
@@ -262,8 +265,9 @@ def owner_type(name: str) -> str:
 
 
 def race_class(grade: str, conditions: list[str], name: str) -> str:
-    if grade in "ABCDFGH" or grade == "L":
-        return "重賞"
+    # A G1 / B G2 / C G3 / F J.G1 / G J.G2 / H J.G3。L とグレードなしは平場側。
+    if grade in "ABCFGH":
+        return STAKES_CLASS
     joined = " ".join(conditions) + name
     if "701" in conditions or "新馬" in name:
         return "新馬"
@@ -919,32 +923,38 @@ def shift_years(day: date, years: int) -> date:
         return day.replace(year=day.year - years, day=28)
 
 
-def rolling_start(today: date | None = None) -> str:
-    return shift_years(today or date.today(), ROLLING_YEARS).strftime("%Y%m%d")
+def rolling_start(years: int, today: date | None = None) -> str:
+    return shift_years(today or date.today(), years).strftime("%Y%m%d")
 
 
 def iso_from_ymd(ymd: str) -> str:
     return f"{ymd[0:4]}-{ymd[4:6]}-{ymd[6:8]}"
 
 
-def resolve_window(from_date: str) -> tuple[str, str]:
-    window = rolling_start()
-    requested = from_date or window
+def resolve_window(from_date: str, today: date | None = None) -> tuple[str, str, str]:
+    flat = rolling_start(FLAT_YEARS, today)
+    stakes = rolling_start(STAKES_YEARS, today)
+    requested = from_date or stakes
     if len(requested) != 8 or not requested.isdigit():
         raise RuntimeError("--from は YYYYMMDD で指定してください。")
-    if requested < window:
-        print(f"--from {requested} は直近{ROLLING_YEARS}年より前です。開始日を {window} に合わせます。")
-        requested = window
-    return requested, window
+    if requested < stakes:
+        print(f"--from {requested} は重賞の保持期間（{STAKES_YEARS}年）より前です。開始日を {stakes} に合わせます。")
+        requested = stakes
+    return requested, flat, stakes
 
 
-def keep_in_range(rows: list[dict], start_ymd: str, end_ymd: str) -> list[dict]:
-    start = iso_from_ymd(start_ymd)
+def keep_in_range(rows: list[dict], read_ymd: str, flat_ymd: str, stakes_ymd: str, end_ymd: str) -> list[dict]:
+    read_from = iso_from_ymd(read_ymd)
+    flat_from = iso_from_ymd(flat_ymd)
+    stakes_from = iso_from_ymd(stakes_ymd)
     end = iso_from_ymd(end_ymd) if end_ymd else ""
     kept = []
     for row in rows:
         raw = str(row.get("date") or "")[:10]
-        if len(raw) < 10 or raw < start:
+        floor = stakes_from if row.get("race_class") == STAKES_CLASS else flat_from
+        if read_from > floor:
+            floor = read_from
+        if len(raw) < 10 or raw < floor:
             continue
         if end and raw > end:
             continue
@@ -1036,14 +1046,13 @@ def upsert(rows: list[dict], env: dict[str, str]) -> None:
         print(f"登録 {start + len(chunk)} / {len(rows)}")
 
 
-def delete_before(cutoff_iso: str, env: dict[str, str]) -> None:
+def delete_query(query: str, env: dict[str, str]) -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。古い出走を削除できません。")
-    endpoint = f"{url}/rest/v1/race_entries?date=lt.{cutoff_iso}"
     request = urllib.request.Request(
-        endpoint,
+        f"{url}/rest/v1/race_entries?{query}",
         headers={
             "apikey": key,
             "Authorization": f"Bearer {key}",
@@ -1056,8 +1065,15 @@ def delete_before(cutoff_iso: str, env: dict[str, str]) -> None:
             response.read()
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"{cutoff_iso} より前の削除に失敗しました（HTTP {error.code}）。{detail}") from error
-    print(f"{cutoff_iso} より前の出走を race_entries から削除しました。")
+        raise RuntimeError(f"古い出走の削除に失敗しました（HTTP {error.code}）。{detail}") from error
+
+
+def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
+    stakes = urllib.parse.quote(STAKES_CLASS)
+    delete_query(f"date=lt.{flat_iso}&race_class=neq.{stakes}", env)
+    print(f"平場・特別は {flat_iso} より前を削除しました。")
+    delete_query(f"date=lt.{stakes_iso}&race_class=eq.{stakes}", env)
+    print(f"重賞は {stakes_iso} より前を削除しました。")
 
 
 def dump_csv(rows: list[dict], path: Path) -> None:
@@ -1086,7 +1102,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--jv", type=Path, help="JV-Data の固定長ファイル、またはそのフォルダ")
     parser.add_argument("--csv", type=Path, help="1行1出走の CSV、または CSV フォルダ")
     parser.add_argument("--jvlink", action="store_true", help="この PC の JV-Link から読む")
-    parser.add_argument("--from", dest="from_date", default="", help="開始日 YYYYMMDD。空なら実行日から5年前。それより古くは指定できない")
+    parser.add_argument("--from", dest="from_date", default="", help="開始日 YYYYMMDD。空なら10年前。重賞は10年、それ以外は5年より古い行は残さない")
     parser.add_argument("--to", dest="to_date", default="", help="この日までを残す YYYYMMDD")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
@@ -1100,7 +1116,7 @@ def main() -> int:
     if modes != 1:
         print("--test、--jv、--csv、--jvlink のどれか一つを指定してください。", file=sys.stderr)
         return 2
-    start, window = resolve_window(args.from_date)
+    start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
         print("--to は YYYYMMDD で指定してください。", file=sys.stderr)
         return 2
@@ -1113,15 +1129,18 @@ def main() -> int:
     else:
         rows = rows_from_bundle(read_jvlink(start, args.to_date or None, args.setup))
     before = len(rows)
-    rows = keep_in_range(rows, start, args.to_date)
+    rows = keep_in_range(rows, start, flat_start, stakes_start, args.to_date)
     if before != len(rows):
-        print(f"期間外の {before - len(rows)} 走を除きました。対象は {start} 以降です。")
+        print(
+            f"期間外の {before - len(rows)} 走を除きました。"
+            f"平場は {flat_start} 以降、重賞は {stakes_start} 以降です。"
+        )
     print_summary(rows)
     if args.dump:
         dump_csv(rows, args.dump)
         print(f"CSV を書き出しました: {args.dump}")
     if args.dry_run:
-        print("登録はしていません（--dry-run）。5年より前の削除もしません。")
+        print("登録はしていません（--dry-run）。古い出走の削除もしません。")
         return 0
     env = load_env(ENV_PATH)
     if rows:
@@ -1130,9 +1149,9 @@ def main() -> int:
     else:
         print("今回の期間に登録する出走はありません。")
     if args.test:
-        print("テスト実行では、5年より前の出走は削除しません。")
+        print("テスト実行では、古い出走は削除しません。")
     else:
-        delete_before(iso_from_ymd(window), env)
+        delete_outside(iso_from_ymd(flat_start), iso_from_ymd(stakes_start), env)
     if args.test:
         print("テスト行の id は JVTEST01 から JVTEST10 です。不要なら SQL Editor で削除できます。")
         print("delete from public.race_entries where id like 'JVTEST%';")

@@ -87,7 +87,7 @@ function inRange(value: number | null, minText: string, maxText: string) {
 
 export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string) {
   return entries.filter((entry) => {
-    if (!inDataWindow(entry.date, filters.window, asOf)) return false
+    if (!inDataWindow(entry, filters.window, asOf)) return false
     if (!passes(filters.venues, filters.exclude.venues, entry.venue)) return false
     if (!passes(filters.surfaces, filters.exclude.surfaces, entry.surface)) return false
     if (!distanceMatches(entry.distance, filters)) return false

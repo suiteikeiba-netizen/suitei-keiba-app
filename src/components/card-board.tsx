@@ -39,7 +39,7 @@ export function CardBoard({
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const race = races.find((item) => item.id === raceId) ?? races[0]
   const recent = useMemo(
-    () => entries.filter((entry) => inDataWindow(entry.date, "5", asOf)),
+    () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
     [asOf, entries]
   )
   const rows = useMemo(() => {
@@ -62,8 +62,8 @@ export function CardBoard({
             <p className="font-heading text-lg">対象レース</p>
             <p className="text-xs text-muted-foreground">
               {source === "database"
-                ? "Supabase の upcoming_races を読み、直近5年の race_entries と照合しています。"
-                : "テスト用のサンプル出走表です。スコアは直近5年の成績だけを参照します。"}
+                ? "Supabase の upcoming_races を読み、平場5年・重賞10年の race_entries と照合しています。"
+                : "テスト用のサンプル出走表です。スコアは平場5年・重賞10年の成績を参照します。"}
               {` 参照 ${recent.length} 走。`}
             </p>
           </div>

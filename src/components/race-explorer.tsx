@@ -88,11 +88,11 @@ import {
   type RaceEntry,
 } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
-import { windowStart } from "@/lib/window"
+import { inDataWindow, windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const PERIODS: { id: DataWindow; label: string }[] = [
-  { id: "5", label: "直近5年（標準）" },
+  { id: "standard", label: "標準（平場5年・重賞10年）" },
   { id: "3", label: "直近3年" },
   { id: "1", label: "直近1年" },
   { id: "all", label: "全期間" },
@@ -835,10 +835,9 @@ export function RaceExplorer({
   }, [draft, urlSearch])
 
   const matched = useMemo(() => filterRaces(entries, filters, asOf), [asOf, entries, filters])
-  const periodStart = windowStart(filters.window, asOf)
   const periodCount = useMemo(
-    () => (periodStart ? entries.filter((entry) => entry.date.slice(0, 10) >= periodStart).length : entries.length),
-    [entries, periodStart]
+    () => entries.filter((entry) => inDataWindow(entry, filters.window, asOf)).length,
+    [asOf, entries, filters.window]
   )
   const summary = useMemo(() => summarize(matched), [matched])
   const ranking = useMemo(
@@ -1041,11 +1040,7 @@ export function RaceExplorer({
                 )
               })}
             </div>
-            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">
-              {periodStart
-                ? `${periodStart.replaceAll("-", "/")} 以降を集計します。データベースは直近5年を残す運用です。`
-                : "登録されている全期間を集計します。取り込み後のデータベースは直近5年分です。"}
-            </p>
+            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">{windowCaption(filters.window, asOf)}</p>
           </div>
 
           <div className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
