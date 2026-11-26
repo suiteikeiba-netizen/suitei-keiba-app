@@ -6,7 +6,7 @@ import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, groupMeetings, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -79,10 +79,13 @@ export function CardBoard({
   source: "database" | "sample"
   asOf: string
 }) {
-  const [raceId, setRaceId] = useState(races[0]?.id ?? "")
+  const meetings = useMemo(() => groupMeetings(races), [races])
+  const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
+  const [raceId, setRaceId] = useState<string | null>(null)
   const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
-  const race = races.find((item) => item.id === raceId) ?? races[0]
+  const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
+  const race = raceId ? (races.find((item) => item.id === raceId) ?? null) : null
   const recent = useMemo(
     () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
     [asOf, entries]
@@ -98,66 +101,122 @@ export function CardBoard({
     return best === null || time < best ? time : best
   }, null)
 
-  if (!race) {
+  if (!meeting) {
     return <p className="text-sm text-muted-foreground">出走表がありません。</p>
   }
 
   return (
     <section className="space-y-4">
-      <div className="rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
-        <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
-          <div>
-            <p className="font-heading text-lg">対象レース</p>
+      {race ? (
+        <div className="rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMeetingKey(`${race.meetingDate}|${race.venue}`)
+                  setRaceId(null)
+                  setOpenNumber(null)
+                }}
+                className="mb-2 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+              >
+                一覧に戻る
+              </button>
+              <p className="font-heading text-lg">
+                {race.raceNo}R {race.postTime} {race.raceName}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {race.trackCondition}
+                {source === "database" ? " · upcoming_races" : " · デモ出馬表"}
+                {` · 参照 ${recent.length} 走`}
+              </p>
+            </div>
+            <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
+              {SORTS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={sort === item.id}
+                  onClick={() => setSort(item.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap",
+                    sort === item.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
+          <div className="border-b px-4 py-3 sm:px-5">
+            <p className="font-heading text-lg">出馬表</p>
             <p className="text-xs text-muted-foreground">
+              開催を選ぶと、その競馬場の1Rから12Rが出ます。行を開くと全頭一括評価です。
               {source === "database"
-                ? "Supabase の upcoming_races を読み、平場5年・重賞10年の race_entries と照合しています。"
-                : "テスト用のサンプル出走表です。スコアは平場5年・重賞10年の成績を参照します。"}
+                ? " Supabase の upcoming_races を、平場5年・重賞10年の race_entries と照合しています。"
+                : " デモ用の出馬表です。スコアは平場5年・重賞10年の成績を参照します。"}
               {` 参照 ${recent.length} 走。`}
             </p>
           </div>
-          <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
-            {SORTS.map((item) => (
+          <div role="tablist" aria-label="開催" className="flex gap-2 overflow-x-auto px-4 py-3 sm:px-5">
+            {meetings.map((item) => {
+              const selected = item.key === meeting.key
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    setMeetingKey(item.key)
+                    setRaceId(null)
+                    setOpenNumber(null)
+                  }}
+                  className={cn(
+                    "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap ring-1",
+                    selected
+                      ? "bg-primary text-primary-foreground ring-primary"
+                      : "bg-white text-foreground ring-foreground/10 hover:bg-accent"
+                  )}
+                >
+                  {item.label}
+                </button>
+              )
+            })}
+          </div>
+          <div className="border-t">
+            {meeting.races.map((item) => (
               <button
                 key={item.id}
                 type="button"
-                role="radio"
-                aria-checked={sort === item.id}
-                onClick={() => setSort(item.id)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap",
-                  sort === item.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
-                )}
+                onClick={() => {
+                  setRaceId(item.id)
+                  setOpenNumber(null)
+                }}
+                className="grid w-full grid-cols-[3.25rem_3.5rem_minmax(0,1fr)] items-center gap-2 border-b px-4 py-3 text-left last:border-b-0 hover:bg-accent/50 sm:px-5"
               >
-                {item.label}
+                <span className="font-heading text-base tabular-nums">{item.raceNo}R</span>
+                <span className="text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-medium">{item.raceName}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{courseSummary(item)}</span>
+                </span>
               </button>
             ))}
           </div>
         </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          {races.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setRaceId(item.id)
-                setOpenNumber(null)
-              }}
-              className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-medium ring-1",
-                item.id === race.id
-                  ? "bg-primary text-primary-foreground ring-primary"
-                  : "bg-white text-foreground ring-foreground/10 hover:bg-accent"
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
+      {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
         <div className="flex items-baseline justify-between gap-3 border-b px-4 py-3 sm:px-5">
-          <p className="font-heading text-lg">{race.label}</p>
+          <p className="font-heading text-lg">
+            {race.raceNo}R {race.raceName}
+          </p>
           <div className="flex items-center gap-2">
             <ScrollHint />
             <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
@@ -303,6 +362,7 @@ export function CardBoard({
           </table>
         </div>
       </div>
+      ) : null}
     </section>
   )
 }

@@ -1,5 +1,6 @@
 import {
   RIDE_STREAKS,
+  VENUES,
   type Direction,
   type DistanceChange,
   type Interval,
@@ -39,7 +40,13 @@ export type UpcomingHorse = {
 
 export type UpcomingRace = {
   id: string
+  /** `HH:MM レース名`。開催日は id（`YYYY-MM-DD|競馬場|レース番号`）側に置く。 */
   label: string
+  /** `YYYY-MM-DD`。列を増やさず race_id から読む。無いときは空文字。 */
+  meetingDate: string
+  /** `HH:MM`。列を増やさず race_label の先頭から読む。 */
+  postTime: string
+  raceName: string
   venue: Venue
   raceNo: number
   surface: Surface
@@ -47,6 +54,65 @@ export type UpcomingRace = {
   direction: Direction
   trackCondition: TrackCondition
   horses: UpcomingHorse[]
+}
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"]
+
+/** race_id `YYYY-MM-DD|競馬場|レース番号` と race_label `HH:MM レース名` を画面用に分ける。 */
+export function raceMeta(id: string, label: string) {
+  const meetingDate = /^(\d{4}-\d{2}-\d{2})\|/.exec(id)?.[1] ?? ""
+  const timed = /^(\d{1,2}:\d{2})\s+(.+)$/.exec(label.trim())
+  if (!timed) return { meetingDate, postTime: "", raceName: label }
+  const [hour, minute] = timed[1].split(":")
+  return {
+    meetingDate,
+    postTime: `${hour.padStart(2, "0")}:${minute}`,
+    raceName: timed[2],
+  }
+}
+
+export function meetingLabel(date: string, venue: string) {
+  if (!date) return venue
+  const [, month, day] = date.split("-")
+  const [year, monthNum, dayNum] = date.split("-").map(Number)
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, monthNum - 1, dayNum)).getUTCDay()]
+  return `${Number(month)}/${Number(day)}(${weekday}) ${venue}`
+}
+
+export function courseSummary(race: Pick<UpcomingRace, "surface" | "distance" | "horses">) {
+  return `${race.surface}${race.distance}m ${race.horses.length}頭`
+}
+
+export type MeetingGroup = {
+  key: string
+  label: string
+  races: UpcomingRace[]
+}
+
+export function groupMeetings(races: UpcomingRace[]): MeetingGroup[] {
+  const map = new Map<string, MeetingGroup>()
+  const venueOrder = (venue: string) => {
+    const index = (VENUES as readonly string[]).indexOf(venue)
+    return index === -1 ? VENUES.length : index
+  }
+  const ordered = [...races].sort((a, b) => {
+    const date = a.meetingDate.localeCompare(b.meetingDate)
+    if (date) return date
+    const venue = venueOrder(a.venue) - venueOrder(b.venue)
+    if (venue) return venue
+    return a.raceNo - b.raceNo
+  })
+  for (const race of ordered) {
+    const key = `${race.meetingDate}|${race.venue}`
+    const group = map.get(key) ?? {
+      key,
+      label: meetingLabel(race.meetingDate, race.venue),
+      races: [],
+    }
+    group.races.push(race)
+    map.set(key, group)
+  }
+  return [...map.values()]
 }
 
 const JOCKEYS = ["川田将雅", "C.ルメール", "戸崎圭太", "横山武史", "松山弘平", "岩田望来", "丹内祐次", "藤岡佑介", "幸英明", "西村淳也"]
@@ -72,10 +138,10 @@ function round1(value: number) {
   return Math.round(value * 10) / 10
 }
 
-function field(prefix: string, shift: number, distance: number, surface: Surface): UpcomingHorse[] {
+function field(prefix: string, shift: number, distance: number, surface: Surface, count: number): UpcomingHorse[] {
   const speed = surface === "ダート" ? 15.6 : surface === "障害" ? 13.8 : 16.5
   const par = distance / speed
-  return NAMES.map((name, index) => {
+  return NAMES.slice(0, count).map((name, index) => {
     const number = index + 1
     const gate = number <= 16 ? Math.ceil(number / 2) : 8
     const prevFinish = index % 9 === 0 ? null : ((index + shift) % 12) + 1
@@ -119,40 +185,99 @@ function field(prefix: string, shift: number, distance: number, surface: Surface
   })
 }
 
+type CardSpec = {
+  postTime: string
+  raceName: string
+  surface: Surface
+  distance: number
+  fieldSize: number
+}
+
+const TOKYO_SATURDAY: CardSpec[] = [
+  { postTime: "10:05", raceName: "2歳未勝利", surface: "ダート", distance: 1600, fieldSize: 16 },
+  { postTime: "10:35", raceName: "2歳未勝利", surface: "芝", distance: 1800, fieldSize: 16 },
+  { postTime: "11:05", raceName: "3歳未勝利", surface: "ダート", distance: 1400, fieldSize: 16 },
+  { postTime: "11:35", raceName: "3歳未勝利", surface: "芝", distance: 1600, fieldSize: 18 },
+  { postTime: "12:25", raceName: "2歳新馬", surface: "芝", distance: 2000, fieldSize: 16 },
+  { postTime: "12:55", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 2100, fieldSize: 15 },
+  { postTime: "13:25", raceName: "3歳以上1勝クラス", surface: "芝", distance: 1400, fieldSize: 18 },
+  { postTime: "13:55", raceName: "3歳以上2勝クラス", surface: "ダート", distance: 1600, fieldSize: 16 },
+  { postTime: "14:30", raceName: "3歳以上2勝クラス", surface: "芝", distance: 1800, fieldSize: 14 },
+  { postTime: "15:10", raceName: "3歳以上3勝クラス", surface: "芝", distance: 2000, fieldSize: 12 },
+  { postTime: "15:45", raceName: "東京スポーツ杯", surface: "芝", distance: 2400, fieldSize: 16 },
+  { postTime: "16:25", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1400, fieldSize: 16 },
+]
+
+const KYOTO_SATURDAY: CardSpec[] = [
+  { postTime: "09:55", raceName: "2歳未勝利", surface: "ダート", distance: 1800, fieldSize: 16 },
+  { postTime: "10:25", raceName: "2歳未勝利", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "10:55", raceName: "3歳未勝利", surface: "ダート", distance: 1200, fieldSize: 16 },
+  { postTime: "11:25", raceName: "3歳未勝利", surface: "芝", distance: 2000, fieldSize: 14 },
+  { postTime: "12:15", raceName: "2歳新馬", surface: "芝", distance: 1400, fieldSize: 18 },
+  { postTime: "12:45", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1800, fieldSize: 16 },
+  { postTime: "13:15", raceName: "3歳以上1勝クラス", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "13:45", raceName: "3歳以上2勝クラス", surface: "ダート", distance: 1400, fieldSize: 15 },
+  { postTime: "14:20", raceName: "3歳以上2勝クラス", surface: "芝", distance: 2200, fieldSize: 13 },
+  { postTime: "15:00", raceName: "3歳以上3勝クラス", surface: "芝", distance: 1800, fieldSize: 12 },
+  { postTime: "15:40", raceName: "京都2歳ステークス", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "16:20", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1900, fieldSize: 16 },
+]
+
+const TOKYO_SUNDAY: CardSpec[] = [
+  { postTime: "10:10", raceName: "2歳未勝利", surface: "芝", distance: 1400, fieldSize: 16 },
+  { postTime: "10:40", raceName: "2歳未勝利", surface: "ダート", distance: 1600, fieldSize: 16 },
+  { postTime: "11:10", raceName: "3歳未勝利", surface: "芝", distance: 1800, fieldSize: 18 },
+  { postTime: "11:40", raceName: "3歳未勝利", surface: "ダート", distance: 2100, fieldSize: 15 },
+  { postTime: "12:30", raceName: "2歳新馬", surface: "ダート", distance: 1400, fieldSize: 16 },
+  { postTime: "13:00", raceName: "3歳以上1勝クラス", surface: "芝", distance: 2000, fieldSize: 14 },
+  { postTime: "13:30", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1600, fieldSize: 16 },
+  { postTime: "14:05", raceName: "障害4歳以上未勝利", surface: "障害", distance: 3000, fieldSize: 12 },
+  { postTime: "14:40", raceName: "3歳以上2勝クラス", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "15:15", raceName: "3歳以上3勝クラス", surface: "ダート", distance: 1400, fieldSize: 14 },
+  { postTime: "15:50", raceName: "東京新聞杯", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "16:30", raceName: "3歳以上2勝クラス", surface: "芝", distance: 2400, fieldSize: 13 },
+]
+
+function buildMeeting(
+  date: string,
+  venue: Venue,
+  direction: Direction,
+  going: TrackCondition,
+  prefix: string,
+  card: CardSpec[]
+): UpcomingRace[] {
+  return card.map((spec, index) => {
+    const raceNo = index + 1
+    const id = `${date}|${venue}|${raceNo}`
+    const label = `${spec.postTime} ${spec.raceName}`
+    const meta = raceMeta(id, label)
+    return {
+      id,
+      label,
+      meetingDate: meta.meetingDate,
+      postTime: meta.postTime,
+      raceName: meta.raceName,
+      venue,
+      raceNo,
+      surface: spec.surface,
+      distance: spec.distance,
+      direction,
+      trackCondition: going,
+      horses: field(prefix, raceNo * 3, spec.distance, spec.surface, spec.fieldSize).map((horse, horseIndex) => ({
+        ...horse,
+        name: `${prefix}${raceNo}${horse.name.replace(prefix, "")}`,
+        number: horseIndex + 1,
+        gate: horseIndex < 16 ? Math.ceil((horseIndex + 1) / 2) : 8,
+        popularity: horseIndex + 1,
+      })),
+    }
+  })
+}
+
 export const SAMPLE_RACES: UpcomingRace[] = [
-  {
-    id: "sample-tokyo-11",
-    label: "東京11R 芝2400m 良",
-    venue: "東京",
-    raceNo: 11,
-    surface: "芝",
-    distance: 2400,
-    direction: "左",
-    trackCondition: "良",
-    horses: field("東", 0, 2400, "芝"),
-  },
-  {
-    id: "sample-kyoto-11",
-    label: "京都11R 芝1600m 稍重",
-    venue: "京都",
-    raceNo: 11,
-    surface: "芝",
-    distance: 1600,
-    direction: "右",
-    trackCondition: "稍重",
-    horses: field("京", 3, 1600, "芝"),
-  },
-  {
-    id: "sample-nakayama-11",
-    label: "中山11R ダ1800m 重",
-    venue: "中山",
-    raceNo: 11,
-    surface: "ダート",
-    distance: 1800,
-    direction: "右",
-    trackCondition: "重",
-    horses: field("中", 6, 1800, "ダート"),
-  },
+  ...buildMeeting("2026-11-28", "東京", "左", "良", "東", TOKYO_SATURDAY),
+  ...buildMeeting("2026-11-28", "京都", "右", "稍重", "京", KYOTO_SATURDAY),
+  ...buildMeeting("2026-11-29", "東京", "左", "良", "日", TOKYO_SUNDAY),
 ]
 
 type UpcomingRow = Record<string, unknown>
@@ -182,9 +307,14 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
   for (const row of rows) {
     const id = text(row, "race_id")
     if (!id) continue
+    const label = text(row, "race_label")
+    const meta = raceMeta(id, label)
     const race = groups.get(id) ?? {
       id,
-      label: text(row, "race_label"),
+      label,
+      meetingDate: meta.meetingDate,
+      postTime: meta.postTime,
+      raceName: meta.raceName,
       venue: text(row, "venue") as Venue,
       raceNo: num(row, "race_no"),
       surface: text(row, "surface") as Surface,
