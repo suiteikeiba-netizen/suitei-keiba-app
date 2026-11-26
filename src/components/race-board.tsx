@@ -238,12 +238,8 @@ export function RaceBoard({ race }: { race: UpcomingRace }) {
   }
 
   async function submit() {
-    const name = nameValue.trim()
+    const name = nameValue.trim() || "名無しさん"
     const body = comment.trim()
-    if (!name) {
-      setError("ニックネームを入力してください")
-      return
-    }
     if (name.length > 16) {
       setError("ニックネームは16文字までです")
       return
@@ -355,7 +351,7 @@ export function RaceBoard({ race }: { race: UpcomingRace }) {
           <div className="grid gap-2 sm:grid-cols-2">
             <Input
               aria-label="ニックネーム"
-              placeholder="ニックネーム"
+              placeholder="ニックネーム（未入力は名無しさん）"
               maxLength={16}
               value={nameValue}
               onChange={(event) => setNickname(event.target.value)}
