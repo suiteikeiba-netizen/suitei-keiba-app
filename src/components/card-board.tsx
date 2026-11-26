@@ -338,6 +338,11 @@ export function CardBoard({
                       </td>
                       <td className={cn(bodyCell, "max-md:min-w-[240px] md:whitespace-normal")}>
                         <div className="flex min-w-0 flex-wrap gap-0.5">
+                          {evaluation.lowRoi ? (
+                            <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
+                              低回収条件あり
+                            </span>
+                          ) : null}
                           {evaluation.tags.map((tag) => (
                             <span key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap text-secondary-foreground">
                               {tag}

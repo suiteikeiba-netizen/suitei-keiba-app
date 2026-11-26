@@ -294,6 +294,10 @@ export function recordLabel(summary: Summary) {
   return `${summary.wins}-${summary.seconds}-${summary.thirds}-${summary.outs}`
 }
 
+export function isLowRecovery(summary: Pick<Summary, "starts" | "winRoi" | "placeRoi">) {
+  return summary.starts >= 1 && (summary.winRoi <= 50 || summary.placeRoi <= 50)
+}
+
 export type RoiGrain = "year" | "month"
 
 export type RoiPoint = {

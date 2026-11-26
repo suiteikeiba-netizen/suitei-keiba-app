@@ -37,6 +37,7 @@ import {
   breakdown,
   directionLabel,
   filterRaces,
+  isLowRecovery,
   loopLabel,
   recordLabel,
   sortBreakdown,
@@ -834,14 +835,27 @@ function Rate({ value }: { value: number }) {
   return <span className="tabular-nums">{value.toFixed(1)}%</span>
 }
 
-function Roi({ value, large = false }: { value: number; large?: boolean }) {
+function LowRoiBadge() {
+  return (
+    <span className="inline-flex rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-none font-bold text-rose-700 ring-1 ring-rose-200">
+      50%以下
+    </span>
+  )
+}
+
+function Roi({ value, large = false, starts = 1 }: { value: number; large?: boolean; starts?: number }) {
+  const low = starts >= 1 && value <= 50
   const hot = value > 100
   return (
     <span
       className={cn(
-        "inline-flex items-baseline rounded-md font-semibold tabular-nums",
+        "inline-flex items-baseline rounded-md tabular-nums",
         large ? "px-1.5 py-0.5 text-3xl tracking-tight" : "px-1.5 py-0.5 text-sm",
-        hot ? "bg-profit text-profit-foreground ring-1 ring-[#d4b15a]" : "text-foreground"
+        low
+          ? "bg-rose-50 font-bold text-rose-700"
+          : hot
+            ? "bg-profit font-semibold text-profit-foreground ring-1 ring-[#d4b15a]"
+            : "font-semibold text-foreground"
       )}
     >
       {value.toFixed(1)}
@@ -916,6 +930,7 @@ export function RaceExplorer({
     () => sortBreakdown(breakdown(matched, rank), sortKey),
     [matched, rank, sortKey]
   )
+  const lowRoiCount = useMemo(() => ranking.filter((row) => isLowRecovery(row.summary)).length, [ranking])
   const applied = totalFilterCount(filters)
   const chips = useMemo(() => activeChips(filters), [filters])
   const currentTab = TABS.find((item) => item.id === tab) ?? null
@@ -1639,6 +1654,11 @@ export function RaceExplorer({
         </section>
 
         <section className="space-y-3">
+          {lowRoiCount > 0 ? (
+            <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700 ring-1 ring-rose-200">
+              回収率50%以下の注意項目が <span className="font-bold tabular-nums">{lowRoiCount}</span> 件あります（赤色表示）
+            </p>
+          ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">
             <AccentTitle
               eyebrow="RESULT"
@@ -1706,24 +1726,30 @@ export function RaceExplorer({
             </Card>
             <Card>
               <CardHeader>
-                <CardDescription>単勝回収率</CardDescription>
+                <CardDescription className="flex items-center gap-2">
+                  単勝回収率
+                  {summary.starts >= 1 && summary.winRoi <= 50 ? <LowRoiBadge /> : null}
+                </CardDescription>
                 <CardTitle>
-                  <Roi value={summary.winRoi} large />
+                  <Roi value={summary.winRoi} large starts={summary.starts} />
                 </CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                {summary.winRoi > 100 ? "100%を超えています" : "100%以下です"}
+                {summary.winRoi > 100 ? "100%を超えています" : summary.starts >= 1 && summary.winRoi <= 50 ? "50%以下です" : "100%以下です"}
               </CardContent>
             </Card>
             <Card>
               <CardHeader>
-                <CardDescription>複勝回収率</CardDescription>
+                <CardDescription className="flex items-center gap-2">
+                  複勝回収率
+                  {summary.starts >= 1 && summary.placeRoi <= 50 ? <LowRoiBadge /> : null}
+                </CardDescription>
                 <CardTitle>
-                  <Roi value={summary.placeRoi} large />
+                  <Roi value={summary.placeRoi} large starts={summary.starts} />
                 </CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                {summary.placeRoi > 100 ? "100%を超えています" : "100%以下です"}
+                {summary.placeRoi > 100 ? "100%を超えています" : summary.starts >= 1 && summary.placeRoi <= 50 ? "50%以下です" : "100%以下です"}
               </CardContent>
             </Card>
             <Card>
@@ -1827,13 +1853,18 @@ export function RaceExplorer({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {ranking.map((row, index) => (
+                  {ranking.map((row, index) => {
+                    const lowItem = isLowRecovery(row.summary)
+                    return (
                     <TableRow key={row.key}>
                       <TableCell className="pl-4 text-muted-foreground tabular-nums">
                         {index + 1}
                       </TableCell>
                       <TableCell className="font-medium whitespace-nowrap">
-                        {row.primary}
+                        <span className="inline-flex items-center gap-1.5">
+                          {row.primary}
+                          {lowItem ? <LowRoiBadge /> : null}
+                        </span>
                       </TableCell>
                       <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
                         {row.secondary}
@@ -1854,13 +1885,14 @@ export function RaceExplorer({
                         <Rate value={row.summary.showRate} />
                       </TableCell>
                       <TableCell className="text-right">
-                        <Roi value={row.summary.winRoi} />
+                        <Roi value={row.summary.winRoi} starts={row.summary.starts} />
                       </TableCell>
                       <TableCell className="pr-4 text-right">
-                        <Roi value={row.summary.placeRoi} />
+                        <Roi value={row.summary.placeRoi} starts={row.summary.starts} />
                       </TableCell>
                     </TableRow>
-                  ))}
+                    )
+                  })}
                 </TableBody>
               </Table>
             )}

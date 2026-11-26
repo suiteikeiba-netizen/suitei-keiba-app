@@ -1,4 +1,4 @@
-import { summarize, type Summary } from "@/lib/stats"
+import { isLowRecovery, summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
@@ -21,6 +21,7 @@ export type HorseEvaluation = {
   score: number
   rank: CardRank
   badge: ValueBadge
+  lowRoi: boolean
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -164,6 +165,7 @@ export function evaluateHorse(
     score,
     rank: rankOf(score),
     badge: badgeOf(score, horse, (style.score + spacing.score) / 2),
+    lowRoi: hasLowRecovery(entries, horse),
     tags: tags.length > 0 ? tags : ["突出材料なし"],
     blood: factor("血統点", blood.score, blood.note),
     jockey: factor(
@@ -182,6 +184,15 @@ export function evaluateHorse(
       `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）`
     ),
   }
+}
+
+function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse) {
+  const groups = [
+    entries.filter((entry) => entry.sire === horse.sire),
+    entries.filter((entry) => entry.jockey === horse.jockey),
+    entries.filter((entry) => entry.popularity === horse.popularity),
+  ]
+  return groups.some((rows) => isLowRecovery(summarize(rows)))
 }
 
 function simpleFactor(rows: RaceEntry[], label: string) {
