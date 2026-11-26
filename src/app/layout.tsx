@@ -1,10 +1,25 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+const description = "翠蹄 SUITEI TURF LAB｜15以上の専門指標×全頭一括スコア×重賞予想掲示板"
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://suitei-keiba-app.vercel.app"),
   title: "翠蹄 | 競馬データ分析",
-  description:
-    "コース、ラップ、血統、ローテ、騎手、人気を6つの条件に分けて絞り込み、勝率と回収率を読む競馬データ分析のプロトタイプ。",
+  description,
+  openGraph: {
+    title: "翠蹄 | 競馬データ分析",
+    description,
+    url: "https://suitei-keiba-app.vercel.app",
+    siteName: "翠蹄",
+    locale: "ja_JP",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "翠蹄 | 競馬データ分析",
+    description,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

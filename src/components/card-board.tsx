@@ -5,9 +5,11 @@ import { Badge } from "@/components/ui/badge"
 import { RaceBoard } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
+import { ShareLink } from "@/components/share-link"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { buildForecast } from "@/lib/forecast"
+import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
 import { ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
@@ -161,6 +163,15 @@ export function CardBoard({
     () => (race && diagnosis ? buildForecast(race, evaluated, diagnosis, recent) : null),
     [diagnosis, evaluated, race, recent]
   )
+  const shareHref =
+    race && diagnosis
+      ? buildTweetHref({
+          raceNo: race.raceNo,
+          raceName: race.raceName,
+          level: diagnosis.level,
+          comment: diagnosis.comment,
+        })
+      : ""
   useEffect(() => {
     if (!raceId) return
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -219,6 +230,11 @@ export function CardBoard({
                 {source === "database" ? " · upcoming_races" : " · デモ出馬表"}
                 {` · 参照 ${recent.length} 走`}
               </p>
+              {shareHref ? (
+                <div className="mt-3">
+                  <ShareLink href={shareHref} label="𝕏 で予想・掲示板をシェア" />
+                </div>
+              ) : null}
             </div>
             <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
               {SORTS.map((item) => (
@@ -528,7 +544,9 @@ export function CardBoard({
       ) : null}
 
       {race && forecast ? <RaceForecastPanel key={`forecast-${race.id}`} forecast={forecast} /> : null}
-      {race && isGradedRace(race.raceName) ? <RaceBoard key={`board-${race.id}`} race={race} /> : null}
+      {race && diagnosis && isGradedRace(race.raceName) ? (
+        <RaceBoard key={`board-${race.id}`} race={race} shareHref={shareHref} />
+      ) : null}
       {race ? (
         <div className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8 sm:p-4">
           <RaceQuickNav

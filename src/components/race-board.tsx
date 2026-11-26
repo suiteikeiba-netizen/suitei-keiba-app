@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ShareLink } from "@/components/share-link"
 import { createSupabase } from "@/lib/supabase"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
@@ -131,7 +132,7 @@ function Anchor({ number, target }: { number: number; target: RaceComment | unde
   )
 }
 
-export function RaceBoard({ race }: { race: UpcomingRace }) {
+export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: string }) {
   const formRef = useRef<HTMLTextAreaElement>(null)
   const [comments, setComments] = useState<RaceComment[]>([])
   const savedNick = useSyncExternalStore(subscribeLocal, () => localStorage.getItem(NICK_KEY) ?? "", () => "")
@@ -303,12 +304,15 @@ export function RaceBoard({ race }: { race: UpcomingRace }) {
 
   return (
     <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-      <div className="border-b px-4 py-4 sm:px-5">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">GRADED RACE</p>
-        <h2 className="mt-1 font-heading text-lg">重賞限定 予想・情報交換掲示板</h2>
-        <p className="mt-1 text-xs leading-5 text-muted-foreground">
-          {race.raceNo}R {race.raceName} のスレッドです。&gt;&gt;返信でアンカーを挿入できます。
-        </p>
+      <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+        <div>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">GRADED RACE</p>
+          <h2 className="mt-1 font-heading text-lg">重賞限定 予想・情報交換掲示板</h2>
+          <p className="mt-1 text-xs leading-5 text-muted-foreground">
+            {race.raceNo}R {race.raceName} のスレッドです。&gt;&gt;返信でアンカーを挿入できます。
+          </p>
+        </div>
+        <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
         <div>
@@ -390,7 +394,14 @@ export function RaceBoard({ race }: { race: UpcomingRace }) {
             </Button>
           </div>
           {error ? <p className="text-xs text-destructive">{error}</p> : null}
-          {notice ? <p className="text-xs text-primary">{notice}</p> : null}
+          {notice === "投稿しました" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs text-primary">{notice}</p>
+              <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
+            </div>
+          ) : notice ? (
+            <p className="text-xs text-primary">{notice}</p>
+          ) : null}
         </form>
 
         {loading ? <p className="text-sm text-muted-foreground">掲示板を読み込んでいます。</p> : null}
