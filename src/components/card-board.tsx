@@ -80,7 +80,7 @@ export function CardBoard({
   asOf: string
 }) {
   const meetings = useMemo(() => groupMeetings(races), [races])
-  const meetingCells = useMemo(() => {
+  const meetingLayout = useMemo(() => {
     const rows: (typeof meetings)[] = []
     for (const item of meetings) {
       const date = item.key.split("|")[0] ?? ""
@@ -91,12 +91,14 @@ export function CardBoard({
       } else rows.push([item])
     }
     const dayRows = rows.slice(0, 2)
-    while (dayRows.length < 2) dayRows.push([])
-    return dayRows.flatMap((row) => {
-      const cells: ((typeof meetings)[number] | null)[] = row.slice(0, 3)
-      while (cells.length < 3) cells.push(null)
-      return cells
+    const perDay = dayRows.reduce((max, row) => Math.max(max, row.length), 0)
+    const columns = perDay >= 3 ? 3 : 2
+    const cells = dayRows.flatMap((row) => {
+      const line: ((typeof meetings)[number] | null)[] = row.slice(0, columns)
+      while (line.length < columns) line.push(null)
+      return line
     })
+    return { cells, columns }
   }, [meetings])
   const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
   const [raceId, setRaceId] = useState<string | null>(null)
@@ -176,12 +178,18 @@ export function CardBoard({
               開催場を選んでレースをタップすると、全頭スコア評価が開きます。
             </p>
           </div>
-          <div role="tablist" aria-label="開催" className="grid grid-cols-3">
-            {meetingCells.map((item, index) => {
+          <div
+            role="tablist"
+            aria-label="開催"
+            className={cn("grid w-full min-w-0", meetingLayout.columns === 3 ? "grid-cols-3" : "grid-cols-2")}
+          >
+            {meetingLayout.cells.map((item, index) => {
               const selected = item?.key === meeting.key
+              const columns = meetingLayout.columns
+              const rowCount = Math.ceil(meetingLayout.cells.length / columns)
               const edge = cn(
-                "border-r border-foreground/10 nth-[3n]:border-r-0",
-                index < 3 && "border-b"
+                (index + 1) % columns !== 0 && "border-r border-foreground/10",
+                index < columns * (rowCount - 1) && "border-b"
               )
               if (!item) {
                 return <div key={`empty-${index}`} aria-hidden className={cn("min-h-9 bg-muted/30", edge)} />
@@ -198,7 +206,8 @@ export function CardBoard({
                     setOpenNumber(null)
                   }}
                   className={cn(
-                    "min-w-0 px-1 py-2 text-center text-[11px] leading-none font-medium whitespace-nowrap sm:text-xs",
+                    "min-w-0 overflow-hidden px-1 py-2 text-center leading-none font-medium whitespace-nowrap",
+                    columns === 3 ? "text-[11px] sm:text-xs" : "text-xs sm:text-sm",
                     edge,
                     selected
                       ? "bg-primary text-primary-foreground"
