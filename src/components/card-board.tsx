@@ -154,12 +154,8 @@ export function CardBoard({
         <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
           <div className="border-b px-4 py-3 sm:px-5">
             <p className="font-heading text-lg">出馬表</p>
-            <p className="text-xs text-muted-foreground">
-              開催を選ぶと、その競馬場の1Rから12Rが出ます。行を開くと全頭一括評価です。
-              {source === "database"
-                ? " Supabase の upcoming_races を、平場5年・重賞10年の race_entries と照合しています。"
-                : " デモ用の出馬表です。スコアは平場5年・重賞10年の成績を参照します。"}
-              {` 参照 ${recent.length} 走。`}
+            <p className="text-xs leading-5 text-muted-foreground">
+              開催場を選んでレースをタップすると、全頭スコア評価が開きます。
             </p>
           </div>
           <div role="tablist" aria-label="開催" className="flex gap-2 overflow-x-auto px-4 py-3 sm:px-5">
