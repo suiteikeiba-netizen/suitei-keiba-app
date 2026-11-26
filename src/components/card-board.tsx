@@ -1,9 +1,14 @@
 "use client"
 
-import { Fragment, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
+import { RaceBoard } from "@/components/race-board"
+import { RaceForecastPanel } from "@/components/race-forecast"
+import { RaceQuickNav } from "@/components/race-nav"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
+import { buildForecast } from "@/lib/forecast"
+import { isGradedRace } from "@/lib/stakes"
 import { ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
@@ -146,12 +151,28 @@ export function CardBoard({
     }
     return map
   }, [meeting, recent])
-  const rows = useMemo(() => {
-    if (!race) return []
-    const evaluated = evaluateRace(race, recent)
-    return [...evaluated].sort((a, b) => compareRows(a, b, sort))
-  }, [race, recent, sort])
-  const diagnosis = race ? (diagnoses.get(race.id) ?? null) : null
+  const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
+  const rows = useMemo(() => [...evaluated].sort((a, b) => compareRows(a, b, sort)), [evaluated, sort])
+  const diagnosis = useMemo(
+    () => (race ? (diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
+    [diagnoses, evaluated, race, recent]
+  )
+  const forecast = useMemo(
+    () => (race && diagnosis ? buildForecast(race, evaluated, diagnosis, recent) : null),
+    [diagnosis, evaluated, race, recent]
+  )
+  useEffect(() => {
+    if (!raceId) return
+    document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [raceId])
+
+  function openRace(id: string) {
+    const next = races.find((item) => item.id === id)
+    if (!next) return
+    setMeetingKey(`${next.meetingDate}|${next.venue}`)
+    setRaceId(next.id)
+    setOpenNumber(null)
+  }
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
     if (time === null || !Number.isFinite(time)) return best
@@ -165,22 +186,33 @@ export function CardBoard({
   return (
     <section className="space-y-4">
       {race ? (
-        <div className="rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
-          <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+          <button
+            type="button"
+            onClick={() => {
+              setMeetingKey(`${race.meetingDate}|${race.venue}`)
+              setRaceId(null)
+              setOpenNumber(null)
+            }}
+            className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+          >
+            ← レース一覧に戻る
+          </button>
+          <RaceQuickNav
+            races={meeting.races}
+            currentNo={race.raceNo}
+            onSelect={openRace}
+            label="レース番号（上部）"
+          />
+          <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMeetingKey(`${race.meetingDate}|${race.venue}`)
-                  setRaceId(null)
-                  setOpenNumber(null)
-                }}
-                className="mb-2 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
-              >
-                一覧に戻る
-              </button>
               <p className="font-heading text-lg">
-                {race.raceNo}R {race.postTime} {race.raceName}
+                <span className="mr-2">{race.raceNo}R {race.postTime} {race.raceName}</span>
+                {isGradedRace(race.raceName) ? (
+                  <span className="inline-flex rounded-full bg-[#f4e4b3] px-2 py-0.5 align-middle text-[11px] font-bold text-[#6d5316]">
+                    重賞・掲示板
+                  </span>
+                ) : null}
               </p>
               <p className="text-xs text-muted-foreground">
                 {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {race.trackCondition}
@@ -279,22 +311,29 @@ export function CardBoard({
           <div className="border-t">
             {meeting.races.map((item) => {
               const chaos = diagnoses.get(item.id)
+              const graded = isGradedRace(item.raceName)
               return (
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => {
-                    setRaceId(item.id)
-                    setOpenNumber(null)
-                  }}
-                  className="grid w-full grid-cols-[2.6rem_3.1rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50 md:grid-cols-[5.75rem_minmax(0,1.5fr)_minmax(0,1fr)_110px_7.75rem] md:gap-4 md:px-5"
+                  onClick={() => openRace(item.id)}
+                  className="flex w-full items-center gap-2 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50 md:grid md:grid-cols-[5.75rem_minmax(0,1.4fr)_minmax(0,1fr)_6.5rem_7.75rem] md:gap-3 md:px-5"
                 >
-                  <span className="contents md:grid md:grid-cols-[2.35rem_1fr] md:items-baseline">
-                    <span className="font-heading text-base tabular-nums">{item.raceNo}R</span>
-                    <span className="text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
+                  <span className="flex w-11 shrink-0 flex-col leading-none md:w-auto md:flex-row md:items-baseline md:gap-2">
+                    <span className="font-heading text-base font-bold tabular-nums">{item.raceNo}R</span>
+                    <span className="mt-1 text-[10px] tabular-nums text-muted-foreground md:mt-0 md:text-sm md:text-foreground">
+                      {item.postTime || "—"}
+                    </span>
                   </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{item.raceName}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm font-medium">{item.raceName}</span>
+                      {graded ? (
+                        <span className="shrink-0 rounded-full bg-[#f4e4b3] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#6d5316]">
+                          重賞・掲示板
+                        </span>
+                      ) : null}
+                    </span>
                     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
                       <span className="text-[11px] tabular-nums text-muted-foreground">{item.horses.length}頭</span>
@@ -304,11 +343,14 @@ export function CardBoard({
                     <CourseBadge surface={item.surface} distance={item.distance} />
                     <span className="text-sm tabular-nums whitespace-nowrap text-muted-foreground">{item.horses.length}頭</span>
                   </span>
-                  <span className="flex flex-col items-end gap-1 md:contents">
+                  <span className="ml-auto flex shrink-0 items-center gap-1 md:ml-0 md:justify-end">
                     {chaos ? <ChaosBadge level={chaos.level} /> : <span className="hidden md:block" aria-hidden />}
-                    <span className="text-[11px] font-medium whitespace-nowrap text-primary md:inline-flex md:w-full md:items-center md:justify-center md:rounded-lg md:border md:border-primary/30 md:bg-white md:px-2 md:py-1.5 md:text-xs">
-                      全頭評価 →
+                    <span className="text-sm leading-none text-muted-foreground md:hidden" aria-hidden>
+                      ›
                     </span>
+                  </span>
+                  <span className="hidden items-center justify-center rounded-lg border border-primary/30 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-primary md:inline-flex">
+                    全頭評価 →
                   </span>
                 </button>
               )
@@ -483,6 +525,19 @@ export function CardBoard({
           </table>
         </div>
       </div>
+      ) : null}
+
+      {race && forecast ? <RaceForecastPanel key={`forecast-${race.id}`} forecast={forecast} /> : null}
+      {race && isGradedRace(race.raceName) ? <RaceBoard key={`board-${race.id}`} race={race} /> : null}
+      {race ? (
+        <div className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8 sm:p-4">
+          <RaceQuickNav
+            races={meeting.races}
+            currentNo={race.raceNo}
+            onSelect={openRace}
+            label="レース番号（下部）"
+          />
+        </div>
       ) : null}
     </section>
   )
