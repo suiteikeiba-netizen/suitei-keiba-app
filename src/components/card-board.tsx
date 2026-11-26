@@ -17,6 +17,9 @@ const RANK_CLASS: Record<CardRank, string> = {
   C: "bg-muted text-muted-foreground",
 }
 
+const headCell = "px-1 py-1.5 text-left font-medium leading-tight whitespace-normal"
+const bodyCell = "px-1 py-1.5 align-top leading-4 break-words"
+
 const BADGE_CLASS: Record<ValueBadge, string> = {
   軸候補: "bg-primary text-primary-foreground",
   単勝妙味あり: "bg-profit text-profit-foreground",
@@ -131,28 +134,44 @@ export function CardBoard({
             <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
           </div>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1380px] text-left text-sm">
-            <thead className="bg-muted/50 text-[11px] tracking-wide text-muted-foreground">
+        <div className="max-md:overflow-x-auto md:overflow-x-hidden">
+          <table className="w-full table-fixed text-left text-[11px] leading-tight max-md:min-w-[1040px] md:text-xs">
+            <colgroup>
+              <col className="w-[3.2%]" />
+              <col className="w-[3.6%]" />
+              <col className="w-[8%]" />
+              <col className="w-[4.2%]" />
+              <col className="w-[7.4%]" />
+              <col className="w-[7.6%]" />
+              <col className="w-[5.6%]" />
+              <col className="w-[4%]" />
+              <col className="w-[7.2%]" />
+              <col className="w-[10%]" />
+              <col className="w-[5%]" />
+              <col className="w-[9.2%]" />
+              <col className="w-[4.6%]" />
+              <col className="w-[4.8%]" />
+              <col className="w-[3.6%]" />
+              <col className="w-[12%]" />
+            </colgroup>
+            <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
-                <th className="px-3 py-2 font-medium">枠</th>
-                <th className="px-3 py-2 font-medium">馬番</th>
-                <th className="px-3 py-2 font-medium">馬名</th>
-                <th className="px-3 py-2 font-medium">性齢</th>
-                <th className="px-3 py-2 font-medium">斤量</th>
-                <th className="px-3 py-2 font-medium">騎手</th>
-                <th className="px-3 py-2 font-medium">継続</th>
-                <th className="px-3 py-2 font-medium">間隔</th>
-                <th className="px-3 py-2 font-medium">前走指数</th>
-                <th className="px-3 py-2 font-medium">調教師</th>
-                <th className="px-3 py-2 font-medium">父</th>
-                <th className="px-3 py-2 font-medium">前走</th>
-                <th className="px-3 py-2 font-medium">同コース持ちタイム</th>
-                <th className="px-3 py-2 font-medium">前走着差</th>
-                <th className="px-3 py-2 font-medium">評価</th>
-                <th className="px-3 py-2 font-medium">スコア</th>
-                <th className="px-3 py-2 font-medium">期待値</th>
-                <th className="px-3 py-2 font-medium">根拠</th>
+                <th className={headCell}>枠</th>
+                <th className={headCell}>馬番</th>
+                <th className={headCell}>馬名</th>
+                <th className={headCell}>性齢</th>
+                <th className={headCell}>騎手</th>
+                <th className={headCell}>継続回数</th>
+                <th className={headCell}>間隔</th>
+                <th className={headCell}>斤量</th>
+                <th className={headCell}>調教師</th>
+                <th className={headCell}>父</th>
+                <th className={headCell}>前走</th>
+                <th className={headCell}>同コース持ちタイム</th>
+                <th className={headCell}>スピード指数</th>
+                <th className={headCell}>総合スコア</th>
+                <th className={headCell}>評価</th>
+                <th className={headCell}>根拠</th>
               </tr>
             </thead>
             <tbody>
@@ -164,9 +183,9 @@ export function CardBoard({
                       className="cursor-pointer border-t hover:bg-accent/40"
                       onClick={() => setOpenNumber(open ? null : horse.number)}
                     >
-                      <td className="px-3 py-2.5 tabular-nums">{horse.gate}</td>
-                      <td className="px-3 py-2.5 font-medium tabular-nums">{horse.number}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className={cn(bodyCell, "tabular-nums")}>{horse.gate}</td>
+                      <td className={cn(bodyCell, "font-medium tabular-nums")}>{horse.number}</td>
+                      <td className={bodyCell}>
                         <button
                           type="button"
                           className="font-medium underline-offset-2 hover:underline"
@@ -179,38 +198,29 @@ export function CardBoard({
                           {horse.name}
                         </button>
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.sex}{horse.age}</td>
-                      <td className="px-3 py-2.5 tabular-nums">{horse.impost}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.jockey}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.rideStreak}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.interval}</td>
-                      <td className="px-3 py-2.5 tabular-nums">{horse.prevSpeedIndex ?? "—"}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.trainer}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.sire}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sex}{horse.age}</td>
+                      <td className={bodyCell}>{horse.jockey}</td>
+                      <td className={bodyCell}>{horse.rideStreak}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
+                      <td className={cn(bodyCell, "tabular-nums")}>{horse.impost}</td>
+                      <td className={bodyCell}>{horse.trainer}</td>
+                      <td className={bodyCell}>{horse.sire}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
+                      <td className={bodyCell}>
                         <span className="tabular-nums">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
                         {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? (
-                          <Badge className="ml-1.5 bg-[#f4e4b3] text-[#6d5316]">最速</Badge>
+                          <Badge className="mt-0.5 bg-[#f4e4b3] px-1 text-[9px] text-[#6d5316]">最速</Badge>
                         ) : null}
                       </td>
-                      <td className="px-3 py-2.5 whitespace-nowrap">
-                        <span>{horse.prevMarginLabel ?? "—"}</span>
-                        {isCloseLoss(horse.prevFinish, horse.prevMarginSec) ? (
-                          <Badge className="ml-1.5 bg-profit text-profit-foreground">巻き返し注目</Badge>
-                        ) : null}
+                      <td className={cn(bodyCell, "tabular-nums")}>{horse.prevSpeedIndex ?? "—"}</td>
+                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>{evaluation.score}</td>
+                      <td className={bodyCell}>
+                        <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
                       </td>
-                      <td className="px-3 py-2.5">
-                        <Badge className={RANK_CLASS[evaluation.rank]}>{evaluation.rank}</Badge>
-                      </td>
-                      <td className="px-3 py-2.5 font-semibold tabular-nums">{evaluation.score}</td>
-                      <td className="px-3 py-2.5">
-                        <Badge className={cn("whitespace-nowrap", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <div className="flex max-w-56 flex-wrap gap-1">
+                      <td className={cn(bodyCell, "whitespace-normal")}>
+                        <div className="flex min-w-0 flex-wrap gap-0.5">
                           {evaluation.tags.map((tag) => (
-                            <span key={tag} className="rounded-full bg-secondary px-2 py-0.5 text-[10px] text-secondary-foreground">
+                            <span key={tag} className="max-w-full rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-normal text-secondary-foreground">
                               {tag}
                             </span>
                           ))}
@@ -219,7 +229,7 @@ export function CardBoard({
                     </tr>
                     {open ? (
                       <tr className="border-t bg-muted/30">
-                        <td colSpan={18} className="px-4 py-3">
+                        <td colSpan={16} className="px-3 py-3">
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               継続 {horse.rideStreak}
@@ -237,6 +247,10 @@ export function CardBoard({
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               前走着差 {horse.prevMarginLabel ?? "—"}
                               {isCloseLoss(horse.prevFinish, horse.prevMarginSec) ? " · 巻き返し注目" : ""}
+                            </span>
+                            <span className="inline-flex items-center gap-2 rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              期待値
+                              <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
                             </span>
                           </div>
                           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
