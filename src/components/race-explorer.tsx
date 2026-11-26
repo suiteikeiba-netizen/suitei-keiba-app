@@ -1045,7 +1045,7 @@ export function RaceExplorer({
                 mode === "analysis" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
               )}
             >
-              📊 条件検索・データベース分析
+              条件検索・データベース分析
             </button>
             <button
               type="button"
@@ -1057,7 +1057,7 @@ export function RaceExplorer({
                 mode === "card" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
               )}
             >
-              🏇 出走表・全頭一括評価（時短予想）
+              出走表・全頭一括評価（時短予想）
             </button>
           </div>
         </div>
