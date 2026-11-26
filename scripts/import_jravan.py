@@ -138,6 +138,11 @@ COLUMNS = [
     "body_weight",
     "weight_diff",
     "prev_finish",
+    "finish_time_sec",
+    "best_course_time_sec",
+    "best_course_going",
+    "prev_margin_sec",
+    "prev_margin_label",
     "distance_change",
     "interval",
     "jockey",
@@ -153,6 +158,9 @@ COLUMNS = [
     "first_3f",
     "last_3f",
     "lap_type",
+    "pci",
+    "pci3",
+    "rpci",
     "finish",
     "win_odds",
     "place_odds",
@@ -313,6 +321,125 @@ def interval_label(days: int | None) -> str:
     return "休み明け"
 
 
+def parse_finish_time(raw: bytes) -> float | None:
+    token = field(raw, 340, 4).decode("ascii", errors="ignore").strip()
+    if len(token) != 4 or not token.isdigit() or token in {"0000", "9999"}:
+        return None
+    minutes = int(token[0])
+    seconds = int(token[1:3])
+    tenth_digit = int(token[3])
+    if seconds >= 60:
+        return None
+    return round(minutes * 60 + seconds + tenth_digit / 10, 1)
+
+
+def length_name(seconds: float) -> str:
+    if seconds <= 0.02:
+        return "ハナ"
+    if seconds <= 0.06:
+        return "アタマ"
+    if seconds <= 0.12:
+        return "クビ"
+    if seconds <= 0.18:
+        return "1/2"
+    if seconds <= 0.28:
+        return "1馬身"
+    if seconds <= 0.4:
+        return "1.1/2"
+    if seconds <= 0.55:
+        return "2馬身"
+    if seconds <= 0.8:
+        return "3馬身"
+    return "大差"
+
+
+def margin_label(finish: int, seconds: float) -> str:
+    gap = round(max(seconds, 0), 1)
+    if finish == 1:
+        return f"+{gap:.1f}秒({length_name(gap)})"
+    if gap <= 0.02:
+        return "ハナ"
+    if gap <= 0.06:
+        return "アタマ"
+    if gap <= 0.12:
+        return "クビ"
+    if gap <= 0.18:
+        return "1/2"
+    return f"{gap:.1f}秒差"
+
+
+def margin_code_seconds(code: str) -> float | None:
+    key = code.replace(" ", "").replace("　", "")
+    table = {
+        "ﾊﾅ": 0.0,
+        "ハナ": 0.0,
+        "ｱﾀ": 0.0,
+        "ｱﾀﾏ": 0.0,
+        "アタマ": 0.0,
+        "ｸﾋﾞ": 0.1,
+        "クビ": 0.1,
+        "1/2": 0.1,
+        "3/4": 0.2,
+        "1": 0.2,
+        "11/4": 0.3,
+        "11/2": 0.3,
+        "13/4": 0.4,
+        "2": 0.4,
+        "21/2": 0.5,
+        "3": 0.6,
+        "4": 0.8,
+        "5": 1.0,
+        "大差": 2.0,
+        "大": 2.0,
+    }
+    return table.get(key)
+
+
+def pci_value(finish_time: object, last_3f: object, distance: object) -> float | None:
+    try:
+        time_sec = float(finish_time)  # type: ignore[arg-type]
+        agari = float(last_3f)  # type: ignore[arg-type]
+        metres = int(distance)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    if agari <= 0 or metres <= 600 or time_sec <= agari:
+        return None
+    value = (((time_sec - agari) / (metres - 600)) * 600 / agari) * 50
+    if value <= 0:
+        return None
+    return round(value, 1)
+
+
+def apply_pci(rows: list[dict]) -> None:
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        grouped[str(row.get("_race_id") or row.get("id"))].append(row)
+    for members in grouped.values():
+        for row in members:
+            if row.get("pci") is None:
+                row["pci"] = pci_value(row.get("finish_time_sec"), row.get("last_3f"), row.get("distance"))
+        placed = [
+            float(row["pci"])
+            for row in members
+            if row.get("finish") in {1, 2, 3} and isinstance(row.get("pci"), (int, float))
+        ]
+        pci3 = round(sum(placed) / len(placed), 1) if placed else None
+        winners = [
+            row
+            for row in members
+            if row.get("finish") == 1 and isinstance(row.get("finish_time_sec"), (int, float))
+        ]
+        rpci = None
+        if winners:
+            winner = min(winners, key=lambda item: float(item["finish_time_sec"]))
+            rpci = pci_value(winner.get("finish_time_sec"), winner.get("last_3f"), winner.get("distance"))
+        for row in members:
+            if row.get("pci3") is None:
+                row["pci3"] = pci3
+            if row.get("rpci") is None:
+                row["rpci"] = rpci
+
+
 def distance_change(previous: int | None, current: int) -> str:
     if previous is None or previous == current:
         return "同距離"
@@ -440,6 +567,8 @@ class Bundle:
             "body_weight": int_of(raw, 325, 3) or 0,
             "weight_diff": weight_delta,
             "finish": finish,
+            "finish_time_sec": parse_finish_time(raw),
+            "margin_code_sec": margin_code_seconds(text_of(raw, 337, 3)),
             "corner4": int_of(raw, 358, 2),
             "win_odds": tenth(raw, 360, 4) or 0.0,
             "popularity": int_of(raw, 364, 2) or umaban,
@@ -531,6 +660,11 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "body_weight": runner["body_weight"],
             "weight_diff": runner["weight_diff"],
             "prev_finish": None,
+            "finish_time_sec": runner["finish_time_sec"],
+            "best_course_time_sec": None,
+            "best_course_going": None,
+            "prev_margin_sec": None,
+            "prev_margin_label": None,
             "distance_change": "同距離",
             "interval": "休み明け",
             "jockey": runner["jockey"] or "不明",
@@ -546,6 +680,9 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "first_3f": first_3f,
             "last_3f": last_3f,
             "lap_type": lap_type(race["first_3f"], last_3f),
+            "pci": None,
+            "pci3": None,
+            "rpci": None,
             "finish": finish,
             "win_odds": runner["win_odds"],
             "place_odds": round(place_payout / 100, 1) if place_payout else 0.0,
@@ -555,6 +692,8 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "_jockey_code": runner["jockey_code"],
             "_changed_in_race": runner["jockey_changed_in_race"],
             "_date_key": runner["date_key"],
+            "_race_id": f"{race['date']}|{race['venue_code']}|{race['race_no']}",
+            "_margin_code_sec": runner["margin_code_sec"],
         }
         grouped[runner["blood_id"] or row["horse"]].append(row)
 
@@ -574,9 +713,69 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             if row["_changed_in_race"]:
                 row["jockey_change"] = "あり"
             previous = row
-            ready.append({key: row[key] for key in COLUMNS})
-    ready.sort(key=lambda item: (item["date"], item["id"]))
-    return ready
+            ready.append(row)
+    enrich_times(ready)
+    projected = [{key: row[key] for key in COLUMNS} for row in ready]
+    projected.sort(key=lambda item: (item["date"], item["id"]))
+    return projected
+
+
+def enrich_times(rows: list[dict]) -> None:
+    by_race: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        race_id = row.get("_race_id")
+        if race_id:
+            by_race[race_id].append(row)
+    winner_time: dict[str, float] = {}
+    winner_gap: dict[str, float] = {}
+    for race_id, members in by_race.items():
+        timed = [item for item in members if isinstance(item.get("finish_time_sec"), (int, float))]
+        winners = [item for item in timed if item.get("finish") == 1]
+        if not winners:
+            continue
+        win = min(float(item["finish_time_sec"]) for item in winners)
+        winner_time[race_id] = win
+        others = sorted(float(item["finish_time_sec"]) for item in timed if item.get("finish") != 1)
+        if others:
+            winner_gap[race_id] = round(max(others[0] - win, 0), 1)
+        elif isinstance(winners[0].get("_margin_code_sec"), (int, float)):
+            winner_gap[race_id] = float(winners[0]["_margin_code_sec"])
+
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        grouped[str(row.get("_blood_id") or row.get("horse"))].append(row)
+    best: dict[tuple, tuple[float, str]] = {}
+    for starts in grouped.values():
+        starts.sort(key=lambda item: str(item.get("_date_key") or item.get("date") or ""))
+        previous = None
+        for row in starts:
+            if previous and row.get("prev_margin_sec") is None:
+                prev_race = previous.get("_race_id")
+                if previous.get("finish") == 1:
+                    gap = winner_gap.get(prev_race) if prev_race else None
+                    if gap is None and isinstance(previous.get("_margin_code_sec"), (int, float)):
+                        gap = float(previous["_margin_code_sec"])
+                    if gap is not None:
+                        row["prev_margin_sec"] = round(max(gap, 0), 1)
+                else:
+                    horse_time = previous.get("finish_time_sec")
+                    win = winner_time.get(prev_race) if prev_race else None
+                    if isinstance(horse_time, (int, float)) and win is not None:
+                        row["prev_margin_sec"] = round(max(float(horse_time) - win, 0), 1)
+                    elif isinstance(previous.get("_margin_code_sec"), (int, float)):
+                        row["prev_margin_sec"] = round(float(previous["_margin_code_sec"]), 1)
+                if isinstance(row.get("prev_margin_sec"), (int, float)) and not row.get("prev_margin_label"):
+                    row["prev_margin_label"] = margin_label(int(previous.get("finish") or 0), float(row["prev_margin_sec"]))
+            course_key = (str(row.get("_blood_id") or row.get("horse")), row.get("venue"), row.get("surface"), row.get("distance"))
+            known = best.get(course_key)
+            if known and row.get("best_course_time_sec") is None:
+                row["best_course_time_sec"] = known[0]
+                row["best_course_going"] = known[1]
+            current = row.get("finish_time_sec")
+            if isinstance(current, (int, float)) and (known is None or float(current) < known[0]):
+                best[course_key] = (float(current), str(row.get("track_condition") or ""))
+            previous = row
+    apply_pci(rows)
 
 
 def _days_between(left: str, right: str) -> int | None:
@@ -637,6 +836,13 @@ CSV_ALIASES = {
     "馬体重": "body_weight",
     "増減": "weight_diff",
     "前走着順": "prev_finish",
+    "走破タイム": "finish_time_sec",
+    "タイム": "finish_time_sec",
+    "持ちタイム": "best_course_time_sec",
+    "同コース持ちタイム": "best_course_time_sec",
+    "持ちタイム馬場": "best_course_going",
+    "前走着差": "prev_margin_sec",
+    "前走着差表記": "prev_margin_label",
     "距離変化": "distance_change",
     "ローテ": "distance_change",
     "間隔": "interval",
@@ -655,6 +861,9 @@ CSV_ALIASES = {
     "上がり3F": "last_3f",
     "後3F": "last_3f",
     "ペース": "lap_type",
+    "PCI": "pci",
+    "PCI3": "pci3",
+    "RPCI": "rpci",
     "着順": "finish",
     "単勝オッズ": "win_odds",
     "複勝オッズ": "place_odds",
@@ -737,6 +946,11 @@ def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
             "body_weight": _csv_int(source.get("body_weight")) or 0,
             "weight_diff": _csv_int(source.get("weight_diff")) or 0,
             "prev_finish": _csv_int(source.get("prev_finish")),
+            "finish_time_sec": _csv_float(source.get("finish_time_sec")),
+            "best_course_time_sec": _csv_float(source.get("best_course_time_sec")),
+            "best_course_going": source.get("best_course_going") or None,
+            "prev_margin_sec": _csv_float(source.get("prev_margin_sec")),
+            "prev_margin_label": source.get("prev_margin_label") or None,
             "distance_change": source.get("distance_change") or "同距離",
             "interval": source.get("interval") or "休み明け",
             "jockey": source.get("jockey") or "不明",
@@ -752,6 +966,9 @@ def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
             "first_3f": _csv_float(source.get("first_3f")) or 35.0,
             "last_3f": _csv_float(source.get("last_3f")) or 35.0,
             "lap_type": source.get("lap_type") or "ミドルペース",
+            "pci": _csv_float(source.get("pci")),
+            "pci3": _csv_float(source.get("pci3")),
+            "rpci": _csv_float(source.get("rpci")),
             "finish": finish,
             "win_odds": _csv_float(source.get("win_odds")) or 0.0,
             "place_odds": _csv_float(source.get("place_odds")) or (round(place_payout / 100, 1) if place_payout else 0.0),
@@ -761,6 +978,8 @@ def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
             "_jockey_code": source.get("jockey") or "",
             "_changed_in_race": source.get("jockey_change") == "あり",
             "_date_key": date.replace("-", ""),
+            "_race_id": f"{date}|{source.get('venue') or ''}|{source.get('race_name') or ''}|{source.get('distance') or ''}",
+            "_margin_code_sec": None,
         }
         if source.get("farm") in {"ノーザンF", "社台F", "その他"}:
             row["farm"] = source["farm"]
@@ -769,9 +988,11 @@ def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
         if source.get("owner") not in {"個人", "クラブ", "法人"} and source.get("owner"):
             row["owner"] = owner_type(source["owner"])
         staged.append(row)
-    if any(item.get("prev_finish") is None and item.get("distance_change") in {None, "", "同距離"} for item in staged):
-        return _rotate_csv(staged)
-    return [{key: row[key] for key in COLUMNS} for row in staged]
+    rows = _rotate_csv(staged) if any(
+        item.get("prev_finish") is None and item.get("distance_change") in {None, "", "同距離"} for item in staged
+    ) else staged
+    enrich_times(rows)
+    return [{key: row.get(key) for key in COLUMNS} for row in rows]
 
 
 def _rotate_csv(staged: list[dict]) -> list[dict]:
@@ -790,7 +1011,7 @@ def _rotate_csv(staged: list[dict]) -> list[dict]:
                 if previous["_jockey_code"] != row["_jockey_code"]:
                     row["jockey_change"] = "あり"
             previous = row
-            ready.append({key: row[key] for key in COLUMNS})
+            ready.append(row)
     return ready
 
 
@@ -887,6 +1108,10 @@ def build_test_records() -> list[bytes]:
             put_text(se, 328, 1, "+" if horse_index % 2 == 0 else "-")
             put_num(se, 329, 3, 4)
             put_num(se, 335, 2, finishes[race_index][horse_index])
+            clock = ["1338", "1340", "1343", "1350", "1362"][horse_index]
+            if race_index == 1:
+                clock = ["1412", "1404", "1420", "1408", "1406"][horse_index]
+            put_text(se, 340, 4, clock)
             put_num(se, 358, 2, horse_index + 1)
             put_num(se, 360, 4, 32 + horse_index * 15)
             put_num(se, 364, 2, horse_index + 1)
@@ -913,6 +1138,15 @@ def test_rows() -> list[dict]:
     winner = next(row for row in rows if row["date"] == "2026-01-10" and row["finish"] == 1)
     if winner["win_payout"] <= 0 or winner["place_payout"] <= 0:
         raise RuntimeError("単勝・複勝の払戻を組み立てられませんでした。")
+    if winner["finish_time_sec"] != 93.8:
+        raise RuntimeError(f"走破タイムを読めませんでした（{winner['finish_time_sec']}）。")
+    again = next(row for row in rows if row["horse"] == "翠蹄テスト" and row["date"] == "2026-01-31")
+    if again["prev_margin_sec"] != 0.2 or again["prev_margin_label"] != "+0.2秒(1馬身)":
+        raise RuntimeError(f"前走着差を計算できませんでした（{again['prev_margin_sec']} {again['prev_margin_label']}）。")
+    if again["best_course_time_sec"] is not None:
+        raise RuntimeError("距離が違う前走を同コースの持ちタイムにしてしまいました。")
+    if winner["pci"] != 52.8 or winner["rpci"] != 52.8 or not isinstance(winner["pci3"], float):
+        raise RuntimeError(f"PCIを計算できませんでした（pci={winner['pci']} pci3={winner['pci3']} rpci={winner['rpci']}）。")
     return rows
 
 

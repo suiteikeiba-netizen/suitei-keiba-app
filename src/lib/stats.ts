@@ -9,6 +9,7 @@ import {
   type Filters,
   type RaceEntry,
 } from "@/lib/types"
+import { pciBand, prevMarginBand } from "@/lib/time"
 import { inDataWindow } from "@/lib/window"
 
 export type Summary = {
@@ -108,6 +109,12 @@ export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string
     if (!passes(filters.gates, filters.exclude.gates, entry.gate)) return false
     if (!inRange(entry.first3f, filters.first3fMin, filters.first3fMax)) return false
     if (!inRange(entry.last3f, filters.last3fMin, filters.last3fMax)) return false
+    const horsePci = pciBand(entry.pci)
+    if (filters.pciBands.length > 0 && (horsePci === null || !filters.pciBands.includes(horsePci))) return false
+    if (horsePci && filters.exclude.pciBands.includes(horsePci)) return false
+    const racePci = pciBand(entry.rpci)
+    if (filters.rpciBands.length > 0 && (racePci === null || !filters.rpciBands.includes(racePci))) return false
+    if (racePci && filters.exclude.rpciBands.includes(racePci)) return false
 
     if (!passes(filters.sires, filters.exclude.sires, entry.sire)) return false
     if (!passes(filters.broodmareSires, filters.exclude.broodmareSires, entry.broodmareSire))
@@ -131,6 +138,9 @@ export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string
       return false
     if (!passes(filters.prevFinishes, filters.exclude.prevFinishes, prevFinishLabel(entry.prevFinish)))
       return false
+    const margin = prevMarginBand(entry.prevFinish, entry.prevMarginSec)
+    if (filters.prevMargins.length > 0 && (margin === null || !filters.prevMargins.includes(margin))) return false
+    if (margin && filters.exclude.prevMargins.includes(margin)) return false
     if (!passes(filters.distanceChanges, filters.exclude.distanceChanges, entry.distanceChange))
       return false
     if (!passes(filters.intervals, filters.exclude.intervals, entry.interval)) return false

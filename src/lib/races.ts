@@ -16,6 +16,8 @@ import {
   OWNER_TYPES,
   POPULARITIES,
   PREV_FINISHES,
+  PCI_BANDS,
+  PREV_MARGINS,
   RACE_CLASSES,
   RUNNING_STYLES,
   SEXES,
@@ -39,8 +41,10 @@ import {
   type RaceClass,
   type RaceEntry,
   type Surface,
+  type TrackCondition,
   type Venue,
 } from "@/lib/types"
+import { pciBand, pciValue, prevMarginBand } from "@/lib/time"
 
 const SAMPLE_SIZE = 150
 
@@ -108,7 +112,7 @@ function addDays(iso: string, days: number) {
 function sectionals(lap: LapType, index: number, rand: () => number) {
   const jitter = () => (index % 5) * 0.08 + rand() * 0.35
   if (lap === "ハイペース" || lap === "前傾ラップ") {
-    return { first3f: round1(32.7 + jitter()), last3f: round1(35.6 + jitter()) }
+    return { first3f: round1(32.2 + jitter()), last3f: round1(38.4 + jitter()) }
   }
   if (lap === "スローペース" || lap === "後傾ラップ") {
     return { first3f: round1(35.4 + jitter()), last3f: round1(33.1 + jitter()) }
@@ -235,13 +239,91 @@ function buildRaces(): RaceEntry[] {
       first3f: sections.first3f,
       last3f: sections.last3f,
       lapType,
+      pci: null,
+      pci3: null,
+      rpci: null,
       finish,
       winOdds,
       placeOdds,
+      finishTimeSec: null,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: null,
+      prevMarginLabel: null,
     })
   }
 
+  applyForm(races)
   return races
+}
+
+const GOING_ADD: Record<TrackCondition, number> = { 良: 0, 稍重: 0.7, 重: 1.5, 不良: 2.4 }
+const LOSS_MARGINS: { sec: number; label: string }[] = [
+  { sec: 0, label: "ハナ" },
+  { sec: 0.1, label: "クビ" },
+  { sec: 0, label: "アタマ" },
+  { sec: 0.1, label: "1/2" },
+  { sec: 0.1, label: "0.1秒差" },
+  { sec: 0.4, label: "0.4秒差" },
+  { sec: 0.8, label: "0.8秒差" },
+]
+
+function parSeconds(distance: number, surface: Surface, going: TrackCondition) {
+  const speed = surface === "芝" ? 16.7 : surface === "ダート" ? 15.8 : 14
+  return distance / speed + GOING_ADD[going]
+}
+
+function applyForm(rows: RaceEntry[]) {
+  let wins = 0
+  let losses = 0
+  rows.forEach((row, index) => {
+    const par = parSeconds(row.distance, row.surface, row.trackCondition)
+    row.finishTimeSec = round1(par + (row.finish - 1) * 0.18 + (index % 5) * 0.1)
+    if (row.prevFinish === null) return
+    if (row.prevFinish === 1) {
+      const dominant = wins % 2 === 0
+      wins += 1
+      row.prevMarginSec = dominant ? 0.5 : 0.2
+      row.prevMarginLabel = dominant ? "+0.5秒(2馬身)" : "+0.2秒(1馬身)"
+      return
+    }
+    const picked = LOSS_MARGINS[losses % LOSS_MARGINS.length]
+    losses += 1
+    row.prevMarginSec = picked.sec
+    row.prevMarginLabel = picked.label
+  })
+
+  const history = new Map<string, { sec: number; going: TrackCondition }>()
+  rows.forEach((row, index) => {
+    const key = `${row.horse}|${row.venue}|${row.surface}|${row.distance}`
+    const known = history.get(key)
+    if (known) {
+      row.bestCourseTimeSec = known.sec
+      row.bestCourseGoing = known.going
+    } else if (row.finishTimeSec !== null) {
+      const shift = ((index % 5) - 1) * 0.4
+      row.bestCourseTimeSec = round1(Math.max(55, row.finishTimeSec + shift))
+      row.bestCourseGoing = CONDITIONS[(index + 3) % CONDITIONS.length]
+    }
+    if (row.finishTimeSec === null) return
+    const current = { sec: row.finishTimeSec, going: row.trackCondition }
+    if (!known || current.sec < known.sec) history.set(key, current)
+  })
+  assignPci(rows)
+}
+
+function assignPci(rows: RaceEntry[]) {
+  for (const row of rows) {
+    const time = row.finishTimeSec
+    if (time === null) continue
+    row.pci = pciValue(time, row.last3f, row.distance)
+    const winnerTime = round1(Math.max(row.last3f + 8, time - Math.max(0, row.finish - 1) * 0.2))
+    const top = [0, 0.2, 0.4]
+      .map((gap) => pciValue(round1(winnerTime + gap), round1(row.last3f + gap * 0.25), row.distance))
+      .filter((value): value is number => value !== null)
+    row.pci3 = top.length ? round1(top.reduce((sum, value) => sum + value, 0) / top.length) : row.pci
+    row.rpci = pciValue(winnerTime, row.last3f, row.distance)
+  }
 }
 
 function assertCoverage(rows: RaceEntry[]) {
@@ -273,6 +355,14 @@ function assertCoverage(rows: RaceEntry[]) {
   has("weight", WEIGHT_BANDS, (row) => weightBand(row.bodyWeight))
   has("delta", WEIGHT_DELTAS, (row) => weightDeltaBand(row.weightDiff))
   has("prev", PREV_FINISHES, (row) => prevFinishLabel(row.prevFinish))
+  has("margin", PREV_MARGINS, (row) => prevMarginBand(row.prevFinish, row.prevMarginSec) ?? "なし")
+  if (!rows.some((row) => row.prevMarginLabel === "ハナ")) missing.push("marginLabel:ハナ")
+  if (!rows.some((row) => row.prevMarginLabel === "0.1秒差")) missing.push("marginLabel:0.1")
+  if (!rows.some((row) => row.finishTimeSec !== null)) missing.push("time:finish")
+  if (!rows.some((row) => row.bestCourseTimeSec !== null && row.bestCourseGoing !== null)) missing.push("time:best")
+  has("pci", PCI_BANDS, (row) => pciBand(row.pci) ?? "なし")
+  has("rpci", PCI_BANDS, (row) => pciBand(row.rpci) ?? "なし")
+  if (!rows.some((row) => row.pci3 !== null)) missing.push("pci3")
   has("route", DISTANCE_CHANGES, (row) => row.distanceChange)
   has("interval", INTERVALS, (row) => row.interval)
   has("jockey", JOCKEYS, (row) => row.jockey)

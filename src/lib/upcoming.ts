@@ -20,6 +20,11 @@ export type UpcomingHorse = {
   trainer: string
   sire: string
   prevFinish: number | null
+  bestCourseTimeSec: number | null
+  bestCourseGoing: TrackCondition | null
+  prevMarginSec: number | null
+  prevMarginLabel: string | null
+  prevPci: number | null
   runningStyle: RunningStyle
   interval: Interval
   distanceChange: DistanceChange
@@ -46,12 +51,42 @@ const STYLES: RunningStyle[] = ["逃げ", "先行", "差し", "追込"]
 const INTERVALS: Interval[] = ["連闘", "中1週", "中2週", "中3週", "休み明け"]
 const ROUTES: DistanceChange[] = ["距離延長", "同距離", "距離短縮"]
 const SEXES: Sex[] = ["牡", "牝", "セン"]
+const GOINGS: TrackCondition[] = ["良", "稍重", "重", "不良"]
 const NAMES = ["翠風", "翠光", "翠雷", "翠雨", "翠雲", "翠月", "翠星", "翠霞", "翠嶺", "翠川", "翠原", "翠森", "翠海", "翠岳", "翠野", "翠峰", "翠浜", "翠丘"]
+const LOSS_MARGINS: { sec: number; label: string }[] = [
+  { sec: 0, label: "ハナ" },
+  { sec: 0.1, label: "クビ" },
+  { sec: 0, label: "アタマ" },
+  { sec: 0.1, label: "1/2" },
+  { sec: 0.1, label: "0.1秒差" },
+  { sec: 0.4, label: "0.4秒差" },
+  { sec: 0.8, label: "0.8秒差" },
+]
 
-function field(prefix: string, shift: number): UpcomingHorse[] {
+function round1(value: number) {
+  return Math.round(value * 10) / 10
+}
+
+function field(prefix: string, shift: number, distance: number, surface: Surface): UpcomingHorse[] {
+  const speed = surface === "ダート" ? 15.6 : surface === "障害" ? 13.8 : 16.5
+  const par = distance / speed
   return NAMES.map((name, index) => {
     const number = index + 1
     const gate = number <= 16 ? Math.ceil(number / 2) : 8
+    const prevFinish = index % 9 === 0 ? null : ((index + shift) % 12) + 1
+    const rankKey = (index * 5 + shift) % NAMES.length
+    let prevMarginSec: number | null = null
+    let prevMarginLabel: string | null = null
+    if (prevFinish === 1) {
+      const dominant = index % 2 === 0
+      prevMarginSec = dominant ? 0.5 : 0.2
+      prevMarginLabel = dominant ? "+0.5秒(2馬身)" : "+0.2秒(1馬身)"
+    } else if (prevFinish !== null) {
+      const picked = LOSS_MARGINS[index % LOSS_MARGINS.length]
+      prevMarginSec = picked.sec
+      prevMarginLabel = picked.label
+    }
+    const prevPci = prevFinish === null ? null : round1(42 + ((index * 4 + shift) % 18) * 0.9)
     return {
       gate,
       number,
@@ -62,7 +97,12 @@ function field(prefix: string, shift: number): UpcomingHorse[] {
       jockey: JOCKEYS[(index + shift) % JOCKEYS.length],
       trainer: TRAINERS[(index + shift * 2) % TRAINERS.length],
       sire: SIRES[(index + shift) % SIRES.length],
-      prevFinish: index % 9 === 0 ? null : ((index + shift) % 12) + 1,
+      prevFinish,
+      bestCourseTimeSec: round1(par + rankKey * 0.3 + index * 0.01),
+      bestCourseGoing: GOINGS[(index + shift) % GOINGS.length],
+      prevMarginSec,
+      prevMarginLabel,
+      prevPci,
       runningStyle: STYLES[(index + shift) % STYLES.length],
       interval: INTERVALS[(index + shift) % INTERVALS.length],
       distanceChange: ROUTES[(index + shift) % ROUTES.length],
@@ -82,7 +122,7 @@ export const SAMPLE_RACES: UpcomingRace[] = [
     distance: 2400,
     direction: "左",
     trackCondition: "良",
-    horses: field("東", 0),
+    horses: field("東", 0, 2400, "芝"),
   },
   {
     id: "sample-kyoto-11",
@@ -93,7 +133,7 @@ export const SAMPLE_RACES: UpcomingRace[] = [
     distance: 1600,
     direction: "右",
     trackCondition: "稍重",
-    horses: field("京", 3),
+    horses: field("京", 3, 1600, "芝"),
   },
   {
     id: "sample-nakayama-11",
@@ -104,7 +144,7 @@ export const SAMPLE_RACES: UpcomingRace[] = [
     distance: 1800,
     direction: "右",
     trackCondition: "重",
-    horses: field("中", 6),
+    horses: field("中", 6, 1800, "ダート"),
   },
 ]
 
@@ -153,6 +193,11 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       trainer: text(row, "trainer"),
       sire: text(row, "sire"),
       prevFinish: optionalNum(row, "prev_finish"),
+      bestCourseTimeSec: optionalNum(row, "best_course_time_sec"),
+      bestCourseGoing: (text(row, "best_course_going") || null) as TrackCondition | null,
+      prevMarginSec: optionalNum(row, "prev_margin_sec"),
+      prevMarginLabel: text(row, "prev_margin_label") || null,
+      prevPci: optionalNum(row, "prev_pci"),
       runningStyle: text(row, "running_style") as RunningStyle,
       interval: text(row, "interval") as Interval,
       distanceChange: text(row, "distance_change") as DistanceChange,

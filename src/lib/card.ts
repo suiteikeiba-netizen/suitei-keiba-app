@@ -1,4 +1,5 @@
 import { summarize, type Summary } from "@/lib/stats"
+import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
@@ -129,8 +130,18 @@ export function evaluateHorse(
     horse.distanceChange
   )
   const rotationScore = (previous.score + spacing.score + route.score) / 3
-  const score = Math.round(blood.score * 0.3 + rider.score * 0.25 + courseScore * 0.25 + rotationScore * 0.2)
+  const clock = timeRank(horse, race.horses)
+  const margin = marginBonus(horse)
+  const pace = paceBonus(horse, race, entries)
+  const base = blood.score * 0.3 + rider.score * 0.25 + courseScore * 0.25 + rotationScore * 0.2
+  const score = Math.round(clamp(base + clock.points + margin.points + pace.points, 0, 100))
+  const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
+    pace.aptitude ? "得意PCI" : "",
+    pace.comeback ? "前走ハイペース善戦" : "",
+    clock.fastest ? "持ちタイム最速" : clock.points >= 5 ? "持ちタイム上位" : "",
+    marginBand === "前走惜敗(ハナ〜0.2秒差)" ? "前走惜敗" : "",
+    marginBand === "前走1着(0.3秒以上圧勝)" ? "前走圧勝" : "",
     blood.score >= 68 ? "種牡馬好走" : "",
     rider.score >= 68 ? "騎手好相性" : "",
     gate.score >= 68 ? "枠順プラス" : "",
@@ -155,7 +166,7 @@ export function evaluateHorse(
     rotation: factor(
       "ローテ点",
       rotationScore,
-      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${Math.round(spacing.score)}点 / 距離変化 ${Math.round(route.score)}点`
+      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${Math.round(spacing.score)}点 / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）`
     ),
   }
 }
@@ -163,6 +174,91 @@ export function evaluateHorse(
 function simpleFactor(rows: RaceEntry[], label: string) {
   const summary = summarize(rows)
   return { score: scoreOf(summary), note: noteOf(label, summary) }
+}
+
+function paceBonus(horse: UpcomingHorse, race: UpcomingRace, entries: RaceEntry[]) {
+  const course = entries.filter(
+    (entry) => sameCourse(entry, race) && entry.finish <= 3 && entry.pci !== null
+  )
+  const wider = entries.filter(
+    (entry) => sameTrack(entry, race) && entry.finish <= 3 && entry.pci !== null
+  )
+  const styled = (course.length >= 2 ? course : wider).filter((entry) => entry.runningStyle === horse.runningStyle)
+  const pool = styled.length >= 2 ? styled : course.length >= 1 ? course : wider
+  const counts = new Map<string, number>()
+  for (const entry of pool) {
+    const band = pciBand(entry.pci)
+    if (!band) continue
+    counts.set(band, (counts.get(band) ?? 0) + 1)
+  }
+  const favorite = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]
+  const courseRpci = entries
+    .filter((entry) => sameCourse(entry, race) && entry.rpci !== null)
+    .map((entry) => entry.rpci as number)
+  const typical = courseRpci.length
+    ? courseRpci.reduce((sum, value) => sum + value, 0) / courseRpci.length
+    : null
+  const aligned = favorite !== undefined && typical !== null && pciBand(typical) === favorite[0]
+  const aptitude = favorite !== undefined && favorite[1] >= 1
+  const foughtOn =
+    isCloseLoss(horse.prevFinish, horse.prevMarginSec) ||
+    (horse.prevFinish !== null && horse.prevFinish <= 3)
+  const comeback = horse.prevPci !== null && horse.prevPci < 50 && foughtOn
+  let points = 0
+  const notes: string[] = []
+  if (aptitude && favorite) {
+    points += aligned ? 6 : 3
+    notes.push(
+      aligned
+        ? `同コース好走は${favorite[0]}が多く、コースRPCIも同じ帯です`
+        : `同コースの好走PCIは${favorite[0]}に寄っています`
+    )
+  } else {
+    notes.push("同コースの好走PCIが足りません")
+  }
+  if (comeback && horse.prevPci !== null) {
+    points += 6
+    notes.push(`前走PCI ${horse.prevPci.toFixed(1)} のハイペースで善戦しています`)
+  }
+  return { points, aptitude, comeback, note: notes.join("。") }
+}
+
+function timeRank(horse: UpcomingHorse, peers: UpcomingHorse[]) {
+  const mine = horse.bestCourseTimeSec
+  if (mine === null || !Number.isFinite(mine)) {
+    return { points: 0, fastest: false, note: "同コースの持ちタイムがありません" }
+  }
+  const times = peers
+    .map((peer) => peer.bestCourseTimeSec)
+    .filter((value): value is number => value !== null && Number.isFinite(value))
+  const faster = times.filter((value) => value < mine).length
+  const rank = faster + 1
+  const fastest = faster === 0
+  const points = rank === 1 ? 8 : rank <= 3 ? 5 : rank <= 6 ? 2 : 0
+  const clock = formatBestTime(mine, horse.bestCourseGoing)
+  return {
+    points,
+    fastest,
+    note: `${clock}（${formatFinishTime(mine)} / このメンバー${rank}位）`,
+  }
+}
+
+function marginBonus(horse: UpcomingHorse) {
+  const band = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
+  if (band === "前走1着(0.3秒以上圧勝)") {
+    return { points: 6, note: horse.prevMarginLabel ?? "前走を0.3秒以上で圧勝" }
+  }
+  if (band === "前走惜敗(ハナ〜0.2秒差)") {
+    return { points: 6, note: horse.prevMarginLabel ?? "前走はハナから0.2秒差の惜敗" }
+  }
+  if (band === "前走1着(0.2秒以下)") {
+    return { points: 3, note: horse.prevMarginLabel ?? "前走は僅差の勝利" }
+  }
+  if (band === "前走善戦(0.3〜0.5秒差)") {
+    return { points: 2, note: horse.prevMarginLabel ?? "前走は0.3〜0.5秒差" }
+  }
+  if (horse.prevFinish === null) return { points: 0, note: "前走着差なし" }
+  return { points: 0, note: horse.prevMarginLabel ?? "前走は0.6秒以上の差" }
 }
 
 function previousScore(horse: UpcomingHorse, entries: RaceEntry[]) {

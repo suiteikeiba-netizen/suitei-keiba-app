@@ -1,3 +1,4 @@
+import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
 import type { CourseLoop, RaceEntry } from "@/lib/types"
 
@@ -45,6 +46,11 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     bodyWeight: number(row, "body_weight"),
     weightDiff: number(row, "weight_diff"),
     prevFinish: optionalNumber(row, "prev_finish"),
+    finishTimeSec: optionalNumber(row, "finish_time_sec"),
+    bestCourseTimeSec: optionalNumber(row, "best_course_time_sec"),
+    bestCourseGoing: (text(row, "best_course_going") || null) as RaceEntry["bestCourseGoing"],
+    prevMarginSec: optionalNumber(row, "prev_margin_sec"),
+    prevMarginLabel: text(row, "prev_margin_label") || null,
     distanceChange: text(row, "distance_change") as RaceEntry["distanceChange"],
     interval: text(row, "interval") as RaceEntry["interval"],
     jockey: text(row, "jockey"),
@@ -60,10 +66,32 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     first3f: number(row, "first_3f"),
     last3f: number(row, "last_3f"),
     lapType: text(row, "lap_type") as RaceEntry["lapType"],
+    pci: optionalNumber(row, "pci"),
+    pci3: optionalNumber(row, "pci3"),
+    rpci: optionalNumber(row, "rpci"),
     finish: number(row, "finish"),
     winOdds: number(row, "win_odds"),
     placeOdds: number(row, "place_odds"),
   }
+}
+
+function fillSampleForm(entries: RaceEntry[]) {
+  const sample = new Map(races.map((row) => [row.id, row]))
+  return entries.map((entry) => {
+    const known = sample.get(entry.id)
+    if (!known) return entry
+    return {
+      ...entry,
+      finishTimeSec: entry.finishTimeSec ?? known.finishTimeSec,
+      bestCourseTimeSec: entry.bestCourseTimeSec ?? known.bestCourseTimeSec,
+      bestCourseGoing: entry.bestCourseGoing ?? known.bestCourseGoing,
+      prevMarginSec: entry.prevMarginSec ?? known.prevMarginSec,
+      prevMarginLabel: entry.prevMarginLabel ?? known.prevMarginLabel,
+      pci: entry.pci ?? known.pci,
+      pci3: entry.pci3 ?? known.pci3,
+      rpci: entry.rpci ?? known.rpci,
+    }
+  })
 }
 
 export function explainRaceLoadError(message: string) {
@@ -92,7 +120,7 @@ export async function loadRaceEntries(): Promise<{ entries: RaceEntry[]; error: 
       rows.push(...((data ?? []) as RaceRow[]))
       if (!data || data.length < pageSize) break
     }
-    return { entries: rows.map(raceEntryFromRow), error: null }
+    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), error: null }
   } catch (error) {
     const message = error instanceof Error ? error.message : "不明なエラー"
     return { entries: [], error: explainRaceLoadError(message) }

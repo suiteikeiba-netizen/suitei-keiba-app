@@ -1,4 +1,5 @@
 import { directionLabel, loopLabel, recordLabel, type BreakdownRow } from "@/lib/stats"
+import { formatBestTime, formatFinishTime } from "@/lib/time"
 import { prevFinishLabel, type RaceEntry } from "@/lib/types"
 
 function cell(value: string | number | null | undefined) {
@@ -44,6 +45,9 @@ export function downloadRaceCsv(entries: RaceEntry[]) {
       "前半3F",
       "上がり3F",
       "ペース",
+      "PCI",
+      "PCI3",
+      "RPCI",
       "脚質",
       "枠",
       "父",
@@ -56,6 +60,10 @@ export function downloadRaceCsv(entries: RaceEntry[]) {
       "馬体重",
       "馬体重増減",
       "前走着順",
+      "走破タイム",
+      "同コース持ちタイム",
+      "前走着差",
+      "前走着差表記",
       "ローテ",
       "レース間隔",
       "騎手",
@@ -88,6 +96,9 @@ export function downloadRaceCsv(entries: RaceEntry[]) {
       entry.first3f,
       entry.last3f,
       entry.lapType,
+      entry.pci,
+      entry.pci3,
+      entry.rpci,
       entry.runningStyle,
       entry.gate,
       entry.sire,
@@ -100,6 +111,10 @@ export function downloadRaceCsv(entries: RaceEntry[]) {
       entry.bodyWeight,
       entry.weightDiff,
       prevFinishLabel(entry.prevFinish),
+      formatFinishTime(entry.finishTimeSec),
+      formatBestTime(entry.bestCourseTimeSec, entry.bestCourseGoing),
+      entry.prevMarginSec,
+      entry.prevMarginLabel,
       entry.distanceChange,
       entry.interval,
       entry.jockey,

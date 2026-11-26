@@ -30,6 +30,7 @@ import {
 } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { CardBoard } from "@/components/card-board"
+import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { FeatureMarks, GuideButton, SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
 import {
@@ -61,10 +62,12 @@ import {
   JOCKEY_CHANGES,
   JOCKEYS,
   LAP_TYPES,
+  PCI_BANDS,
   MEETING_DAYS,
   OWNER_TYPES,
   POPULARITIES,
   PREV_FINISHES,
+  PREV_MARGINS,
   RACE_CLASSES,
   RUNNING_STYLES,
   SEXES,
@@ -126,7 +129,7 @@ const TABS: { id: FilterTab; label: string; lead: string }[] = [
   {
     id: "pace",
     label: "ラップ・位置取り",
-    lead: "前半3F、上がり3F、ペース、脚質、枠番",
+    lead: "前半3F、上がり3F、ペース、各馬PCI、RPCI、脚質、枠番",
   },
   {
     id: "blood",
@@ -136,7 +139,7 @@ const TABS: { id: FilterTab; label: string; lead: string }[] = [
   {
     id: "horse",
     label: "馬・ローテ",
-    lead: "性別、馬齢、馬体重、前走、距離ローテ、間隔",
+    lead: "性別、馬齢、馬体重、前走着順、前走着差、距離ローテ、間隔",
   },
   {
     id: "people",
@@ -281,6 +284,8 @@ function activeChips(filters: Filters): ActiveChip[] {
       "include"
     ),
     ...chipsFromList("lap", filters.lapTypes, (value) => value, (lapTypes) => ({ lapTypes }), "include"),
+    ...chipsFromList("pci", filters.pciBands, (value) => `PCI ${value}`, (pciBands) => ({ pciBands }), "include"),
+    ...chipsFromList("rpci", filters.rpciBands, (value) => `RPCI ${value}`, (rpciBands) => ({ rpciBands }), "include"),
     ...chipsFromList(
       "style",
       filters.runningStyles,
@@ -343,6 +348,13 @@ function activeChips(filters: Filters): ActiveChip[] {
       filters.prevFinishes,
       (value) => `前走${value}`,
       (prevFinishes) => ({ prevFinishes }),
+      "include"
+    ),
+    ...chipsFromList(
+      "margin",
+      filters.prevMargins,
+      (value) => value,
+      (prevMargins) => ({ prevMargins }),
       "include"
     ),
     ...chipsFromList(
@@ -464,6 +476,20 @@ function activeChips(filters: Filters): ActiveChip[] {
       "exclude"
     ),
     ...chipsFromList(
+      "x-pci",
+      filters.exclude.pciBands,
+      (value) => `PCI ${value}以外`,
+      (pciBands) => excludeOf("pciBands", pciBands),
+      "exclude"
+    ),
+    ...chipsFromList(
+      "x-rpci",
+      filters.exclude.rpciBands,
+      (value) => `RPCI ${value}以外`,
+      (rpciBands) => excludeOf("rpciBands", rpciBands),
+      "exclude"
+    ),
+    ...chipsFromList(
       "x-style",
       filters.exclude.runningStyles,
       (value) => `${value}以外`,
@@ -545,6 +571,13 @@ function activeChips(filters: Filters): ActiveChip[] {
       filters.exclude.prevFinishes,
       (value) => `前走${value}以外`,
       (prevFinishes) => excludeOf("prevFinishes", prevFinishes),
+      "exclude"
+    ),
+    ...chipsFromList(
+      "x-margin",
+      filters.exclude.prevMargins,
+      (value) => `${value}以外`,
+      (prevMargins) => excludeOf("prevMargins", prevMargins),
       "exclude"
     ),
     ...chipsFromList(
@@ -810,12 +843,13 @@ export function RaceExplorer({
   const savedRaw = useSyncExternalStore(subscribeSavedConditions, savedConditionsSnapshot, () => "")
   const [draft, setDraft] = useState<Filters | null>(null)
   const [seenHistory, setSeenHistory] = useState(0)
-  const [tab, setTab] = useState<FilterTab>("course")
+  const [tab, setTab] = useState<FilterTab | null>(null)
   const [rank, setRank] = useState<BreakdownKind>("course")
   const [pickMode, setPickMode] = useState<PickMode>("include")
   const [distanceDraft, setDistanceDraft] = useState("")
   const [distanceError, setDistanceError] = useState("")
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
+  const [rankingOpen, setRankingOpen] = useState(false)
   const [conditionName, setConditionName] = useState("")
   const [notice, setNotice] = useState("")
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
@@ -846,7 +880,7 @@ export function RaceExplorer({
   )
   const applied = totalFilterCount(filters)
   const chips = useMemo(() => activeChips(filters), [filters])
-  const currentTab = TABS.find((item) => item.id === tab) ?? TABS[0]
+  const currentTab = TABS.find((item) => item.id === tab) ?? null
   const currentRank = RANK_TABS.find((item) => item.id === rank) ?? RANK_TABS[0]
 
   const distanceChoices = useMemo(() => {
@@ -1085,7 +1119,7 @@ export function RaceExplorer({
             <div
               role="tablist"
               aria-label="絞り込みカテゴリー"
-              className="flex gap-1 overflow-x-auto rounded-xl bg-muted/80 p-1"
+              className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6"
             >
               {TABS.map((item) => {
                 const count = filterTabCount(filters, item.id)
@@ -1097,23 +1131,22 @@ export function RaceExplorer({
                     role="tab"
                     id={`filter-tab-${item.id}`}
                     aria-selected={selected}
+                    aria-expanded={selected}
                     aria-controls={`filter-panel-${item.id}`}
-                    onClick={() => setTab(item.id)}
+                    onClick={() => setTab((current) => (current === item.id ? null : item.id))}
                     className={cn(
-                      "flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium whitespace-nowrap sm:px-3 sm:text-xs",
+                      "relative flex min-h-16 w-full min-w-0 flex-col items-center justify-center rounded-xl px-2 py-2 text-center text-[11px] leading-tight font-medium sm:text-xs",
                       selected
-                        ? "bg-card text-primary shadow-sm ring-1 ring-foreground/10"
-                        : "text-muted-foreground hover:bg-card/70 hover:text-foreground"
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "bg-muted/80 text-foreground hover:bg-accent"
                     )}
                   >
                     {item.label}
                     {count > 0 ? (
                       <span
                         className={cn(
-                          "inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] tabular-nums",
-                          selected
-                            ? "bg-primary text-primary-foreground"
-                            : "bg-primary/10 text-primary"
+                          "absolute top-1.5 right-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] tabular-nums",
+                          selected ? "bg-white text-primary" : "bg-primary text-primary-foreground"
                         )}
                       >
                         {count}
@@ -1125,6 +1158,7 @@ export function RaceExplorer({
             </div>
           </div>
 
+          {currentTab ? (
           <div
             role="tabpanel"
             id={`filter-panel-${currentTab.id}`}
@@ -1277,6 +1311,16 @@ export function RaceExplorer({
                     options={LAP_TYPES}
                   />
                 </FilterBlock>
+                <FilterBlock title="各馬PCI" hint="TARGET準拠" className="md:col-span-2 xl:col-span-3">
+                  <ChoiceRow field="pciBands"
+                    options={PCI_BANDS}
+                  />
+                </FilterBlock>
+                <FilterBlock title="RPCI（レースPCI）" hint="レース全体のペース" className="md:col-span-2 xl:col-span-3">
+                  <ChoiceRow field="rpciBands"
+                    options={PCI_BANDS}
+                  />
+                </FilterBlock>
                 <FilterBlock title="脚質 / 4角位置">
                   <ChoiceRow field="runningStyles"
                     options={RUNNING_STYLES}
@@ -1353,6 +1397,11 @@ export function RaceExplorer({
                     options={PREV_FINISHES}
                   />
                 </FilterBlock>
+                <FilterBlock title="前走着差" hint="前走の勝ち方・負け方" className="md:col-span-2 xl:col-span-3">
+                  <ChoiceRow field="prevMargins"
+                    options={PREV_MARGINS}
+                  />
+                </FilterBlock>
                 <FilterBlock title="ローテ">
                   <ChoiceRow field="distanceChanges"
                     options={DISTANCE_CHANGES}
@@ -1425,6 +1474,11 @@ export function RaceExplorer({
               </div>
             ) : null}
           </div>
+          ) : (
+            <p className="px-4 py-6 text-sm text-muted-foreground sm:px-5">
+              カテゴリーは閉じています。ボタンを押すと条件が開き、同じボタンをもう一度押すと閉じます。
+            </p>
+          )}
 
           {chips.length > 0 ? (
             <div className="border-t px-4 py-3 sm:px-5">
@@ -1533,10 +1587,11 @@ export function RaceExplorer({
 
         <section className="space-y-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <p className="text-xs tracking-[0.16em] text-primary">RESULT</p>
-              <h2 className="font-heading text-2xl">条件に一致した成績</h2>
-            </div>
+            <AccentTitle
+              eyebrow="RESULT"
+              title="条件に一致した成績"
+              titleClassName="text-2xl"
+            />
             <div className="flex flex-wrap items-center gap-2">
               <Button
                 type="button"
@@ -1646,15 +1701,23 @@ export function RaceExplorer({
         <RoiChart entries={matched} />
 
         <Card className="overflow-hidden">
-          <CardHeader className="gap-4 border-b">
-            <div>
-              <CardTitle className="font-heading text-xl">内訳ランキング</CardTitle>
-              <CardDescription>
-                {currentRank.detail}で分割し、
-                {SORTS.find((item) => item.key === sortKey)?.label}
-                の高い順です。
-              </CardDescription>
-            </div>
+          <button
+            type="button"
+            aria-expanded={rankingOpen}
+            onClick={() => setRankingOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
+          >
+            <AccentTitle as="span" title="内訳ランキングを表示する（クリックで開閉）" />
+            <span className="shrink-0 text-xs font-medium text-primary">{rankingOpen ? "閉じる" : "開く"}</span>
+          </button>
+          {rankingOpen ? (
+          <>
+          <CardHeader className="gap-4 border-t border-b">
+            <AccentTitle
+              as="span"
+              title="出走条件別ランキング"
+              description={`${currentRank.detail}で分割し、${SORTS.find((item) => item.key === sortKey)?.label}の高い順です。`}
+            />
             <div role="tablist" aria-label="内訳の切り口" className="flex flex-wrap gap-1.5">
               {RANK_TABS.map((item) => {
                 const selected = rank === item.id
@@ -1678,6 +1741,9 @@ export function RaceExplorer({
               })}
             </div>
           </CardHeader>
+          <div className="flex justify-end px-4 pt-3 sm:px-5">
+            <ScrollHint />
+          </div>
           <CardContent className="px-0">
             {ranking.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">
@@ -1745,6 +1811,60 @@ export function RaceExplorer({
                 </TableBody>
               </Table>
             )}
+          </CardContent>
+          </>
+          ) : null}
+        </Card>
+
+        <Card className="overflow-hidden">
+          <CardHeader className="gap-3 border-b sm:flex-row sm:items-end sm:justify-between">
+            <AccentTitle
+              as="span"
+              title="レース一覧"
+              description="条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。"
+            />
+            <ScrollHint />
+          </CardHeader>
+          <CardContent className="px-0">
+            {matched.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+                条件に一致するデータがありません。
+              </p>
+            ) : (
+              <Table className="min-w-[980px]">
+                <TableHeader>
+                  <TableRow className="bg-muted/60 hover:bg-muted/60">
+                    <TableHead className="pl-4">日付</TableHead>
+                    <TableHead>レース</TableHead>
+                    <TableHead>馬名</TableHead>
+                    <TableHead className="text-right">着順</TableHead>
+                    <TableHead className="text-right">上がり3F</TableHead>
+                    <TableHead className="text-right">PCI</TableHead>
+                    <TableHead className="text-right">PCI3</TableHead>
+                    <TableHead className="pr-4 text-right">RPCI</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {matched.slice(0, 80).map((entry) => (
+                    <TableRow key={entry.id}>
+                      <TableCell className="pl-4 whitespace-nowrap tabular-nums">{entry.date}</TableCell>
+                      <TableCell className="whitespace-nowrap">{entry.raceName}</TableCell>
+                      <TableCell className="whitespace-nowrap font-medium">{entry.horse}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.finish}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.last3f.toFixed(1)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.pci === null ? "—" : entry.pci.toFixed(1)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.pci3 === null ? "—" : entry.pci3.toFixed(1)}</TableCell>
+                      <TableCell className="pr-4 text-right tabular-nums">{entry.rpci === null ? "—" : entry.rpci.toFixed(1)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+            {matched.length > 80 ? (
+              <p className="px-4 py-3 text-xs text-muted-foreground">
+                先頭80走を表示しています。全{matched.length}走は出走一覧CSVから確認できます。
+              </p>
+            ) : null}
           </CardContent>
         </Card>
         </>

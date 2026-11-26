@@ -23,6 +23,12 @@ export const LAP_TYPES = [
   "前傾ラップ",
   "後傾ラップ",
 ] as const
+export const PCI_BANDS = [
+  "45.0未満(前傾/消耗)",
+  "45.0〜49.9(やや前傾)",
+  "50.0〜54.9(標準/やや後傾)",
+  "55.0以上(瞬発力戦)",
+] as const
 export const DISTANCE_BANDS = ["短距離", "マイル", "中距離", "長距離"] as const
 export const GATES = [1, 2, 3, 4, 5, 6, 7, 8] as const
 export const MEETING_DAYS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
@@ -58,6 +64,13 @@ export const WEIGHT_DELTAS = [
   "+10kg以上",
 ] as const
 export const PREV_FINISHES = ["1着", "2着", "3着", "4-5着", "6着以下", "初出走"] as const
+export const PREV_MARGINS = [
+  "前走1着(0.3秒以上圧勝)",
+  "前走1着(0.2秒以下)",
+  "前走惜敗(ハナ〜0.2秒差)",
+  "前走善戦(0.3〜0.5秒差)",
+  "前走0.6秒以上負け",
+] as const
 export const DISTANCE_CHANGES = ["距離延長", "同距離", "距離短縮"] as const
 export const INTERVALS = ["連闘", "中1週", "中2週", "中3週", "休み明け"] as const
 export const JOCKEY_CHANGES = ["あり", "なし"] as const
@@ -126,6 +139,7 @@ export type CourseLoop = (typeof COURSE_LOOPS)[number]
 export type CourseCode = (typeof COURSE_CODES)[number]
 export type TrackCondition = (typeof TRACK_CONDITIONS)[number]
 export type LapType = (typeof LAP_TYPES)[number]
+export type PciBand = (typeof PCI_BANDS)[number]
 export type DistanceBand = (typeof DISTANCE_BANDS)[number]
 export type RaceClass = (typeof RACE_CLASSES)[number]
 export type RunningStyle = (typeof RUNNING_STYLES)[number]
@@ -136,6 +150,7 @@ export type AgeLabel = (typeof AGE_LABELS)[number]
 export type WeightBand = (typeof WEIGHT_BANDS)[number]
 export type WeightDelta = (typeof WEIGHT_DELTAS)[number]
 export type PrevFinish = (typeof PREV_FINISHES)[number]
+export type PrevMargin = (typeof PREV_MARGINS)[number]
 export type DistanceChange = (typeof DISTANCE_CHANGES)[number]
 export type Interval = (typeof INTERVALS)[number]
 export type JockeyChange = (typeof JOCKEY_CHANGES)[number]
@@ -207,6 +222,14 @@ export type RaceEntry = {
   bodyWeight: number
   weightDiff: number
   prevFinish: number | null
+  /** このレースの走破タイム（秒） */
+  finishTimeSec: number | null
+  /** 同競馬場・同種別・同距離の持ちタイム（秒）。このレースより前の最速 */
+  bestCourseTimeSec: number | null
+  bestCourseGoing: TrackCondition | null
+  /** 前走で1着馬につけた、または前走で勝ったときの着差（秒、絶対値） */
+  prevMarginSec: number | null
+  prevMarginLabel: string | null
   distanceChange: DistanceChange
   interval: Interval
   jockey: string
@@ -222,6 +245,12 @@ export type RaceEntry = {
   first3f: number
   last3f: number
   lapType: LapType
+  /** 各馬PCI。TARGET frontier JV の計算式 */
+  pci: number | null
+  /** そのレースの1〜3着馬PCIの平均 */
+  pci3: number | null
+  /** レース全体の走破タイムと上がり3Fから出したPCI */
+  rpci: number | null
   finish: number
   /** 単勝オッズ（小数）。1着のとき 100円に対する払戻倍率 */
   winOdds: number
@@ -242,6 +271,8 @@ export type ChipFilters = {
   classes: RaceClass[]
   fieldSizes: number[]
   lapTypes: LapType[]
+  pciBands: PciBand[]
+  rpciBands: PciBand[]
   runningStyles: RunningStyle[]
   gates: number[]
   sires: Sire[]
@@ -254,6 +285,7 @@ export type ChipFilters = {
   weightBands: WeightBand[]
   weightDeltas: WeightDelta[]
   prevFinishes: PrevFinish[]
+  prevMargins: PrevMargin[]
   distanceChanges: DistanceChange[]
   intervals: Interval[]
   jockeys: string[]
@@ -298,6 +330,8 @@ export function emptyChips(): ChipFilters {
     classes: [],
     fieldSizes: [],
     lapTypes: [],
+    pciBands: [],
+    rpciBands: [],
     runningStyles: [],
     gates: [],
     sires: [],
@@ -310,6 +344,7 @@ export function emptyChips(): ChipFilters {
     weightBands: [],
     weightDeltas: [],
     prevFinishes: [],
+    prevMargins: [],
     distanceChanges: [],
     intervals: [],
     jockeys: [],
@@ -439,7 +474,13 @@ function chipTabCount(filters: ChipFilters, tab: FilterTab) {
         filters.fieldSizes.length
       )
     case "pace":
-      return filters.lapTypes.length + filters.runningStyles.length + filters.gates.length
+      return (
+        filters.lapTypes.length +
+        filters.pciBands.length +
+        filters.rpciBands.length +
+        filters.runningStyles.length +
+        filters.gates.length
+      )
     case "blood":
       return (
         filters.sires.length +
@@ -455,6 +496,7 @@ function chipTabCount(filters: ChipFilters, tab: FilterTab) {
         filters.weightBands.length +
         filters.weightDeltas.length +
         filters.prevFinishes.length +
+        filters.prevMargins.length +
         filters.distanceChanges.length +
         filters.intervals.length
       )

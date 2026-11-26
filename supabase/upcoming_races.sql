@@ -27,8 +27,17 @@ create table if not exists public.upcoming_races (
   interval text not null,
   distance_change text not null,
   popularity integer not null,
-  win_odds numeric(8, 1) not null
+  win_odds numeric(8, 1) not null,
+  best_course_time_sec numeric(6, 1),
+  best_course_going text,
+  prev_margin_sec numeric(4, 1),
+  prev_margin_label text
 );
+
+alter table public.upcoming_races add column if not exists best_course_time_sec numeric(6, 1);
+alter table public.upcoming_races add column if not exists best_course_going text;
+alter table public.upcoming_races add column if not exists prev_margin_sec numeric(4, 1);
+alter table public.upcoming_races add column if not exists prev_margin_label text;
 
 alter table public.upcoming_races enable row level security;
 

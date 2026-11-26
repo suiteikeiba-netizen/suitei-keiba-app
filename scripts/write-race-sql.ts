@@ -38,6 +38,11 @@ const columns = [
   "body_weight",
   "weight_diff",
   "prev_finish",
+  "finish_time_sec",
+  "best_course_time_sec",
+  "best_course_going",
+  "prev_margin_sec",
+  "prev_margin_label",
   "distance_change",
   "interval",
   "jockey",
@@ -53,6 +58,9 @@ const columns = [
   "first_3f",
   "last_3f",
   "lap_type",
+  "pci",
+  "pci3",
+  "rpci",
   "finish",
   "win_odds",
   "place_odds",
@@ -87,6 +95,11 @@ const values = races.map((row) => {
     String(row.bodyWeight),
     String(row.weightDiff),
     num(row.prevFinish),
+    num(row.finishTimeSec),
+    num(row.bestCourseTimeSec),
+    text(row.bestCourseGoing),
+    num(row.prevMarginSec),
+    text(row.prevMarginLabel),
     quote(row.distanceChange),
     quote(row.interval),
     quote(row.jockey),
@@ -102,6 +115,9 @@ const values = races.map((row) => {
     String(row.first3f),
     String(row.last3f),
     quote(row.lapType),
+    num(row.pci),
+    num(row.pci3),
+    num(row.rpci),
     String(row.finish),
     String(row.winOdds),
     String(row.placeOdds),
@@ -142,6 +158,11 @@ create table public.race_entries (
   body_weight integer not null,
   weight_diff integer not null,
   prev_finish integer,
+  finish_time_sec numeric(6, 1),
+  best_course_time_sec numeric(6, 1),
+  best_course_going text,
+  prev_margin_sec numeric(4, 1),
+  prev_margin_label text,
   distance_change text not null,
   interval text not null,
   jockey text not null,
@@ -157,6 +178,9 @@ create table public.race_entries (
   first_3f numeric(5, 1) not null,
   last_3f numeric(5, 1) not null,
   lap_type text not null,
+  pci numeric(4, 1),
+  pci3 numeric(4, 1),
+  rpci numeric(4, 1),
   finish integer not null,
   win_odds numeric(8, 1) not null,
   place_odds numeric(8, 1) not null,
@@ -169,6 +193,14 @@ comment on column public.race_entries.win_odds is '単勝オッズ。1着の払�
 comment on column public.race_entries.place_odds is '複勝オッズ。3着以内の払戻倍率。着外は0。';
 comment on column public.race_entries.win_payout is '単勝配当（円）。1着以外は0。100円あたり。';
 comment on column public.race_entries.place_payout is '複勝配当（円）。3着以内以外は0。100円あたり。';
+comment on column public.race_entries.finish_time_sec is 'このレースの走破タイム（秒）。';
+comment on column public.race_entries.best_course_time_sec is '同競馬場・同種別・同距離の持ちタイム（秒）。';
+comment on column public.race_entries.best_course_going is '持ちタイムを出したときの馬場状態。';
+comment on column public.race_entries.prev_margin_sec is '前走の着差（秒）。勝ち・負けは prev_finish と組み合わせる。';
+comment on column public.race_entries.prev_margin_label is '前走着差の表示。例: +0.2秒(1馬身)、ハナ、0.1秒差。';
+comment on column public.race_entries.pci is '各馬PCI。TARGET frontier JV の計算式。';
+comment on column public.race_entries.pci3 is 'そのレースの1〜3着馬PCIの平均。';
+comment on column public.race_entries.rpci is 'レース全体の走破タイムと上がり3Fから出したPCI。';
 
 create index race_entries_date_idx on public.race_entries (date);
 create index race_entries_course_idx on public.race_entries (venue, surface, distance);
@@ -196,4 +228,64 @@ ${values.join(",\n")};
 const target = resolve("supabase/race_entries.sql")
 mkdirSync(dirname(target), { recursive: true })
 writeFileSync(target, sql, "utf8")
+
+const updates = races
+  .map((row) => {
+    const cells = [
+      quote(row.id),
+      num(row.finishTimeSec),
+      num(row.bestCourseTimeSec),
+      text(row.bestCourseGoing),
+      num(row.prevMarginSec),
+      text(row.prevMarginLabel),
+      num(row.pci),
+      num(row.pci3),
+      num(row.rpci),
+    ]
+    return `  (${cells.join(", ")})`
+  })
+  .join(",\n")
+
+const alter = `-- 既存の race_entries を消さずに、持ちタイム・前走着差・PCI の列をまとめて足します。
+-- Supabase の SQL Editor にこのファイルを貼って Run してください。
+-- すでに列がある場合は何もしません。id が R001 からの初期150走だけ、値を上書きします。
+
+alter table public.race_entries add column if not exists finish_time_sec numeric(6, 1);
+alter table public.race_entries add column if not exists best_course_time_sec numeric(6, 1);
+alter table public.race_entries add column if not exists best_course_going text;
+alter table public.race_entries add column if not exists prev_margin_sec numeric(4, 1);
+alter table public.race_entries add column if not exists prev_margin_label text;
+alter table public.race_entries add column if not exists pci numeric(4, 1);
+alter table public.race_entries add column if not exists pci3 numeric(4, 1);
+alter table public.race_entries add column if not exists rpci numeric(4, 1);
+
+comment on column public.race_entries.finish_time_sec is 'このレースの走破タイム（秒）。';
+comment on column public.race_entries.best_course_time_sec is '同競馬場・同種別・同距離の持ちタイム（秒）。';
+comment on column public.race_entries.best_course_going is '持ちタイムを出したときの馬場状態。';
+comment on column public.race_entries.prev_margin_sec is '前走の着差（秒）。勝ち・負けは prev_finish と組み合わせる。';
+comment on column public.race_entries.prev_margin_label is '前走着差の表示。例: +0.2秒(1馬身)、ハナ、0.1秒差。';
+comment on column public.race_entries.pci is '各馬PCI。TARGET frontier JV の計算式。';
+comment on column public.race_entries.pci3 is 'そのレースの1〜3着馬PCIの平均。';
+comment on column public.race_entries.rpci is 'レース全体の走破タイムと上がり3Fから出したPCI。';
+
+update public.race_entries as target
+set
+  finish_time_sec = source.finish_time_sec,
+  best_course_time_sec = source.best_course_time_sec,
+  best_course_going = source.best_course_going,
+  prev_margin_sec = source.prev_margin_sec,
+  prev_margin_label = source.prev_margin_label,
+  pci = source.pci,
+  pci3 = source.pci3,
+  rpci = source.rpci
+from (
+  values
+${updates}
+) as source(id, finish_time_sec, best_course_time_sec, best_course_going, prev_margin_sec, prev_margin_label, pci, pci3, rpci)
+where target.id = source.id;
+`
+
+const alterTarget = resolve("supabase/race_entries_time_columns.sql")
+writeFileSync(alterTarget, alter, "utf8")
 console.log(`wrote ${races.length} rows to ${target}`)
+console.log(`wrote alter to ${alterTarget}`)

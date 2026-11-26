@@ -3,6 +3,8 @@
 import { Fragment, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
+import { ScrollHint } from "@/components/section-mark"
+import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow } from "@/lib/window"
@@ -49,6 +51,11 @@ export function CardBoard({
       sort === "number" ? a.horse.number - b.horse.number : b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
     )
   }, [race, recent, sort])
+  const fastestTime = rows.reduce<number | null>((best, row) => {
+    const time = row.horse.bestCourseTimeSec
+    if (time === null || !Number.isFinite(time)) return best
+    return best === null || time < best ? time : best
+  }, null)
 
   if (!race) {
     return <p className="text-sm text-muted-foreground">出走表がありません。</p>
@@ -119,10 +126,13 @@ export function CardBoard({
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
         <div className="flex items-baseline justify-between gap-3 border-b px-4 py-3 sm:px-5">
           <p className="font-heading text-lg">{race.label}</p>
-          <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
+          <div className="flex items-center gap-2">
+            <ScrollHint />
+            <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
+          </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[920px] text-left text-sm">
+          <table className="w-full min-w-[1180px] text-left text-sm">
             <thead className="bg-muted/50 text-[11px] tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">枠</th>
@@ -134,6 +144,8 @@ export function CardBoard({
                 <th className="px-3 py-2 font-medium">調教師</th>
                 <th className="px-3 py-2 font-medium">父</th>
                 <th className="px-3 py-2 font-medium">前走</th>
+                <th className="px-3 py-2 font-medium">同コース持ちタイム</th>
+                <th className="px-3 py-2 font-medium">前走着差</th>
                 <th className="px-3 py-2 font-medium">評価</th>
                 <th className="px-3 py-2 font-medium">スコア</th>
                 <th className="px-3 py-2 font-medium">期待値</th>
@@ -170,6 +182,18 @@ export function CardBoard({
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.trainer}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.sire}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span className="tabular-nums">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
+                        {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? (
+                          <Badge className="ml-1.5 bg-[#f4e4b3] text-[#6d5316]">最速</Badge>
+                        ) : null}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <span>{horse.prevMarginLabel ?? "—"}</span>
+                        {isCloseLoss(horse.prevFinish, horse.prevMarginSec) ? (
+                          <Badge className="ml-1.5 bg-profit text-profit-foreground">巻き返し注目</Badge>
+                        ) : null}
+                      </td>
                       <td className="px-3 py-2.5">
                         <Badge className={RANK_CLASS[evaluation.rank]}>{evaluation.rank}</Badge>
                       </td>
@@ -189,7 +213,17 @@ export function CardBoard({
                     </tr>
                     {open ? (
                       <tr className="border-t bg-muted/30">
-                        <td colSpan={13} className="px-4 py-3">
+                        <td colSpan={15} className="px-4 py-3">
+                          <div className="mb-2 flex flex-wrap gap-2 text-xs">
+                            <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              同コース持ちタイム {formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}
+                              {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? " · 最速" : ""}
+                            </span>
+                            <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              前走着差 {horse.prevMarginLabel ?? "—"}
+                              {isCloseLoss(horse.prevFinish, horse.prevMarginSec) ? " · 巻き返し注目" : ""}
+                            </span>
+                          </div>
                           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                             {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => (
                               <div key={item.label} className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">

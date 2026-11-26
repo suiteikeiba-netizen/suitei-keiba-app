@@ -1,14 +1,15 @@
 "use client"
 
 import { useState } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { AccentTitle } from "@/components/section-mark"
+import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { roiSeries, type RoiGrain } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
 import { cn } from "@/lib/utils"
 
 const WIDTH = 760
-const HEIGHT = 280
-const PAD = { l: 46, r: 16, t: 18, b: 36 }
+const HEIGHT = 182
+const PAD = { l: 40, r: 12, t: 10, b: 26 }
 
 function axisMax(values: number[]) {
   const peak = Math.max(120, ...values)
@@ -16,6 +17,7 @@ function axisMax(values: number[]) {
 }
 
 export function RoiChart({ entries }: { entries: RaceEntry[] }) {
+  const [open, setOpen] = useState(true)
   const [grain, setGrain] = useState<RoiGrain>("month")
   const [active, setActive] = useState<number | null>(null)
   const points = roiSeries(entries, grain)
@@ -51,13 +53,19 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
 
   return (
     <Card>
-      <CardHeader className="gap-3 border-b sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <CardTitle className="font-heading text-xl">回収率の推移</CardTitle>
-          <CardDescription>
-            条件に一致した出走の単勝回収率と複勝回収率です。点線は100%の基準です。
-          </CardDescription>
-        </div>
+      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="min-w-0 text-left"
+        >
+          <AccentTitle
+            as="span"
+            title="回収率の推移"
+            description="クリックで開閉。点線は100%の基準です。"
+          />
+        </button>
         <div className="inline-flex rounded-xl bg-muted/80 p-1" role="radiogroup" aria-label="推移の単位">
           {(
             [
@@ -86,7 +94,8 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           ))}
         </div>
       </CardHeader>
-      <CardContent className="space-y-3">
+      {open ? (
+      <CardContent className="space-y-2 border-t pt-4">
         {points.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted-foreground">
             条件に一致するデータがありません。
@@ -186,6 +195,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           </>
         )}
       </CardContent>
+      ) : null}
     </Card>
   )
 }
