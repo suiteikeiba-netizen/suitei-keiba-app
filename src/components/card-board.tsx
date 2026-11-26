@@ -80,6 +80,16 @@ export function CardBoard({
   asOf: string
 }) {
   const meetings = useMemo(() => groupMeetings(races), [races])
+  const meetingRows = useMemo(() => {
+    const rows: { date: string; items: typeof meetings }[] = []
+    for (const item of meetings) {
+      const date = item.key.split("|")[0] ?? ""
+      const current = rows[rows.length - 1]
+      if (current?.date === date) current.items.push(item)
+      else rows.push({ date, items: [item] })
+    }
+    return rows
+  }, [meetings])
   const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
   const [raceId, setRaceId] = useState<string | null>(null)
   const [sort, setSort] = useState<CardSort>("score")
@@ -158,31 +168,35 @@ export function CardBoard({
               開催場を選んでレースをタップすると、全頭スコア評価が開きます。
             </p>
           </div>
-          <div role="tablist" aria-label="開催" className="flex gap-2 overflow-x-auto px-4 py-3 sm:px-5">
-            {meetings.map((item) => {
-              const selected = item.key === meeting.key
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setMeetingKey(item.key)
-                    setRaceId(null)
-                    setOpenNumber(null)
-                  }}
-                  className={cn(
-                    "shrink-0 rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap ring-1",
-                    selected
-                      ? "bg-primary text-primary-foreground ring-primary"
-                      : "bg-white text-foreground ring-foreground/10 hover:bg-accent"
-                  )}
-                >
-                  {item.label}
-                </button>
-              )
-            })}
+          <div role="tablist" aria-label="開催" className="flex flex-col gap-2 px-4 py-3 sm:px-5">
+            {meetingRows.map((row) => (
+              <div key={row.date || "undated"} className="flex flex-wrap gap-2">
+                {row.items.map((item) => {
+                  const selected = item.key === meeting.key
+                  return (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => {
+                        setMeetingKey(item.key)
+                        setRaceId(null)
+                        setOpenNumber(null)
+                      }}
+                      className={cn(
+                        "rounded-full px-3 py-1.5 text-xs font-medium whitespace-nowrap ring-1",
+                        selected
+                          ? "bg-primary text-primary-foreground ring-primary"
+                          : "bg-white text-foreground ring-foreground/10 hover:bg-accent"
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  )
+                })}
+              </div>
+            ))}
           </div>
           <div className="border-t">
             {meeting.races.map((item) => (
