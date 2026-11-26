@@ -61,6 +61,8 @@ import {
   INTERVALS,
   JOCKEY_CHANGES,
   JOCKEYS,
+  RIDE_STREAKS,
+  SPEED_BANDS,
   LAP_TYPES,
   PCI_BANDS,
   MEETING_DAYS,
@@ -129,7 +131,7 @@ const TABS: { id: FilterTab; label: string; lead: string }[] = [
   {
     id: "pace",
     label: "ラップ・位置取り",
-    lead: "前半3F、上がり3F、ペース、各馬PCI、RPCI、脚質、枠番",
+    lead: "前半3F、上がり3F、ペース、各馬PCI、RPCI、スピード指数、脚質、枠番",
   },
   {
     id: "blood",
@@ -144,7 +146,7 @@ const TABS: { id: FilterTab; label: string; lead: string }[] = [
   {
     id: "people",
     label: "騎手・厩舎・馬主",
-    lead: "騎手、乗り替わり、調教師、所属、馬主",
+    lead: "騎手、乗り替わりと継続回数、調教師、所属、馬主",
   },
   {
     id: "odds",
@@ -365,12 +367,26 @@ function activeChips(filters: Filters): ActiveChip[] {
       "include"
     ),
     ...chipsFromList("interval", filters.intervals, (value) => value, (intervals) => ({ intervals }), "include"),
+    ...chipsFromList(
+      "speed",
+      filters.speedBands,
+      (value) => `指数 ${value}`,
+      (speedBands) => ({ speedBands }),
+      "include"
+    ),
     ...chipsFromList("jockey", filters.jockeys, (value) => value, (jockeys) => ({ jockeys }), "include"),
     ...chipsFromList(
       "change",
       filters.jockeyChanges,
       (value) => (value === "あり" ? "乗り替わりあり" : "継続騎乗"),
       (jockeyChanges) => ({ jockeyChanges }),
+      "include"
+    ),
+    ...chipsFromList(
+      "streak",
+      filters.rideStreaks,
+      (value) => value,
+      (rideStreaks) => ({ rideStreaks }),
       "include"
     ),
     ...chipsFromList("trainer", filters.trainers, (value) => value, (trainers) => ({ trainers }), "include"),
@@ -595,6 +611,13 @@ function activeChips(filters: Filters): ActiveChip[] {
       "exclude"
     ),
     ...chipsFromList(
+      "x-speed",
+      filters.exclude.speedBands,
+      (value) => `指数 ${value}以外`,
+      (speedBands) => excludeOf("speedBands", speedBands),
+      "exclude"
+    ),
+    ...chipsFromList(
       "x-jockey",
       filters.exclude.jockeys,
       (value) => `${value}以外`,
@@ -606,6 +629,13 @@ function activeChips(filters: Filters): ActiveChip[] {
       filters.exclude.jockeyChanges,
       (value) => `${value === "あり" ? "乗り替わりあり" : "継続騎乗"}以外`,
       (jockeyChanges) => excludeOf("jockeyChanges", jockeyChanges),
+      "exclude"
+    ),
+    ...chipsFromList(
+      "x-streak",
+      filters.exclude.rideStreaks,
+      (value) => `${value}以外`,
+      (rideStreaks) => excludeOf("rideStreaks", rideStreaks),
       "exclude"
     ),
     ...chipsFromList(
@@ -850,6 +880,8 @@ export function RaceExplorer({
   const [distanceError, setDistanceError] = useState("")
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [rankingOpen, setRankingOpen] = useState(false)
+  const [listOpen, setListOpen] = useState(false)
+  const [listPage, setListPage] = useState(0)
   const [conditionName, setConditionName] = useState("")
   const [notice, setNotice] = useState("")
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
@@ -869,6 +901,12 @@ export function RaceExplorer({
   }, [draft, urlSearch])
 
   const matched = useMemo(() => filterRaces(entries, filters, asOf), [asOf, entries, filters])
+  const listKey = `${matched.length}:${matched[0]?.id ?? ""}:${matched.at(-1)?.id ?? ""}`
+  const [seenListKey, setSeenListKey] = useState(listKey)
+  if (seenListKey !== listKey) {
+    setSeenListKey(listKey)
+    setListPage(0)
+  }
   const periodCount = useMemo(
     () => entries.filter((entry) => inDataWindow(entry, filters.window, asOf)).length,
     [asOf, entries, filters.window]
@@ -1321,6 +1359,9 @@ export function RaceExplorer({
                     options={PCI_BANDS}
                   />
                 </FilterBlock>
+                <FilterBlock title="スピード指数" hint="基準タイムとの差を距離換算" className="md:col-span-2 xl:col-span-3">
+                  <ChoiceRow field="speedBands" options={SPEED_BANDS} />
+                </FilterBlock>
                 <FilterBlock title="脚質 / 4角位置">
                   <ChoiceRow field="runningStyles"
                     options={RUNNING_STYLES}
@@ -1429,6 +1470,9 @@ export function RaceExplorer({
                     options={JOCKEY_CHANGES}
                     format={(change) => (change === "あり" ? "乗り替わりあり" : "継続騎乗")}
                   />
+                </FilterBlock>
+                <FilterBlock title="継続回数" hint="テン乗りは初騎乗">
+                  <ChoiceRow field="rideStreaks" options={RIDE_STREAKS} />
                 </FilterBlock>
                 <FilterBlock title="調教師">
                   <ChoiceRow field="trainers"
@@ -1816,22 +1860,73 @@ export function RaceExplorer({
           ) : null}
         </Card>
 
-        <Card className="overflow-hidden">
-          <CardHeader className="gap-3 border-b sm:flex-row sm:items-end sm:justify-between">
-            <AccentTitle
-              as="span"
-              title="レース一覧"
-              description="条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。"
-            />
-            <ScrollHint />
-          </CardHeader>
-          <CardContent className="px-0">
-            {matched.length === 0 ? (
-              <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                条件に一致するデータがありません。
-              </p>
-            ) : (
-              <Table className="min-w-[980px]">
+        <RaceList matched={matched} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
+        </>
+        )}
+      </main>
+      <SiteFooter />
+      <button
+        type="button"
+        aria-label="上へ戻る"
+        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        className="fixed right-4 bottom-4 z-40 rounded-full bg-[oklch(0.32_0.055_163)] px-4 py-2.5 text-xs font-medium text-white shadow-lg ring-1 ring-white/20 hover:bg-[oklch(0.38_0.055_163)]"
+      >
+        ↑ 上へ戻る
+      </button>
+    </div>
+  )
+}
+
+const RACE_PAGE_SIZE = 20
+
+function RaceList({
+  matched,
+  open,
+  page,
+  onOpen,
+  onPage,
+}: {
+  matched: RaceEntry[]
+  open: boolean
+  page: number
+  onOpen: (open: boolean) => void
+  onPage: (page: number) => void
+}) {
+  const pageCount = Math.max(1, Math.ceil(matched.length / RACE_PAGE_SIZE))
+  const safePage = Math.min(page, pageCount - 1)
+  const start = safePage * RACE_PAGE_SIZE
+  const shown = matched.slice(start, start + RACE_PAGE_SIZE)
+  return (
+    <Card id="race-list" className="overflow-hidden">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => onOpen(!open)}
+        className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
+      >
+        <AccentTitle
+          as="span"
+          title="レース一覧"
+          description={
+            open
+              ? "条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。20件ずつ表示します。"
+              : `閉じています。クリックで開きます。一致 ${matched.length} 走。`
+          }
+        />
+        <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
+      </button>
+      {open ? (
+        <CardContent className="border-t px-0">
+          {matched.length === 0 ? (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+              条件に一致するデータがありません。
+            </p>
+          ) : (
+            <>
+              <div className="flex justify-end px-4 pt-3 sm:px-5">
+                <ScrollHint />
+              </div>
+              <Table className="min-w-[1280px]">
                 <TableHeader>
                   <TableRow className="bg-muted/60 hover:bg-muted/60">
                     <TableHead className="pl-4">日付</TableHead>
@@ -1841,11 +1936,14 @@ export function RaceExplorer({
                     <TableHead className="text-right">上がり3F</TableHead>
                     <TableHead className="text-right">PCI</TableHead>
                     <TableHead className="text-right">PCI3</TableHead>
-                    <TableHead className="pr-4 text-right">RPCI</TableHead>
+                    <TableHead className="text-right">RPCI</TableHead>
+                    <TableHead className="text-right">指数</TableHead>
+                    <TableHead>継続</TableHead>
+                    <TableHead className="pr-4">間隔</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {matched.slice(0, 80).map((entry) => (
+                  {shown.map((entry) => (
                     <TableRow key={entry.id}>
                       <TableCell className="pl-4 whitespace-nowrap tabular-nums">{entry.date}</TableCell>
                       <TableCell className="whitespace-nowrap">{entry.raceName}</TableCell>
@@ -1854,23 +1952,46 @@ export function RaceExplorer({
                       <TableCell className="text-right tabular-nums">{entry.last3f.toFixed(1)}</TableCell>
                       <TableCell className="text-right tabular-nums">{entry.pci === null ? "—" : entry.pci.toFixed(1)}</TableCell>
                       <TableCell className="text-right tabular-nums">{entry.pci3 === null ? "—" : entry.pci3.toFixed(1)}</TableCell>
-                      <TableCell className="pr-4 text-right tabular-nums">{entry.rpci === null ? "—" : entry.rpci.toFixed(1)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.rpci === null ? "—" : entry.rpci.toFixed(1)}</TableCell>
+                      <TableCell className="text-right tabular-nums">{entry.speedIndex ?? "—"}</TableCell>
+                      <TableCell className="whitespace-nowrap">{entry.rideStreak}</TableCell>
+                      <TableCell className="pr-4 whitespace-nowrap">{entry.interval}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
               </Table>
-            )}
-            {matched.length > 80 ? (
-              <p className="px-4 py-3 text-xs text-muted-foreground">
-                先頭80走を表示しています。全{matched.length}走は出走一覧CSVから確認できます。
-              </p>
-            ) : null}
-          </CardContent>
-        </Card>
-        </>
-        )}
-      </main>
-      <SiteFooter />
-    </div>
+              <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {start + 1}–{start + shown.length} / {matched.length}走
+                </p>
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage === 0}
+                    onClick={() => onPage(safePage - 1)}
+                  >
+                    前の20件
+                  </Button>
+                  <span className="min-w-16 text-center text-xs tabular-nums text-muted-foreground">
+                    {safePage + 1} / {pageCount}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={safePage >= pageCount - 1}
+                    onClick={() => onPage(safePage + 1)}
+                  >
+                    次の20件
+                  </Button>
+                </div>
+              </div>
+            </>
+          )}
+        </CardContent>
+      ) : null}
+    </Card>
   )
 }

@@ -87,7 +87,7 @@ export function GuideButton() {
               <div>
                 <dt className="font-medium text-primary">出走表・一括スコア評価</dt>
                 <dd className="text-muted-foreground">
-                  画面上のタブを切り替えると、そのレースの全頭を平場5年・重賞10年の成績と照合し、SからCの評価とスコアを並べます。馬名を開くと内訳が出ます。
+                  画面上のタブを切り替えると、そのレースの全頭を平場5年・重賞10年の成績と照合し、SからCの評価とスコアを並べます。スピード指数、乗り替わりの継続回数、レース間隔も点数に入ります。馬名を開くと内訳が出ます。
                 </dd>
               </div>
             </dl>

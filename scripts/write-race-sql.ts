@@ -45,8 +45,10 @@ const columns = [
   "prev_margin_label",
   "distance_change",
   "interval",
+  "speed_index",
   "jockey",
   "jockey_change",
+  "ride_streak",
   "trainer",
   "center",
   "owner",
@@ -102,8 +104,10 @@ const values = races.map((row) => {
     text(row.prevMarginLabel),
     quote(row.distanceChange),
     quote(row.interval),
+    num(row.speedIndex),
     quote(row.jockey),
     quote(row.jockeyChange),
+    quote(row.rideStreak),
     quote(row.trainer),
     quote(row.center),
     quote(row.owner),
@@ -165,8 +169,10 @@ create table public.race_entries (
   prev_margin_label text,
   distance_change text not null,
   interval text not null,
+  speed_index integer,
   jockey text not null,
   jockey_change text not null,
+  ride_streak text not null,
   trainer text not null,
   center text not null,
   owner text not null,
@@ -201,6 +207,10 @@ comment on column public.race_entries.prev_margin_label is '前走着差の表�
 comment on column public.race_entries.pci is '各馬PCI。TARGET frontier JV の計算式。';
 comment on column public.race_entries.pci3 is 'そのレースの1〜3着馬PCIの平均。';
 comment on column public.race_entries.rpci is 'レース全体の走破タイムと上がり3Fから出したPCI。';
+comment on column public.race_entries.interval is 'レース間隔。連闘、中1週、中2週、中3週、休み明け。';
+comment on column public.race_entries.speed_index is '基準タイムとの差を距離換算した独自スピード指数。基準付近が70前後。';
+comment on column public.race_entries.jockey_change is 'テン乗りならあり、継続騎乗ならなし。';
+comment on column public.race_entries.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
 
 create index race_entries_date_idx on public.race_entries (date);
 create index race_entries_course_idx on public.race_entries (venue, surface, distance);
@@ -287,5 +297,41 @@ where target.id = source.id;
 
 const alterTarget = resolve("supabase/race_entries_time_columns.sql")
 writeFileSync(alterTarget, alter, "utf8")
+
+const formUpdates = races
+  .map((row) => {
+    const cells = [quote(row.id), num(row.speedIndex), quote(row.rideStreak), quote(row.jockeyChange)]
+    return `  (${cells.join(", ")})`
+  })
+  .join(",\n")
+
+const form = `-- 既存の race_entries を消さずに、スピード指数と継続回数の列を足します。
+-- レース間隔は既存の interval 列です。
+-- Supabase の SQL Editor にこのファイルを貼って Run してください。
+-- すでに列がある場合は追加を飛ばします。id が R001 からの初期150走だけ、値を上書きします。
+
+alter table public.race_entries add column if not exists speed_index integer;
+alter table public.race_entries add column if not exists ride_streak text;
+
+comment on column public.race_entries.interval is 'レース間隔。連闘、中1週、中2週、中3週、休み明け。';
+comment on column public.race_entries.speed_index is '基準タイムとの差を距離換算した独自スピード指数。基準付近が70前後。';
+comment on column public.race_entries.jockey_change is 'テン乗りならあり、継続騎乗ならなし。';
+comment on column public.race_entries.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
+
+update public.race_entries as target
+set
+  speed_index = source.speed_index,
+  ride_streak = source.ride_streak,
+  jockey_change = source.jockey_change
+from (
+  values
+${formUpdates}
+) as source(id, speed_index, ride_streak, jockey_change)
+where target.id = source.id;
+`
+
+const formTarget = resolve("supabase/race_entries_speed_streak.sql")
+writeFileSync(formTarget, form, "utf8")
 console.log(`wrote ${races.length} rows to ${target}`)
 console.log(`wrote alter to ${alterTarget}`)
+console.log(`wrote form columns to ${formTarget}`)

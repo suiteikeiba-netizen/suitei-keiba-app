@@ -110,6 +110,11 @@ export function evaluateHorse(
     "同競馬場の騎手",
     "騎手全体"
   )
+  const streak = simpleFactor(
+    entries.filter((entry) => entry.rideStreak === horse.rideStreak),
+    horse.rideStreak
+  )
+  const riderScore = rider.score * 0.7 + streak.score * 0.3
   const gate = blended(
     courseRows.filter((entry) => entry.gate === horse.gate),
     trackRows.filter((entry) => entry.gate === horse.gate),
@@ -131,15 +136,19 @@ export function evaluateHorse(
   )
   const rotationScore = (previous.score + spacing.score + route.score) / 3
   const clock = timeRank(horse, race.horses)
+  const speed = speedRank(horse, race.horses)
   const margin = marginBonus(horse)
   const pace = paceBonus(horse, race, entries)
-  const base = blood.score * 0.3 + rider.score * 0.25 + courseScore * 0.25 + rotationScore * 0.2
-  const score = Math.round(clamp(base + clock.points + margin.points + pace.points, 0, 100))
+  const base = blood.score * 0.3 + riderScore * 0.25 + courseScore * 0.25 + rotationScore * 0.2
+  const score = Math.round(clamp(base + clock.points + speed.points + margin.points + pace.points, 0, 100))
   const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
     pace.aptitude ? "得意PCI" : "",
     pace.comeback ? "前走ハイペース善戦" : "",
     clock.fastest ? "持ちタイム最速" : clock.points >= 5 ? "持ちタイム上位" : "",
+    speed.top ? "指数最上位" : speed.points >= 5 ? "指数上位" : "",
+    horse.rideStreak === "テン乗り" && streak.score >= 62 ? "テン乗り好走" : "",
+    horse.rideStreak !== "テン乗り" && streak.score >= 68 ? "継続好走" : "",
     marginBand === "前走惜敗(ハナ〜0.2秒差)" ? "前走惜敗" : "",
     marginBand === "前走1着(0.3秒以上圧勝)" ? "前走圧勝" : "",
     blood.score >= 68 ? "種牡馬好走" : "",
@@ -157,7 +166,11 @@ export function evaluateHorse(
     badge: badgeOf(score, horse, (style.score + spacing.score) / 2),
     tags: tags.length > 0 ? tags : ["突出材料なし"],
     blood: factor("血統点", blood.score, blood.note),
-    jockey: factor("騎手点", rider.score, rider.note),
+    jockey: factor(
+      "騎手点",
+      riderScore,
+      `${rider.note}。${horse.rideStreak} ${Math.round(streak.score)}点（${streak.note}）`
+    ),
     course: factor(
       "コース適性点",
       courseScore,
@@ -166,7 +179,7 @@ export function evaluateHorse(
     rotation: factor(
       "ローテ点",
       rotationScore,
-      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${Math.round(spacing.score)}点 / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）`
+      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）`
     ),
   }
 }
@@ -221,6 +234,21 @@ function paceBonus(horse: UpcomingHorse, race: UpcomingRace, entries: RaceEntry[
     notes.push(`前走PCI ${horse.prevPci.toFixed(1)} のハイペースで善戦しています`)
   }
   return { points, aptitude, comeback, note: notes.join("。") }
+}
+
+function speedRank(horse: UpcomingHorse, peers: UpcomingHorse[]) {
+  const mine = horse.prevSpeedIndex
+  if (mine === null || !Number.isFinite(mine)) {
+    return { points: 0, top: false, note: "前走のスピード指数がありません" }
+  }
+  const indexes = peers
+    .map((peer) => peer.prevSpeedIndex)
+    .filter((value): value is number => value !== null && Number.isFinite(value))
+  const higher = indexes.filter((value) => value > mine).length
+  const rank = higher + 1
+  const top = higher === 0
+  const points = rank === 1 ? 8 : rank <= 3 ? 5 : rank <= 6 ? 2 : 0
+  return { points, top, note: `${mine}（このメンバー${rank}位）` }
 }
 
 function timeRank(horse: UpcomingHorse, peers: UpcomingHorse[]) {

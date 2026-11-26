@@ -74,6 +74,8 @@ export const PREV_MARGINS = [
 export const DISTANCE_CHANGES = ["距離延長", "同距離", "距離短縮"] as const
 export const INTERVALS = ["連闘", "中1週", "中2週", "中3週", "休み明け"] as const
 export const JOCKEY_CHANGES = ["あり", "なし"] as const
+export const RIDE_STREAKS = ["テン乗り", "継続2戦目", "3〜4戦目", "5戦目以上"] as const
+export const SPEED_BANDS = ["70以上", "60〜69", "50〜59", "40〜49", "40未満"] as const
 export const CENTERS = ["美浦", "栗東"] as const
 export const OWNER_TYPES = ["個人", "クラブ", "法人"] as const
 
@@ -154,6 +156,8 @@ export type PrevMargin = (typeof PREV_MARGINS)[number]
 export type DistanceChange = (typeof DISTANCE_CHANGES)[number]
 export type Interval = (typeof INTERVALS)[number]
 export type JockeyChange = (typeof JOCKEY_CHANGES)[number]
+export type RideStreak = (typeof RIDE_STREAKS)[number]
+export type SpeedBand = (typeof SPEED_BANDS)[number]
 export type Center = (typeof CENTERS)[number]
 export type OwnerType = (typeof OWNER_TYPES)[number]
 export type Trainer = (typeof TRAINERS)[number]
@@ -232,8 +236,12 @@ export type RaceEntry = {
   prevMarginLabel: string | null
   distanceChange: DistanceChange
   interval: Interval
+  /** 基準タイムとの差を距離換算した独自のスピード指数 */
+  speedIndex: number | null
   jockey: string
   jockeyChange: JockeyChange
+  /** テン乗り、継続2戦目、3〜4戦目、5戦目以上 */
+  rideStreak: RideStreak
   trainer: Trainer
   center: Center
   owner: OwnerType
@@ -288,8 +296,10 @@ export type ChipFilters = {
   prevMargins: PrevMargin[]
   distanceChanges: DistanceChange[]
   intervals: Interval[]
+  speedBands: SpeedBand[]
   jockeys: string[]
   jockeyChanges: JockeyChange[]
+  rideStreaks: RideStreak[]
   trainers: Trainer[]
   centers: Center[]
   owners: OwnerType[]
@@ -347,8 +357,10 @@ export function emptyChips(): ChipFilters {
     prevMargins: [],
     distanceChanges: [],
     intervals: [],
+    speedBands: [],
     jockeys: [],
     jockeyChanges: [],
+    rideStreaks: [],
     trainers: [],
     centers: [],
     owners: [],
@@ -436,6 +448,15 @@ export function weightBand(kg: number): WeightBand {
   return "500kg〜"
 }
 
+export function speedBand(index: number | null): SpeedBand | null {
+  if (index === null || !Number.isFinite(index)) return null
+  if (index >= 70) return "70以上"
+  if (index >= 60) return "60〜69"
+  if (index >= 50) return "50〜59"
+  if (index >= 40) return "40〜49"
+  return "40未満"
+}
+
 export function weightDeltaBand(diff: number): WeightDelta {
   if (diff <= -10) return "-10kg以下"
   if (diff <= -4) return "-9〜-4kg"
@@ -479,7 +500,8 @@ function chipTabCount(filters: ChipFilters, tab: FilterTab) {
         filters.pciBands.length +
         filters.rpciBands.length +
         filters.runningStyles.length +
-        filters.gates.length
+        filters.gates.length +
+        filters.speedBands.length
       )
     case "blood":
       return (
@@ -504,6 +526,7 @@ function chipTabCount(filters: ChipFilters, tab: FilterTab) {
       return (
         filters.jockeys.length +
         filters.jockeyChanges.length +
+        filters.rideStreaks.length +
         filters.trainers.length +
         filters.centers.length +
         filters.owners.length

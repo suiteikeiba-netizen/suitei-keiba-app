@@ -2,6 +2,7 @@ import {
   ageLabel,
   distanceBand,
   prevFinishLabel,
+  speedBand,
   weightBand,
   weightDeltaBand,
   type CourseLoop,
@@ -112,6 +113,9 @@ export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string
     const horsePci = pciBand(entry.pci)
     if (filters.pciBands.length > 0 && (horsePci === null || !filters.pciBands.includes(horsePci))) return false
     if (horsePci && filters.exclude.pciBands.includes(horsePci)) return false
+    const speed = speedBand(entry.speedIndex)
+    if (filters.speedBands.length > 0 && (speed === null || !filters.speedBands.includes(speed))) return false
+    if (speed && filters.exclude.speedBands.includes(speed)) return false
     const racePci = pciBand(entry.rpci)
     if (filters.rpciBands.length > 0 && (racePci === null || !filters.rpciBands.includes(racePci))) return false
     if (racePci && filters.exclude.rpciBands.includes(racePci)) return false
@@ -147,6 +151,7 @@ export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string
 
     if (!passes(filters.jockeys, filters.exclude.jockeys, entry.jockey)) return false
     if (!passes(filters.jockeyChanges, filters.exclude.jockeyChanges, entry.jockeyChange)) return false
+    if (!passes(filters.rideStreaks, filters.exclude.rideStreaks, entry.rideStreak)) return false
     if (!passes(filters.trainers, filters.exclude.trainers, entry.trainer)) return false
     if (!passes(filters.centers, filters.exclude.centers, entry.center)) return false
     if (!passes(filters.owners, filters.exclude.owners, entry.owner)) return false

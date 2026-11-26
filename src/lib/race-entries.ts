@@ -1,6 +1,6 @@
 import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
-import type { CourseLoop, RaceEntry } from "@/lib/types"
+import { RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 
 type RaceRow = Record<string, unknown>
 
@@ -53,8 +53,10 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     prevMarginLabel: text(row, "prev_margin_label") || null,
     distanceChange: text(row, "distance_change") as RaceEntry["distanceChange"],
     interval: text(row, "interval") as RaceEntry["interval"],
+    speedIndex: optionalNumber(row, "speed_index"),
     jockey: text(row, "jockey"),
     jockeyChange: text(row, "jockey_change") as RaceEntry["jockeyChange"],
+    rideStreak: rideStreakOf(text(row, "ride_streak")),
     trainer: text(row, "trainer") as RaceEntry["trainer"],
     center: text(row, "center") as RaceEntry["center"],
     owner: text(row, "owner") as RaceEntry["owner"],
@@ -75,6 +77,10 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
   }
 }
 
+function rideStreakOf(value: string): RideStreak {
+  return (RIDE_STREAKS as readonly string[]).includes(value) ? (value as RideStreak) : "テン乗り"
+}
+
 function fillSampleForm(entries: RaceEntry[]) {
   const sample = new Map(races.map((row) => [row.id, row]))
   return entries.map((entry) => {
@@ -90,6 +96,9 @@ function fillSampleForm(entries: RaceEntry[]) {
       pci: entry.pci ?? known.pci,
       pci3: entry.pci3 ?? known.pci3,
       rpci: entry.rpci ?? known.rpci,
+      speedIndex: entry.speedIndex ?? known.speedIndex,
+      rideStreak: entry.speedIndex === null ? known.rideStreak : entry.rideStreak,
+      jockeyChange: entry.speedIndex === null ? known.jockeyChange : entry.jockeyChange,
     }
   })
 }

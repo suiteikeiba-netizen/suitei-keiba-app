@@ -1,12 +1,14 @@
-import type {
-  Direction,
-  DistanceChange,
-  Interval,
-  RunningStyle,
-  Sex,
-  Surface,
-  TrackCondition,
-  Venue,
+import {
+  RIDE_STREAKS,
+  type Direction,
+  type DistanceChange,
+  type Interval,
+  type RideStreak,
+  type RunningStyle,
+  type Sex,
+  type Surface,
+  type TrackCondition,
+  type Venue,
 } from "@/lib/types"
 
 export type UpcomingHorse = {
@@ -27,6 +29,9 @@ export type UpcomingHorse = {
   prevPci: number | null
   runningStyle: RunningStyle
   interval: Interval
+  rideStreak: RideStreak
+  /** 前走のスピード指数 */
+  prevSpeedIndex: number | null
   distanceChange: DistanceChange
   popularity: number
   winOdds: number
@@ -105,6 +110,8 @@ function field(prefix: string, shift: number, distance: number, surface: Surface
       prevPci,
       runningStyle: STYLES[(index + shift) % STYLES.length],
       interval: INTERVALS[(index + shift) % INTERVALS.length],
+      rideStreak: RIDE_STREAKS[(index + shift) % RIDE_STREAKS.length],
+      prevSpeedIndex: 38 + ((index * 3 + shift) % 42),
       distanceChange: ROUTES[(index + shift) % ROUTES.length],
       popularity: number,
       winOdds: [2.1, 3.4, 4.8, 6.5, 8.2, 9.6, 12.4, 15.8, 19, 24, 31, 42, 55, 68, 84, 110, 140, 180][index],
@@ -160,6 +167,10 @@ function num(row: UpcomingRow, key: string) {
   return typeof value === "number" ? value : Number(value)
 }
 
+function rideStreakOf(value: string): RideStreak {
+  return (RIDE_STREAKS as readonly string[]).includes(value) ? (value as RideStreak) : "テン乗り"
+}
+
 function optionalNum(row: UpcomingRow, key: string) {
   const value = row[key]
   if (value === null || value === undefined || value === "") return null
@@ -200,6 +211,8 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       prevPci: optionalNum(row, "prev_pci"),
       runningStyle: text(row, "running_style") as RunningStyle,
       interval: text(row, "interval") as Interval,
+      rideStreak: rideStreakOf(text(row, "ride_streak")),
+      prevSpeedIndex: optionalNum(row, "prev_speed_index"),
       distanceChange: text(row, "distance_change") as DistanceChange,
       popularity: num(row, "popularity"),
       winOdds: num(row, "win_odds"),

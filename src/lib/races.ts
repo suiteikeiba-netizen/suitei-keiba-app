@@ -11,6 +11,8 @@ import {
   INTERVALS,
   JOCKEY_CHANGES,
   JOCKEYS,
+  RIDE_STREAKS,
+  SPEED_BANDS,
   LAP_TYPES,
   MEETING_DAYS,
   OWNER_TYPES,
@@ -33,6 +35,7 @@ import {
   WEIGHT_DELTAS,
   ageLabel,
   prevFinishLabel,
+  speedBand,
   weightBand,
   weightDeltaBand,
   type CourseLoop,
@@ -44,7 +47,7 @@ import {
   type TrackCondition,
   type Venue,
 } from "@/lib/types"
-import { pciBand, pciValue, prevMarginBand } from "@/lib/time"
+import { courseParSeconds, pciBand, pciValue, prevMarginBand, speedIndexFromClock } from "@/lib/time"
 
 const SAMPLE_SIZE = 150
 
@@ -226,8 +229,10 @@ function buildRaces(): RaceEntry[] {
         raceClass === "新馬" || index % 17 === 0 ? null : (index % 11) + 1,
       distanceChange: DISTANCE_CHANGES[index % DISTANCE_CHANGES.length],
       interval: INTERVALS[index % INTERVALS.length],
+      speedIndex: null,
       jockey: JOCKEYS[index % JOCKEYS.length],
-      jockeyChange: index % 5 === 0 ? "あり" : "なし",
+      jockeyChange: index % 4 === 0 ? "あり" : "なし",
+      rideStreak: RIDE_STREAKS[index % RIDE_STREAKS.length],
       trainer,
       center: TRAINER_CENTER[trainer],
       owner: OWNER_TYPES[index % OWNER_TYPES.length],
@@ -257,7 +262,6 @@ function buildRaces(): RaceEntry[] {
   return races
 }
 
-const GOING_ADD: Record<TrackCondition, number> = { 良: 0, 稍重: 0.7, 重: 1.5, 不良: 2.4 }
 const LOSS_MARGINS: { sec: number; label: string }[] = [
   { sec: 0, label: "ハナ" },
   { sec: 0.1, label: "クビ" },
@@ -269,8 +273,7 @@ const LOSS_MARGINS: { sec: number; label: string }[] = [
 ]
 
 function parSeconds(distance: number, surface: Surface, going: TrackCondition) {
-  const speed = surface === "芝" ? 16.7 : surface === "ダート" ? 15.8 : 14
-  return distance / speed + GOING_ADD[going]
+  return courseParSeconds(distance, surface, going)
 }
 
 function applyForm(rows: RaceEntry[]) {
@@ -279,6 +282,7 @@ function applyForm(rows: RaceEntry[]) {
   rows.forEach((row, index) => {
     const par = parSeconds(row.distance, row.surface, row.trackCondition)
     row.finishTimeSec = round1(par + (row.finish - 1) * 0.18 + (index % 5) * 0.1)
+    row.speedIndex = speedIndexFromClock(row.distance, row.surface, row.trackCondition, row.finishTimeSec)
     if (row.prevFinish === null) return
     if (row.prevFinish === 1) {
       const dominant = wins % 2 === 0
@@ -365,8 +369,16 @@ function assertCoverage(rows: RaceEntry[]) {
   if (!rows.some((row) => row.pci3 !== null)) missing.push("pci3")
   has("route", DISTANCE_CHANGES, (row) => row.distanceChange)
   has("interval", INTERVALS, (row) => row.interval)
+  has("speed", SPEED_BANDS, (row) => speedBand(row.speedIndex) ?? "なし")
   has("jockey", JOCKEYS, (row) => row.jockey)
   has("change", JOCKEY_CHANGES, (row) => row.jockeyChange)
+  has("streak", RIDE_STREAKS, (row) => row.rideStreak)
+  if (rows.some((row) => row.rideStreak === "テン乗り" && row.jockeyChange !== "あり")) {
+    missing.push("streak:テン乗り")
+  }
+  if (rows.some((row) => row.rideStreak !== "テン乗り" && row.jockeyChange !== "なし")) {
+    missing.push("streak:継続")
+  }
   has("trainer", TRAINERS, (row) => row.trainer)
   has("center", CENTERS, (row) => row.center)
   has("owner", OWNER_TYPES, (row) => row.owner)

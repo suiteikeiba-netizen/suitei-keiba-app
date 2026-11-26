@@ -132,7 +132,7 @@ export function CardBoard({
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1180px] text-left text-sm">
+          <table className="w-full min-w-[1380px] text-left text-sm">
             <thead className="bg-muted/50 text-[11px] tracking-wide text-muted-foreground">
               <tr>
                 <th className="px-3 py-2 font-medium">枠</th>
@@ -141,6 +141,9 @@ export function CardBoard({
                 <th className="px-3 py-2 font-medium">性齢</th>
                 <th className="px-3 py-2 font-medium">斤量</th>
                 <th className="px-3 py-2 font-medium">騎手</th>
+                <th className="px-3 py-2 font-medium">継続</th>
+                <th className="px-3 py-2 font-medium">間隔</th>
+                <th className="px-3 py-2 font-medium">前走指数</th>
                 <th className="px-3 py-2 font-medium">調教師</th>
                 <th className="px-3 py-2 font-medium">父</th>
                 <th className="px-3 py-2 font-medium">前走</th>
@@ -179,6 +182,9 @@ export function CardBoard({
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.sex}{horse.age}</td>
                       <td className="px-3 py-2.5 tabular-nums">{horse.impost}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.jockey}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.rideStreak}</td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">{horse.interval}</td>
+                      <td className="px-3 py-2.5 tabular-nums">{horse.prevSpeedIndex ?? "—"}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.trainer}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.sire}</td>
                       <td className="px-3 py-2.5 whitespace-nowrap">{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
@@ -213,8 +219,17 @@ export function CardBoard({
                     </tr>
                     {open ? (
                       <tr className="border-t bg-muted/30">
-                        <td colSpan={15} className="px-4 py-3">
+                        <td colSpan={18} className="px-4 py-3">
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
+                            <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              継続 {horse.rideStreak}
+                            </span>
+                            <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              間隔 {horse.interval}
+                            </span>
+                            <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
+                              前走スピード指数 {horse.prevSpeedIndex ?? "—"}
+                            </span>
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               同コース持ちタイム {formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}
                               {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? " · 最速" : ""}

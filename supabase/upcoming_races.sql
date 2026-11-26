@@ -25,6 +25,8 @@ create table if not exists public.upcoming_races (
   prev_finish integer,
   running_style text not null,
   interval text not null,
+  ride_streak text not null default 'テン乗り',
+  prev_speed_index integer,
   distance_change text not null,
   popularity integer not null,
   win_odds numeric(8, 1) not null,
@@ -38,6 +40,12 @@ alter table public.upcoming_races add column if not exists best_course_time_sec 
 alter table public.upcoming_races add column if not exists best_course_going text;
 alter table public.upcoming_races add column if not exists prev_margin_sec numeric(4, 1);
 alter table public.upcoming_races add column if not exists prev_margin_label text;
+alter table public.upcoming_races add column if not exists ride_streak text;
+alter table public.upcoming_races add column if not exists prev_speed_index integer;
+
+comment on column public.upcoming_races.interval is 'レース間隔。連闘、中1週、中2週、中3週、休み明け。';
+comment on column public.upcoming_races.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
+comment on column public.upcoming_races.prev_speed_index is '前走のスピード指数。';
 
 alter table public.upcoming_races enable row level security;
 
