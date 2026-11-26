@@ -273,23 +273,26 @@ export function CardBoard({
                     setRaceId(item.id)
                     setOpenNumber(null)
                   }}
-                  className="grid w-full grid-cols-[2.6rem_3.1rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50 sm:flex sm:flex-nowrap sm:gap-x-4 sm:px-5"
+                  className="grid w-full grid-cols-[2.6rem_3.1rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50 md:grid-cols-[5.75rem_minmax(0,1.5fr)_minmax(0,1fr)_110px_7.75rem] md:gap-4 md:px-5"
                 >
-                  <span className="shrink-0 font-heading text-base tabular-nums">{item.raceNo}R</span>
-                  <span className="shrink-0 text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
-                  <span className="min-w-0 sm:shrink">
+                  <span className="contents md:grid md:grid-cols-[2.35rem_1fr] md:items-baseline">
+                    <span className="font-heading text-base tabular-nums">{item.raceNo}R</span>
+                    <span className="text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
+                  </span>
+                  <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{item.raceName}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground sm:hidden">
+                    <span className="block truncate text-[11px] text-muted-foreground md:hidden">
                       {item.surface}{item.distance}m {item.horses.length}頭
                     </span>
                   </span>
-                  <span className="hidden shrink-0 text-sm whitespace-nowrap text-muted-foreground sm:block">
-                    {item.surface}{item.distance}m
+                  <span className="hidden min-w-0 truncate text-sm whitespace-nowrap text-muted-foreground md:block">
+                    {item.surface}{item.distance}m {item.horses.length}頭
                   </span>
-                  <span className="hidden shrink-0 text-sm whitespace-nowrap tabular-nums text-muted-foreground sm:block">{item.horses.length}頭</span>
-                  <span className="flex flex-col items-end gap-1 sm:contents">
-                    {chaos ? <ChaosBadge level={chaos.level} /> : null}
-                    <span className="text-[11px] font-medium whitespace-nowrap text-primary sm:ml-auto sm:text-xs">全頭評価 →</span>
+                  <span className="flex flex-col items-end gap-1 md:contents">
+                    {chaos ? <ChaosBadge level={chaos.level} /> : <span className="hidden md:block" aria-hidden />}
+                    <span className="text-[11px] font-medium whitespace-nowrap text-primary md:inline-flex md:w-full md:items-center md:justify-center md:rounded-lg md:border md:border-primary/30 md:bg-white md:px-2 md:py-1.5 md:text-xs">
+                      全頭評価 →
+                    </span>
                   </span>
                 </button>
               )
