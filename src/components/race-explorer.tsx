@@ -1656,7 +1656,7 @@ export function RaceExplorer({
         <section className="space-y-3">
           {lowRoiCount > 0 ? (
             <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700 ring-1 ring-rose-200">
-              回収率50%以下の注意項目が <span className="font-bold tabular-nums">{lowRoiCount}</span> 件あります（赤色表示）
+              回収率50%以下の注意項目が <span className="font-bold tabular-nums">{lowRoiCount}</span> 件あります
             </p>
           ) : null}
           <div className="flex flex-wrap items-end justify-between gap-3">

@@ -3,10 +3,11 @@
 import { Fragment, useMemo, useState } from "react"
 import { Badge } from "@/components/ui/badge"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
+import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
-import { courseSummary, groupMeetings, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, groupMeetings, meetingDateLabel, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -60,6 +61,28 @@ function compareLow(a: number | null, b: number | null, aNumber: number, bNumber
   return a - b || aNumber - bNumber
 }
 
+const CHAOS_CLASS: Record<ChaosLevel, string> = {
+  本命戦: "bg-teal-50 text-teal-800 ring-teal-200",
+  中波乱: "bg-stone-100 text-stone-600 ring-stone-200",
+  波乱含み: "bg-orange-50 text-orange-800 ring-orange-200",
+  大警戒: "bg-rose-50 text-rose-700 ring-rose-200",
+}
+
+const CHAOS_PANEL: Record<ChaosLevel, string> = {
+  本命戦: "bg-teal-50/80",
+  中波乱: "bg-stone-50",
+  波乱含み: "bg-orange-50/80",
+  大警戒: "bg-rose-50/80",
+}
+
+function ChaosBadge({ level }: { level: ChaosLevel }) {
+  return (
+    <span className={cn("inline-flex items-center justify-center rounded-full px-2 py-0.5 text-[11px] leading-none font-bold whitespace-nowrap ring-1", CHAOS_CLASS[level])}>
+      {level}
+    </span>
+  )
+}
+
 const BADGE_CLASS: Record<ValueBadge, string> = {
   軸候補: "bg-primary text-primary-foreground",
   単勝妙味あり: "bg-profit text-profit-foreground",
@@ -80,25 +103,15 @@ export function CardBoard({
   asOf: string
 }) {
   const meetings = useMemo(() => groupMeetings(races), [races])
-  const meetingLayout = useMemo(() => {
-    const rows: (typeof meetings)[] = []
+  const days = useMemo(() => {
+    const groups = new Map<string, { date: string; label: string; venues: typeof meetings }>()
     for (const item of meetings) {
       const date = item.key.split("|")[0] ?? ""
-      const current = rows[rows.length - 1]
-      const currentDate = current?.[0]?.key.split("|")[0]
-      if (current && currentDate === date) {
-        if (current.length < 3) current.push(item)
-      } else rows.push([item])
+      const day = groups.get(date) ?? { date, label: meetingDateLabel(date), venues: [] }
+      day.venues.push(item)
+      groups.set(date, day)
     }
-    const dayRows = rows.slice(0, 2)
-    const perDay = dayRows.reduce((max, row) => Math.max(max, row.length), 0)
-    const columns = perDay >= 3 ? 3 : 2
-    const cells = dayRows.flatMap((row) => {
-      const line: ((typeof meetings)[number] | null)[] = row.slice(0, columns)
-      while (line.length < columns) line.push(null)
-      return line
-    })
-    return { cells, columns }
+    return [...groups.values()].slice(0, 2)
   }, [meetings])
   const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
   const [raceId, setRaceId] = useState<string | null>(null)
@@ -110,11 +123,21 @@ export function CardBoard({
     () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
     [asOf, entries]
   )
+  const selectedDate = meeting?.key.split("|")[0] ?? ""
+  const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
+  const diagnoses = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof diagnoseField>>()
+    for (const item of meeting?.races ?? []) {
+      map.set(item.id, diagnoseField(item, evaluateRace(item, recent), recent))
+    }
+    return map
+  }, [meeting, recent])
   const rows = useMemo(() => {
     if (!race) return []
     const evaluated = evaluateRace(race, recent)
     return [...evaluated].sort((a, b) => compareRows(a, b, sort))
   }, [race, recent, sort])
+  const diagnosis = race ? (diagnoses.get(race.id) ?? null) : null
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
     if (time === null || !Number.isFinite(time)) return best
@@ -175,25 +198,47 @@ export function CardBoard({
           <div className="border-b px-4 py-3 sm:px-5">
             <p className="font-heading text-lg">出馬表</p>
             <p className="text-xs leading-5 text-muted-foreground">
-              開催場を選んでレースをタップすると、全頭スコア評価が開きます。
+              開催日と競馬場を選ぶと、1Rから12Rの波乱度付き一覧が開きます。
             </p>
           </div>
           <div
             role="tablist"
-            aria-label="開催"
-            className={cn("grid w-full min-w-0", meetingLayout.columns === 3 ? "grid-cols-3" : "grid-cols-2")}
+            aria-label="開催日"
+            className={cn("grid w-full min-w-0 border-b", days.length >= 2 ? "grid-cols-2" : "grid-cols-1")}
           >
-            {meetingLayout.cells.map((item, index) => {
-              const selected = item?.key === meeting.key
-              const columns = meetingLayout.columns
-              const rowCount = Math.ceil(meetingLayout.cells.length / columns)
-              const edge = cn(
-                (index + 1) % columns !== 0 && "border-r border-foreground/10",
-                index < columns * (rowCount - 1) && "border-b"
+            {days.map((day, index) => {
+              const selected = day.date === selectedDate
+              return (
+                <button
+                  key={day.date || `day-${index}`}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => {
+                    const next = day.venues.find((item) => item.key === meeting.key) ?? day.venues[0]
+                    if (!next) return
+                    setMeetingKey(next.key)
+                    setRaceId(null)
+                    setOpenNumber(null)
+                  }}
+                  className={cn(
+                    "min-w-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
+                    index > 0 && "border-l border-foreground/10",
+                    selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
+                  )}
+                >
+                  {day.label}
+                </button>
               )
-              if (!item) {
-                return <div key={`empty-${index}`} aria-hidden className={cn("min-h-9 bg-muted/30", edge)} />
-              }
+            })}
+          </div>
+          <div
+            role="tablist"
+            aria-label="競馬場"
+            className={cn("grid w-full min-w-0", venues.length >= 3 ? "grid-cols-3" : venues.length === 1 ? "grid-cols-1" : "grid-cols-2")}
+          >
+            {venues.map((item, index) => {
+              const selected = item.key === meeting.key
               return (
                 <button
                   key={item.key}
@@ -207,40 +252,61 @@ export function CardBoard({
                   }}
                   className={cn(
                     "min-w-0 overflow-hidden px-1 py-2 text-center leading-none font-medium whitespace-nowrap",
-                    columns === 3 ? "text-[11px] sm:text-xs" : "text-xs sm:text-sm",
-                    edge,
-                    selected
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-white text-foreground hover:bg-accent"
+                    venues.length >= 3 ? "text-[11px] sm:text-xs" : "text-xs sm:text-sm",
+                    index > 0 && "border-l border-foreground/10",
+                    selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
                   )}
                 >
-                  {item.label}
+                  {item.key.split("|")[1] || item.label}
                 </button>
               )
             })}
           </div>
           <div className="border-t">
-            {meeting.races.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setRaceId(item.id)
-                  setOpenNumber(null)
-                }}
-                className="grid w-full grid-cols-[3.25rem_3.5rem_minmax(0,1fr)] items-center gap-2 border-b px-4 py-3 text-left last:border-b-0 hover:bg-accent/50 sm:px-5"
-              >
-                <span className="font-heading text-base tabular-nums">{item.raceNo}R</span>
-                <span className="text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{item.raceName}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{courseSummary(item)}</span>
-                </span>
-              </button>
-            ))}
+            {meeting.races.map((item) => {
+              const chaos = diagnoses.get(item.id)
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setRaceId(item.id)
+                    setOpenNumber(null)
+                  }}
+                  className="grid w-full grid-cols-[2.6rem_3.1rem_minmax(0,1fr)_auto] items-center gap-x-2 border-b px-3 py-2.5 text-left last:border-b-0 hover:bg-accent/50 sm:grid-cols-[3.5rem_4rem_minmax(0,1.4fr)_6.75rem_3.25rem_5.5rem_6.25rem] sm:gap-x-3 sm:px-5"
+                >
+                  <span className="font-heading text-base tabular-nums">{item.raceNo}R</span>
+                  <span className="text-sm tabular-nums text-foreground">{item.postTime || "—"}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{item.raceName}</span>
+                    <span className="block truncate text-[11px] text-muted-foreground sm:hidden">
+                      {item.surface}{item.distance}m {item.horses.length}頭
+                    </span>
+                  </span>
+                  <span className="hidden truncate text-sm text-muted-foreground sm:block">
+                    {item.surface}{item.distance}m
+                  </span>
+                  <span className="hidden text-sm tabular-nums text-muted-foreground sm:block">{item.horses.length}頭</span>
+                  <span className="flex flex-col items-end gap-1 sm:contents">
+                    {chaos ? <ChaosBadge level={chaos.level} /> : null}
+                    <span className="text-[11px] font-medium whitespace-nowrap text-primary sm:text-xs">全頭評価 →</span>
+                  </span>
+                </button>
+              )
+            })}
           </div>
         </div>
       )}
+
+      {race && diagnosis ? (
+        <div className={cn("rounded-2xl px-4 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-5", CHAOS_PANEL[diagnosis.level])}>
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-xs font-medium text-muted-foreground">波乱度診断</p>
+            <ChaosBadge level={diagnosis.level} />
+          </div>
+          <p className="mt-1.5 text-sm leading-6 text-foreground">{diagnosis.comment}</p>
+        </div>
+      ) : null}
 
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">

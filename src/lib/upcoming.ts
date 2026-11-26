@@ -71,12 +71,17 @@ export function raceMeta(id: string, label: string) {
   }
 }
 
-export function meetingLabel(date: string, venue: string) {
-  if (!date) return venue
+export function meetingDateLabel(date: string) {
+  if (!date) return "開催日未定"
   const [, month, day] = date.split("-")
   const [year, monthNum, dayNum] = date.split("-").map(Number)
   const weekday = WEEKDAYS[new Date(Date.UTC(year, monthNum - 1, dayNum)).getUTCDay()]
-  return `${Number(month)}/${Number(day)}(${weekday}) ${venue}`
+  return `${Number(month)}/${Number(day)}(${weekday})`
+}
+
+export function meetingLabel(date: string, venue: string) {
+  if (!date) return venue
+  return `${meetingDateLabel(date)} ${venue}`
 }
 
 export function courseSummary(race: Pick<UpcomingRace, "surface" | "distance" | "horses">) {
