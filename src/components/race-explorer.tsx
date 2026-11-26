@@ -1020,6 +1020,15 @@ export function RaceExplorer({
               <Badge className="bg-white/12 text-white ring-1 ring-white/20">
                 登録 {entries.length} 走
               </Badge>
+              <Badge
+                className={
+                  entries.length >= 1000
+                    ? "bg-white text-[10px] text-[oklch(0.32_0.055_163)]"
+                    : "bg-white/12 text-[10px] text-[#f4e4b3] ring-1 ring-[#d7c27a]/50"
+                }
+              >
+                {entries.length >= 1000 ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
+              </Badge>
               <Badge className="bg-[#f4e4b3] text-[#6d5316]">回収率 100%超を強調</Badge>
             </div>
           </div>
@@ -1869,9 +1878,9 @@ export function RaceExplorer({
         type="button"
         aria-label="上へ戻る"
         onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        className="fixed right-4 bottom-4 z-40 rounded-full bg-[oklch(0.32_0.055_163)] px-4 py-2.5 text-xs font-medium text-white shadow-lg ring-1 ring-white/20 hover:bg-[oklch(0.38_0.055_163)]"
+        className="fixed right-3 bottom-3 z-40 flex size-9 items-center justify-center rounded-full bg-[oklch(0.32_0.055_163/0.72)] text-sm text-white shadow-md ring-1 ring-white/35 backdrop-blur-sm hover:bg-[oklch(0.32_0.055_163/0.9)]"
       >
-        ↑ 上へ戻る
+        ↑
       </button>
     </div>
   )

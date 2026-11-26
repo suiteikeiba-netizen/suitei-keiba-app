@@ -17,8 +17,48 @@ const RANK_CLASS: Record<CardRank, string> = {
   C: "bg-muted text-muted-foreground",
 }
 
-const headCell = "px-1 py-1.5 text-left font-medium leading-tight whitespace-normal"
-const bodyCell = "px-1 py-1.5 align-top leading-4 break-words"
+const headCell =
+  "px-1 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:whitespace-normal"
+const bodyCell = "px-1 py-1.5 align-top leading-4 md:break-words"
+const stickyNumber =
+  "max-md:sticky max-md:left-0 max-md:z-20 max-md:min-w-11 max-md:bg-card max-md:group-hover:bg-accent"
+const stickyName =
+  "max-md:sticky max-md:left-11 max-md:z-20 max-md:min-w-20 max-md:bg-card max-md:shadow-[4px_0_8px_-6px_rgba(20,30,24,0.45)] max-md:group-hover:bg-accent"
+const stickyHead = "max-md:bg-muted"
+
+type CardSort = "score" | "number" | "speed" | "time"
+
+const SORTS: { id: CardSort; label: string }[] = [
+  { id: "score", label: "総合スコア順" },
+  { id: "number", label: "馬番順" },
+  { id: "speed", label: "スピード指数順" },
+  { id: "time", label: "持ちタイム順" },
+]
+
+function compareRows(
+  a: { horse: { number: number; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  b: { horse: { number: number; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  sort: CardSort
+) {
+  if (sort === "number") return a.horse.number - b.horse.number
+  if (sort === "speed") return compareHigh(a.horse.prevSpeedIndex, b.horse.prevSpeedIndex, a.horse.number, b.horse.number)
+  if (sort === "time") return compareLow(a.horse.bestCourseTimeSec, b.horse.bestCourseTimeSec, a.horse.number, b.horse.number)
+  return b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
+}
+
+function compareHigh(a: number | null, b: number | null, aNumber: number, bNumber: number) {
+  if (a === null && b === null) return aNumber - bNumber
+  if (a === null) return 1
+  if (b === null) return -1
+  return b - a || aNumber - bNumber
+}
+
+function compareLow(a: number | null, b: number | null, aNumber: number, bNumber: number) {
+  if (a === null && b === null) return aNumber - bNumber
+  if (a === null) return 1
+  if (b === null) return -1
+  return a - b || aNumber - bNumber
+}
 
 const BADGE_CLASS: Record<ValueBadge, string> = {
   軸候補: "bg-primary text-primary-foreground",
@@ -40,7 +80,7 @@ export function CardBoard({
   asOf: string
 }) {
   const [raceId, setRaceId] = useState(races[0]?.id ?? "")
-  const [sort, setSort] = useState<"score" | "number">("score")
+  const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const race = races.find((item) => item.id === raceId) ?? races[0]
   const recent = useMemo(
@@ -50,9 +90,7 @@ export function CardBoard({
   const rows = useMemo(() => {
     if (!race) return []
     const evaluated = evaluateRace(race, recent)
-    return [...evaluated].sort((a, b) =>
-      sort === "number" ? a.horse.number - b.horse.number : b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
-    )
+    return [...evaluated].sort((a, b) => compareRows(a, b, sort))
   }, [race, recent, sort])
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
@@ -77,31 +115,22 @@ export function CardBoard({
               {` 参照 ${recent.length} 走。`}
             </p>
           </div>
-          <div role="radiogroup" aria-label="並び順" className="inline-flex rounded-xl bg-muted/80 p-1">
-            <button
-              type="button"
-              role="radio"
-              aria-checked={sort === "score"}
-              onClick={() => setSort("score")}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-medium",
-                sort === "score" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
-              )}
-            >
-              総合スコア順
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={sort === "number"}
-              onClick={() => setSort("number")}
-              className={cn(
-                "rounded-lg px-3 py-1.5 text-xs font-medium",
-                sort === "number" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
-              )}
-            >
-              馬番順
-            </button>
+          <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
+            {SORTS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={sort === item.id}
+                onClick={() => setSort(item.id)}
+                className={cn(
+                  "rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap",
+                  sort === item.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
+                )}
+              >
+                {item.label}
+              </button>
+            ))}
           </div>
         </div>
         <div className="mt-4 flex flex-wrap gap-2">
@@ -135,30 +164,30 @@ export function CardBoard({
           </div>
         </div>
         <div className="max-md:overflow-x-auto md:overflow-x-hidden">
-          <table className="w-full table-fixed text-left text-[11px] leading-tight max-md:min-w-[1040px] md:text-xs">
-            <colgroup>
-              <col className="w-[3.2%]" />
-              <col className="w-[3.6%]" />
-              <col className="w-[8%]" />
-              <col className="w-[4.2%]" />
-              <col className="w-[7.4%]" />
-              <col className="w-[7.6%]" />
-              <col className="w-[5.6%]" />
-              <col className="w-[4%]" />
-              <col className="w-[7.2%]" />
-              <col className="w-[10%]" />
-              <col className="w-[5%]" />
-              <col className="w-[9.2%]" />
-              <col className="w-[4.6%]" />
-              <col className="w-[4.8%]" />
-              <col className="w-[3.6%]" />
-              <col className="w-[12%]" />
+          <table className="w-full text-left text-[11px] leading-tight max-md:w-max max-md:table-auto md:table-fixed md:text-xs">
+            <colgroup className="max-md:hidden">
+              <col className="md:w-[3.2%]" />
+              <col className="md:w-[3.6%]" />
+              <col className="md:w-[8%]" />
+              <col className="md:w-[4.2%]" />
+              <col className="md:w-[7.4%]" />
+              <col className="md:w-[7.6%]" />
+              <col className="md:w-[5.6%]" />
+              <col className="md:w-[4%]" />
+              <col className="md:w-[7.2%]" />
+              <col className="md:w-[10%]" />
+              <col className="md:w-[5%]" />
+              <col className="md:w-[9.2%]" />
+              <col className="md:w-[4.6%]" />
+              <col className="md:w-[4.8%]" />
+              <col className="md:w-[3.6%]" />
+              <col className="md:w-[12%]" />
             </colgroup>
             <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
                 <th className={headCell}>枠</th>
-                <th className={headCell}>馬番</th>
-                <th className={headCell}>馬名</th>
+                <th className={cn(headCell, stickyNumber, stickyHead)}>馬番</th>
+                <th className={cn(headCell, stickyName, stickyHead)}>馬名</th>
                 <th className={headCell}>性齢</th>
                 <th className={headCell}>騎手</th>
                 <th className={headCell}>継続回数</th>
@@ -171,7 +200,7 @@ export function CardBoard({
                 <th className={headCell}>スピード指数</th>
                 <th className={headCell}>総合スコア</th>
                 <th className={headCell}>評価</th>
-                <th className={headCell}>根拠</th>
+                <th className={cn(headCell, "max-md:min-w-[240px]")}>根拠</th>
               </tr>
             </thead>
             <tbody>
@@ -180,12 +209,12 @@ export function CardBoard({
                 return (
                   <Fragment key={horse.number}>
                     <tr
-                      className="cursor-pointer border-t hover:bg-accent/40"
+                      className="group cursor-pointer border-t hover:bg-accent/40"
                       onClick={() => setOpenNumber(open ? null : horse.number)}
                     >
                       <td className={cn(bodyCell, "tabular-nums")}>{horse.gate}</td>
-                      <td className={cn(bodyCell, "font-medium tabular-nums")}>{horse.number}</td>
-                      <td className={bodyCell}>
+                      <td className={cn(bodyCell, stickyNumber, "font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
+                      <td className={cn(bodyCell, stickyName, "whitespace-nowrap")}>
                         <button
                           type="button"
                           className="font-medium underline-offset-2 hover:underline"
@@ -217,10 +246,10 @@ export function CardBoard({
                       <td className={bodyCell}>
                         <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
                       </td>
-                      <td className={cn(bodyCell, "whitespace-normal")}>
+                      <td className={cn(bodyCell, "max-md:min-w-[240px] md:whitespace-normal")}>
                         <div className="flex min-w-0 flex-wrap gap-0.5">
                           {evaluation.tags.map((tag) => (
-                            <span key={tag} className="max-w-full rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-normal text-secondary-foreground">
+                            <span key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap text-secondary-foreground">
                               {tag}
                             </span>
                           ))}
