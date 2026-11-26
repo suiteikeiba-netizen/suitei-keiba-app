@@ -6,7 +6,7 @@ import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
-import type { RaceEntry } from "@/lib/types"
+import type { RaceEntry, Surface } from "@/lib/types"
 import { courseSummary, groupMeetings, meetingDateLabel, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -73,6 +73,20 @@ const CHAOS_PANEL: Record<ChaosLevel, string> = {
   中波乱: "bg-stone-50",
   波乱含み: "bg-orange-50/80",
   大警戒: "bg-rose-50/80",
+}
+
+const SURFACE_CLASS: Record<Surface, string> = {
+  芝: "bg-emerald-50 text-emerald-800 border border-emerald-200",
+  ダート: "bg-amber-50 text-amber-900 border border-amber-200",
+  障害: "bg-sky-50 text-sky-800 border border-sky-200",
+}
+
+function CourseBadge({ surface, distance }: { surface: Surface; distance: number }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap md:text-xs", SURFACE_CLASS[surface])}>
+      {surface}{distance}m
+    </span>
+  )
 }
 
 function ChaosBadge({ level }: { level: ChaosLevel }) {
@@ -281,12 +295,14 @@ export function CardBoard({
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-medium">{item.raceName}</span>
-                    <span className="block truncate text-[11px] text-muted-foreground md:hidden">
-                      {item.surface}{item.distance}m {item.horses.length}頭
+                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 md:hidden">
+                      <CourseBadge surface={item.surface} distance={item.distance} />
+                      <span className="text-[11px] tabular-nums text-muted-foreground">{item.horses.length}頭</span>
                     </span>
                   </span>
-                  <span className="hidden min-w-0 truncate text-sm whitespace-nowrap text-muted-foreground md:block">
-                    {item.surface}{item.distance}m {item.horses.length}頭
+                  <span className="hidden min-w-0 items-center gap-2 md:flex">
+                    <CourseBadge surface={item.surface} distance={item.distance} />
+                    <span className="text-sm tabular-nums whitespace-nowrap text-muted-foreground">{item.horses.length}頭</span>
                   </span>
                   <span className="flex flex-col items-end gap-1 md:contents">
                     {chaos ? <ChaosBadge level={chaos.level} /> : <span className="hidden md:block" aria-hidden />}
