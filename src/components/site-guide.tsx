@@ -4,18 +4,38 @@ import { useEffect, useId, useState } from "react"
 
 const STRENGTHS = ["6カテゴリー詳細分析", "除外（NOT）検索", "出走表・一括スコア評価"]
 
-export function FeatureMarks() {
+const SHORTCUTS = [
+  { label: STRENGTHS[0], mark: "↓" },
+  { label: STRENGTHS[1], mark: "↓" },
+  { label: STRENGTHS[2], mark: "›" },
+] as const
+
+export function FeatureMarks({
+  onOpenCategories,
+  onOpenExclude,
+  onOpenCard,
+}: {
+  onOpenCategories: () => void
+  onOpenExclude: () => void
+  onOpenCard: () => void
+}) {
+  const actions = [onOpenCategories, onOpenExclude, onOpenCard]
   return (
-    <ul className="mt-4 flex flex-wrap gap-1.5" aria-label="翠蹄の特徴">
-      {STRENGTHS.map((label) => (
-        <li
-          key={label}
-          className="rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-[#f4e4b3] ring-1 ring-[#d7c27a]/40"
+    <div className="mt-4 flex flex-wrap gap-2" role="group" aria-label="機能へのショートカット">
+      {SHORTCUTS.map((item, index) => (
+        <button
+          key={item.label}
+          type="button"
+          onClick={actions[index]}
+          className="inline-flex items-center gap-1.5 rounded-full border border-white bg-white/25 px-3 py-1.5 text-xs font-medium tracking-wide text-white shadow-sm transition duration-150 hover:bg-white/35 active:translate-y-px active:scale-[0.98] active:bg-white/15"
         >
-          {label}
-        </li>
+          <span>{item.label}</span>
+          <span aria-hidden className="text-sm leading-none text-white/90">
+            {item.mark}
+          </span>
+        </button>
       ))}
-    </ul>
+    </div>
   )
 }
 

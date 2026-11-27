@@ -228,6 +228,51 @@ const KYOTO_SATURDAY: CardSpec[] = [
   { postTime: "16:20", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1900, fieldSize: 16 },
 ]
 
+const KOKURA_SATURDAY: CardSpec[] = [
+  { postTime: "09:50", raceName: "2歳未勝利", surface: "ダート", distance: 1700, fieldSize: 16 },
+  { postTime: "10:20", raceName: "2歳未勝利", surface: "芝", distance: 1200, fieldSize: 16 },
+  { postTime: "10:50", raceName: "3歳未勝利", surface: "ダート", distance: 1000, fieldSize: 16 },
+  { postTime: "11:20", raceName: "3歳未勝利", surface: "芝", distance: 1800, fieldSize: 14 },
+  { postTime: "12:10", raceName: "2歳新馬", surface: "芝", distance: 1400, fieldSize: 16 },
+  { postTime: "12:40", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1700, fieldSize: 16 },
+  { postTime: "13:10", raceName: "3歳以上1勝クラス", surface: "芝", distance: 1200, fieldSize: 18 },
+  { postTime: "13:45", raceName: "3歳以上2勝クラス", surface: "ダート", distance: 1400, fieldSize: 15 },
+  { postTime: "14:15", raceName: "3歳以上2勝クラス", surface: "芝", distance: 1800, fieldSize: 14 },
+  { postTime: "14:50", raceName: "3歳以上3勝クラス", surface: "芝", distance: 2000, fieldSize: 12 },
+  { postTime: "15:30", raceName: "小倉記念", surface: "芝", distance: 2000, fieldSize: 16 },
+  { postTime: "16:10", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1700, fieldSize: 16 },
+]
+
+const KYOTO_SUNDAY: CardSpec[] = [
+  { postTime: "09:50", raceName: "2歳未勝利", surface: "芝", distance: 1400, fieldSize: 16 },
+  { postTime: "10:20", raceName: "2歳未勝利", surface: "ダート", distance: 1400, fieldSize: 16 },
+  { postTime: "10:55", raceName: "3歳未勝利", surface: "芝", distance: 1600, fieldSize: 18 },
+  { postTime: "11:25", raceName: "3歳未勝利", surface: "ダート", distance: 1800, fieldSize: 15 },
+  { postTime: "12:15", raceName: "2歳新馬", surface: "ダート", distance: 1400, fieldSize: 16 },
+  { postTime: "12:45", raceName: "3歳以上1勝クラス", surface: "芝", distance: 2000, fieldSize: 14 },
+  { postTime: "13:20", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1200, fieldSize: 16 },
+  { postTime: "13:50", raceName: "3歳以上2勝クラス", surface: "芝", distance: 1600, fieldSize: 16 },
+  { postTime: "14:25", raceName: "障害4歳以上未勝利", surface: "障害", distance: 3170, fieldSize: 12 },
+  { postTime: "15:00", raceName: "3歳以上3勝クラス", surface: "芝", distance: 2200, fieldSize: 13 },
+  { postTime: "15:40", raceName: "京阪杯", surface: "芝", distance: 1200, fieldSize: 18 },
+  { postTime: "16:25", raceName: "3歳以上2勝クラス", surface: "ダート", distance: 1900, fieldSize: 16 },
+]
+
+const KOKURA_SUNDAY: CardSpec[] = [
+  { postTime: "09:50", raceName: "2歳未勝利", surface: "芝", distance: 1800, fieldSize: 14 },
+  { postTime: "10:20", raceName: "2歳未勝利", surface: "ダート", distance: 1700, fieldSize: 16 },
+  { postTime: "10:50", raceName: "3歳未勝利", surface: "芝", distance: 1200, fieldSize: 18 },
+  { postTime: "11:25", raceName: "3歳未勝利", surface: "ダート", distance: 1700, fieldSize: 16 },
+  { postTime: "12:15", raceName: "2歳新馬", surface: "ダート", distance: 1000, fieldSize: 16 },
+  { postTime: "12:45", raceName: "3歳以上1勝クラス", surface: "芝", distance: 2000, fieldSize: 13 },
+  { postTime: "13:15", raceName: "3歳以上1勝クラス", surface: "ダート", distance: 1700, fieldSize: 16 },
+  { postTime: "13:50", raceName: "3歳以上2勝クラス", surface: "芝", distance: 1200, fieldSize: 16 },
+  { postTime: "14:20", raceName: "3歳以上2勝クラス", surface: "ダート", distance: 1700, fieldSize: 15 },
+  { postTime: "14:55", raceName: "3歳以上3勝クラス", surface: "ダート", distance: 1700, fieldSize: 14 },
+  { postTime: "15:35", raceName: "小倉大賞典", surface: "芝", distance: 1800, fieldSize: 16 },
+  { postTime: "16:15", raceName: "3歳以上1勝クラス", surface: "芝", distance: 2000, fieldSize: 12 },
+]
+
 const TOKYO_SUNDAY: CardSpec[] = [
   { postTime: "10:10", raceName: "2歳未勝利", surface: "芝", distance: 1400, fieldSize: 16 },
   { postTime: "10:40", raceName: "2歳未勝利", surface: "ダート", distance: 1600, fieldSize: 16 },
@@ -282,7 +327,10 @@ function buildMeeting(
 export const SAMPLE_RACES: UpcomingRace[] = [
   ...buildMeeting("2026-11-28", "東京", "左", "良", "東", TOKYO_SATURDAY),
   ...buildMeeting("2026-11-28", "京都", "右", "稍重", "京", KYOTO_SATURDAY),
+  ...buildMeeting("2026-11-28", "小倉", "右", "良", "倉", KOKURA_SATURDAY),
   ...buildMeeting("2026-11-29", "東京", "左", "良", "日", TOKYO_SUNDAY),
+  ...buildMeeting("2026-11-29", "京都", "右", "重", "曜", KYOTO_SUNDAY),
+  ...buildMeeting("2026-11-29", "小倉", "右", "稍重", "月", KOKURA_SUNDAY),
 ]
 
 type UpcomingRow = Record<string, unknown>

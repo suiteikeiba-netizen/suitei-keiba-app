@@ -195,7 +195,7 @@ export function CardBoard({
   }
 
   return (
-    <section className="space-y-4">
+    <section id="race-card" className="scroll-mt-4 space-y-4">
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
           <button
@@ -297,7 +297,7 @@ export function CardBoard({
           <div
             role="tablist"
             aria-label="競馬場"
-            className={cn("grid w-full min-w-0", venues.length >= 3 ? "grid-cols-3" : venues.length === 1 ? "grid-cols-1" : "grid-cols-2")}
+            className={cn("flex min-w-0", venues.length === 1 ? "w-fit max-w-full" : "w-full")}
           >
             {venues.map((item, index) => {
               const selected = item.key === meeting.key
@@ -313,8 +313,9 @@ export function CardBoard({
                     setOpenNumber(null)
                   }}
                   className={cn(
-                    "min-w-0 overflow-hidden px-1 py-2 text-center leading-none font-medium whitespace-nowrap",
-                    venues.length >= 3 ? "text-[11px] sm:text-xs" : "text-xs sm:text-sm",
+                    "min-w-0 overflow-hidden py-2 text-center leading-none font-medium whitespace-nowrap",
+                    venues.length === 1 ? "min-w-28 px-8 text-xs sm:text-sm" : "flex-1 basis-0 px-1",
+                    venues.length >= 3 ? "text-[11px] sm:text-xs" : venues.length === 1 ? "" : "text-xs sm:text-sm",
                     index > 0 && "border-l border-foreground/10",
                     selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
                   )}
