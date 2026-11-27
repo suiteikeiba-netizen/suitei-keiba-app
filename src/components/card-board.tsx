@@ -195,7 +195,7 @@ export function CardBoard({
   }
 
   return (
-    <section id="race-card" className="scroll-mt-4 space-y-4">
+    <section className="space-y-4">
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
           <button

@@ -31,7 +31,7 @@ import {
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { CardBoard } from "@/components/card-board"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
-import { FeatureMarks, GuideButton, SiteFooter } from "@/components/site-guide"
+import { GuideButton, SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
 import {
   breakdown,
@@ -1022,27 +1022,6 @@ export function RaceExplorer({
             <h1 className="mt-2 font-heading text-4xl font-semibold tracking-wide sm:text-5xl">
               翠蹄
             </h1>
-            <FeatureMarks
-              onOpenCategories={() => {
-                setMode("analysis")
-                window.setTimeout(() => {
-                  document.getElementById("filter-categories")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }, 60)
-              }}
-              onOpenExclude={() => {
-                setMode("analysis")
-                setPickMode("exclude")
-                window.setTimeout(() => {
-                  document.getElementById("pick-mode")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }, 60)
-              }}
-              onOpenCard={() => {
-                setMode("card")
-                window.setTimeout(() => {
-                  document.getElementById("race-card")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }, 60)
-              }}
-            />
             <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
               {mode === "analysis"
                 ? "コース、血統、ローテ、人気までを6つの条件に分けて絞り込み、勝率と回収率を読む分析画面です。"
@@ -1160,7 +1139,7 @@ export function RaceExplorer({
           </div>
 
           <div className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div id="pick-mode" role="radiogroup" aria-label="選択モード" className="inline-flex scroll-mt-4 rounded-xl bg-muted/80 p-1">
+            <div role="radiogroup" aria-label="選択モード" className="inline-flex rounded-xl bg-muted/80 p-1">
               <button
                 type="button"
                 role="radio"
@@ -1199,10 +1178,9 @@ export function RaceExplorer({
 
           <div className="px-3 pt-3 sm:px-4">
             <div
-              id="filter-categories"
               role="tablist"
               aria-label="絞り込みカテゴリー"
-              className="grid scroll-mt-4 grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6"
+              className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6"
             >
               {TABS.map((item) => {
                 const count = filterTabCount(filters, item.id)
