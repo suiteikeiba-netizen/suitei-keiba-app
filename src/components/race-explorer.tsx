@@ -1,7 +1,6 @@
 "use client"
 
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -1008,13 +1007,13 @@ export function RaceExplorer({
       <header className="relative overflow-hidden border-b border-white/10 bg-[oklch(0.32_0.055_163)] text-white">
         <div
           aria-hidden
-          className="pointer-events-none absolute inset-0 opacity-70"
+          className="pointer-events-none absolute inset-0 z-0 opacity-70"
           style={{
             backgroundImage:
               "radial-gradient(circle at 12% 20%, oklch(0.55 0.08 155 / 0.55), transparent 36%), radial-gradient(circle at 88% 0%, oklch(0.62 0.1 95 / 0.28), transparent 28%)",
           }}
         />
-        <div className="relative mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
+        <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
           <div className="order-2 min-w-0 flex-1 lg:order-1">
             <p className="text-[11px] font-medium tracking-[0.28em] text-[#d7c27a]">
               SUITEI TURF LAB
@@ -1030,36 +1029,33 @@ export function RaceExplorer({
           </div>
           <div className="order-1 flex flex-col items-end gap-3 lg:order-2">
             <GuideButton />
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge className="bg-white/12 text-white ring-1 ring-white/20">
-                登録 {entries.length} 走
-              </Badge>
-              <Badge
-                className={
-                  entries.length >= 1000
-                    ? "bg-white text-[10px] text-[oklch(0.32_0.055_163)]"
-                    : "bg-white/12 text-[10px] text-[#f4e4b3] ring-1 ring-[#d7c27a]/50"
-                }
-              >
+            <p className="text-right text-[11px] leading-5 text-white/70">
+              <span className="block">登録 {entries.length} 走</span>
+              <span className="block">
                 {entries.length >= 1000 ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
-              </Badge>
-              <Badge className="bg-[#f4e4b3] text-[#6d5316]">回収率 100%超を強調</Badge>
-            </div>
+              </span>
+              <span className="block">回収率 100%超を強調</span>
+            </p>
           </div>
         </div>
-        <div className="relative mx-auto flex max-w-7xl flex-col gap-2 px-4 pb-4 sm:flex-row sm:px-6 lg:px-8">
-          <div role="tablist" aria-label="表示モード" className="inline-flex flex-wrap gap-2">
+        <div className="relative z-20 mx-auto w-full max-w-7xl px-4 pb-5 sm:px-6 lg:px-8">
+          <div role="tablist" aria-label="表示モード" className="relative z-20 grid grid-cols-2 gap-2">
             <button
               type="button"
               role="tab"
               aria-selected={mode === "analysis"}
               onClick={() => setMode("analysis")}
               className={cn(
-                "rounded-full px-4 py-2 text-sm font-medium",
-                mode === "analysis" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
+                "relative z-20 min-h-16 cursor-pointer rounded-xl border px-3 py-3 text-left transition active:translate-y-px",
+                mode === "analysis"
+                  ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
+                  : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              条件検索・データベース分析
+              <span className="block text-sm leading-snug font-semibold">条件検索・データベース分析</span>
+              <span className={cn("mt-1 block text-[11px] leading-4", mode === "analysis" ? "text-[oklch(0.42_0.04_163)]" : "text-white/75")}>
+                6カテゴリー・15指標・除外検索
+              </span>
             </button>
             <button
               type="button"
@@ -1067,11 +1063,16 @@ export function RaceExplorer({
               aria-selected={mode === "card"}
               onClick={() => setMode("card")}
               className={cn(
-                "rounded-full px-4 py-2 text-sm font-medium",
-                mode === "card" ? "bg-white text-[oklch(0.32_0.055_163)]" : "bg-white/10 text-white hover:bg-white/16"
+                "relative z-20 min-h-16 cursor-pointer rounded-xl border px-3 py-3 text-left transition active:translate-y-px",
+                mode === "card"
+                  ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
+                  : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              出走表・全頭一括評価（時短予想）
+              <span className="block text-sm leading-snug font-semibold">出走表・全頭一括評価（時短予想）</span>
+              <span className={cn("mt-1 block text-[11px] leading-4", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/75")}>
+                全頭スコア・波乱度・重賞掲示板
+              </span>
             </button>
           </div>
         </div>

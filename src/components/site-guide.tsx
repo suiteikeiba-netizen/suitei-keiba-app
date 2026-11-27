@@ -21,7 +21,7 @@ export function GuideButton() {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-white ring-1 ring-white/25 hover:bg-white/16"
+        className="relative z-20 cursor-pointer rounded-full border-2 border-white bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
       >
         翠蹄とは？・使い方
       </button>
