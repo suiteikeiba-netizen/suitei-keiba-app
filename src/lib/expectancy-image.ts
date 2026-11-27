@@ -36,7 +36,7 @@ export function drawExpectancyCard(
   ctx.fillText("HIGH EXPECTANCY 10", 72, 56)
   ctx.fillStyle = WHITE
   ctx.font = `700 52px ${FONT}`
-  ctx.fillText("本日の高期待値・特注馬10選", 72, 104)
+  ctx.fillText("本日の高期待値馬・注目馬10選", 72, 104)
   ctx.fillStyle = GOLD
   ctx.font = `600 32px ${FONT}`
   ctx.fillText(input.dateLabel, 72, 176)
