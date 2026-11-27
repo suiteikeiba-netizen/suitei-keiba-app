@@ -1,3 +1,4 @@
+import { infoBadgeClass } from "@/components/chrome"
 import { cn } from "@/lib/utils"
 
 export function AccentTitle({
@@ -30,7 +31,7 @@ export function AccentTitle({
 
 export function ScrollHint() {
   return (
-    <p className="inline-flex items-center gap-1 rounded-full bg-muted px-2 py-1 text-[10px] font-medium text-muted-foreground md:hidden">
+    <p className={cn(infoBadgeClass, "md:hidden")}>
       <span aria-hidden>⇄</span>
       横にスクロールできます
     </p>

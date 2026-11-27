@@ -1,7 +1,9 @@
 "use client"
 
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { infoBadgeClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
 import { RaceBoard } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
@@ -212,7 +214,7 @@ function CourseBadge({ surface, distance }: { surface: Surface; distance: number
 
 function ChaosBadge({ level }: { level: ChaosLevel }) {
   return (
-    <span className={cn("inline-flex shrink-0 items-center justify-center rounded-full px-2 py-0.5 text-[11px] leading-none font-bold whitespace-nowrap ring-1", CHAOS_CLASS[level])}>
+    <span className={cn(infoBadgeClass, "justify-center font-bold ring-1", CHAOS_CLASS[level])}>
       {level}
     </span>
   )
@@ -392,7 +394,7 @@ export function CardBoard({
                 {shareHref ? <ShareLink href={shareHref} label="𝕏 で予想・掲示板をシェア" /> : null}
               </div>
             </div>
-            <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
+            <div role="radiogroup" aria-label="並び順" className={segmentTrayClass}>
               {SORTS.map((item) => (
                 <button
                   key={item.id}
@@ -400,10 +402,7 @@ export function CardBoard({
                   role="radio"
                   aria-checked={sort === item.id}
                   onClick={() => setSort(item.id)}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-medium whitespace-nowrap",
-                    sort === item.id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground"
-                  )}
+                  className={cn(segmentButtonClass, sort === item.id ? segmentOnClass : segmentOffClass)}
                 >
                   {item.label}
                 </button>
@@ -550,25 +549,27 @@ export function CardBoard({
 
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-        <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
-          <AccentTitle as="span" title={`${race.raceNo}R ${race.raceName}`} titleClassName="text-lg" />
-          <div className="flex flex-wrap items-center justify-end gap-1.5">
+        <div className="flex flex-col gap-2 border-b px-3 py-2.5 sm:px-5 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-primary" />
+              <p className="font-heading text-[15px] leading-none whitespace-nowrap sm:text-lg">
+                {race.raceNo}R {race.raceName}
+              </p>
+            </div>
+            <span className={cn(infoBadgeClass, "md:hidden")}>{race.horses.length}頭</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 md:justify-end">
             <ScrollHint />
-            <button
-              type="button"
-              onClick={applyAiMarks}
-              className="rounded-md border border-foreground/15 bg-white px-2 py-1 text-[11px] font-medium whitespace-nowrap text-foreground hover:bg-accent"
-            >
-              AI印反映
-            </button>
-            <button
-              type="button"
-              onClick={clearRaceMarks}
-              className="rounded-md border border-foreground/15 bg-white px-2 py-1 text-[11px] font-medium whitespace-nowrap text-muted-foreground hover:bg-accent"
-            >
-              印クリア
-            </button>
-            <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
+            <div className="flex items-center gap-1.5">
+              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" onClick={applyAiMarks}>
+                AI印反映
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" onClick={clearRaceMarks}>
+                印クリア
+              </Button>
+              <span className={cn(infoBadgeClass, "hidden md:inline-flex")}>{race.horses.length}頭</span>
+            </div>
           </div>
         </div>
         <div className="max-md:overflow-x-auto md:overflow-x-hidden">

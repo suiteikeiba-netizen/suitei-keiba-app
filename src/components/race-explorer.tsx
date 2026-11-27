@@ -20,6 +20,7 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
+import { segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { GuideButton, SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
@@ -1232,7 +1233,7 @@ export function RaceExplorer({
             <Button
               variant="outline"
               size="sm"
-              className="h-7 px-2 text-[11px]"
+              className="rounded-lg px-2.5 text-[11px]"
               disabled={applied === 0}
               onClick={() => setDraft(EMPTY_FILTERS)}
             >
@@ -1328,10 +1329,10 @@ export function RaceExplorer({
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground">検索条件に該当する過去成績</p>
             <div className="flex shrink-0 gap-1">
-              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
+              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
                 出走CSV
               </Button>
-              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
+              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
                 順位CSV
               </Button>
             </div>
@@ -1383,7 +1384,7 @@ export function RaceExplorer({
               title="出走条件別ランキング"
               description={`${currentRank.detail}で分割し、${SORTS.find((item) => item.key === sortKey)?.label}の高い順です。`}
             />
-            <div role="tablist" aria-label="内訳の切り口" className="flex flex-wrap gap-1.5">
+            <div role="tablist" aria-label="内訳の切り口" className={segmentTrayClass}>
               {RANK_TABS.map((item) => {
                 const selected = rank === item.id
                 return (
@@ -1393,12 +1394,7 @@ export function RaceExplorer({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setRank(item.id)}
-                    className={cn(
-                      "rounded-full border px-3 py-1.5 text-xs font-medium",
-                      selected
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-white text-foreground hover:bg-accent"
-                    )}
+                    className={cn(segmentButtonClass, selected ? segmentOnClass : segmentOffClass)}
                   >
                     {item.label}
                   </button>
@@ -1596,6 +1592,7 @@ function RaceList({
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="rounded-lg px-2.5 text-[11px]"
                     disabled={safePage === 0}
                     onClick={() => onPage(safePage - 1)}
                   >
@@ -1608,6 +1605,7 @@ function RaceList({
                     type="button"
                     variant="outline"
                     size="sm"
+                    className="rounded-lg px-2.5 text-[11px]"
                     disabled={safePage >= pageCount - 1}
                     onClick={() => onPage(safePage + 1)}
                   >

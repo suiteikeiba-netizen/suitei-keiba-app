@@ -1,6 +1,7 @@
 "use client"
 
 import { useLayoutEffect, useRef, useState } from "react"
+import { segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { AccentTitle } from "@/components/section-mark"
 import { Card, CardContent, CardHeader } from "@/components/ui/card"
 import { roiSeries, type RoiGrain, type RoiPoint } from "@/lib/stats"
@@ -171,7 +172,7 @@ export function RoiChart({ entries, compact = false }: { entries: RaceEntry[]; c
           />
         </button>
         <div className={cn("flex items-center justify-end gap-1", compact ? "flex-nowrap" : "flex-wrap gap-2")}>
-          <div className="inline-flex rounded-xl bg-muted/80 p-0.5" role="group" aria-label="縦軸の上限">
+          <div className={segmentTrayClass} role="group" aria-label="縦軸の上限">
             {(
               [
                 ["clip", compact ? "300%" : "上限300%表示"],
@@ -183,18 +184,13 @@ export function RoiChart({ entries, compact = false }: { entries: RaceEntry[]; c
                 type="button"
                 aria-pressed={scaleMode === id}
                 onClick={() => setScaleMode(id)}
-                className={cn(
-                  "rounded-lg px-2.5 py-1.5 text-xs font-medium",
-                  scaleMode === id
-                    ? "bg-card text-foreground shadow-sm ring-1 ring-foreground/10"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                className={cn(segmentButtonClass, scaleMode === id ? segmentOnClass : segmentOffClass)}
               >
                 {label}
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-xl bg-muted/80 p-0.5" role="radiogroup" aria-label="推移の単位">
+          <div className={segmentTrayClass} role="radiogroup" aria-label="推移の単位">
             {(
               [
                 ["month", "月別"],
@@ -207,12 +203,7 @@ export function RoiChart({ entries, compact = false }: { entries: RaceEntry[]; c
                 role="radio"
                 aria-checked={grain === id}
                 onClick={() => setGrain(id)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium",
-                  grain === id
-                    ? "bg-card text-primary shadow-sm ring-1 ring-foreground/10"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
+                className={cn(segmentButtonClass, grain === id ? segmentOnClass : segmentOffClass)}
               >
                 {label}
               </button>
