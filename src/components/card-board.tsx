@@ -11,6 +11,7 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
+import { ExpectancyTen } from "@/components/expectancy-ten"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
@@ -146,6 +147,7 @@ export function CardBoard({
   )
   const selectedDate = meeting?.key.split("|")[0] ?? ""
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
+  const dayRaces = useMemo(() => venues.flatMap((item) => item.races), [venues])
   const diagnoses = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diagnoseField>>()
     for (const item of meeting?.races ?? []) {
@@ -294,6 +296,12 @@ export function CardBoard({
               )
             })}
           </div>
+          <ExpectancyTen
+            dateLabel={days.find((day) => day.date === selectedDate)?.label ?? "開催日"}
+            fileDate={selectedDate || "card"}
+            races={dayRaces}
+            entries={recent}
+          />
           <div
             role="tablist"
             aria-label="競馬場"
