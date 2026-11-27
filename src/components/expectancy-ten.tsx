@@ -55,7 +55,7 @@ export function ExpectancyTen({
               type="button"
               onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
               disabled={picks.length === 0}
-              className="cursor-pointer rounded-lg bg-[oklch(0.32_0.055_163)] px-3 py-2 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-8 cursor-pointer rounded-lg bg-[oklch(0.32_0.055_163)] px-3 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)] disabled:cursor-not-allowed disabled:opacity-40"
             >
               Instagram用画像を保存
             </button>
@@ -63,20 +63,21 @@ export function ExpectancyTen({
               type="button"
               onClick={() => void copyCaption()}
               disabled={picks.length === 0}
-              className="cursor-pointer rounded-lg border border-[oklch(0.32_0.055_163)] bg-white px-3 py-2 text-xs font-semibold text-[oklch(0.32_0.055_163)] hover:bg-[#f4e4b3] disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-8 cursor-pointer rounded-lg border border-[oklch(0.32_0.055_163)] bg-white px-3 text-xs font-semibold text-[oklch(0.32_0.055_163)] hover:bg-[#f4e4b3] disabled:cursor-not-allowed disabled:opacity-40"
             >
               投稿文をコピー
             </button>
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOpen((current) => !current)}
-              className="cursor-pointer rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground ring-1 ring-border hover:bg-white"
-            >
-              {open ? "閉じる" : "10頭の詳細を見る"}
-            </button>
           </div>
         </div>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[oklch(0.32_0.055_163)] text-sm font-bold text-white shadow-sm hover:bg-[oklch(0.38_0.06_163)]"
+        >
+          <span aria-hidden>{open ? "▲" : "▼"}</span>
+          {open ? "10頭の詳細を閉じる" : "10頭の詳細を見る"}
+        </button>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
       </div>
       {open ? (

@@ -1,7 +1,7 @@
 "use client"
 
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react"
-import { infoBadgeClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
+import { actionButtonClass, infoBadgeClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RaceBoard } from "@/components/race-board"
@@ -367,10 +367,12 @@ export function CardBoard({
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
             <div>
-              <p className="font-heading text-lg">
-                <span className="mr-2">{race.raceNo}R {race.postTime} {race.raceName}</span>
+              <p className="flex items-center gap-2 overflow-x-auto font-heading text-lg whitespace-nowrap">
+                <span>
+                  {race.raceNo}R {race.postTime} {race.raceName}
+                </span>
                 {isGradedRace(race.raceName) ? (
-                  <span className="inline-flex rounded-full bg-[#f4e4b3] px-2 py-0.5 align-middle text-[11px] font-bold text-[#6d5316]">
+                  <span className="inline-flex shrink-0 rounded-full bg-[#f4e4b3] px-2 py-0.5 text-[11px] font-bold text-[#6d5316]">
                     重賞・掲示板
                   </span>
                 ) : null}
@@ -549,26 +551,23 @@ export function CardBoard({
 
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-        <div className="flex flex-col gap-2 border-b px-3 py-2.5 sm:px-5 md:flex-row md:items-center md:justify-between">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex min-w-0 items-center gap-2">
-              <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-primary" />
-              <p className="font-heading text-[15px] leading-none whitespace-nowrap sm:text-lg">
-                {race.raceNo}R {race.raceName}
-              </p>
-            </div>
-            <span className={cn(infoBadgeClass, "md:hidden")}>{race.horses.length}頭</span>
+        <div className="flex flex-col gap-2.5 border-b px-3 py-3 sm:px-5">
+          <div className="flex items-center gap-2">
+            <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-primary" />
+            <p className="min-w-0 flex-1 overflow-x-auto font-heading text-base leading-none whitespace-nowrap sm:text-lg">
+              {race.raceNo}R {race.raceName}
+            </p>
+            <span className={infoBadgeClass}>{race.horses.length}頭</span>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-1.5 md:justify-end">
+          <div className="flex items-center justify-between gap-2">
             <ScrollHint />
             <div className="flex items-center gap-1.5">
-              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" onClick={applyAiMarks}>
+              <Button type="button" variant="outline" size="sm" className={actionButtonClass} onClick={applyAiMarks}>
                 AI印反映
               </Button>
-              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" onClick={clearRaceMarks}>
+              <Button type="button" variant="outline" size="sm" className={actionButtonClass} onClick={clearRaceMarks}>
                 印クリア
               </Button>
-              <span className={cn(infoBadgeClass, "hidden md:inline-flex")}>{race.horses.length}頭</span>
             </div>
           </div>
         </div>

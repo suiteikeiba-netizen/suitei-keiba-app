@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
+import { createPortal } from "react-dom"
 import { AccentTitle } from "@/components/section-mark"
 
 export function GuideButton() {
@@ -12,8 +13,13 @@ export function GuideButton() {
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") setOpen(false)
     }
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
     window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
+    return () => {
+      document.body.style.overflow = previous
+      window.removeEventListener("keydown", onKey)
+    }
   }, [open])
 
   return (
@@ -25,16 +31,17 @@ export function GuideButton() {
       >
         翠蹄とは？ | 使い方
       </button>
-      {open ? (
+      {open
+        ? createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-[oklch(0.2_0.03_165/0.46)] p-4 sm:items-center"
+          className="fixed inset-0 z-[100] flex items-end justify-center bg-black/50 p-4 sm:items-center"
           onClick={() => setOpen(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}
-            className="max-h-[min(40rem,calc(100vh-2rem))] w-full max-w-xl overflow-y-auto rounded-2xl bg-card p-5 text-card-foreground shadow-xl ring-1 ring-foreground/10 sm:p-6"
+            className="max-h-[min(40rem,calc(100vh-2rem))] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 text-foreground opacity-100 shadow-2xl ring-1 ring-foreground/10 sm:p-6"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4">
@@ -53,19 +60,13 @@ export function GuideButton() {
               </button>
             </div>
             <p className="mt-3 text-sm leading-6 text-muted-foreground">
-              翠蹄は、条件を細かく切る検索と、レース前の全頭スコアを一つの画面に置いた競馬データ分析です。条件集計に慣れた方にも、除外検索と出走前の一括評価をそのまま使えます。
+              翠蹄は、開催場や芝・ダート、距離、クラス、騎手、種牡馬などの条件で過去成績を集計し、レース前の全頭スコアを同じ画面で見られる競馬データ分析です。出走前の一括評価もそのまま使えます。
             </p>
             <dl className="mt-5 space-y-3 text-sm leading-6">
               <div>
-                <dt className="font-medium text-primary">6カテゴリー詳細分析</dt>
+                <dt className="font-medium text-primary">条件検索</dt>
                 <dd className="text-muted-foreground">
-                  コース、ラップ、血統、ローテ、人馬、人気をタブで分けています。選んでいない項目はすべて含みます。標準の集計は平場5年・重賞10年で、3年・1年・全期間にも切り替えられます。
-                </dd>
-              </div>
-              <div>
-                <dt className="font-medium text-primary">除外（NOT）検索</dt>
-                <dd className="text-muted-foreground">
-                  上部の「除外選択」に切り替えると、選んだ条件以外を集めます。含む条件と同時に使えます。
+                  競馬場、芝/ダート、距離、クラスを選び、必要なら騎手と種牡馬も加えます。選んでいない項目はすべて含みます。集計期間は平場5年・重賞10年が標準で、3年・1年・全期間にも切り替えられます。
                 </dd>
               </div>
               <div>
@@ -79,8 +80,10 @@ export function GuideButton() {
               気に入った条件は名前をつけて保存でき、URLでも共有できます。集計とランキングはCSVで書き出せます。
             </p>
           </div>
-        </div>
-      ) : null}
+        </div>,
+        document.body
+      )
+        : null}
     </>
   )
 }

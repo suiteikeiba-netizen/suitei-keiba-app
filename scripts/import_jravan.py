@@ -21,6 +21,7 @@ import argparse
 import csv
 import json
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1232,6 +1233,7 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
                 jv.JVSkip()
                 continue
             if code == -3:
+                time.sleep(0.25)
                 continue
             if code < 0:
                 jv.JVClose()

@@ -20,10 +20,11 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
-import { segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
+import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { GuideButton, SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
+import { hasLiveRaceData } from "@/lib/expectancy-roi"
 import {
   breakdown,
   directionLabel,
@@ -1125,7 +1126,7 @@ export function RaceExplorer({
               <p className="mr-auto text-[11px] leading-5 text-white/70">
                 <span className="block">登録 {entries.length} 走</span>
                 <span className="block">
-                  {entries.length >= 1000 ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
+                  {hasLiveRaceData(entries) ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
                 </span>
                 <span className="block">回収率 100%超を強調</span>
               </p>
@@ -1233,7 +1234,7 @@ export function RaceExplorer({
             <Button
               variant="outline"
               size="sm"
-              className="rounded-lg px-2.5 text-[11px]"
+              className={actionButtonClass}
               disabled={applied === 0}
               onClick={() => setDraft(EMPTY_FILTERS)}
             >
@@ -1328,31 +1329,31 @@ export function RaceExplorer({
         <section id="analysis-result" className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8">
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground">検索条件に該当する過去成績</p>
-            <div className="flex shrink-0 gap-1">
-              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
+            <div className="flex shrink-0 gap-1.5">
+              <Button type="button" variant="outline" size="sm" className={actionButtonClass} disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
                 出走CSV
               </Button>
-              <Button type="button" variant="outline" size="sm" className="rounded-lg px-2.5 text-[11px]" disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
+              <Button type="button" variant="outline" size="sm" className={actionButtonClass} disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
                 順位CSV
               </Button>
             </div>
           </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
-              <p className="text-[10px] text-muted-foreground">勝率</p>
-              <p className="mt-1 text-lg leading-none font-semibold"><Rate value={summary.winRate} /></p>
+          <div className="grid grid-cols-4 gap-2">
+            <div className="rounded-xl bg-muted/70 px-1.5 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">勝率</p>
+              <p className="mt-1.5 text-lg leading-none font-semibold"><Rate value={summary.winRate} /></p>
             </div>
-            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
-              <p className="text-[10px] text-muted-foreground">複勝率</p>
-              <p className="mt-1 text-lg leading-none font-semibold"><Rate value={summary.showRate} /></p>
+            <div className="rounded-xl bg-muted/70 px-1.5 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">複勝率</p>
+              <p className="mt-1.5 text-lg leading-none font-semibold"><Rate value={summary.showRate} /></p>
             </div>
-            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
-              <p className="text-[10px] text-muted-foreground">単勝回収</p>
-              <p className="mt-1"><Roi value={summary.winRoi} starts={summary.starts} /></p>
+            <div className="rounded-xl bg-muted/70 px-1.5 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">単勝回収</p>
+              <p className="mt-1.5"><Roi value={summary.winRoi} starts={summary.starts} /></p>
             </div>
-            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
-              <p className="text-[10px] text-muted-foreground">複勝回収</p>
-              <p className="mt-1"><Roi value={summary.placeRoi} starts={summary.starts} /></p>
+            <div className="rounded-xl bg-muted/70 px-1.5 py-2.5 text-center">
+              <p className="text-[11px] text-muted-foreground">複勝回収</p>
+              <p className="mt-1.5"><Roi value={summary.placeRoi} starts={summary.starts} /></p>
             </div>
           </div>
           <div className="mt-1.5 flex justify-end">
@@ -1363,8 +1364,6 @@ export function RaceExplorer({
             {lowRoiCount > 0 ? <span className="text-rose-700"> · 回収率50%以下 {lowRoiCount}件</span> : null}
           </p>
         </section>
-
-        <RoiChart entries={matched} compact />
 
         <Card className="overflow-hidden">
           <button
@@ -1484,6 +1483,7 @@ export function RaceExplorer({
         </Card>
 
         <RaceList matched={matched} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
+        <RoiChart entries={entries} />
         </>
         )}
       </main>
@@ -1592,7 +1592,7 @@ function RaceList({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="rounded-lg px-2.5 text-[11px]"
+                    className={actionButtonClass}
                     disabled={safePage === 0}
                     onClick={() => onPage(safePage - 1)}
                   >
@@ -1605,7 +1605,7 @@ function RaceList({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="rounded-lg px-2.5 text-[11px]"
+                    className={actionButtonClass}
                     disabled={safePage >= pageCount - 1}
                     onClick={() => onPage(safePage + 1)}
                   >
