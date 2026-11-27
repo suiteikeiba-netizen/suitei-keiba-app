@@ -1257,24 +1257,16 @@ export function RaceExplorer({
               aria-selected={mode === "analysis"}
               onClick={() => setMode("analysis")}
               className={cn(
-                cn(
-                "relative z-20 cursor-pointer rounded-xl border px-3 text-left transition active:translate-y-px",
-                mode === "analysis" ? "min-h-0 py-1.5" : "min-h-16 py-3"
-                ),
+                "relative z-20 h-full cursor-pointer rounded-xl border px-2.5 py-2 text-left transition active:translate-y-px sm:px-3",
                 mode === "analysis"
                   ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
                   : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              <span className="block text-sm leading-tight font-semibold">
-                <span className="sm:hidden">条件検索</span>
-                <span className="hidden sm:inline">条件検索・データベース分析</span>
+              <span className="block min-h-[2.5em] text-[12px] leading-tight font-semibold sm:min-h-0 sm:text-sm">条件検索・データベース分析</span>
+              <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "analysis" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
+                自由な条件設定でじっくり深掘り！コース・血統・ラップなど多彩なファクターから過去回収率を精密分析
               </span>
-              {mode === "analysis" ? null : (
-              <span className="mt-1 block text-[11px] leading-4 text-white/75">
-                ワンタップで勝率・回収率
-              </span>
-              )}
             </button>
             <button
               type="button"
@@ -1282,16 +1274,13 @@ export function RaceExplorer({
               aria-selected={mode === "card"}
               onClick={() => setMode("card")}
               className={cn(
-                cn(
-                "relative z-20 cursor-pointer rounded-xl border px-3 text-left transition active:translate-y-px",
-                mode === "analysis" ? "min-h-0 py-1.5" : "min-h-16 py-3"
-                ),
+                "relative z-20 h-full cursor-pointer rounded-xl border px-2.5 py-2 text-left transition active:translate-y-px sm:px-3",
                 mode === "card"
                   ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
                   : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              <span className="block text-[13px] leading-tight font-semibold sm:text-sm">出走表・全頭一括評価</span>
+              <span className="block min-h-[2.5em] text-[12px] leading-tight font-semibold sm:min-h-0 sm:text-sm">出走表・全頭一括評価</span>
               <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
                 1頭ずつ調べる手間をゼロに！全15指標を出走馬全頭まとめて1秒で自動採点・ランキング表示
               </span>
