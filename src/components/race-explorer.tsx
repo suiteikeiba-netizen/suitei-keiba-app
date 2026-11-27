@@ -22,7 +22,7 @@ import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
 import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
-import { GuideButton, SiteFooter } from "@/components/site-guide"
+import { SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
 import { hasLiveRaceData } from "@/lib/expectancy-roi"
 import {
@@ -1113,30 +1113,18 @@ export function RaceExplorer({
           height={384}
           className="block h-auto w-full"
         />
-        <div
-          className={cn(
-            "relative z-10 mx-auto flex max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8",
-            mode === "analysis" ? "justify-end pt-2.5 pb-0" : "justify-end pt-5 pb-1"
-          )}
-        >
-          {mode === "analysis" ? (
-            <GuideButton />
-          ) : (
-            <>
-              <p className="mr-auto text-[11px] leading-5 text-white/70">
-                <span className="block">登録 {entries.length} 走</span>
-                <span className="block">
-                  {hasLiveRaceData(entries) ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
-                </span>
-                <span className="block">回収率 100%超を強調</span>
-              </p>
-              <GuideButton />
-            </>
-          )}
-        </div>
-        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3.5 text-[13px] leading-6 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-4 sm:pb-5 sm:text-sm sm:leading-7 lg:px-8">
-          <span className="block max-w-4xl">
-            コース・ラップ（PCI）・スピード指数・持ちタイム・血統・ローテ・騎手など15以上の専門指標検索で勝率・回収率を精密分析。さらに出走表の全頭スコア化・波乱度診断・AI券種別回収率レポート・重賞掲示板まで備えた本格競馬データラボです。
+        {mode === "card" ? (
+          <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 text-[11px] leading-5 text-white/70 sm:px-6 lg:px-8">
+            <span className="block">登録 {entries.length} 走</span>
+            <span className="block">
+              {hasLiveRaceData(entries) ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
+            </span>
+            <span className="block">回収率 100%超を強調</span>
+          </p>
+        ) : null}
+        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-2.5 pb-2 text-[13px] leading-5 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-3 sm:pb-2.5 sm:text-sm sm:leading-6 lg:px-8">
+          <span className="block max-w-3xl">
+            15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </span>
         </p>
         <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2.5" : "pb-5")}>

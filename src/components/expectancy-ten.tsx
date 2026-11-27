@@ -73,10 +73,10 @@ export function ExpectancyTen({
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((current) => !current)}
-          className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[oklch(0.32_0.055_163)] text-sm font-bold text-white shadow-sm hover:bg-[oklch(0.38_0.06_163)]"
+          className="gold-shimmer flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-bold text-[#3d2d0c] active:translate-y-px"
         >
-          <span aria-hidden>{open ? "▲" : "▼"}</span>
-          {open ? "10頭の詳細を閉じる" : "10頭の詳細を見る"}
+          <span aria-hidden className="relative z-10">{open ? "▲" : "▼"}</span>
+          <span className="relative z-10">{open ? "10頭の詳細を閉じる" : "10頭の詳細を見る"}</span>
         </button>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
       </div>

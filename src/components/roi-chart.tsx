@@ -65,11 +65,10 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
       </CardHeader>
       <CardContent className="space-y-4 border-t pt-4">
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-muted-foreground">年</p>
+          <div className="flex justify-end md:hidden">
             <ScrollHint />
           </div>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="年">
             <button
               type="button"
               aria-pressed={year === "all"}
@@ -97,9 +96,8 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
             ))}
           </div>
         </div>
-        <label className="flex items-center justify-between gap-3">
-          <span className="text-xs font-medium text-muted-foreground">月</span>
-          <span className="relative min-w-0 flex-1 sm:max-w-56">
+        <label className="block">
+          <span className="relative block w-full sm:max-w-56">
             <select
               aria-label="月"
               value={month}
