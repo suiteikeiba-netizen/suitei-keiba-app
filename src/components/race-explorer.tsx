@@ -1304,7 +1304,7 @@ export function RaceExplorer({
             >
               <span className="block min-h-[2.5em] text-[12px] leading-tight font-semibold sm:min-h-0 sm:text-sm">条件検索・データベース分析</span>
               <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "analysis" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
-                気になる条件を選んで過去データを即検証！コース・グレード・騎手・血統から回収率を精密分析
+                最小限の選択だけで多彩なファクターを多角的に分析！過去5年（重賞10年）の回収率を精密検証
               </span>
             </button>
             <button
