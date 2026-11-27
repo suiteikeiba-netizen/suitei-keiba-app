@@ -117,7 +117,7 @@ function raceClassFromName(raceName: string): RaceClass | null {
 }
 
 const PERIODS: { id: DataWindow; label: string }[] = [
-  { id: "standard", label: "標準（平場5年・重賞10年）" },
+  { id: "standard", label: "標準 平場5年（重賞10年）" },
   { id: "3", label: "直近3年" },
   { id: "1", label: "直近1年" },
   { id: "all", label: "全期間" },
@@ -1232,8 +1232,8 @@ export function RaceExplorer({
           className={cn(
             "relative z-10 mx-auto flex max-w-7xl sm:px-6 lg:px-8",
             mode === "analysis"
-              ? "items-center justify-between gap-3 px-4 py-2.5"
-              : "flex-col gap-6 px-4 py-8 lg:flex-row lg:items-end lg:justify-between"
+              ? "items-center justify-between gap-3 px-4 pt-2.5 pb-0"
+              : "flex-col gap-6 px-4 pt-8 pb-1 lg:flex-row lg:items-end lg:justify-between"
           )}
         >
           {mode === "analysis" ? (
@@ -1253,9 +1253,6 @@ export function RaceExplorer({
             <h1 className="mt-2 font-heading text-4xl font-semibold tracking-wide sm:text-5xl">
               翠蹄
             </h1>
-            <p className="mt-3 max-w-3xl text-sm leading-6 text-white/80">
-              コース・ラップ（PCI）・スピード指数・持ちタイム・血統・ローテ・騎手など15以上の専門指標と除外（NOT）検索で勝率・回収率を精密分析。さらに出走表の全頭スコア化・波乱度診断・AI券種別回収率レポート・重賞掲示板まで備えた本格競馬データラボです。
-            </p>
           </div>
           <div className="order-1 flex flex-col items-end gap-3 lg:order-2">
             <GuideButton />
@@ -1270,7 +1267,12 @@ export function RaceExplorer({
             </>
           )}
         </div>
-        <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2" : "pb-5")}>
+        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3.5 text-[13px] leading-6 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-4 sm:pb-5 sm:text-sm sm:leading-7 lg:px-8">
+          <span className="block max-w-4xl">
+            コース・ラップ（PCI）・スピード指数・持ちタイム・血統・ローテ・騎手など15以上の専門指標検索で勝率・回収率を精密分析。さらに出走表の全頭スコア化・波乱度診断・AI券種別回収率レポート・重賞掲示板まで備えた本格競馬データラボです。
+          </span>
+        </p>
+        <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2.5" : "pb-5")}>
           <div role="tablist" aria-label="表示モード" className="relative z-20 grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1303,7 +1305,7 @@ export function RaceExplorer({
             >
               <span className="block min-h-[2.5em] text-[12px] leading-tight font-semibold sm:min-h-0 sm:text-sm">出走表・全頭一括評価</span>
               <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
-                1頭ずつ調べる手間をゼロに！全15指標を出走馬全頭まとめて1秒で自動採点・ランキング表示
+                1頭ずつ調べる手間をゼロに！15以上の指標を出走馬全頭まとめて1秒で自動採点・ランキング表示
               </span>
             </button>
           </div>
