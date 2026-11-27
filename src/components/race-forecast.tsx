@@ -3,11 +3,28 @@
 import { useState } from "react"
 import { AccentTitle } from "@/components/section-mark"
 import type { RaceForecast } from "@/lib/forecast"
+import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
+import { buildForecastTweetHref } from "@/lib/share"
 import { cn } from "@/lib/utils"
 
-export function RaceForecastPanel({ forecast }: { forecast: RaceForecast }) {
+export function RaceForecastPanel({
+  forecast,
+  card,
+}: {
+  forecast: RaceForecast
+  card?: ForecastCardInput | null
+}) {
   const [open, setOpen] = useState(false)
   const scale = Math.max(130, ...forecast.tickets.map((ticket) => ticket.roi), 100)
+  const honmei = forecast.marks[0]
+  const tweetHref = card
+    ? buildForecastTweetHref({
+        raceName: card.raceName,
+        level: card.level,
+        honmei: honmei ? `${honmei.number}番${honmei.name}` : "",
+        bestTicket: forecast.best,
+      })
+    : ""
   return (
     <section className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
       <button
@@ -24,6 +41,25 @@ export function RaceForecastPanel({ forecast }: { forecast: RaceForecast }) {
         />
         <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
       </button>
+      {card ? (
+        <div className="flex flex-wrap gap-2 border-t border-foreground/8 px-4 py-3 sm:px-5">
+          <button
+            type="button"
+            onClick={() => downloadForecastCard(card)}
+            className="cursor-pointer rounded-lg bg-[oklch(0.32_0.055_163)] px-3 py-2 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)]"
+          >
+            𝕏 投稿用レポート画像を保存
+          </button>
+          <a
+            href={tweetHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex cursor-pointer items-center rounded-lg border border-foreground/15 bg-white px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent"
+          >
+            𝕏 でレポートを投稿
+          </a>
+        </div>
+      ) : null}
       {open ? (
         <div className="space-y-5 border-t px-4 py-4 sm:px-5">
           <section>

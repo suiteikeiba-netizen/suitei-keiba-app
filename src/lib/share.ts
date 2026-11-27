@@ -20,3 +20,21 @@ export function buildTweetHref(input: {
   })
   return `https://twitter.com/intent/tweet?${params.toString()}`
 }
+
+export function buildForecastTweetHref(input: {
+  raceName: string
+  level: string
+  honmei: string
+  bestTicket: string
+}) {
+  const text = [input.raceName, `波乱度：${input.level}`, input.honmei ? `◎ ${input.honmei}` : "", `期待回収率が高い券種：${input.bestTicket}`]
+    .filter(Boolean)
+    .join("\n")
+  const hashtags = ["競馬予想", "データ競馬", "翠蹄", raceTag(input.raceName)].filter((tag) => tag.length > 0)
+  const params = new URLSearchParams({
+    text,
+    url: SITE_URL,
+    hashtags: hashtags.join(","),
+  })
+  return `https://twitter.com/intent/tweet?${params.toString()}`
+}

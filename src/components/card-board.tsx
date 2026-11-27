@@ -16,6 +16,7 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { courseSummary, groupMeetings, meetingDateLabel, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -550,7 +551,25 @@ export function CardBoard({
       </div>
       ) : null}
 
-      {race && forecast ? <RaceForecastPanel key={`forecast-${race.id}`} forecast={forecast} /> : null}
+      {race && forecast ? (
+        <RaceForecastPanel
+          key={`forecast-${race.id}`}
+          forecast={forecast}
+          card={
+            diagnosis && isGradedRace(race.raceName)
+              ? ({
+                  dateLabel: meetingDateLabel(race.meetingDate),
+                  fileDate: race.meetingDate,
+                  venue: race.venue,
+                  raceNo: race.raceNo,
+                  raceName: race.raceName,
+                  level: diagnosis.level,
+                  forecast,
+                } satisfies ForecastCardInput)
+              : null
+          }
+        />
+      ) : null}
       {race && diagnosis && isGradedRace(race.raceName) ? (
         <RaceBoard key={`board-${race.id}`} race={race} shareHref={shareHref} />
       ) : null}
