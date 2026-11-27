@@ -11,7 +11,7 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
-import { ScrollHint } from "@/components/section-mark"
+import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { courseSummary, groupMeetings, meetingDateLabel, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
@@ -388,10 +388,8 @@ export function CardBoard({
 
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-        <div className="flex items-baseline justify-between gap-3 border-b px-4 py-3 sm:px-5">
-          <p className="font-heading text-lg">
-            {race.raceNo}R {race.raceName}
-          </p>
+        <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
+          <AccentTitle as="span" title={`${race.raceNo}R ${race.raceName}`} titleClassName="text-lg" />
           <div className="flex items-center gap-2">
             <ScrollHint />
             <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>

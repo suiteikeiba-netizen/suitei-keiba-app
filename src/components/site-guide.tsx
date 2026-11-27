@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useId, useState } from "react"
+import { AccentTitle } from "@/components/section-mark"
 
 export function GuideButton() {
   const [open, setOpen] = useState(false)
@@ -89,7 +90,7 @@ export function SiteFooter() {
     <footer className="mt-auto border-t border-foreground/8 bg-card">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.2fr_1fr] lg:px-8">
         <div>
-          <p className="font-heading text-lg">翠蹄</p>
+          <AccentTitle as="span" title="翠蹄" titleClassName="text-lg" />
           <p className="mt-2 max-w-3xl text-sm leading-6 text-muted-foreground">
             コース・馬場・ラップ（PCI・RPCI）・スピード指数・同コース持ちタイム・前走着差・血統・ローテ・乗り替わり継続回数・騎手・厩舎・人気オッズまで、15以上の専門指標を掛け合わせて勝率・複勝率・単複回収率を瞬時に算出。さらに出走表の全頭を一括スコア化し、本命戦から大波乱までレース傾向を可視化する本格競馬データ分析ラボです。
           </p>

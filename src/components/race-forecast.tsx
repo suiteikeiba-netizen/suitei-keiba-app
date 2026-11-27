@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { AccentTitle } from "@/components/section-mark"
 import type { RaceForecast } from "@/lib/forecast"
 import { cn } from "@/lib/utils"
 
@@ -15,14 +16,12 @@ export function RaceForecastPanel({ forecast }: { forecast: RaceForecast }) {
         onClick={() => setOpen((current) => !current)}
         className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
       >
-        <span>
-          <span className="block text-sm font-semibold text-foreground">
-            AIデータ予想・券種別回収率レポートを見る
-          </span>
-          <span className="mt-1 block text-[11px] leading-5 text-muted-foreground">
-            登録済みの成績と全頭スコアから自動生成します。外部のAI APIは使いません。
-          </span>
-        </span>
+        <AccentTitle
+          as="span"
+          title="AIデータ予想・券種別回収率レポートを見る"
+          description="登録済みの成績と全頭スコアから自動生成します。外部のAI APIは使いません。"
+          titleClassName="text-lg"
+        />
         <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
       </button>
       {open ? (

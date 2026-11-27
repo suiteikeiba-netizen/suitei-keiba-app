@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { ShareLink } from "@/components/share-link"
+import { AccentTitle } from "@/components/section-mark"
 import { createSupabase } from "@/lib/supabase"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
@@ -305,13 +306,12 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
   return (
     <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
       <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
-        <div>
-          <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">GRADED RACE</p>
-          <h2 className="mt-1 font-heading text-lg">重賞限定 予想・情報交換掲示板</h2>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">
-            {race.raceNo}R {race.raceName} のスレッドです。&gt;&gt;返信でアンカーを挿入できます。
-          </p>
-        </div>
+        <AccentTitle
+          eyebrow="GRADED RACE"
+          title="重賞限定 予想・情報交換掲示板"
+          description={`${race.raceNo}R ${race.raceName} のスレッドです。>>返信でアンカーを挿入できます。`}
+          titleClassName="text-lg"
+        />
         <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
