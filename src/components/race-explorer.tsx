@@ -1062,8 +1062,6 @@ export function RaceExplorer({
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [rank, setRank] = useState<BreakdownKind>("course")
   const [pickMode, setPickMode] = useState<PickMode>("include")
-  const [distanceDraft, setDistanceDraft] = useState("")
-  const [distanceError, setDistanceError] = useState("")
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [rankingOpen, setRankingOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
@@ -1181,22 +1179,6 @@ export function RaceExplorer({
 
   function pick<K extends keyof ChipFilters>(key: K, value: ChipFilters[K][number]) {
     setDraft((current) => toggleChip(current ?? filters, key, value, pickMode))
-  }
-
-  function addDistance() {
-    const value = Number(distanceDraft)
-    if (!Number.isInteger(value) || value < 1000 || value > 3600) {
-      setDistanceError("1000〜3600の整数で指定してください")
-      return
-    }
-    setDistanceError("")
-    setDistanceDraft("")
-    setDraft((current) => {
-      const base = current ?? filters
-      const target = pickMode === "exclude" ? base.exclude.distances : base.distances
-      if (target.includes(value)) return base
-      return toggleChip(base, "distances", value, pickMode)
-    })
   }
 
   function saveCondition() {
@@ -1385,11 +1367,7 @@ export function RaceExplorer({
               size="sm"
               className="h-7 px-2 text-[11px]"
               disabled={applied === 0}
-              onClick={() => {
-                setDraft(EMPTY_FILTERS)
-                setDistanceDraft("")
-                setDistanceError("")
-              }}
+              onClick={() => setDraft(EMPTY_FILTERS)}
             >
               クリア{applied > 0 ? ` ${applied}` : ""}
             </Button>
@@ -1430,25 +1408,7 @@ export function RaceExplorer({
               <div className="min-w-0 flex-1">
                 <ChoiceRow field="distances" options={distanceChoices} layout="scroll" format={(distance) => `${distance}m`} />
               </div>
-              <Input
-                inputMode="numeric"
-                placeholder="m"
-                aria-label="距離を追加"
-                value={distanceDraft}
-                className="h-7 w-14 shrink-0 px-2 text-xs"
-                onChange={(event) => {
-                  setDistanceDraft(event.target.value)
-                  setDistanceError("")
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault()
-                    addDistance()
-                  }
-                }}
-              />
             </div>
-            {distanceError ? <p className="text-[11px] text-destructive">{distanceError}</p> : null}
             <div className="flex items-center gap-2">
               <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">クラス</p>
               <div className="min-w-0 flex-1">
