@@ -1021,10 +1021,8 @@ export function RaceExplorer({
             <h1 className="mt-2 font-heading text-4xl font-semibold tracking-wide sm:text-5xl">
               翠蹄
             </h1>
-            <p className="mt-3 max-w-xl text-sm leading-6 text-white/80">
-              {mode === "analysis"
-                ? "コース、血統、ローテ、人気までを6つの条件に分けて絞り込み、勝率と回収率を読む分析画面です。"
-                : "出走全頭を、登録済みの過去成績と照合して総合評価します。週末の予想時間を短くするための画面です。"}
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-white/80">
+              コース・ラップ（PCI）・スピード指数・持ちタイム・血統・ローテ・騎手など15以上の専門指標と除外（NOT）検索で勝率・回収率を精密分析。さらに出走表の全頭スコア化・波乱度診断・AI券種別回収率レポート・重賞掲示板まで備えた本格競馬データラボです。
             </p>
           </div>
           <div className="order-1 flex flex-col items-end gap-3 lg:order-2">
