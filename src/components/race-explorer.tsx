@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -748,6 +748,46 @@ function FilterBlock({
   )
 }
 
+function HorizontalChipScroller({ children, className }: { children: ReactNode; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [more, setMore] = useState(false)
+  const count = Children.count(children)
+
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      setMore(el.scrollWidth - el.clientWidth - el.scrollLeft > 8)
+    }
+    update()
+    el.addEventListener("scroll", update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    for (const child of el.children) observer.observe(child)
+    return () => {
+      el.removeEventListener("scroll", update)
+      observer.disconnect()
+    }
+  }, [count])
+
+  return (
+    <div className={cn("relative min-w-0", className)}>
+      <div
+        ref={ref}
+        className="chip-scroll flex touch-pan-x gap-1.5 overflow-x-auto overscroll-x-contain pr-1 pb-1.5"
+      >
+        {children}
+      </div>
+      {more ? (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-card via-card/75 to-transparent"
+        />
+      ) : null}
+    </div>
+  )
+}
+
 function ChoiceRow<K extends keyof ChipFilters>({
   field,
   options,
@@ -785,13 +825,29 @@ function ChoiceRow<K extends keyof ChipFilters>({
       {searchable && needle && shown.length === 0 ? (
         <p className="text-xs text-muted-foreground">該当する候補がありません</p>
       ) : null}
+    {layout === "scroll" ? (
+      <HorizontalChipScroller>
+        {shown.map((option) => {
+          const tone = excluded.includes(option) ? "exclude" : include.includes(option) ? "include" : "off"
+          return (
+            <Chip
+              key={String(option)}
+              tone={tone}
+              pickMode={context.pickMode}
+              onClick={() => context.pick(field, option)}
+              className="shrink-0 whitespace-nowrap"
+            >
+              {format ? format(option) : option}
+            </Chip>
+          )
+        })}
+      </HorizontalChipScroller>
+    ) : (
     <div
       className={
         layout === "grid"
           ? "grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-6"
-          : layout === "scroll"
-            ? "flex gap-1.5 overflow-x-auto pb-1"
-            : "flex flex-wrap gap-1.5"
+          : "flex flex-wrap gap-1.5"
       }
     >
       {shown.map((option) => {
@@ -802,13 +858,14 @@ function ChoiceRow<K extends keyof ChipFilters>({
             tone={tone}
             pickMode={context.pickMode}
             onClick={() => context.pick(field, option)}
-            className={layout === "grid" ? "px-1 text-center" : layout === "scroll" ? "shrink-0 whitespace-nowrap" : undefined}
+            className={layout === "grid" ? "px-1 text-center" : undefined}
           >
             {format ? format(option) : option}
           </Chip>
         )
       })}
     </div>
+    )}
     </div>
   )
 }
@@ -1374,6 +1431,7 @@ export function RaceExplorer({
               クリア{applied > 0 ? ` ${applied}` : ""}
             </Button>
           </div>
+          <p className="mt-2 text-[10px] leading-none text-muted-foreground md:hidden">← 横にスクロールできます →</p>
           <div className="mt-1.5 space-y-1.5">
             <div className="flex items-center gap-2">
               <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">競馬場</p>
@@ -1434,7 +1492,7 @@ export function RaceExplorer({
               </div>
             </div>
           {chips.length > 0 ? (
-            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+            <HorizontalChipScroller className="mt-2">
               {chips.map((chip) => (
                 <button
                   key={chip.id}
@@ -1451,7 +1509,7 @@ export function RaceExplorer({
                   <span className="ml-1 text-muted-foreground">×</span>
                 </button>
               ))}
-            </div>
+            </HorizontalChipScroller>
           ) : null}
         </section>
         </FilterContext.Provider>
