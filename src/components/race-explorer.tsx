@@ -1097,6 +1097,11 @@ function yen(value: number, ready: boolean) {
   return `${Math.round(value).toLocaleString("ja-JP")}円`
 }
 
+function oddsTimes(payoutYen: number, ready: boolean) {
+  if (!ready) return "—"
+  return `${(payoutYen / 100).toFixed(2)}倍`
+}
+
 export function RaceExplorer({
   entries,
   loadError,
@@ -1276,51 +1281,33 @@ export function RaceExplorer({
 
   return (
     <div className="flex min-h-full flex-1 flex-col bg-[radial-gradient(circle_at_top_left,oklch(0.94_0.03_158),transparent_32%),linear-gradient(180deg,oklch(0.975_0.012_155),oklch(0.99_0.004_140))]">
-      <header className="relative overflow-hidden border-b border-white/10 bg-[oklch(0.32_0.055_163)] text-white">
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-0 z-0 opacity-70"
-          style={{
-            backgroundImage:
-              "radial-gradient(circle at 12% 20%, oklch(0.55 0.08 155 / 0.55), transparent 36%), radial-gradient(circle at 88% 0%, oklch(0.62 0.1 95 / 0.28), transparent 28%)",
-          }}
+      <header className="relative overflow-hidden border-b border-white/10 bg-[oklch(0.22_0.04_160)] text-white">
+        <h1 className="sr-only">翠蹄</h1>
+        <img
+          src="/header.jpg"
+          alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
+          width={1024}
+          height={384}
+          className="block h-auto w-full"
         />
         <div
           className={cn(
-            "relative z-10 mx-auto flex max-w-7xl sm:px-6 lg:px-8",
-            mode === "analysis"
-              ? "items-center justify-between gap-3 px-4 pt-2.5 pb-0"
-              : "flex-col gap-6 px-4 pt-8 pb-1 lg:flex-row lg:items-end lg:justify-between"
+            "relative z-10 mx-auto flex max-w-7xl items-center gap-3 px-4 sm:px-6 lg:px-8",
+            mode === "analysis" ? "justify-end pt-2.5 pb-0" : "justify-end pt-5 pb-1"
           )}
         >
           {mode === "analysis" ? (
-            <>
-              <div className="min-w-0">
-                <p className="text-[10px] font-medium tracking-[0.22em] text-[#d7c27a]">SUITEI TURF LAB</p>
-                <h1 className="font-heading text-2xl leading-none font-semibold tracking-wide">翠蹄</h1>
-              </div>
-              <GuideButton />
-            </>
+            <GuideButton />
           ) : (
             <>
-          <div className="order-2 min-w-0 flex-1 lg:order-1">
-            <p className="text-[11px] font-medium tracking-[0.28em] text-[#d7c27a]">
-              SUITEI TURF LAB
-            </p>
-            <h1 className="mt-2 font-heading text-4xl font-semibold tracking-wide sm:text-5xl">
-              翠蹄
-            </h1>
-          </div>
-          <div className="order-1 flex flex-col items-end gap-3 lg:order-2">
-            <GuideButton />
-            <p className="text-right text-[11px] leading-5 text-white/70">
-              <span className="block">登録 {entries.length} 走</span>
-              <span className="block">
-                {entries.length >= 1000 ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
-              </span>
-              <span className="block">回収率 100%超を強調</span>
-            </p>
-          </div>
+              <p className="mr-auto text-[11px] leading-5 text-white/70">
+                <span className="block">登録 {entries.length} 走</span>
+                <span className="block">
+                  {entries.length >= 1000 ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
+                </span>
+                <span className="block">回収率 100%超を強調</span>
+              </p>
+              <GuideButton />
             </>
           )}
         </div>
@@ -1516,7 +1503,7 @@ export function RaceExplorer({
 
         <section id="analysis-result" className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="text-xs font-medium text-foreground">条件に一致した成績</p>
+            <p className="text-xs font-medium text-foreground">検索条件に該当する過去成績</p>
             <div className="flex shrink-0 gap-1">
               <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
                 出走CSV
@@ -1545,7 +1532,7 @@ export function RaceExplorer({
             </div>
           </div>
           <p className="mt-1.5 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
-            一致 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対 <Rate value={summary.exactaRate} /> · 平均単勝 {yen(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
+            該当 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対率 <Rate value={summary.exactaRate} /> · 平均単勝オッズ {oddsTimes(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
             {lowRoiCount > 0 ? <span className="text-rose-700"> · 回収率50%以下 {lowRoiCount}件</span> : null}
           </p>
         </section>
@@ -1560,7 +1547,7 @@ export function RaceExplorer({
             onClick={() => setDetailsOpen((open) => !open)}
             className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-accent"
           >
-            <span>{detailsOpen ? "⚙️ 詳細条件を閉じる" : "⚙️ 詳細条件（15指標・NOT検索）でさらに絞り込む"}</span>
+            <span>{detailsOpen ? "⚙️ 詳細条件を閉じる" : "⚙️ さらに絞り込む"}</span>
             <span aria-hidden>{detailsOpen ? "▲" : "▼"}</span>
           </button>
           {detailsOpen ? (
@@ -2010,7 +1997,7 @@ export function RaceExplorer({
             onClick={() => setRankingOpen((open) => !open)}
             className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
           >
-            <AccentTitle as="span" title="内訳ランキングを表示する（クリックで開閉）" />
+            <AccentTitle as="span" title="内訳ランキング" />
             <span className="shrink-0 text-xs font-medium text-primary">{rankingOpen ? "閉じる" : "開く"}</span>
           </button>
           {rankingOpen ? (
@@ -2171,11 +2158,11 @@ function RaceList({
       >
         <AccentTitle
           as="span"
-          title="レース一覧"
+          title="該当レース一覧"
           description={
             open
               ? "条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。20件ずつ表示します。"
-              : `閉じています。クリックで開きます。一致 ${matched.length} 走。`
+              : `該当する過去レースを ${matched.length} 走表示できます`
           }
         />
         <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>

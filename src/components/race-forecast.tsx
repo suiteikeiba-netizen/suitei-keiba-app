@@ -36,8 +36,8 @@ export function RaceForecastPanel({
         >
           <AccentTitle
             as="span"
-            title="AIデータ予想・券種別回収率レポートを見る"
-            description="登録済みの成績と全頭スコアから自動生成します。外部のAI APIは使いません。"
+            title="AI分析・券種別回収率レポート"
+            description="蓄積した過去成績と全頭スコアをもとに自動生成します。外部のAI APIは使いません。"
             titleClassName="text-lg"
           />
         </button>

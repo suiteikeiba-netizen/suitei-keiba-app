@@ -42,7 +42,7 @@ export function diagnoseField(
     reasons.push(`上位${near}頭が4点以内に分散`)
   } else if (near >= 3) {
     points += 2
-    reasons.push(`上位${near}頭が4点以内`)
+    reasons.push(`上位${near}頭のスコア差は4点以内`)
   } else if (near === 2) {
     points += 1
     reasons.push(`上位2頭の差が${gap}点`)
@@ -63,10 +63,10 @@ export function diagnoseField(
     const favoriteGap = top - favorite.evaluation.score
     if (favoriteGap >= 10) {
       points += 2
-      reasons.push(`1番人気がトップと${favoriteGap}点差`)
+      reasons.push(`1番人気想定馬はトップと${favoriteGap}点差`)
     } else if (favoriteGap >= 6) {
       points += 1
-      reasons.push(`1番人気がトップと${favoriteGap}点差`)
+      reasons.push(`1番人気想定馬はトップと${favoriteGap}点差`)
     } else if (near <= 2 && favoriteGap <= 3) {
       points -= 1
       reasons.push("1番人気がスコアでも抜けている")
@@ -75,10 +75,10 @@ export function diagnoseField(
 
   if (field >= 18) {
     points += 2
-    reasons.push(`${field}頭多頭数`)
+    reasons.push(`${field}頭立ての多頭数`)
   } else if (field >= 16) {
     points += 1
-    reasons.push(`${field}頭多頭数`)
+    reasons.push(`${field}頭立ての多頭数`)
   }
 
   const exact = entries.filter(
@@ -103,7 +103,7 @@ export function diagnoseField(
       reasons.push(`過去同条件の1番人気勝率${rate}%`)
     }
   } else {
-    reasons.push("過去同条件の1番人気成績が少ない")
+    reasons.push("過去同条件の1番人気データが少ない")
   }
   if (condition.wins >= 3 && condition.avgWinPayout >= 1800) {
     points += 1
@@ -113,7 +113,7 @@ export function diagnoseField(
   const riskyFavorites = rows.filter((row) => row.horse.popularity <= 3 && row.evaluation.lowRoi).length
   if (riskyFavorites >= 1) {
     points += 1
-    reasons.push("人気想定馬に低回収条件あり")
+    reasons.push("人気馬に回収率が低い傾向の条件あり")
   }
 
   return {

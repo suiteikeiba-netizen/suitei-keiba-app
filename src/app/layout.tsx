@@ -1,24 +1,35 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
-const description = "翠蹄 SUITEI TURF LAB｜15以上の専門指標×全頭一括スコア×重賞予想掲示板"
+const title = "翠蹄（SUITEI TURF LAB）｜競馬データで、勝ちを導く。";
+const description =
+  "PCI・スピード指数・持ちタイムなど15指標分析＆全頭一括スコア・重賞掲示板。過去成績データから期待値の高い馬を導き出す競馬データ分析ツール。";
+const ogImage = {
+  url: "/header.jpg",
+  width: 1024,
+  height: 384,
+  alt: "SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。",
+  type: "image/jpeg",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://suitei-keiba-app.vercel.app"),
-  title: "翠蹄 | 競馬データ分析",
+  title,
   description,
   openGraph: {
-    title: "翠蹄 | 競馬データ分析",
+    title,
     description,
     url: "https://suitei-keiba-app.vercel.app",
     siteName: "翠蹄",
     locale: "ja_JP",
     type: "website",
+    images: [ogImage],
   },
   twitter: {
     card: "summary_large_image",
-    title: "翠蹄 | 競馬データ分析",
+    title,
     description,
+    images: [ogImage],
   },
 };
 

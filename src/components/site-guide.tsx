@@ -23,7 +23,7 @@ export function GuideButton() {
         onClick={() => setOpen(true)}
         className="relative z-20 cursor-pointer rounded-full border-2 border-white bg-white/10 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/20"
       >
-        翠蹄とは？・使い方
+        翠蹄とは？ | 使い方
       </button>
       {open ? (
         <div

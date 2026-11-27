@@ -375,8 +375,9 @@ export function CardBoard({
               </p>
               <p className="text-xs text-muted-foreground">
                 {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {race.trackCondition}
-                {source === "database" ? " · upcoming_races" : " · デモ出馬表"}
-                {` · 参照 ${recent.length} 走`}
+                {source === "database"
+                  ? ` · 過去データ参照 ${recent.length} 走`
+                  : ` · デモ出馬表 · 参照 ${recent.length} 走`}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 {onSearchRace ? (

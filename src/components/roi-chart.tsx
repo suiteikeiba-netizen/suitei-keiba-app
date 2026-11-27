@@ -165,7 +165,7 @@ export function RoiChart({ entries, compact = false }: { entries: RaceEntry[]; c
         >
           <AccentTitle
             as="span"
-            title="回収率の推移"
+            title="回収率推移"
             description={compact ? undefined : "点をタップすると詳細を表示します。赤の破線は100%の基準です。"}
             titleClassName={compact ? "text-base" : undefined}
           />

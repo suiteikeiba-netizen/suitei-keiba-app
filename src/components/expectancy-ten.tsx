@@ -47,7 +47,7 @@ export function ExpectancyTen({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8a6a24]">HIGH EXPECTANCY 10</p>
-            <p className="font-heading text-lg leading-snug">本日の高期待値・特注馬10選</p>
+            <p className="font-heading text-lg leading-snug">本日の高期待値候補・注目馬10選</p>
             <p className="text-xs text-muted-foreground">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -73,7 +73,7 @@ export function ExpectancyTen({
               onClick={() => setOpen((current) => !current)}
               className="cursor-pointer rounded-lg px-3 py-2 text-xs font-medium text-muted-foreground ring-1 ring-border hover:bg-white"
             >
-              {open ? "閉じる" : "10頭を見る"}
+              {open ? "閉じる" : "10頭の詳細を見る"}
             </button>
           </div>
         </div>
