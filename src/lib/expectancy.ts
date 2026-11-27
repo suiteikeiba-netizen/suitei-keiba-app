@@ -52,7 +52,7 @@ export function expectancyCaption(dateLabel: string, picks: ExpectancyPick[]) {
     (pick) => `${pick.place}位 ${pick.venue}${pick.raceNo}R ${pick.number}番 ${pick.name} ${pick.rank} ${pick.score}\n${pick.reasons}`
   )
   return [
-    `本日の高期待値馬・注目馬10選（${dateLabel}）`,
+    `本日の高期待値・注目馬10選（${dateLabel}）`,
     "",
     ...lines,
     "",
