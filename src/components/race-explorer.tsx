@@ -86,11 +86,35 @@ import {
   type FilterTab,
   type Filters,
   type PickMode,
+  type RaceClass,
   type RaceEntry,
 } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
+import { isGradedRace } from "@/lib/stakes"
 import { inDataWindow, windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+const CLASS_LABEL: Record<RaceClass, string> = {
+  新馬: "新馬",
+  未勝利: "未勝利",
+  "1勝": "1勝",
+  "2勝": "2勝",
+  "3勝": "3勝",
+  OP: "OP・L",
+  重賞: "重賞",
+}
+
+function raceClassFromName(raceName: string): RaceClass | null {
+  const name = raceName.normalize("NFKC")
+  if (name.includes("新馬")) return "新馬"
+  if (name.includes("未勝利")) return "未勝利"
+  if (name.includes("3勝")) return "3勝"
+  if (name.includes("2勝")) return "2勝"
+  if (name.includes("1勝")) return "1勝"
+  if (/オープン|OP|リステッド/.test(name)) return "OP"
+  if (isGradedRace(name)) return "重賞"
+  return null
+}
 
 const PERIODS: { id: DataWindow; label: string }[] = [
   { id: "standard", label: "標準（平場5年・重賞10年）" },
@@ -273,7 +297,7 @@ function activeChips(filters: Filters): ActiveChip[] {
       (meetingDays) => ({ meetingDays }),
       "include"
     ),
-    ...chipsFromList("class", filters.classes, (value) => value, (classes) => ({ classes }), "include"),
+    ...chipsFromList("class", filters.classes, (value) => CLASS_LABEL[value], (classes) => ({ classes }), "include"),
     ...chipsFromList(
       "field",
       filters.fieldSizes,
@@ -469,7 +493,7 @@ function activeChips(filters: Filters): ActiveChip[] {
     ...chipsFromList(
       "x-class",
       filters.exclude.classes,
-      (value) => `${value}以外`,
+      (value) => `${CLASS_LABEL[value]}以外`,
       (classes) => excludeOf("classes", classes),
       "exclude"
     ),
@@ -1112,12 +1136,27 @@ export function RaceExplorer({
   }, [filters.distances, filters.exclude.distances])
 
   function openLinkedSearch(race: UpcomingRace) {
+    const raceClass = raceClassFromName(race.raceName)
     setLinkedRace({
       id: race.id,
       label: `${race.raceNo}R ${race.raceName}`,
       jockeys: uniqueHorseNames(race.horses, "jockey"),
       sires: uniqueHorseNames(race.horses, "sire"),
     })
+    if (raceClass) {
+      setPickMode("include")
+      setDraft((current) => {
+        const base = current ?? filters
+        return {
+          ...base,
+          classes: [raceClass],
+          exclude: {
+            ...base.exclude,
+            classes: base.exclude.classes.filter((item) => item !== raceClass),
+          },
+        }
+      })
+    }
     setMode("analysis")
   }
 
@@ -1265,7 +1304,7 @@ export function RaceExplorer({
             >
               <span className="block min-h-[2.5em] text-[12px] leading-tight font-semibold sm:min-h-0 sm:text-sm">条件検索・データベース分析</span>
               <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "analysis" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
-                自由な条件設定でじっくり深掘り！コース・血統・ラップなど多彩なファクターから過去回収率を精密分析
+                気になる条件を選んで過去データを即検証！コース・グレード・騎手・血統から回収率を精密分析
               </span>
             </button>
             <button
@@ -1410,6 +1449,17 @@ export function RaceExplorer({
               />
             </div>
             {distanceError ? <p className="text-[11px] text-destructive">{distanceError}</p> : null}
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">クラス</p>
+              <div className="min-w-0 flex-1">
+                <ChoiceRow
+                  field="classes"
+                  options={RACE_CLASSES}
+                  layout="scroll"
+                  format={(raceClass) => CLASS_LABEL[raceClass]}
+                />
+              </div>
+            </div>
           </div>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div className="min-w-0">
