@@ -89,7 +89,8 @@ function RateValue({ value }: { value: number }) {
   )
 }
 
-export function RoiChart({ entries }: { entries: RaceEntry[] }) {
+export function RoiChart({ entries, compact = false }: { entries: RaceEntry[]; compact?: boolean }) {
+  const plotH = compact ? 112 : PLOT_H
   const [open, setOpen] = useState(true)
   const [grain, setGrain] = useState<RoiGrain>("month")
   const [scaleMode, setScaleMode] = useState<ScaleMode>("clip")
@@ -110,7 +111,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   const maxY = scaleMode === "clip" ? CLIP_MAX : fullAxisMax(peak)
   const ticks = spacedTicks(scaleMode === "clip" ? [0, 100, 200, 300] : fullTicks(maxY), (value) => {
     const shown = Math.max(0, Math.min(maxY, value))
-    return PAD_T + (PLOT_H - PAD_T - PAD_B) - (shown / maxY) * (PLOT_H - PAD_T - PAD_B)
+    return PAD_T + (plotH - PAD_T - PAD_B) - (shown / maxY) * (plotH - PAD_T - PAD_B)
   })
   const padLeft = String(Math.round(maxY)).length >= 4 ? 62 : 52
   const shownLabels = new Set(labelIndexes(points.length))
@@ -130,7 +131,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   }, [open, points.length])
 
   const innerW = Math.max(1, plotWidth - padLeft - PAD_R)
-  const innerH = PLOT_H - PAD_T - PAD_B
+  const innerH = plotH - PAD_T - PAD_B
   const xAt = (index: number) =>
     points.length <= 1 ? padLeft + innerW / 2 : padLeft + (index / (points.length - 1)) * innerW
   const yAt = (value: number) => {
@@ -154,8 +155,8 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   }
 
   return (
-    <Card>
-      <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <Card size={compact ? "sm" : "default"} className={compact ? "!py-1.5" : undefined}>
+      <CardHeader className={cn("sm:flex-row sm:items-center sm:justify-between", compact ? "flex-row items-center gap-1" : "gap-2")}>
         <button
           type="button"
           aria-expanded={open}
@@ -165,15 +166,16 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           <AccentTitle
             as="span"
             title="回収率の推移"
-            description="点をタップすると詳細を表示します。赤の破線は100%の基準です。"
+            description={compact ? undefined : "点をタップすると詳細を表示します。赤の破線は100%の基準です。"}
+            titleClassName={compact ? "text-base" : undefined}
           />
         </button>
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          <div className="inline-flex rounded-xl bg-muted/80 p-1" role="group" aria-label="縦軸の上限">
+        <div className={cn("flex items-center justify-end gap-1", compact ? "flex-nowrap" : "flex-wrap gap-2")}>
+          <div className="inline-flex rounded-xl bg-muted/80 p-0.5" role="group" aria-label="縦軸の上限">
             {(
               [
-                ["clip", "上限300%表示"],
-                ["full", "全体表示"],
+                ["clip", compact ? "300%" : "上限300%表示"],
+                ["full", compact ? "全体" : "全体表示"],
               ] as const
             ).map(([id, label]) => (
               <button
@@ -192,7 +194,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
               </button>
             ))}
           </div>
-          <div className="inline-flex rounded-xl bg-muted/80 p-1" role="radiogroup" aria-label="推移の単位">
+          <div className="inline-flex rounded-xl bg-muted/80 p-0.5" role="radiogroup" aria-label="推移の単位">
             {(
               [
                 ["month", "月別"],
@@ -219,14 +221,14 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
         </div>
       </CardHeader>
       {open ? (
-        <CardContent className="space-y-3 border-t pt-4">
+        <CardContent className={compact ? "space-y-1 border-t pt-2" : "space-y-3 border-t pt-4"}>
           {points.length === 0 ? (
             <p className="py-10 text-center text-sm text-muted-foreground">
               条件に一致するデータがありません。
             </p>
           ) : (
             <>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+              <div className={cn("flex items-center text-xs", compact ? "gap-x-3" : "flex-wrap gap-x-4 gap-y-1")}>
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-0.5 w-5 bg-primary" />
                   単勝回収率
@@ -239,14 +241,14 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
                   <span className="w-5 border-t border-dashed border-[#f43f5e]" />
                   100%
                 </span>
-                {scaleMode === "clip" && peak > CLIP_MAX ? (
+                {!compact && scaleMode === "clip" && peak > CLIP_MAX ? (
                   <span className="text-muted-foreground">
                     {grain === "year" ? "300%を超える年は上端に揃えています" : "300%を超える月は上端に揃えています"}
                   </span>
                 ) : null}
               </div>
 
-              {focus ? (
+              {focus && (!compact || active !== null) ? (
                 <dl className="grid grid-cols-2 gap-3 rounded-xl bg-muted/50 px-3 py-3 ring-1 ring-foreground/10">
                   <div className="min-w-0">
                     <dt className="text-[11px] text-muted-foreground">{grain === "year" ? "対象年" : "対象年月"}</dt>
@@ -276,7 +278,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
 
               <div ref={plotRef} className="w-full">
                 <svg
-                  viewBox={`0 0 ${plotWidth} ${PLOT_H}`}
+                  viewBox={`0 0 ${plotWidth} ${plotH}`}
                   className="block h-auto w-full touch-manipulation"
                   role="img"
                   aria-label={`${grain === "year" ? "年別" : "月別"}の単勝回収率と複勝回収率。${focus ? `${focus.label}は単勝${formatRoi(focus.summary.winRoi)}、複勝${formatRoi(focus.summary.placeRoi)}` : ""}`}
@@ -379,7 +381,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
                         {shownLabels.has(index) ? (
                           <text
                             x={xAt(index)}
-                            y={PLOT_H - 12}
+                            y={plotH - 12}
                             textAnchor={
                               points.length <= 1 ? "middle" : index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"
                             }
@@ -415,7 +417,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
                       x1={xAt(selected)}
                       x2={xAt(selected)}
                       y1={PAD_T}
-                      y2={PLOT_H - PAD_B}
+                      y2={plotH - PAD_B}
                       stroke="currentColor"
                       className="text-primary/55"
                       strokeDasharray="3 3"

@@ -5,9 +5,7 @@ import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
@@ -74,7 +72,6 @@ import {
   RUNNING_STYLES,
   SEXES,
   SIRE_LINES,
-  SURFACES,
   TRACK_CONDITIONS,
   TRAINERS,
   VENUES,
@@ -738,7 +735,7 @@ function ChoiceRow<K extends keyof ChipFilters>({
   field: K
   options: readonly ChipFilters[K][number][]
   format?: (value: ChipFilters[K][number]) => ReactNode
-  layout?: "wrap" | "grid"
+  layout?: "wrap" | "grid" | "scroll"
   searchable?: boolean
   searchLabel?: string
 }) {
@@ -768,7 +765,9 @@ function ChoiceRow<K extends keyof ChipFilters>({
       className={
         layout === "grid"
           ? "grid grid-cols-4 gap-1.5 sm:grid-cols-6 lg:grid-cols-4 xl:grid-cols-6"
-          : "flex flex-wrap gap-1.5"
+          : layout === "scroll"
+            ? "flex gap-1.5 overflow-x-auto pb-1"
+            : "flex flex-wrap gap-1.5"
       }
     >
       {shown.map((option) => {
@@ -779,7 +778,7 @@ function ChoiceRow<K extends keyof ChipFilters>({
             tone={tone}
             pickMode={context.pickMode}
             onClick={() => context.pick(field, option)}
-            className={layout === "grid" ? "px-1 text-center" : undefined}
+            className={layout === "grid" ? "px-1 text-center" : layout === "scroll" ? "shrink-0 whitespace-nowrap" : undefined}
           >
             {format ? format(option) : option}
           </Chip>
@@ -834,10 +833,12 @@ function NameSuggest({
   field,
   label,
   stats,
+  compact = false,
 }: {
   field: "sires" | "jockeys"
   label: string
   stats: readonly NameCount[]
+  compact?: boolean
 }) {
   const context = useContext(FilterContext)
   const listId = useId()
@@ -856,7 +857,7 @@ function NameSuggest({
   }
 
   return (
-    <div className="space-y-2">
+    <div className={compact ? "space-y-1" : "space-y-2"}>
       {include.length > 0 || excluded.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {include.map((name) => (
@@ -879,8 +880,8 @@ function NameSuggest({
           aria-autocomplete="list"
           aria-label={label}
           value={query}
-          placeholder="タップして候補を選ぶ"
-          className="h-11"
+          placeholder={compact ? "候補をタップ" : "タップして候補を選ぶ"}
+          className={compact ? "h-8 px-2 text-xs" : "h-11"}
           onClick={() => setOpen(true)}
           onFocus={() => setOpen(true)}
           onChange={(event) => {
@@ -901,7 +902,10 @@ function NameSuggest({
             id={listId}
             role="listbox"
             aria-label={label}
-            className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl bg-card py-1 shadow-lg ring-1 ring-foreground/10"
+            className={cn(
+              "absolute z-30 mt-1 w-full overflow-auto rounded-xl bg-card py-1 shadow-lg ring-1 ring-foreground/10",
+              compact ? "max-h-48" : "max-h-64"
+            )}
           >
             {matches.length === 0 ? (
               <li className="px-3 py-2 text-xs text-muted-foreground">該当する候補がありません</li>
@@ -914,7 +918,10 @@ function NameSuggest({
                       type="button"
                       onPointerDown={(event) => event.preventDefault()}
                       onClick={() => choose(item.name)}
-                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm hover:bg-accent"
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 px-3 text-left hover:bg-accent",
+                        compact ? "min-h-9 text-xs" : "min-h-11 text-sm"
+                      )}
                     >
                       <span className={cn("font-medium", selected && "text-primary")}>{item.name}</span>
                       <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
@@ -1028,6 +1035,7 @@ export function RaceExplorer({
   const [draft, setDraft] = useState<Filters | null>(null)
   const [seenHistory, setSeenHistory] = useState(0)
   const [tab, setTab] = useState<FilterTab | null>(null)
+  const [detailsOpen, setDetailsOpen] = useState(false)
   const [rank, setRank] = useState<BreakdownKind>("course")
   const [pickMode, setPickMode] = useState<PickMode>("include")
   const [distanceDraft, setDistanceDraft] = useState("")
@@ -1082,9 +1090,18 @@ export function RaceExplorer({
   const currentTab = TABS.find((item) => item.id === tab) ?? null
   const currentRank = RANK_TABS.find((item) => item.id === rank) ?? RANK_TABS[0]
 
+  const namePool = useMemo(() => {
+    const base = {
+      ...filters,
+      jockeys: [],
+      sires: [],
+      exclude: { ...filters.exclude, jockeys: [], sires: [] },
+    }
+    return filterRaces(entries, base, asOf)
+  }, [asOf, entries, filters])
   const nameStats = useMemo(
-    () => ({ jockeys: rankNames(entries, "jockey"), sires: rankNames(entries, "sire") }),
-    [entries]
+    () => ({ jockeys: rankNames(namePool, "jockey"), sires: rankNames(namePool, "sire") }),
+    [namePool]
   )
 
   const distanceChoices = useMemo(() => {
@@ -1190,7 +1207,24 @@ export function RaceExplorer({
               "radial-gradient(circle at 12% 20%, oklch(0.55 0.08 155 / 0.55), transparent 36%), radial-gradient(circle at 88% 0%, oklch(0.62 0.1 95 / 0.28), transparent 28%)",
           }}
         />
-        <div className="relative z-10 mx-auto flex max-w-7xl flex-col gap-6 px-4 py-8 sm:px-6 lg:flex-row lg:items-end lg:justify-between lg:px-8">
+        <div
+          className={cn(
+            "relative z-10 mx-auto flex max-w-7xl sm:px-6 lg:px-8",
+            mode === "analysis"
+              ? "items-center justify-between gap-3 px-4 py-2.5"
+              : "flex-col gap-6 px-4 py-8 lg:flex-row lg:items-end lg:justify-between"
+          )}
+        >
+          {mode === "analysis" ? (
+            <>
+              <div className="min-w-0">
+                <p className="text-[10px] font-medium tracking-[0.22em] text-[#d7c27a]">SUITEI TURF LAB</p>
+                <h1 className="font-heading text-2xl leading-none font-semibold tracking-wide">翠蹄</h1>
+              </div>
+              <GuideButton />
+            </>
+          ) : (
+            <>
           <div className="order-2 min-w-0 flex-1 lg:order-1">
             <p className="text-[11px] font-medium tracking-[0.28em] text-[#d7c27a]">
               SUITEI TURF LAB
@@ -1212,8 +1246,10 @@ export function RaceExplorer({
               <span className="block">回収率 100%超を強調</span>
             </p>
           </div>
+            </>
+          )}
         </div>
-        <div className="relative z-20 mx-auto w-full max-w-7xl px-4 pb-5 sm:px-6 lg:px-8">
+        <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2" : "pb-5")}>
           <div role="tablist" aria-label="表示モード" className="relative z-20 grid grid-cols-2 gap-2">
             <button
               type="button"
@@ -1221,16 +1257,24 @@ export function RaceExplorer({
               aria-selected={mode === "analysis"}
               onClick={() => setMode("analysis")}
               className={cn(
-                "relative z-20 min-h-16 cursor-pointer rounded-xl border px-3 py-3 text-left transition active:translate-y-px",
+                cn(
+                "relative z-20 cursor-pointer rounded-xl border px-3 text-left transition active:translate-y-px",
+                mode === "analysis" ? "min-h-0 py-1.5" : "min-h-16 py-3"
+                ),
                 mode === "analysis"
                   ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
                   : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              <span className="block text-sm leading-snug font-semibold">条件検索・データベース分析</span>
-              <span className={cn("mt-1 block text-[11px] leading-4", mode === "analysis" ? "text-[oklch(0.42_0.04_163)]" : "text-white/75")}>
-                6カテゴリー・15指標・除外検索
+              <span className="block text-sm leading-tight font-semibold">
+                <span className="sm:hidden">条件検索</span>
+                <span className="hidden sm:inline">条件検索・データベース分析</span>
               </span>
+              {mode === "analysis" ? null : (
+              <span className="mt-1 block text-[11px] leading-4 text-white/75">
+                ワンタップで勝率・回収率
+              </span>
+              )}
             </button>
             <button
               type="button"
@@ -1238,22 +1282,30 @@ export function RaceExplorer({
               aria-selected={mode === "card"}
               onClick={() => setMode("card")}
               className={cn(
-                "relative z-20 min-h-16 cursor-pointer rounded-xl border px-3 py-3 text-left transition active:translate-y-px",
+                cn(
+                "relative z-20 cursor-pointer rounded-xl border px-3 text-left transition active:translate-y-px",
+                mode === "analysis" ? "min-h-0 py-1.5" : "min-h-16 py-3"
+                ),
                 mode === "card"
                   ? "border-white border-t-[3px] border-t-[oklch(0.45_0.09_155)] bg-white text-[oklch(0.28_0.05_163)] shadow-md"
                   : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              <span className="block text-sm leading-snug font-semibold">出走表・全頭一括評価（時短予想）</span>
+              <span className="block text-sm leading-tight font-semibold">
+                <span className="sm:hidden">出走表</span>
+                <span className="hidden sm:inline">出走表・全頭一括評価（時短予想）</span>
+              </span>
+              {mode === "analysis" ? null : (
               <span className={cn("mt-1 block text-[11px] leading-4", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/75")}>
                 全頭スコア・波乱度・重賞掲示板
               </span>
+              )}
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}
@@ -1290,18 +1342,25 @@ export function RaceExplorer({
           </section>
         ) : null}
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
-        <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-          <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-            <div>
-              <p className="font-heading text-lg">絞り込み</p>
-              <p className="text-xs text-muted-foreground">
-                未選択の項目はすべて含みます。緑が含む条件、赤が除外条件です。いま {matched.length} / {periodCount} 走
-              </p>
-            </div>
+        <section className="rounded-2xl bg-card px-3 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-4">
+          <div className="flex items-center justify-between gap-2">
+            <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+              期間
+              <select
+                aria-label="集計期間"
+                value={filters.window}
+                onChange={(event) => patch({ window: event.target.value as Filters["window"] })}
+                className="h-7 max-w-[12rem] truncate rounded-md border border-border bg-white px-1.5 text-[11px] text-foreground"
+              >
+                {PERIODS.map((item) => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
+            </label>
             <Button
               variant="outline"
               size="sm"
-              className="self-start"
+              className="h-7 px-2 text-[11px]"
               disabled={applied === 0}
               onClick={() => {
                 setDraft(EMPTY_FILTERS)
@@ -1312,35 +1371,159 @@ export function RaceExplorer({
               クリア{applied > 0 ? ` ${applied}` : ""}
             </Button>
           </div>
-
-          <div className="border-b px-4 py-4 sm:px-5">
-            <p className="text-xs font-medium text-foreground">集計期間</p>
-            <div role="radiogroup" aria-label="集計期間" className="mt-2 flex flex-wrap gap-2">
-              {PERIODS.map((item) => {
-                const selected = filters.window === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => patch({ window: item.id })}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-xs font-medium ring-1",
-                      selected
-                        ? "bg-primary text-primary-foreground ring-primary"
-                        : "bg-card text-muted-foreground ring-border hover:text-foreground"
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                )
-              })}
+          <div className="mt-1.5 space-y-1.5">
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">競馬場</p>
+              <div className="min-w-0 flex-1">
+                <ChoiceRow field="venues" options={VENUES} layout="scroll" />
+              </div>
             </div>
-            <p className="mt-2 text-[11px] leading-5 text-muted-foreground">{windowCaption(filters.window, asOf)}</p>
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">芝/ダ</p>
+              <div className="flex gap-1.5">
+                {(["芝", "ダート"] as const).map((surface) => {
+                  const selected = filters.surfaces.includes(surface)
+                  return (
+                    <button
+                      key={surface}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => pick("surfaces", surface)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-medium",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-white text-foreground hover:bg-accent"
+                      )}
+                    >
+                      {surface}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">距離</p>
+              <div className="min-w-0 flex-1">
+                <ChoiceRow field="distances" options={distanceChoices} layout="scroll" format={(distance) => `${distance}m`} />
+              </div>
+              <Input
+                inputMode="numeric"
+                placeholder="m"
+                aria-label="距離を追加"
+                value={distanceDraft}
+                className="h-7 w-14 shrink-0 px-2 text-xs"
+                onChange={(event) => {
+                  setDistanceDraft(event.target.value)
+                  setDistanceError("")
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault()
+                    addDistance()
+                  }
+                }}
+              />
+            </div>
+            {distanceError ? <p className="text-[11px] text-destructive">{distanceError}</p> : null}
           </div>
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <div className="min-w-0">
+                <p className="mb-1 text-[11px] font-medium text-muted-foreground">騎手（任意）</p>
+                <NameSuggest field="jockeys" label="騎手" stats={nameStats.jockeys} compact />
+              </div>
+              <div className="min-w-0">
+                <p className="mb-1 text-[11px] font-medium text-muted-foreground">種牡馬（任意）</p>
+                <NameSuggest field="sires" label="種牡馬" stats={nameStats.sires} compact />
+              </div>
+            </div>
+          {chips.length > 0 ? (
+            <div className="mt-2 flex gap-1.5 overflow-x-auto pb-1">
+              {chips.map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={() => patch(chip.clear)}
+                  className={cn(
+                    "shrink-0 rounded-full border px-2 py-1 text-[11px] whitespace-nowrap",
+                    chip.tone === "exclude"
+                      ? "border-destructive/30 bg-destructive/10 text-destructive"
+                      : "border-primary/20 bg-accent text-accent-foreground"
+                  )}
+                >
+                  {chip.label}
+                  <span className="ml-1 text-muted-foreground">×</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </section>
+        </FilterContext.Provider>
 
-          <div className="flex flex-col gap-3 px-4 pt-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <section id="analysis-result" className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="text-xs font-medium text-foreground">条件に一致した成績</p>
+            <div className="flex shrink-0 gap-1">
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
+                出走CSV
+              </Button>
+              <Button type="button" variant="outline" size="sm" className="h-7 px-2 text-[11px]" disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
+                順位CSV
+              </Button>
+            </div>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
+              <p className="text-[10px] text-muted-foreground">勝率</p>
+              <p className="mt-1 text-lg leading-none font-semibold"><Rate value={summary.winRate} /></p>
+            </div>
+            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
+              <p className="text-[10px] text-muted-foreground">複勝率</p>
+              <p className="mt-1 text-lg leading-none font-semibold"><Rate value={summary.showRate} /></p>
+            </div>
+            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
+              <p className="text-[10px] text-muted-foreground">単勝回収</p>
+              <p className="mt-1"><Roi value={summary.winRoi} starts={summary.starts} /></p>
+            </div>
+            <div className="rounded-lg bg-muted/60 px-1 py-2 text-center">
+              <p className="text-[10px] text-muted-foreground">複勝回収</p>
+              <p className="mt-1"><Roi value={summary.placeRoi} starts={summary.starts} /></p>
+            </div>
+          </div>
+          <p className="mt-1.5 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
+            一致 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対 <Rate value={summary.exactaRate} /> · 平均単勝 {yen(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
+            {lowRoiCount > 0 ? <span className="text-rose-700"> · 回収率50%以下 {lowRoiCount}件</span> : null}
+          </p>
+        </section>
+
+        <RoiChart entries={matched} compact />
+
+        <section className="rounded-2xl bg-[oklch(0.32_0.055_163)] px-4 py-3 text-white shadow-sm">
+          <p className="text-sm font-semibold leading-6">⚡ 1頭ずつ調べる手間をゼロに！全頭一括スコア評価</p>
+          <p className="mt-1 text-xs leading-5 text-white/80">今調べた同条件データを含む全15指標を、出走馬全頭まとめて1秒で自動採点・ランキング表示します。</p>
+          <button
+            type="button"
+            onClick={() => setMode("card")}
+            className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-white px-3 text-sm font-semibold text-[oklch(0.28_0.05_163)] hover:bg-white/90"
+          >
+            出走表・全頭一括評価を見る →
+          </button>
+        </section>
+
+        <FilterContext.Provider value={{ filters, pickMode, pick }}>
+        <section className="rounded-2xl bg-card px-3 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-4">
+          <button
+            type="button"
+            aria-expanded={detailsOpen}
+            onClick={() => setDetailsOpen((open) => !open)}
+            className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-accent"
+          >
+            <span>{detailsOpen ? "⚙️ 詳細条件を閉じる" : "⚙️ 詳細条件（15指標・NOT検索）でさらに絞り込む"}</span>
+            <span aria-hidden>{detailsOpen ? "▲" : "▼"}</span>
+          </button>
+          {detailsOpen ? (
+          <>
+          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div role="radiogroup" aria-label="選択モード" className="inline-flex rounded-xl bg-muted/80 p-1">
               <button
                 type="button"
@@ -1432,15 +1615,8 @@ export function RaceExplorer({
 
             {tab === "course" ? (
               <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
-                <FilterBlock title="競馬場" className="md:col-span-2 xl:col-span-2">
-                  <ChoiceRow field="venues"
-                    options={VENUES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="コース種別">
-                  <ChoiceRow field="surfaces"
-                    options={SURFACES}
-                  />
+                <FilterBlock title="障害">
+                  <ChoiceRow field="surfaces" options={["障害"]} />
                 </FilterBlock>
                 <FilterBlock title="距離区分" hint="個別距離と併用可">
                   <ChoiceRow field="bands"
@@ -1464,40 +1640,6 @@ export function RaceExplorer({
                     options={["内", "外"] as CourseLoop[]}
                     format={(loop) => loopLabel(loop)}
                   />
-                </FilterBlock>
-                <FilterBlock title="距離" hint="1000–3600m・複数選択" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="distances"
-                    options={distanceChoices}
-                    format={(distance) => `${distance}m`}
-                  />
-                  <div className="flex max-w-sm gap-2">
-                    <Input
-                      inputMode="numeric"
-                      placeholder="例: 1800"
-                      aria-label="距離を追加"
-                      value={distanceDraft}
-                      onChange={(event) => {
-                        setDistanceDraft(event.target.value)
-                        setDistanceError("")
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                          event.preventDefault()
-                          addDistance()
-                        }
-                      }}
-                    />
-                    <Button type="button" variant="secondary" onClick={addDistance}>
-                      追加
-                    </Button>
-                  </div>
-                  {distanceError ? (
-                    <p className="text-xs text-destructive">{distanceError}</p>
-                  ) : (
-                    <p className="text-[11px] leading-5 text-muted-foreground">
-                      区分と個別距離を両方選ぶと、どちらかに合う距離を集めます。
-                    </p>
-                  )}
                 </FilterBlock>
                 <FilterBlock title="開催コース">
                   <ChoiceRow field="courseCodes"
@@ -1736,43 +1878,12 @@ export function RaceExplorer({
             ) : null}
           </div>
           ) : (
-            <p className="px-4 py-6 text-sm text-muted-foreground sm:px-5">
-              カテゴリーは閉じています。ボタンを押すと条件が開き、同じボタンをもう一度押すと閉じます。
+            <p className="px-1 pt-3 text-[11px] leading-5 text-muted-foreground">
+              カテゴリーを選ぶと、その指標が開きます。
             </p>
           )}
 
-          {chips.length > 0 ? (
-            <div className="border-t px-4 py-3 sm:px-5">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">
-                  適用中
-                </p>
-                <p className="text-[10px] text-muted-foreground">{chips.length} 件</p>
-              </div>
-              <div className="flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
-                {chips.map((chip) => (
-                  <button
-                    key={chip.id}
-                    type="button"
-                    onClick={() => patch(chip.clear)}
-                    className={cn(
-                      "rounded-full border px-2.5 py-1 text-xs",
-                      chip.tone === "exclude"
-                        ? "border-destructive/30 bg-destructive/10 text-destructive hover:border-destructive"
-                        : "border-primary/20 bg-accent text-accent-foreground hover:border-primary/40"
-                    )}
-                  >
-                    {chip.label}
-                    <span className="ml-1 text-muted-foreground">×</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : null}
-        </section>
-        </FilterContext.Provider>
-
-        <section className="rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+        <section className="mt-4 rounded-xl bg-muted/40 p-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <p className="font-heading text-lg">マイ条件</p>
@@ -1845,132 +1956,10 @@ export function RaceExplorer({
             </ul>
           )}
         </section>
-
-        <section className="space-y-3">
-          {lowRoiCount > 0 ? (
-            <p className="rounded-xl bg-rose-50 px-3 py-2 text-xs leading-5 text-rose-700 ring-1 ring-rose-200">
-              回収率50%以下の注意項目が <span className="font-bold tabular-nums">{lowRoiCount}</span> 件あります
-            </p>
+          </>
           ) : null}
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <AccentTitle
-              eyebrow="RESULT"
-              title="条件に一致した成績"
-              titleClassName="text-2xl"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={matched.length === 0}
-                onClick={() => downloadRaceCsv(matched)}
-              >
-                出走一覧CSV
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={ranking.length === 0}
-                onClick={() => downloadRankingCsv(ranking)}
-              >
-                ランキングCSV
-              </Button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-3">
-            <Card className="bg-card/95">
-              <CardHeader>
-                <CardDescription>総レース数</CardDescription>
-                <CardTitle className="font-heading text-4xl tabular-nums">
-                  {summary.starts}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <p className="text-xs text-muted-foreground">着度数</p>
-                <p className="mt-1 font-medium tracking-wide tabular-nums">
-                  {recordLabel(summary)}
-                </p>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardDescription>勝率 / 連対率 / 複勝率</CardDescription>
-                <CardTitle className="text-xl tabular-nums">
-                  <Rate value={summary.winRate} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="flex gap-4 text-sm">
-                <div>
-                  <p className="text-[11px] text-muted-foreground">連対</p>
-                  <p className="font-medium tabular-nums">
-                    <Rate value={summary.exactaRate} />
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] text-muted-foreground">複勝</p>
-                  <p className="font-medium tabular-nums">
-                    <Rate value={summary.showRate} />
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardDescription className="flex items-center gap-2">
-                  単勝回収率
-                  {summary.starts >= 1 && summary.winRoi <= 50 ? <LowRoiBadge /> : null}
-                </CardDescription>
-                <CardTitle>
-                  <Roi value={summary.winRoi} large starts={summary.starts} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                {summary.winRoi > 100 ? "100%を超えています" : summary.starts >= 1 && summary.winRoi <= 50 ? "50%以下です" : "100%以下です"}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardDescription className="flex items-center gap-2">
-                  複勝回収率
-                  {summary.starts >= 1 && summary.placeRoi <= 50 ? <LowRoiBadge /> : null}
-                </CardDescription>
-                <CardTitle>
-                  <Roi value={summary.placeRoi} large starts={summary.starts} />
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                {summary.placeRoi > 100 ? "100%を超えています" : summary.starts >= 1 && summary.placeRoi <= 50 ? "50%以下です" : "100%以下です"}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardDescription>平均単勝配当</CardDescription>
-                <CardTitle className="font-heading text-3xl tabular-nums">
-                  {yen(summary.avgWinPayout, summary.wins > 0)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                的中 {summary.wins} 本の平均払戻
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardDescription>平均複勝配当</CardDescription>
-                <CardTitle className="font-heading text-3xl tabular-nums">
-                  {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="text-xs text-muted-foreground">
-                3着以内 {summary.wins + summary.seconds + summary.thirds} 本の平均払戻
-              </CardContent>
-            </Card>
-          </div>
         </section>
-
-        <RoiChart entries={matched} />
+        </FilterContext.Provider>
 
         <Card className="overflow-hidden">
           <button
