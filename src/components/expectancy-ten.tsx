@@ -44,7 +44,7 @@ export function ExpectancyTen({
 
   return (
     <div>
-      <div className="flex flex-col gap-3 px-4 py-3 sm:px-5">
+      <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-[11px] font-semibold tracking-[0.16em] text-[#8a6a24]">HIGH EXPECTANCY 10</p>
@@ -133,13 +133,9 @@ export function ExpectancySpotlight({
   if (!selected) return null
 
   return (
-    <section aria-label="本日の高期待値・注目馬10選" className="relative z-10 mx-auto mb-3 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+    <section aria-label="本日の高期待値・注目馬10選" className="relative z-10 mx-auto mb-2 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
       <div className="overflow-hidden rounded-2xl bg-[#f7f4ea] text-foreground shadow-md ring-1 ring-black/10">
-        <div
-          role="tablist"
-          aria-label="開催日"
-          className={cn("grid w-full min-w-0 border-b border-foreground/10", days.length >= 2 ? "grid-cols-2" : "grid-cols-1")}
-        >
+        <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {days.map((day, index) => {
             const active = day.date === selected.date
             return (
@@ -150,7 +146,7 @@ export function ExpectancySpotlight({
                 aria-selected={active}
                 onClick={() => setPickedDate(day.date)}
                 className={cn(
-                  "min-w-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
+                  "min-w-[4.75rem] flex-1 basis-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
                   index > 0 && "border-l border-foreground/10",
                   active ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
                 )}

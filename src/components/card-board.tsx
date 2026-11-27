@@ -409,11 +409,7 @@ export function CardBoard({
               開催日と競馬場を選ぶと、1Rから12Rの波乱度付き一覧が開きます。
             </p>
           </div>
-          <div
-            role="tablist"
-            aria-label="開催日"
-            className={cn("grid w-full min-w-0 border-b", days.length >= 2 ? "grid-cols-2" : "grid-cols-1")}
-          >
+          <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b">
             {days.map((day, index) => {
               const selected = day.date === selectedDate
               return (
@@ -430,7 +426,7 @@ export function CardBoard({
                     setOpenNumber(null)
                   }}
                   className={cn(
-                    "min-w-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
+                    "min-w-[4.75rem] flex-1 basis-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
                     index > 0 && "border-l border-foreground/10",
                     selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
                   )}

@@ -100,8 +100,8 @@ export type MeetingDay = {
   venues: MeetingGroup[]
 }
 
-/** 開催日ごとに競馬場をまとめ、日付の早い順に `limit` 日分を返す。 */
-export function meetingDays(races: UpcomingRace[], limit = 2): MeetingDay[] {
+/** 開催日ごとに競馬場をまとめ、日付の早い順に最大 `limit` 日分を返す。土日月の3日間や変則の4日間まで残す。 */
+export function meetingDays(races: UpcomingRace[], limit = 4): MeetingDay[] {
   const groups = new Map<string, MeetingDay>()
   for (const item of groupMeetings(races)) {
     const date = item.key.split("|")[0] ?? ""

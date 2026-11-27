@@ -1112,10 +1112,10 @@ export function RaceExplorer({
           alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
           width={1024}
           height={384}
-          className="block h-auto w-full"
+          className="block h-28 w-full object-cover object-center sm:h-36 md:h-44 lg:h-52"
         />
         {mode === "card" ? (
-          <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 text-[11px] leading-5 text-white/70 sm:px-6 lg:px-8">
+          <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 text-[11px] leading-4 text-white/70 sm:px-6 lg:px-8">
             <span className="block">登録 {entries.length} 走</span>
             <span className="block">
               {hasLiveRaceData(entries) ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
@@ -1123,13 +1123,13 @@ export function RaceExplorer({
             <span className="block">回収率 100%超を強調</span>
           </p>
         ) : null}
-        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-2.5 pb-2 text-[13px] leading-5 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-3 sm:pb-2.5 sm:text-sm sm:leading-6 lg:px-8">
+        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 pb-1 text-[13px] leading-5 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-2 sm:pb-1.5 sm:text-sm sm:leading-5 lg:px-8">
           <span className="block max-w-3xl">
             15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </span>
         </p>
         <ExpectancySpotlight entries={entries} races={upcoming} asOf={asOf} />
-        <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2.5" : "pb-5")}>
+        <div className="relative z-20 mx-auto w-full max-w-7xl px-4 pb-2 sm:px-6 lg:px-8">
           <div role="tablist" aria-label="表示モード" className="relative z-20 grid grid-cols-2 gap-2">
             <button
               type="button"
