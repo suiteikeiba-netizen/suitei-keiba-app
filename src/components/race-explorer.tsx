@@ -1239,7 +1239,9 @@ export function RaceExplorer({
               クリア{applied > 0 ? ` ${applied}` : ""}
             </Button>
           </div>
-          <p className="mt-2 text-[10px] leading-none text-muted-foreground md:hidden">← 横にスクロールできます →</p>
+          <div className="mt-2 flex justify-end">
+            <ScrollHint />
+          </div>
           <div className="mt-1.5 space-y-1.5">
             <div className="flex items-center gap-2">
               <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">競馬場</p>
@@ -1352,7 +1354,10 @@ export function RaceExplorer({
               <p className="mt-1"><Roi value={summary.placeRoi} starts={summary.starts} /></p>
             </div>
           </div>
-          <p className="mt-1.5 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
+          <div className="mt-1.5 flex justify-end">
+            <ScrollHint />
+          </div>
+          <p className="mt-1 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
             該当 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対率 <Rate value={summary.exactaRate} /> · 平均単勝オッズ {oddsTimes(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
             {lowRoiCount > 0 ? <span className="text-rose-700"> · 回収率50%以下 {lowRoiCount}件</span> : null}
           </p>
