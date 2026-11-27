@@ -94,6 +94,24 @@ export type MeetingGroup = {
   races: UpcomingRace[]
 }
 
+export type MeetingDay = {
+  date: string
+  label: string
+  venues: MeetingGroup[]
+}
+
+/** 開催日ごとに競馬場をまとめ、日付の早い順に `limit` 日分を返す。 */
+export function meetingDays(races: UpcomingRace[], limit = 2): MeetingDay[] {
+  const groups = new Map<string, MeetingDay>()
+  for (const item of groupMeetings(races)) {
+    const date = item.key.split("|")[0] ?? ""
+    const day = groups.get(date) ?? { date, label: meetingDateLabel(date), venues: [] }
+    day.venues.push(item)
+    groups.set(date, day)
+  }
+  return [...groups.values()].slice(0, limit)
+}
+
 export function groupMeetings(races: UpcomingRace[]): MeetingGroup[] {
   const map = new Map<string, MeetingGroup>()
   const venueOrder = (venue: string) => {

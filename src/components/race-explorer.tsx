@@ -20,6 +20,7 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
+import { ExpectancySpotlight } from "@/components/expectancy-ten"
 import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { SiteFooter } from "@/components/site-guide"
@@ -1127,6 +1128,7 @@ export function RaceExplorer({
             15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </span>
         </p>
+        <ExpectancySpotlight entries={entries} races={upcoming} asOf={asOf} />
         <div className={cn("relative z-20 mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8", mode === "analysis" ? "pb-2.5" : "pb-5")}>
           <div role="tablist" aria-label="表示モード" className="relative z-20 grid grid-cols-2 gap-2">
             <button

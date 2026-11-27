@@ -13,11 +13,10 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
-import { ExpectancyTen } from "@/components/expectancy-ten"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { courseSummary, groupMeetings, meetingDateLabel, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -241,17 +240,8 @@ export function CardBoard({
   asOf: string
   onSearchRace?: (race: UpcomingRace) => void
 }) {
-  const meetings = useMemo(() => groupMeetings(races), [races])
-  const days = useMemo(() => {
-    const groups = new Map<string, { date: string; label: string; venues: typeof meetings }>()
-    for (const item of meetings) {
-      const date = item.key.split("|")[0] ?? ""
-      const day = groups.get(date) ?? { date, label: meetingDateLabel(date), venues: [] }
-      day.venues.push(item)
-      groups.set(date, day)
-    }
-    return [...groups.values()].slice(0, 2)
-  }, [meetings])
+  const days = useMemo(() => meetingDays(races), [races])
+  const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
   const marksRaw = useSyncExternalStore(subscribeMarks, readMarksRaw, () => "")
   const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
   const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
@@ -267,7 +257,6 @@ export function CardBoard({
   )
   const selectedDate = meeting?.key.split("|")[0] ?? ""
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
-  const dayRaces = useMemo(() => venues.flatMap((item) => item.races), [venues])
   const diagnoses = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diagnoseField>>()
     for (const item of meeting?.races ?? []) {
@@ -451,12 +440,6 @@ export function CardBoard({
               )
             })}
           </div>
-          <ExpectancyTen
-            dateLabel={days.find((day) => day.date === selectedDate)?.label ?? "開催日"}
-            fileDate={selectedDate || "card"}
-            races={dayRaces}
-            entries={recent}
-          />
           <div
             role="tablist"
             aria-label="競馬場"
