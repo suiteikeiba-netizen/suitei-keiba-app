@@ -33,6 +33,8 @@ ENV_PATH = ROOT / ".env.local"
 FLAT_YEARS = 5
 STAKES_YEARS = 10
 STAKES_CLASS = "重賞"
+# 初期デモは R001〜R150 だけ。本番の id は 20241201-05-11-03 の形で、この一覧に入らない。
+DEMO_IDS = tuple(f"R{index:03d}" for index in range(1, 151))
 
 # 仕様書の位置は 1 始まり。レコード長は末尾の CR/LF を含む。
 RA_LEN = 1272
@@ -1302,6 +1304,48 @@ def delete_query(query: str, env: dict[str, str]) -> None:
         raise RuntimeError(f"古い出走の削除に失敗しました（HTTP {error.code}）。{detail}") from error
 
 
+def fetch_ids(query: str, env: dict[str, str]) -> list[str]:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは削除できません。")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/race_entries?select=id&{query}",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"初期デモの確認に失敗しました（HTTP {error.code}）。{detail}") from error
+    if not isinstance(payload, list):
+        raise RuntimeError("初期デモの確認結果が想定と違います。削除はしていません。")
+    return [str(row.get("id", "")) for row in payload]
+
+
+def delete_initial_demo(env: dict[str, str]) -> None:
+    allowed = set(DEMO_IDS)
+    listed = ",".join(DEMO_IDS)
+    found = fetch_ids(f"id=in.({listed})", env)
+    unexpected = sorted(item for item in found if item not in allowed)
+    if unexpected:
+        raise RuntimeError(
+            "R001〜R150 以外の id が削除対象に含まれたため中止しました: " + ", ".join(unexpected[:10])
+        )
+    if len(found) != len(set(found)):
+        raise RuntimeError("同じ id が重複して返ったため中止しました。削除はしていません。")
+    if not found:
+        print("初期デモ R001〜R150 は見つかりませんでした。削除はしていません。")
+        return
+    print(f"初期デモ {len(found)} 走を削除します。対象は R001〜R150 のうち存在するものだけです。")
+    delete_query(f"id=in.({listed})", env)
+    left = fetch_ids(f"id=in.({listed})", env)
+    if left:
+        raise RuntimeError(f"削除後も {len(left)} 走残っています。本番データは削除していません。")
+    print(f"初期デモ {len(found)} 走を削除しました。本番の id には触れていません。")
+
+
 def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
     stakes = urllib.parse.quote(STAKES_CLASS)
     delete_query(f"date=lt.{flat_iso}&race_class=neq.{stakes}", env)
@@ -1341,15 +1385,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
+    parser.add_argument("--delete-demo", action="store_true", help="初期デモ R001〜R150 だけを削除する。本番 id は対象外")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    modes = sum(bool(item) for item in (args.test, args.jv, args.csv, args.jvlink))
+    modes = sum(bool(item) for item in (args.test, args.jv, args.csv, args.jvlink, args.delete_demo))
     if modes != 1:
-        print("--test、--jv、--csv、--jvlink のどれか一つを指定してください。", file=sys.stderr)
+        print("--test、--jv、--csv、--jvlink、--delete-demo のどれか一つを指定してください。", file=sys.stderr)
         return 2
+    if args.delete_demo:
+        delete_initial_demo(load_env(ENV_PATH))
+        return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
         print("--to は YYYYMMDD で指定してください。", file=sys.stderr)

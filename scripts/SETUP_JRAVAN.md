@@ -52,7 +52,7 @@ Supabase の同じプロジェクトで、左の歯車 **Project Settings** → 
 SUPABASE_SERVICE_ROLE_KEY=ここに秘密キーを貼る
 ```
 
-このファイルは Git に含まれません。鍵をチャットや手順書には書かないでください。
+このファイルは Git に含まれません。鍵をチャットや手順書には書かないでください。Vercel の環境変数にも入れません。登録は、この PC の `.env.local` だけで行います。
 
 ## 3. 契約前に模擬10走で試す
 
@@ -77,11 +77,49 @@ py scripts\import_jravan.py --test --dry-run
 delete from public.race_entries where id like 'JVTEST%';
 ```
 
-## 4. 12月1日以降の本番
+## 4. 12月1日の当日チェック
 
-先に JV-Link をインストールし、Data Lab. の利用キーを JV-Link の画面で保存しておきます。セットアップを一度完了させてから、スクリプトを使います。
+この順に進めます。秘密キーは取り込みを実行する PC の `.env.local` だけに置き、Vercel には入れません。
 
-### 4-A. JV-Link から直接入れる
+1. `.env.local` に秘密キーを1行追加します。まだ無ければ、手順 2 の `SUPABASE_SERVICE_ROLE_KEY` です。
+2. Windows で JV-Link を直接呼ぶ準備として、次を一度実行します。
+
+```powershell
+py -m pip install pywin32
+```
+
+3. JV-Link をインストールし、Data Lab. の利用キーを JV-Link の画面で保存してから、本番の過去成績を取り込みます。
+
+```powershell
+cd C:\Users\user\keiba-app
+py scripts\import_jravan.py --jvlink --setup
+```
+
+4. 取り込みが終わったら、初期デモの150走だけを削除します。対象は `R001` から `R150` だけです。本番の id は `20241201-05-11-03` のような形なので、このコマンドには入りません。
+
+```powershell
+py scripts\import_jravan.py --delete-demo
+```
+
+削除前に SQL Editor で件数だけ見るときは、次です。150 なら初期デモが残っています。
+
+```sql
+select count(*) from public.race_entries
+where id ~ '^R(00[1-9]|0[1-9][0-9]|1[0-4][0-9]|150)$';
+```
+
+同じ条件の削除を SQL で行うときも、消えるのはその150件だけです。
+
+```sql
+delete from public.race_entries
+where id ~ '^R(00[1-9]|0[1-9][0-9]|1[0-4][0-9]|150)$';
+```
+
+## 5. 12月1日以降の本番
+
+先に JV-Link をインストールし、Data Lab. の利用キーを JV-Link の画面で保存しておきます。セットアップを一度完了させてから、スクリプトを使います。初回のまとめて取り込みは、上の当日チェック 3 のコマンドです。
+
+### 5-A. JV-Link から直接入れる
 
 `--from` を付けないと、読み始める日は実行日の10年前です。重賞は10年残し、それ以外は5年より古い行を登録しません。10年より古い `--from` は10年前に戻されます。
 
@@ -109,7 +147,7 @@ py scripts\import_jravan.py --jvlink --from 20261118
 
 血統が「不明」のままのときは、競走馬マスタ（UM）がその期間の差分に入っていません。`--setup` で DIFF も取るか、下の固定長ファイルに UM を含めて再実行してください。再実行で同じ id が上書きされます。
 
-### 4-B. 固定長ファイルから入れる
+### 5-B. 固定長ファイルから入れる
 
 JV-Link が保存した RA / SE / HR / UM のファイル、またはそれを一つのフォルダに置いたものを指定します。文字コードは Shift_JIS です。
 
@@ -119,7 +157,7 @@ py scripts\import_jravan.py --jv C:\jvdata\2024
 
 ファイルの中でも、重賞は10年より前、それ以外は5年より前を登録しません。登録後はデータベース側も同じ境界で削除します。クラスが「重賞」の行を G1・G2・G3・J.G1・J.G2・J.G3 として扱います。
 
-### 4-C. CSV から入れる
+### 5-C. CSV から入れる
 
 1行が1頭の出走になっている CSV も読めます。文字コードは UTF-8（Excel 向けの BOM 付きも可）または Shift_JIS です。先頭行は列名にします。
 
@@ -131,7 +169,7 @@ py scripts\import_jravan.py --csv C:\jvdata\entries.csv
 
 前走着順や間隔の列が空でも、血統登録番号（なければ馬名）が同じ行を日付順に見て埋めます。重賞は10年、それ以外は5年より前を登録せず、登録後にデータベースの古い行も同じ境界で削除します。CSV のクラス「重賞」は G1・G2・G3・J.G1・J.G2・J.G3 として10年保持します。
 
-## 5. 登録のあと
+## 6. 登録のあと
 
 開発サーバーが止まっていれば、次で起動します。
 
