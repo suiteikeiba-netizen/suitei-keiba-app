@@ -16,15 +16,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import {
-  filtersFromSearch,
-  filtersToQuery,
-  parseSavedConditions,
-  savedConditionsSnapshot,
-  shareHref,
-  subscribeSavedConditions,
-  writeSavedConditions,
-} from "@/lib/conditions"
+import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
@@ -44,46 +36,14 @@ import {
   type SortKey,
 } from "@/lib/stats"
 import {
-  AGE_LABELS,
-  BAND_HINT,
-  BROODMARE_SIRES,
-  CENTERS,
-  COURSE_CODES,
-  DIRECTIONS,
-  DISTANCE_BANDS,
-  DISTANCE_CHANGES,
   DISTANCE_PRESETS,
   EMPTY_FILTERS,
-  FARMS,
-  FIELD_SIZES,
-  GATES,
-  INTERVALS,
-  JOCKEY_CHANGES,
-  RIDE_STREAKS,
-  SPEED_BANDS,
-  LAP_TYPES,
-  PCI_BANDS,
-  MEETING_DAYS,
-  OWNER_TYPES,
-  POPULARITIES,
-  PREV_FINISHES,
-  PREV_MARGINS,
   RACE_CLASSES,
-  RUNNING_STYLES,
-  SEXES,
-  SIRE_LINES,
-  TRACK_CONDITIONS,
-  TRAINERS,
   VENUES,
-  WEIGHT_BANDS,
-  WEIGHT_DELTAS,
-  filterTabCount,
   totalFilterCount,
   toggleChip,
   type ChipFilters,
-  type CourseLoop,
   type DataWindow,
-  type FilterTab,
   type Filters,
   type PickMode,
   type RaceClass,
@@ -141,39 +101,6 @@ function readUrlSearch() {
 function readHistoryPop() {
   return historyPop
 }
-
-const TABS: { id: FilterTab; label: string; lead: string }[] = [
-  {
-    id: "course",
-    label: "コース・開催",
-    lead: "競馬場、距離、回り、馬場、開催日目、クラス、頭数",
-  },
-  {
-    id: "pace",
-    label: "ラップ・位置取り",
-    lead: "前半3F、上がり3F、ペース、各馬PCI、RPCI、スピード指数、脚質、枠番",
-  },
-  {
-    id: "blood",
-    label: "血統・生産",
-    lead: "父、母父、系統、生産牧場",
-  },
-  {
-    id: "horse",
-    label: "馬・ローテ",
-    lead: "性別、馬齢、馬体重、前走着順、前走着差、距離ローテ、間隔",
-  },
-  {
-    id: "people",
-    label: "騎手・厩舎・馬主",
-    lead: "騎手、乗り替わりと継続回数、調教師、所属、馬主",
-  },
-  {
-    id: "odds",
-    label: "人気・オッズ",
-    lead: "単勝人気と単勝オッズの範囲",
-  },
-]
 
 const RANK_TABS: { id: BreakdownKind; label: string; detail: string }[] = [
   {
@@ -724,30 +651,6 @@ function Chip({
   )
 }
 
-function FilterBlock({
-  title,
-  hint,
-  children,
-  className,
-}: {
-  title: string
-  hint?: string
-  children: ReactNode
-  className?: string
-}) {
-  return (
-    <section className={cn("space-y-2.5", className)}>
-      <div className="flex items-baseline justify-between gap-3">
-        <h3 className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">
-          {title}
-        </h3>
-        {hint ? <span className="text-[10px] text-muted-foreground">{hint}</span> : null}
-      </div>
-      {children}
-    </section>
-  )
-}
-
 function HorizontalChipScroller({ children, className }: { children: ReactNode; className?: string }) {
   const ref = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
@@ -1020,45 +923,6 @@ function NameSuggest({
   )
 }
 
-function RangeFields({
-  min,
-  max,
-  onMin,
-  onMax,
-  minLabel,
-  maxLabel,
-  minPlaceholder,
-  maxPlaceholder,
-}: {
-  min: string
-  max: string
-  onMin: (value: string) => void
-  onMax: (value: string) => void
-  minLabel: string
-  maxLabel: string
-  minPlaceholder: string
-  maxPlaceholder: string
-}) {
-  return (
-    <div className="grid grid-cols-2 gap-2">
-      <Input
-        inputMode="decimal"
-        placeholder={minPlaceholder}
-        aria-label={minLabel}
-        value={min}
-        onChange={(event) => onMin(event.target.value)}
-      />
-      <Input
-        inputMode="decimal"
-        placeholder={maxPlaceholder}
-        aria-label={maxLabel}
-        value={max}
-        onChange={(event) => onMax(event.target.value)}
-      />
-    </div>
-  )
-}
-
 function Rate({ value }: { value: number }) {
   return <span className="tabular-nums">{value.toFixed(1)}%</span>
 }
@@ -1117,19 +981,14 @@ export function RaceExplorer({
 }) {
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
   const historyMark = useSyncExternalStore(subscribeUrl, readHistoryPop, () => 0)
-  const savedRaw = useSyncExternalStore(subscribeSavedConditions, savedConditionsSnapshot, () => "")
   const [draft, setDraft] = useState<Filters | null>(null)
   const [seenHistory, setSeenHistory] = useState(0)
-  const [tab, setTab] = useState<FilterTab | null>(null)
-  const [detailsOpen, setDetailsOpen] = useState(false)
   const [rank, setRank] = useState<BreakdownKind>("course")
   const [pickMode, setPickMode] = useState<PickMode>("include")
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [rankingOpen, setRankingOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
-  const [conditionName, setConditionName] = useState("")
-  const [notice, setNotice] = useState("")
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
   const [linkedRace, setLinkedRace] = useState<{ id: string; label: string; jockeys: string[]; sires: string[] } | null>(null)
   if (historyMark !== seenHistory) {
@@ -1137,7 +996,6 @@ export function RaceExplorer({
     if (historyMark !== 0) setDraft(null)
   }
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
-  const saved = useMemo(() => parseSavedConditions(savedRaw), [savedRaw])
 
   useEffect(() => {
     if (mode !== "analysis" || !linkedRace) return
@@ -1171,7 +1029,6 @@ export function RaceExplorer({
   const lowRoiCount = useMemo(() => ranking.filter((row) => isLowRecovery(row.summary)).length, [ranking])
   const applied = totalFilterCount(filters)
   const chips = useMemo(() => activeChips(filters), [filters])
-  const currentTab = TABS.find((item) => item.id === tab) ?? null
   const currentRank = RANK_TABS.find((item) => item.id === rank) ?? RANK_TABS[0]
 
   const namePool = useMemo(() => {
@@ -1241,42 +1098,6 @@ export function RaceExplorer({
 
   function pick<K extends keyof ChipFilters>(key: K, value: ChipFilters[K][number]) {
     setDraft((current) => toggleChip(current ?? filters, key, value, pickMode))
-  }
-
-  function saveCondition() {
-    const name = conditionName.trim()
-    if (!name) {
-      setNotice("条件の名前を入力してください")
-      return
-    }
-    if (applied === 0) {
-      setNotice("保存する条件を先に選んでください")
-      return
-    }
-    const snapshot = filtersFromSearch(`?${filtersToQuery(filters)}`) ?? EMPTY_FILTERS
-    const next = [
-      {
-        id: crypto.randomUUID(),
-        name: name.slice(0, 40),
-        filters: snapshot,
-        savedAt: new Date().toISOString(),
-      },
-      ...saved.filter((item) => item.name !== name),
-    ].slice(0, 20)
-    writeSavedConditions(next)
-    setConditionName("")
-    setNotice(`「${name.slice(0, 40)}」を保存しました`)
-  }
-
-  async function copyShareUrl() {
-    const href = shareHref(filters)
-    window.history.replaceState(null, "", href)
-    try {
-      await navigator.clipboard.writeText(href)
-      setNotice("この条件のURLをコピーしました")
-    } catch {
-      setNotice("コピーできませんでした。アドレスバーのURLを使ってください")
-    }
   }
 
   return (
@@ -1538,457 +1359,6 @@ export function RaceExplorer({
         </section>
 
         <RoiChart entries={matched} compact />
-
-        <FilterContext.Provider value={{ filters, pickMode, pick }}>
-        <section className="rounded-2xl bg-card px-3 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-4">
-          <button
-            type="button"
-            aria-expanded={detailsOpen}
-            onClick={() => setDetailsOpen((open) => !open)}
-            className="mt-2 flex w-full items-center justify-between gap-2 rounded-lg bg-muted/70 px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-accent"
-          >
-            <span>{detailsOpen ? "⚙️ 詳細条件を閉じる" : "⚙️ さらに絞り込む"}</span>
-            <span aria-hidden>{detailsOpen ? "▲" : "▼"}</span>
-          </button>
-          {detailsOpen ? (
-          <>
-          <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div role="radiogroup" aria-label="選択モード" className="inline-flex rounded-xl bg-muted/80 p-1">
-              <button
-                type="button"
-                role="radio"
-                aria-checked={pickMode === "include"}
-                onClick={() => setPickMode("include")}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium",
-                  pickMode === "include"
-                    ? "bg-primary text-primary-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                通常選択（含む）
-              </button>
-              <button
-                type="button"
-                role="radio"
-                aria-checked={pickMode === "exclude"}
-                onClick={() => setPickMode("exclude")}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium",
-                  pickMode === "exclude"
-                    ? "bg-destructive text-white shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
-                )}
-              >
-                除外選択（〜以外）
-              </button>
-            </div>
-            <p className="max-w-md text-[11px] leading-5 text-muted-foreground">
-              {pickMode === "include"
-                ? "クリックしたタグを含む条件にします。数値の範囲は常に含む条件です。"
-                : "クリックしたタグは赤くなり、その値を除いて集計します。含む条件と同時に使えます。"}
-            </p>
-          </div>
-
-          <div className="px-3 pt-3 sm:px-4">
-            <div
-              role="tablist"
-              aria-label="絞り込みカテゴリー"
-              className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6"
-            >
-              {TABS.map((item) => {
-                const count = filterTabCount(filters, item.id)
-                const selected = tab === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    id={`filter-tab-${item.id}`}
-                    aria-selected={selected}
-                    aria-expanded={selected}
-                    aria-controls={`filter-panel-${item.id}`}
-                    onClick={() => setTab((current) => (current === item.id ? null : item.id))}
-                    className={cn(
-                      "relative flex min-h-16 w-full min-w-0 flex-col items-center justify-center rounded-xl px-2 py-2 text-center text-[11px] leading-tight font-medium sm:text-xs",
-                      selected
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : "bg-muted/80 text-foreground hover:bg-accent"
-                    )}
-                  >
-                    {item.label}
-                    {count > 0 ? (
-                      <span
-                        className={cn(
-                          "absolute top-1.5 right-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1 text-[10px] tabular-nums",
-                          selected ? "bg-white text-primary" : "bg-primary text-primary-foreground"
-                        )}
-                      >
-                        {count}
-                      </span>
-                    ) : null}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-
-          {currentTab ? (
-          <div
-            role="tabpanel"
-            id={`filter-panel-${currentTab.id}`}
-            aria-labelledby={`filter-tab-${currentTab.id}`}
-            className="space-y-5 px-4 py-4 sm:px-5"
-          >
-            <p className="text-xs text-muted-foreground">{currentTab.lead}</p>
-
-            {tab === "course" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
-                <FilterBlock title="障害">
-                  <ChoiceRow field="surfaces" options={["障害"]} />
-                </FilterBlock>
-                <FilterBlock title="距離区分" hint="個別距離と併用可">
-                  <ChoiceRow field="bands"
-                    options={DISTANCE_BANDS}
-                    format={(band) => (
-                      <>
-                        {band}
-                        <span className="ml-1 opacity-70">{BAND_HINT[band]}</span>
-                      </>
-                    )}
-                  />
-                </FilterBlock>
-                <FilterBlock title="回り">
-                  <ChoiceRow field="directions"
-                    options={DIRECTIONS}
-                    format={(direction) => directionLabel(direction)}
-                  />
-                </FilterBlock>
-                <FilterBlock title="内外" hint="指定時は該当コースのみ">
-                  <ChoiceRow field="loops"
-                    options={["内", "外"] as CourseLoop[]}
-                    format={(loop) => loopLabel(loop)}
-                  />
-                </FilterBlock>
-                <FilterBlock title="開催コース">
-                  <ChoiceRow field="courseCodes"
-                    options={COURSE_CODES}
-                    format={(code) => `コース${code}`}
-                  />
-                </FilterBlock>
-                <FilterBlock title="馬場状態">
-                  <ChoiceRow field="conditions"
-                    options={TRACK_CONDITIONS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="クッション値" hint="芝・ダート。障害は対象外">
-                  <RangeFields
-                    min={filters.cushionMin}
-                    max={filters.cushionMax}
-                    onMin={(value) => patch({ cushionMin: value })}
-                    onMax={(value) => patch({ cushionMax: value })}
-                    minLabel="クッション値の最小"
-                    maxLabel="クッション値の最大"
-                    minPlaceholder="最小"
-                    maxPlaceholder="最大"
-                  />
-                </FilterBlock>
-                <FilterBlock title="開催日目" className="md:col-span-2">
-                  <ChoiceRow field="meetingDays"
-                    layout="grid"
-                    options={MEETING_DAYS}
-                    format={(day) => `${day}日目`}
-                  />
-                </FilterBlock>
-                <FilterBlock title="クラス">
-                  <ChoiceRow field="classes"
-                    options={RACE_CLASSES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="出走頭数" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="fieldSizes"
-                    options={FIELD_SIZES}
-                    format={(size) => `${size}頭`}
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-
-            {tab === "pace" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
-                <FilterBlock title="前半3F" hint="秒">
-                  <RangeFields
-                    min={filters.first3fMin}
-                    max={filters.first3fMax}
-                    onMin={(value) => patch({ first3fMin: value })}
-                    onMax={(value) => patch({ first3fMax: value })}
-                    minLabel="前半3Fの最小"
-                    maxLabel="前半3Fの最大"
-                    minPlaceholder="33.0"
-                    maxPlaceholder="36.0"
-                  />
-                </FilterBlock>
-                <FilterBlock title="上がり3F" hint="秒">
-                  <RangeFields
-                    min={filters.last3fMin}
-                    max={filters.last3fMax}
-                    onMin={(value) => patch({ last3fMin: value })}
-                    onMax={(value) => patch({ last3fMax: value })}
-                    minLabel="上がり3Fの最小"
-                    maxLabel="上がり3Fの最大"
-                    minPlaceholder="33.5"
-                    maxPlaceholder="36.5"
-                  />
-                </FilterBlock>
-                <FilterBlock title="ペース判定">
-                  <ChoiceRow field="lapTypes"
-                    options={LAP_TYPES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="各馬PCI" hint="TARGET準拠" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="pciBands"
-                    options={PCI_BANDS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="RPCI（レースPCI）" hint="レース全体のペース" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="rpciBands"
-                    options={PCI_BANDS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="スピード指数" hint="基準タイムとの差を距離換算" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="speedBands" options={SPEED_BANDS} />
-                </FilterBlock>
-                <FilterBlock title="脚質 / 4角位置">
-                  <ChoiceRow field="runningStyles"
-                    options={RUNNING_STYLES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="枠番" className="md:col-span-2">
-                  <ChoiceRow field="gates"
-                    options={GATES}
-                    format={(gate) => `${gate}枠`}
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-
-            {tab === "blood" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-                <FilterBlock title="父">
-                  <NameSuggest field="sires" label="種牡馬" stats={nameStats.sires} />
-                </FilterBlock>
-                <FilterBlock title="母父">
-                  <ChoiceRow field="broodmareSires"
-                    options={BROODMARE_SIRES}
-                    searchable
-                    searchLabel="母父を検索"
-                  />
-                </FilterBlock>
-                <FilterBlock title="父系統">
-                  <ChoiceRow field="sireLines"
-                    options={SIRE_LINES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="母父系統">
-                  <ChoiceRow field="broodmareSireLines"
-                    options={SIRE_LINES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="生産牧場">
-                  <ChoiceRow field="farms"
-                    options={FARMS}
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-
-            {tab === "horse" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
-                <FilterBlock title="性別">
-                  <ChoiceRow field="sexes"
-                    options={SEXES}
-                    format={(sex) => (sex === "セン" ? "セン" : sex)}
-                  />
-                </FilterBlock>
-                <FilterBlock title="馬齢" className="md:col-span-2">
-                  <ChoiceRow field="ages"
-                    options={AGE_LABELS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="馬体重" className="xl:col-span-2">
-                  <ChoiceRow field="weightBands"
-                    options={WEIGHT_BANDS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="馬体重増減">
-                  <ChoiceRow field="weightDeltas"
-                    options={WEIGHT_DELTAS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="前走着順" className="xl:col-span-2">
-                  <ChoiceRow field="prevFinishes"
-                    options={PREV_FINISHES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="前走着差" hint="前走の勝ち方・負け方" className="md:col-span-2 xl:col-span-3">
-                  <ChoiceRow field="prevMargins"
-                    options={PREV_MARGINS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="ローテ">
-                  <ChoiceRow field="distanceChanges"
-                    options={DISTANCE_CHANGES}
-                  />
-                </FilterBlock>
-                <FilterBlock title="レース間隔" className="md:col-span-2">
-                  <ChoiceRow field="intervals"
-                    options={INTERVALS}
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-
-            {tab === "people" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-                <FilterBlock title="騎手">
-                  <NameSuggest field="jockeys" label="騎手" stats={nameStats.jockeys} />
-                </FilterBlock>
-                <FilterBlock title="乗り替わり">
-                  <ChoiceRow field="jockeyChanges"
-                    options={JOCKEY_CHANGES}
-                    format={(change) => (change === "あり" ? "乗り替わりあり" : "継続騎乗")}
-                  />
-                </FilterBlock>
-                <FilterBlock title="継続回数" hint="テン乗りは初騎乗">
-                  <ChoiceRow field="rideStreaks" options={RIDE_STREAKS} />
-                </FilterBlock>
-                <FilterBlock title="調教師">
-                  <ChoiceRow field="trainers"
-                    options={TRAINERS}
-                    searchable
-                    searchLabel="調教師を検索"
-                  />
-                </FilterBlock>
-                <FilterBlock title="所属">
-                  <ChoiceRow field="centers"
-                    options={CENTERS}
-                  />
-                </FilterBlock>
-                <FilterBlock title="馬主区分">
-                  <ChoiceRow field="owners"
-                    options={OWNER_TYPES}
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-
-            {tab === "odds" ? (
-              <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
-                <FilterBlock title="単勝人気" className="md:col-span-2">
-                  <ChoiceRow field="popularities"
-                    layout="grid"
-                    options={POPULARITIES}
-                    format={(popularity) => `${popularity}番`}
-                  />
-                </FilterBlock>
-                <FilterBlock title="単勝オッズ" hint="倍。下限と上限">
-                  <RangeFields
-                    min={filters.oddsMin}
-                    max={filters.oddsMax}
-                    onMin={(value) => patch({ oddsMin: value })}
-                    onMax={(value) => patch({ oddsMax: value })}
-                    minLabel="単勝オッズの最小"
-                    maxLabel="単勝オッズの最大"
-                    minPlaceholder="1.0"
-                    maxPlaceholder="10.0"
-                  />
-                </FilterBlock>
-              </div>
-            ) : null}
-          </div>
-          ) : (
-            <p className="px-1 pt-3 text-[11px] leading-5 text-muted-foreground">
-              カテゴリーを選ぶと、その指標が開きます。
-            </p>
-          )}
-
-        <section className="mt-4 rounded-xl bg-muted/40 p-3">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div>
-              <p className="font-heading text-lg">マイ条件</p>
-              <p className="text-xs text-muted-foreground">
-                名前をつけてこのブラウザに保存し、URLでそのまま共有できます。
-              </p>
-            </div>
-            <Button type="button" variant="outline" size="sm" className="self-start" onClick={copyShareUrl}>
-              この条件のURLをコピー
-            </Button>
-          </div>
-          <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-            <Input
-              aria-label="保存する条件の名前"
-              placeholder="例: 東京芝・重不良と特定騎手を除外"
-              value={conditionName}
-              maxLength={40}
-              onChange={(event) => setConditionName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter") {
-                  event.preventDefault()
-                  saveCondition()
-                }
-              }}
-            />
-            <Button type="button" className="sm:w-28" onClick={saveCondition}>
-              保存
-            </Button>
-          </div>
-          {notice ? <p className="mt-2 text-xs text-primary">{notice}</p> : null}
-          {saved.length === 0 ? (
-            <p className="mt-4 text-xs text-muted-foreground">保存した条件はまだありません。</p>
-          ) : (
-            <ul className="mt-4 divide-y divide-border">
-              {saved.map((item) => (
-                <li key={item.id} className="flex items-center justify-between gap-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{item.name}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {item.savedAt ? item.savedAt.slice(0, 10) : "保存済み"}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 gap-1.5">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => {
-                        setDraft(item.filters)
-                        setNotice(`「${item.name}」を呼び出しました`)
-                      }}
-                    >
-                      呼び出す
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => {
-                        const next = saved.filter((savedItem) => savedItem.id !== item.id)
-                        writeSavedConditions(next)
-                        setNotice(`「${item.name}」を削除しました`)
-                      }}
-                    >
-                      削除
-                    </Button>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-          </>
-          ) : null}
-        </section>
-        </FilterContext.Provider>
 
         <Card className="overflow-hidden">
           <button

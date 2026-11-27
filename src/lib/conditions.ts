@@ -37,9 +37,6 @@ import {
   type Filters,
 } from "@/lib/types"
 
-const STORAGE_KEY = "suitei-my-conditions"
-const SAVED_EVENT = "suitei-saved"
-
 const RANGE_KEYS = [
   "cushionMin",
   "cushionMax",
@@ -90,13 +87,6 @@ const ALLOWED = {
   owners: OWNER_TYPES,
   popularities: POPULARITIES,
 } as const satisfies Record<keyof ChipFilters, readonly (string | number)[] | "distance" | "name">
-
-export type SavedCondition = {
-  id: string
-  name: string
-  filters: Filters
-  savedAt: string
-}
 
 function fillChips(target: ChipFilters, raw: Record<string, unknown>) {
   for (const key of Object.keys(ALLOWED) as (keyof ChipFilters)[]) {
@@ -177,57 +167,4 @@ export function filtersFromSearch(search: string) {
   } catch {
     return null
   }
-}
-
-export function shareHref(filters: Filters) {
-  const query = filtersToQuery(filters)
-  return `${window.location.origin}${window.location.pathname}${query ? `?${query}` : ""}`
-}
-
-export function readSavedConditions(): SavedCondition[] {
-  if (typeof window === "undefined") return []
-  return parseSavedConditions(window.localStorage.getItem(STORAGE_KEY) ?? "")
-}
-
-export function parseSavedConditions(raw: string): SavedCondition[] {
-  if (!raw) return []
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return []
-    return parsed
-      .flatMap((item) => {
-        if (!item || typeof item !== "object") return []
-        const record = item as Record<string, unknown>
-        if (typeof record.name !== "string" || !record.name.trim()) return []
-        return [
-          {
-            id: typeof record.id === "string" ? record.id : crypto.randomUUID(),
-            name: record.name.trim().slice(0, 40),
-            filters: normalizeFilters(record.filters),
-            savedAt: typeof record.savedAt === "string" ? record.savedAt : "",
-          },
-        ]
-      })
-      .slice(0, 20)
-  } catch {
-    return []
-  }
-}
-
-export function subscribeSavedConditions(onChange: () => void) {
-  window.addEventListener(SAVED_EVENT, onChange)
-  window.addEventListener("storage", onChange)
-  return () => {
-    window.removeEventListener(SAVED_EVENT, onChange)
-    window.removeEventListener("storage", onChange)
-  }
-}
-
-export function savedConditionsSnapshot() {
-  return window.localStorage.getItem(STORAGE_KEY) ?? ""
-}
-
-export function writeSavedConditions(items: SavedCondition[]) {
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, 20)))
-  window.dispatchEvent(new Event(SAVED_EVENT))
 }
