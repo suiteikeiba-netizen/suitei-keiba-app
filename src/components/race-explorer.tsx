@@ -1291,15 +1291,10 @@ export function RaceExplorer({
                   : "border-white/40 bg-white/10 text-white hover:border-white/80 hover:bg-white/22"
               )}
             >
-              <span className="block text-sm leading-tight font-semibold">
-                <span className="sm:hidden">出走表</span>
-                <span className="hidden sm:inline">出走表・全頭一括評価（時短予想）</span>
+              <span className="block text-[13px] leading-tight font-semibold sm:text-sm">出走表・全頭一括評価</span>
+              <span className={cn("mt-0.5 block text-[10px] leading-snug sm:text-[11px]", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/80")}>
+                1頭ずつ調べる手間をゼロに！全15指標を出走馬全頭まとめて1秒で自動採点・ランキング表示
               </span>
-              {mode === "analysis" ? null : (
-              <span className={cn("mt-1 block text-[11px] leading-4", mode === "card" ? "text-[oklch(0.42_0.04_163)]" : "text-white/75")}>
-                全頭スコア・波乱度・重賞掲示板
-              </span>
-              )}
             </button>
           </div>
         </div>
@@ -1497,18 +1492,6 @@ export function RaceExplorer({
         </section>
 
         <RoiChart entries={matched} compact />
-
-        <section className="rounded-2xl bg-[oklch(0.32_0.055_163)] px-4 py-3 text-white shadow-sm">
-          <p className="text-sm font-semibold leading-6">⚡ 1頭ずつ調べる手間をゼロに！全頭一括スコア評価</p>
-          <p className="mt-1 text-xs leading-5 text-white/80">今調べた同条件データを含む全15指標を、出走馬全頭まとめて1秒で自動採点・ランキング表示します。</p>
-          <button
-            type="button"
-            onClick={() => setMode("card")}
-            className="mt-2 inline-flex min-h-10 items-center rounded-lg bg-white px-3 text-sm font-semibold text-[oklch(0.28_0.05_163)] hover:bg-white/90"
-          >
-            出走表・全頭一括評価を見る →
-          </button>
-        </section>
 
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
         <section className="rounded-2xl bg-card px-3 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-4">
