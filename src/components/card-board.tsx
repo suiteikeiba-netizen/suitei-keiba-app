@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useEffect, useMemo, useState } from "react"
+import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { Badge } from "@/components/ui/badge"
 import { RaceBoard } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
@@ -31,10 +31,93 @@ const headCell =
   "px-1 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:whitespace-normal"
 const bodyCell = "px-1 py-1.5 align-top leading-4 md:break-words"
 const stickyNumber =
-  "max-md:sticky max-md:left-0 max-md:z-20 max-md:min-w-11 max-md:bg-card max-md:group-hover:bg-accent"
+  "max-md:sticky max-md:left-0 max-md:z-20 max-md:w-11 max-md:min-w-11 max-md:max-w-11 max-md:bg-card max-md:group-hover:bg-accent"
+const stickyMark =
+  "w-9 min-w-9 max-w-9 px-0 text-center max-md:sticky max-md:left-11 max-md:z-20 max-md:bg-card max-md:group-hover:bg-accent"
 const stickyName =
-  "max-md:sticky max-md:left-11 max-md:z-20 max-md:min-w-20 max-md:bg-card max-md:shadow-[4px_0_8px_-6px_rgba(20,30,24,0.45)] max-md:group-hover:bg-accent"
+  "max-md:sticky max-md:left-20 max-md:z-20 max-md:min-w-20 max-md:bg-card max-md:shadow-[4px_0_8px_-6px_rgba(20,30,24,0.45)] max-md:group-hover:bg-accent"
 const stickyHead = "max-md:bg-muted"
+
+const PICK_MARKS = ["◎", "〇", "▲", "☆", "△"] as const
+type PickedMark = (typeof PICK_MARKS)[number] | "消"
+const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
+const MARK_KEY = "suitei-race-marks"
+const MARK_TONE: Record<PickedMark, string> = {
+  "◎": "text-red-600",
+  "〇": "text-blue-600",
+  "▲": "text-emerald-600",
+  "☆": "text-amber-500",
+  "△": "text-orange-600",
+  消: "text-stone-400",
+}
+
+type MarkMap = Record<string, Record<string, PickedMark>>
+
+const markListeners = new Set<() => void>()
+
+function subscribeMarks(onStoreChange: () => void) {
+  markListeners.add(onStoreChange)
+  window.addEventListener("storage", onStoreChange)
+  return () => {
+    markListeners.delete(onStoreChange)
+    window.removeEventListener("storage", onStoreChange)
+  }
+}
+
+function notifyMarks() {
+  for (const listener of markListeners) listener()
+}
+
+function readMarksRaw() {
+  return localStorage.getItem(MARK_KEY) ?? ""
+}
+
+function asPickedMark(value: unknown): PickedMark | null {
+  if (value === "〇" || value === "○") return "〇"
+  if (value === "◎" || value === "▲" || value === "☆" || value === "△" || value === "消") return value
+  return null
+}
+
+function parseMarks(raw: string): MarkMap {
+  if (!raw) return {}
+  try {
+    const data = JSON.parse(raw) as unknown
+    if (!data || typeof data !== "object") return {}
+    const next: MarkMap = {}
+    for (const [raceId, value] of Object.entries(data)) {
+      if (!value || typeof value !== "object") continue
+      const marks: Record<string, PickedMark> = {}
+      for (const [number, mark] of Object.entries(value)) {
+        const picked = asPickedMark(mark)
+        if (picked) marks[number] = picked
+      }
+      if (Object.keys(marks).length > 0) next[raceId] = marks
+    }
+    return next
+  } catch {
+    return {}
+  }
+}
+
+function writeMarks(map: MarkMap) {
+  const compact: MarkMap = {}
+  for (const [raceId, marks] of Object.entries(map)) {
+    const kept: Record<string, PickedMark> = {}
+    for (const [number, mark] of Object.entries(marks)) {
+      if (mark) kept[number] = mark
+    }
+    if (Object.keys(kept).length > 0) compact[raceId] = kept
+  }
+  if (Object.keys(compact).length === 0) localStorage.removeItem(MARK_KEY)
+  else localStorage.setItem(MARK_KEY, JSON.stringify(compact))
+  notifyMarks()
+}
+
+function nextMark(current: string): (typeof MARK_CYCLE)[number] {
+  const index = MARK_CYCLE.indexOf(current as (typeof MARK_CYCLE)[number])
+  const start = index >= 0 ? index : 0
+  return MARK_CYCLE[(start + 1) % MARK_CYCLE.length] ?? ""
+}
 
 type CardSort = "score" | "number" | "speed" | "time"
 
@@ -90,6 +173,35 @@ const SURFACE_CLASS: Record<Surface, string> = {
   障害: "bg-sky-50 text-sky-800 border border-sky-200",
 }
 
+function MarkButton({
+  name,
+  number,
+  mark,
+  onCycle,
+}: {
+  name: string
+  number: number
+  mark: PickedMark | ""
+  onCycle: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={`${number}番${name}の予想印。現在は${mark || "無印"}。タップで切り替え`}
+      onClick={(event) => {
+        event.stopPropagation()
+        onCycle()
+      }}
+      className={cn(
+        "flex min-h-9 w-full items-center justify-center text-lg font-bold leading-none",
+        mark ? MARK_TONE[mark] : "ring-1 ring-inset ring-foreground/10"
+      )}
+    >
+      {mark || <span aria-hidden className="size-1.5 rounded-full bg-foreground/25" />}
+    </button>
+  )
+}
+
 function CourseBadge({ surface, distance }: { surface: Surface; distance: number }) {
   return (
     <span className={cn("inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[11px] leading-none font-medium whitespace-nowrap md:text-xs", SURFACE_CLASS[surface])}>
@@ -136,12 +248,15 @@ export function CardBoard({
     }
     return [...groups.values()].slice(0, 2)
   }, [meetings])
+  const marksRaw = useSyncExternalStore(subscribeMarks, readMarksRaw, () => "")
+  const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
   const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
   const [raceId, setRaceId] = useState<string | null>(null)
   const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
   const race = raceId ? (races.find((item) => item.id === raceId) ?? null) : null
+  const raceMarks = race ? (markMap[race.id] ?? {}) : {}
   const recent = useMemo(
     () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
     [asOf, entries]
@@ -179,6 +294,34 @@ export function CardBoard({
     if (!raceId) return
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [raceId])
+
+  function cycleHorseMark(number: number) {
+    if (!race) return
+    const key = String(number)
+    const next = nextMark(raceMarks[key] ?? "")
+    const marks = { ...raceMarks }
+    if (next) marks[key] = next
+    else delete marks[key]
+    writeMarks({ ...markMap, [race.id]: marks })
+  }
+
+  function clearRaceMarks() {
+    if (!race) return
+    const next = { ...markMap }
+    delete next[race.id]
+    writeMarks(next)
+  }
+
+  function applyAiMarks() {
+    if (!race) return
+    const ranked = [...evaluated].sort((a, b) => compareRows(a, b, "score"))
+    const marks: Record<string, PickedMark> = {}
+    ranked.slice(0, 5).forEach((row, index) => {
+      const mark = PICK_MARKS[index]
+      if (mark) marks[String(row.horse.number)] = mark
+    })
+    writeMarks({ ...markMap, [race.id]: marks })
+  }
 
   function openRace(id: string) {
     const next = races.find((item) => item.id === id)
@@ -399,8 +542,22 @@ export function CardBoard({
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
         <div className="flex items-center justify-between gap-3 border-b px-4 py-3 sm:px-5">
           <AccentTitle as="span" title={`${race.raceNo}R ${race.raceName}`} titleClassName="text-lg" />
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
             <ScrollHint />
+            <button
+              type="button"
+              onClick={applyAiMarks}
+              className="rounded-md border border-foreground/15 bg-white px-2 py-1 text-[11px] font-medium whitespace-nowrap text-foreground hover:bg-accent"
+            >
+              AI印反映
+            </button>
+            <button
+              type="button"
+              onClick={clearRaceMarks}
+              className="rounded-md border border-foreground/15 bg-white px-2 py-1 text-[11px] font-medium whitespace-nowrap text-muted-foreground hover:bg-accent"
+            >
+              印クリア
+            </button>
             <p className="text-xs text-muted-foreground">{race.horses.length}頭</p>
           </div>
         </div>
@@ -409,7 +566,8 @@ export function CardBoard({
             <colgroup className="max-md:hidden">
               <col className="md:w-[3.2%]" />
               <col className="md:w-[3.6%]" />
-              <col className="md:w-[8%]" />
+              <col className="md:w-[2.4%]" />
+              <col className="md:w-[5.6%]" />
               <col className="md:w-[4.2%]" />
               <col className="md:w-[7.4%]" />
               <col className="md:w-[7.6%]" />
@@ -428,6 +586,7 @@ export function CardBoard({
               <tr>
                 <th className={headCell}>枠</th>
                 <th className={cn(headCell, stickyNumber, stickyHead)}>馬番</th>
+                <th className={cn(headCell, stickyMark, stickyHead)}>印</th>
                 <th className={cn(headCell, stickyName, stickyHead)}>馬名</th>
                 <th className={headCell}>性齢</th>
                 <th className={headCell}>騎手</th>
@@ -455,6 +614,14 @@ export function CardBoard({
                     >
                       <td className={cn(bodyCell, "tabular-nums")}>{horse.gate}</td>
                       <td className={cn(bodyCell, stickyNumber, "font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
+                      <td className={cn(bodyCell, stickyMark, "p-0")}>
+                        <MarkButton
+                          name={horse.name}
+                          number={horse.number}
+                          mark={raceMarks[String(horse.number)] ?? ""}
+                          onCycle={() => cycleHorseMark(horse.number)}
+                        />
+                      </td>
                       <td className={cn(bodyCell, stickyName, "whitespace-nowrap")}>
                         <button
                           type="button"
@@ -504,7 +671,7 @@ export function CardBoard({
                     </tr>
                     {open ? (
                       <tr className="border-t bg-muted/30">
-                        <td colSpan={16} className="px-3 py-3">
+                        <td colSpan={17} className="px-3 py-3">
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               継続 {horse.rideStreak}
