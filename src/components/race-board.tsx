@@ -312,7 +312,9 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
           description={`${race.raceNo}R ${race.raceName} のスレッドです。>>返信でアンカーを挿入できます。`}
           titleClassName="text-lg"
         />
-        <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
+        <div className="self-end sm:self-auto">
+          <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
+        </div>
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
         <div>

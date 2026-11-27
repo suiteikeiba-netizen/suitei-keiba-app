@@ -27,39 +27,50 @@ export function RaceForecastPanel({
     : ""
   return (
     <section className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((current) => !current)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
-      >
-        <AccentTitle
-          as="span"
-          title="AIデータ予想・券種別回収率レポートを見る"
-          description="登録済みの成績と全頭スコアから自動生成します。外部のAI APIは使いません。"
-          titleClassName="text-lg"
-        />
-        <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
-      </button>
-      {card ? (
-        <div className="flex flex-wrap gap-2 border-t border-foreground/8 px-4 py-3 sm:px-5">
+      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((current) => !current)}
+          className="min-w-0 flex-1 text-left"
+        >
+          <AccentTitle
+            as="span"
+            title="AIデータ予想・券種別回収率レポートを見る"
+            description="登録済みの成績と全頭スコアから自動生成します。外部のAI APIは使いません。"
+            titleClassName="text-lg"
+          />
+        </button>
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:max-w-[28rem] sm:shrink-0">
+          {card ? (
+            <>
+              <button
+                type="button"
+                onClick={() => downloadForecastCard(card)}
+                className="cursor-pointer rounded-full bg-[oklch(0.32_0.055_163)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)]"
+              >
+                𝕏 投稿用レポート画像を保存
+              </button>
+              <a
+                href={tweetHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex cursor-pointer items-center rounded-full border border-foreground/15 bg-white px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
+              >
+                𝕏 でレポートを投稿
+              </a>
+            </>
+          ) : null}
           <button
             type="button"
-            onClick={() => downloadForecastCard(card)}
-            className="cursor-pointer rounded-lg bg-[oklch(0.32_0.055_163)] px-3 py-2 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)]"
+            aria-expanded={open}
+            onClick={() => setOpen((current) => !current)}
+            className="shrink-0 cursor-pointer rounded-full px-2 py-1.5 text-xs font-medium text-primary hover:bg-accent"
           >
-            𝕏 投稿用レポート画像を保存
+            {open ? "閉じる" : "開く"}
           </button>
-          <a
-            href={tweetHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex cursor-pointer items-center rounded-lg border border-foreground/15 bg-white px-3 py-2 text-xs font-semibold text-foreground hover:bg-accent"
-          >
-            𝕏 でレポートを投稿
-          </a>
         </div>
-      ) : null}
+      </div>
       {open ? (
         <div className="space-y-5 border-t px-4 py-4 sm:px-5">
           <section>
