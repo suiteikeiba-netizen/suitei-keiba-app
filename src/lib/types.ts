@@ -283,7 +283,7 @@ export type ChipFilters = {
   rpciBands: PciBand[]
   runningStyles: RunningStyle[]
   gates: number[]
-  sires: Sire[]
+  sires: string[]
   broodmareSires: BroodmareSire[]
   sireLines: SireLine[]
   broodmareSireLines: SireLine[]

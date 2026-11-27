@@ -1,6 +1,6 @@
 "use client"
 
-import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
+import { createContext, useContext, useEffect, useId, useMemo, useState, useSyncExternalStore, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -28,6 +28,7 @@ import {
   writeSavedConditions,
 } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
+import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { GuideButton, SiteFooter } from "@/components/site-guide"
@@ -60,7 +61,6 @@ import {
   GATES,
   INTERVALS,
   JOCKEY_CHANGES,
-  JOCKEYS,
   RIDE_STREAKS,
   SPEED_BANDS,
   LAP_TYPES,
@@ -74,7 +74,6 @@ import {
   RUNNING_STYLES,
   SEXES,
   SIRE_LINES,
-  SIRES,
   SURFACES,
   TRACK_CONDITIONS,
   TRAINERS,
@@ -791,6 +790,148 @@ function ChoiceRow<K extends keyof ChipFilters>({
   )
 }
 
+function LinkedNameRow({
+  title,
+  names,
+  selected,
+  onPick,
+}: {
+  title: string
+  names: readonly string[]
+  selected: readonly string[]
+  onPick: (name: string) => void
+}) {
+  if (names.length === 0) return null
+  return (
+    <div className="mt-3">
+      <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">{title}</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        {names.map((name) => {
+          const on = selected.includes(name)
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onPick(name)}
+              className={cn(
+                "min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium",
+                on
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-white text-foreground hover:border-primary/35 hover:bg-accent"
+              )}
+            >
+              {name}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function NameSuggest({
+  field,
+  label,
+  stats,
+}: {
+  field: "sires" | "jockeys"
+  label: string
+  stats: readonly NameCount[]
+}) {
+  const context = useContext(FilterContext)
+  const listId = useId()
+  const [query, setQuery] = useState("")
+  const [open, setOpen] = useState(false)
+  if (!context) return null
+  const include = context.filters[field]
+  const excluded = context.filters.exclude[field]
+  const needle = query.trim().toLowerCase()
+  const matches = (needle ? stats.filter((item) => item.name.toLowerCase().includes(needle)) : stats).slice(0, 40)
+
+  function choose(name: string) {
+    context?.pick(field, name)
+    setQuery("")
+    setOpen(false)
+  }
+
+  return (
+    <div className="space-y-2">
+      {include.length > 0 || excluded.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {include.map((name) => (
+            <Chip key={`in-${name}`} tone="include" pickMode={context.pickMode} onClick={() => context.pick(field, name)}>
+              {name}
+            </Chip>
+          ))}
+          {excluded.map((name) => (
+            <Chip key={`out-${name}`} tone="exclude" pickMode={context.pickMode} onClick={() => context.pick(field, name)}>
+              {name}
+            </Chip>
+          ))}
+        </div>
+      ) : null}
+      <div className="relative">
+        <Input
+          role="combobox"
+          aria-expanded={open}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-label={label}
+          value={query}
+          placeholder="タップして候補を選ぶ"
+          className="h-11"
+          onClick={() => setOpen(true)}
+          onFocus={() => setOpen(true)}
+          onChange={(event) => {
+            setQuery(event.target.value)
+            setOpen(true)
+          }}
+          onBlur={() => setOpen(false)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") setOpen(false)
+            if (event.key !== "Enter") return
+            event.preventDefault()
+            const exact = stats.find((item) => item.name.toLowerCase() === needle)
+            if (exact) choose(exact.name)
+          }}
+        />
+        {open ? (
+          <ul
+            id={listId}
+            role="listbox"
+            aria-label={label}
+            className="absolute z-30 mt-1 max-h-64 w-full overflow-auto rounded-xl bg-card py-1 shadow-lg ring-1 ring-foreground/10"
+          >
+            {matches.length === 0 ? (
+              <li className="px-3 py-2 text-xs text-muted-foreground">該当する候補がありません</li>
+            ) : (
+              matches.map((item) => {
+                const selected = include.includes(item.name)
+                return (
+                  <li key={item.name} role="option" aria-selected={selected}>
+                    <button
+                      type="button"
+                      onPointerDown={(event) => event.preventDefault()}
+                      onClick={() => choose(item.name)}
+                      className="flex min-h-11 w-full items-center justify-between gap-3 px-3 text-left text-sm hover:bg-accent"
+                    >
+                      <span className={cn("font-medium", selected && "text-primary")}>{item.name}</span>
+                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                        {item.wins}勝 {item.starts}走
+                      </span>
+                    </button>
+                  </li>
+                )
+              })
+            )}
+          </ul>
+        ) : null}
+      </div>
+    </div>
+  )
+}
+
 function RangeFields({
   min,
   max,
@@ -898,12 +1039,18 @@ export function RaceExplorer({
   const [conditionName, setConditionName] = useState("")
   const [notice, setNotice] = useState("")
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
+  const [linkedRace, setLinkedRace] = useState<{ id: string; label: string; jockeys: string[]; sires: string[] } | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
   }
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
   const saved = useMemo(() => parseSavedConditions(savedRaw), [savedRaw])
+
+  useEffect(() => {
+    if (mode !== "analysis" || !linkedRace) return
+    document.getElementById("race-link-picks")?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }, [linkedRace, mode])
 
   useEffect(() => {
     if (urlSearch === null || draft === null) return
@@ -935,12 +1082,42 @@ export function RaceExplorer({
   const currentTab = TABS.find((item) => item.id === tab) ?? null
   const currentRank = RANK_TABS.find((item) => item.id === rank) ?? RANK_TABS[0]
 
+  const nameStats = useMemo(
+    () => ({ jockeys: rankNames(entries, "jockey"), sires: rankNames(entries, "sire") }),
+    [entries]
+  )
+
   const distanceChoices = useMemo(() => {
     const set = new Set<number>(DISTANCE_PRESETS)
     for (const distance of filters.distances) set.add(distance)
     for (const distance of filters.exclude.distances) set.add(distance)
     return [...set].sort((a, b) => a - b)
   }, [filters.distances, filters.exclude.distances])
+
+  function openLinkedSearch(race: UpcomingRace) {
+    setLinkedRace({
+      id: race.id,
+      label: `${race.raceNo}R ${race.raceName}`,
+      jockeys: uniqueHorseNames(race.horses, "jockey"),
+      sires: uniqueHorseNames(race.horses, "sire"),
+    })
+    setMode("analysis")
+  }
+
+  function setLinkedName(field: "jockeys" | "sires", name: string) {
+    setDraft((current) => {
+      const base = current ?? filters
+      const included = base[field].includes(name)
+      return {
+        ...base,
+        [field]: included ? base[field].filter((item) => item !== name) : [...base[field], name],
+        exclude: {
+          ...base.exclude,
+          [field]: base.exclude[field].filter((item) => item !== name),
+        },
+      }
+    })
+  }
 
   function patch(partial: Partial<Filters>) {
     setDraft((current) => ({ ...(current ?? filters), ...partial }))
@@ -1083,9 +1260,35 @@ export function RaceExplorer({
           </p>
         ) : null}
         {mode === "card" ? (
-          <CardBoard entries={entries} races={upcoming} source={upcomingSource} asOf={asOf} />
+          <CardBoard
+            entries={entries}
+            races={upcoming}
+            source={upcomingSource}
+            asOf={asOf}
+            onSearchRace={openLinkedSearch}
+          />
         ) : (
         <>
+        {linkedRace ? (
+          <section id="race-link-picks" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+            <p className="font-heading text-lg">{linkedRace.label}</p>
+            <p className="mt-1 text-xs leading-5 text-muted-foreground">
+              このレースの出走騎手・出走種牡馬です。タップすると検索条件に入り、成績が絞り込まれます。
+            </p>
+            <LinkedNameRow
+              title="出走騎手"
+              names={linkedRace.jockeys}
+              selected={filters.jockeys}
+              onPick={(name) => setLinkedName("jockeys", name)}
+            />
+            <LinkedNameRow
+              title="出走種牡馬"
+              names={linkedRace.sires}
+              selected={filters.sires}
+              onPick={(name) => setLinkedName("sires", name)}
+            />
+          </section>
+        ) : null}
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
         <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
           <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
@@ -1401,11 +1604,7 @@ export function RaceExplorer({
             {tab === "blood" ? (
               <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
                 <FilterBlock title="父">
-                  <ChoiceRow field="sires"
-                    options={SIRES}
-                    searchable
-                    searchLabel="種牡馬を検索"
-                  />
+                  <NameSuggest field="sires" label="種牡馬" stats={nameStats.sires} />
                 </FilterBlock>
                 <FilterBlock title="母父">
                   <ChoiceRow field="broodmareSires"
@@ -1481,11 +1680,7 @@ export function RaceExplorer({
             {tab === "people" ? (
               <div className="grid gap-x-8 gap-y-6 md:grid-cols-2">
                 <FilterBlock title="騎手">
-                  <ChoiceRow field="jockeys"
-                    options={JOCKEYS}
-                    searchable
-                    searchLabel="騎手を検索"
-                  />
+                  <NameSuggest field="jockeys" label="騎手" stats={nameStats.jockeys} />
                 </FilterBlock>
                 <FilterBlock title="乗り替わり">
                   <ChoiceRow field="jockeyChanges"

@@ -231,11 +231,13 @@ export function CardBoard({
   races,
   source,
   asOf,
+  onSearchRace,
 }: {
   entries: RaceEntry[]
   races: UpcomingRace[]
   source: "database" | "sample"
   asOf: string
+  onSearchRace?: (race: UpcomingRace) => void
 }) {
   const meetings = useMemo(() => groupMeetings(races), [races])
   const days = useMemo(() => {
@@ -376,11 +378,18 @@ export function CardBoard({
                 {source === "database" ? " · upcoming_races" : " · デモ出馬表"}
                 {` · 参照 ${recent.length} 走`}
               </p>
-              {shareHref ? (
-                <div className="mt-3">
-                  <ShareLink href={shareHref} label="𝕏 で予想・掲示板をシェア" />
-                </div>
-              ) : null}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {onSearchRace ? (
+                  <button
+                    type="button"
+                    onClick={() => onSearchRace(race)}
+                    className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+                  >
+                    このレース条件でデータ検索
+                  </button>
+                ) : null}
+                {shareHref ? <ShareLink href={shareHref} label="𝕏 で予想・掲示板をシェア" /> : null}
+              </div>
             </div>
             <div role="radiogroup" aria-label="並び順" className="flex flex-wrap gap-1 rounded-xl bg-muted/80 p-1">
               {SORTS.map((item) => (

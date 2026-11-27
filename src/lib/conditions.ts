@@ -11,7 +11,6 @@ import {
   GATES,
   INTERVALS,
   JOCKEY_CHANGES,
-  JOCKEYS,
   RIDE_STREAKS,
   SPEED_BANDS,
   LAP_TYPES,
@@ -25,7 +24,6 @@ import {
   RUNNING_STYLES,
   SEXES,
   SIRE_LINES,
-  SIRES,
   SURFACES,
   TRACK_CONDITIONS,
   TRAINERS,
@@ -70,7 +68,7 @@ const ALLOWED = {
   rpciBands: PCI_BANDS,
   runningStyles: RUNNING_STYLES,
   gates: GATES,
-  sires: SIRES,
+  sires: "name",
   broodmareSires: BROODMARE_SIRES,
   sireLines: SIRE_LINES,
   broodmareSireLines: SIRE_LINES,
@@ -84,14 +82,14 @@ const ALLOWED = {
   distanceChanges: DISTANCE_CHANGES,
   intervals: INTERVALS,
   speedBands: SPEED_BANDS,
-  jockeys: JOCKEYS,
+  jockeys: "name",
   jockeyChanges: JOCKEY_CHANGES,
   rideStreaks: RIDE_STREAKS,
   trainers: TRAINERS,
   centers: CENTERS,
   owners: OWNER_TYPES,
   popularities: POPULARITIES,
-} as const satisfies Record<keyof ChipFilters, readonly (string | number)[] | "distance">
+} as const satisfies Record<keyof ChipFilters, readonly (string | number)[] | "distance" | "name">
 
 export type SavedCondition = {
   id: string
@@ -110,6 +108,20 @@ function fillChips(target: ChipFilters, raw: Record<string, unknown>) {
         (item): item is number =>
           typeof item === "number" && Number.isInteger(item) && item >= 1000 && item <= 3600
       )
+      continue
+    }
+    if (allowed === "name") {
+      const seen = new Set<string>()
+      const names: string[] = []
+      for (const item of incoming) {
+        if (typeof item !== "string") continue
+        const name = item.trim()
+        if (!name || name.length > 40 || seen.has(name)) continue
+        seen.add(name)
+        names.push(name)
+      }
+      if (key === "sires") target.sires = names
+      if (key === "jockeys") target.jockeys = names
       continue
     }
     const picked = incoming.filter((item): item is string | number =>
