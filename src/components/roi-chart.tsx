@@ -59,14 +59,10 @@ function spacedTicks(ticks: number[], yOf: (value: number) => number) {
   return kept.sort((a, b) => a - b)
 }
 
-function labelIndexes(count: number, maxLabels: number) {
+function labelIndexes(count: number) {
   if (count <= 0) return []
-  if (count === 1 || count <= maxLabels) return Array.from({ length: count }, (_, index) => index)
-  const indexes: number[] = []
-  for (let slot = 0; slot < maxLabels; slot++) {
-    indexes.push(Math.round((slot * (count - 1)) / (maxLabels - 1)))
-  }
-  return [...new Set(indexes)]
+  if (count <= 2) return Array.from({ length: count }, (_, index) => index)
+  return [0, Math.floor(count / 2), count - 1]
 }
 
 function formatRoi(value: number) {
@@ -117,8 +113,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
     return PAD_T + (PLOT_H - PAD_T - PAD_B) - (shown / maxY) * (PLOT_H - PAD_T - PAD_B)
   })
   const padLeft = String(Math.round(maxY)).length >= 4 ? 62 : 52
-  const maxLabels = plotWidth < 420 ? 5 : 6
-  const shownLabels = new Set(labelIndexes(points.length, maxLabels))
+  const shownLabels = new Set(labelIndexes(points.length))
 
   useLayoutEffect(() => {
     if (!open || points.length === 0) return
@@ -388,7 +383,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
                             textAnchor={
                               points.length <= 1 ? "middle" : index === 0 ? "start" : index === points.length - 1 ? "end" : "middle"
                             }
-                            fontSize={plotWidth < 420 ? 10 : 12}
+                            fontSize="11"
                             fill="currentColor"
                             className="text-muted-foreground"
                           >
