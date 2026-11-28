@@ -1,8 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { AccentTitle, ScrollHint } from "@/components/section-mark"
-import { Card, CardContent, CardHeader } from "@/components/ui/card"
+import { ScrollHint } from "@/components/section-mark"
 import { expectancySummary, expectancyYears, historicalExpectancyStarts } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -56,14 +55,16 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
 
   return (
-    <Card>
-      <CardHeader className="gap-3">
-        <AccentTitle
-          title="高期待値・注目馬10選の回収率実績"
-          description="各開催日に、出走表と同じ総合スコアで上位10頭へ入った馬の実成績です。新しいレースが増えると、同じルールで自動的に集計されます。"
-        />
-      </CardHeader>
-      <CardContent className="space-y-4 border-t pt-4">
+    <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-4 shadow-sm sm:px-4">
+      <div className="mb-3 flex flex-col gap-1.5 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
+        <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-tight font-bold text-white sm:-mt-8 sm:text-sm">
+          高期待値・注目馬10選の回収率実績
+        </h2>
+        <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">
+          各開催日の総合スコア上位10頭（注目馬10選）のリアルな過去成績
+        </p>
+      </div>
+      <div className="space-y-4">
         <div className="space-y-2">
           <div className="flex justify-end md:hidden">
             <ScrollHint />
@@ -139,7 +140,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
             </p>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   )
 }

@@ -1145,7 +1145,7 @@ export function RaceExplorer({
         <div className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
         <div className="mb-3 flex flex-col gap-1.5 sm:mb-2 sm:flex-row sm:items-center sm:gap-2">
           <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
-            ⚡ ワンタップAI予想・注目馬
+            ワンタップAI予想・注目馬
           </h2>
           <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">ボタンひとつで本日の注目馬や全頭スコアを即表示</p>
         </div>
@@ -1230,7 +1230,7 @@ export function RaceExplorer({
         <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
           <div className="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
             <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
-              🔍 条件検索・データベース分析
+              条件検索・データベース分析
             </h2>
             <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">条件をタップするだけで過去データを即集計</p>
           </div>
