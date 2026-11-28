@@ -576,7 +576,7 @@ export function CardBoard({
             <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
                 <th className={cn(headCell, "text-center")}>枠</th>
-                <th className={cn(headCell, stickyNumber, stickyHead)}>馬番</th>
+                <th className={cn(headCell, stickyNumber, stickyHead, "text-center")}>馬番</th>
                 <th className={cn(headCell, stickyMark, stickyHead)}>印</th>
                 <th className={cn(headCell, stickyName, stickyHead)}>馬名</th>
                 <th className={headCell}>性齢</th>
@@ -606,7 +606,7 @@ export function CardBoard({
                       <td className={cn(bodyCell, "text-center")}>
                         <GateBadge gate={horse.gate} />
                       </td>
-                      <td className={cn(bodyCell, stickyNumber, "font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
+                      <td className={cn(bodyCell, stickyNumber, "text-center font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
                       <td className={cn(bodyCell, stickyMark, "p-0")}>
                         <MarkButton
                           name={horse.name}
