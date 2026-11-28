@@ -1,4 +1,6 @@
 import {
+  canonicalGoing,
+  canonicalSex,
   RIDE_STREAKS,
   VENUES,
   type Direction,
@@ -391,14 +393,14 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       surface: text(row, "surface") as Surface,
       distance: num(row, "distance"),
       direction: text(row, "direction") as Direction,
-      trackCondition: text(row, "track_condition") as TrackCondition,
+      trackCondition: canonicalGoing(text(row, "track_condition")),
       horses: [],
     }
     race.horses.push({
       gate: num(row, "gate"),
       number: num(row, "horse_number"),
       name: text(row, "horse"),
-      sex: text(row, "sex") as Sex,
+      sex: canonicalSex(text(row, "sex")),
       age: num(row, "age"),
       impost: num(row, "impost"),
       jockey: text(row, "jockey"),
@@ -406,7 +408,7 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       sire: text(row, "sire"),
       prevFinish: optionalNum(row, "prev_finish"),
       bestCourseTimeSec: optionalNum(row, "best_course_time_sec"),
-      bestCourseGoing: (text(row, "best_course_going") || null) as TrackCondition | null,
+      bestCourseGoing: text(row, "best_course_going") ? canonicalGoing(text(row, "best_course_going")) : null,
       prevMarginSec: optionalNum(row, "prev_margin_sec"),
       prevMarginLabel: text(row, "prev_margin_label") || null,
       prevPci: optionalNum(row, "prev_pci"),

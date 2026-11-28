@@ -1,6 +1,6 @@
 import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
-import { RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
+import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 
 type RaceRow = Record<string, unknown>
 
@@ -41,14 +41,14 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     broodmareSire: text(row, "broodmare_sire") as RaceEntry["broodmareSire"],
     broodmareSireLine: text(row, "broodmare_sire_line") as RaceEntry["sireLine"],
     farm: text(row, "farm") as RaceEntry["farm"],
-    sex: text(row, "sex") as RaceEntry["sex"],
+    sex: canonicalSex(text(row, "sex")),
     age: number(row, "age"),
     bodyWeight: number(row, "body_weight"),
     weightDiff: number(row, "weight_diff"),
     prevFinish: optionalNumber(row, "prev_finish"),
     finishTimeSec: optionalNumber(row, "finish_time_sec"),
     bestCourseTimeSec: optionalNumber(row, "best_course_time_sec"),
-    bestCourseGoing: (text(row, "best_course_going") || null) as RaceEntry["bestCourseGoing"],
+    bestCourseGoing: text(row, "best_course_going") ? canonicalGoing(text(row, "best_course_going")) : null,
     prevMarginSec: optionalNumber(row, "prev_margin_sec"),
     prevMarginLabel: text(row, "prev_margin_label") || null,
     distanceChange: text(row, "distance_change") as RaceEntry["distanceChange"],
@@ -63,7 +63,7 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     gate: number(row, "gate"),
     runningStyle: text(row, "running_style") as RaceEntry["runningStyle"],
     popularity: number(row, "popularity"),
-    trackCondition: text(row, "track_condition") as RaceEntry["trackCondition"],
+    trackCondition: canonicalGoing(text(row, "track_condition")),
     cushion: optionalNumber(row, "cushion"),
     first3f: number(row, "first_3f"),
     last3f: number(row, "last_3f"),

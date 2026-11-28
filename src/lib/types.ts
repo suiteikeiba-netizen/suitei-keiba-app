@@ -148,6 +148,25 @@ export type RunningStyle = (typeof RUNNING_STYLES)[number]
 export type SireLine = (typeof SIRE_LINES)[number]
 export type Farm = (typeof FARMS)[number]
 export type Sex = (typeof SEXES)[number]
+
+/** JRA-VAN の性別は牡・牝・セ。画面と集計はセンに揃える。 */
+export function canonicalSex(value: string): Sex {
+  const text = value.normalize("NFKC").trim()
+  if (text.startsWith("牡")) return "牡"
+  if (text.startsWith("牝")) return "牝"
+  if (text.startsWith("セ") || text.startsWith("せん") || text.startsWith("騸")) return "セン"
+  return text as Sex
+}
+
+/** JRA-VAN の馬場状態は良・稍重・重・不良。 */
+export function canonicalGoing(value: string): TrackCondition {
+  const text = value.normalize("NFKC").trim()
+  if (text.startsWith("稍")) return "稍重"
+  if (text.startsWith("不")) return "不良"
+  if (text.startsWith("良")) return "良"
+  if (text.startsWith("重")) return "重"
+  return text as TrackCondition
+}
 export type AgeLabel = (typeof AGE_LABELS)[number]
 export type WeightBand = (typeof WEIGHT_BANDS)[number]
 export type WeightDelta = (typeof WEIGHT_DELTAS)[number]
