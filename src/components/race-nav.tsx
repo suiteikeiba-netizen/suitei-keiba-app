@@ -34,9 +34,9 @@ export function RaceQuickNav({
             className={cn(
               "rounded-md py-2 text-center text-xs font-semibold tabular-nums sm:text-sm",
               selected
-                ? "bg-[oklch(0.32_0.055_163)] text-white shadow-sm"
-                : "bg-white text-foreground ring-1 ring-border hover:bg-accent",
-              !race && "cursor-not-allowed opacity-40 hover:bg-white"
+                ? "bg-[#1F8A5B] text-[#F7F4EA] shadow-sm"
+                : "bg-card text-foreground ring-1 ring-border hover:bg-accent",
+              !race && "cursor-not-allowed opacity-40 hover:bg-card"
             )}
           >
             {raceNo}R

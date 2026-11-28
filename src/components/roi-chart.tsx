@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils"
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
 function arcColor(value: number, tone: "win" | "place") {
-  if (value >= 100) return tone === "win" ? "oklch(0.32 0.055 163)" : "#b0893e"
-  return "oklch(0.72 0.012 160)"
+  if (value >= 100) return tone === "win" ? "#F3E2A8" : "#1F8A5B"
+  return "#5C675F"
 }
 
 function Gauge({ label, value, tone }: { label: string; value: number; tone: "win" | "place" }) {
@@ -21,7 +21,7 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
     <div className="flex min-w-0 flex-col items-center">
       <div className="relative aspect-square w-full max-w-[11.5rem]">
         <svg viewBox="0 0 140 140" className="h-full w-full" role="img" aria-label={`${label} ${value.toFixed(1)}%`}>
-          <circle cx="70" cy="70" r={radius} fill="none" stroke="oklch(0.93 0.012 155)" strokeWidth="14" />
+          <circle cx="70" cy="70" r={radius} fill="none" stroke="#163028" strokeWidth="14" />
           <circle
             cx="70"
             cy="70"
@@ -35,7 +35,7 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center px-4">
-          <p className="font-heading text-[1.65rem] leading-none font-bold tabular-nums sm:text-4xl">
+          <p className={cn("font-sans text-[1.65rem] leading-none font-medium tabular-nums sm:text-4xl", value >= 100 ? "text-[#F3E2A8]" : "text-foreground")}>
             {value.toFixed(1)}
             <span className="ml-0.5 text-base font-bold">%</span>
           </p>
@@ -55,12 +55,12 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
 
   return (
-    <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-4 shadow-sm sm:px-4">
+    <section className="relative mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-4 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
       <div className="mb-3 flex flex-col gap-1.5 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-        <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-tight font-bold text-white sm:-mt-8 sm:text-sm">
+        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
           高期待値・注目馬10選の回収率実績
         </h2>
-        <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">
+        <p className="text-[11px] leading-snug font-medium text-[#C9C2B0] sm:text-xs">
           各開催日の総合スコア上位10頭（注目馬10選）のリアルな過去成績
         </p>
       </div>
@@ -103,7 +103,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
               aria-label="月"
               value={month}
               onChange={(event) => setMonth(Number(event.target.value))}
-              className="h-10 w-full appearance-none rounded-lg border border-border bg-white pr-9 pl-3 text-sm font-medium text-foreground"
+              className="h-11 w-full appearance-none rounded-lg border border-border bg-[#10241C] pr-9 pl-3 text-base font-medium text-foreground"
             >
               <option value={0}>全月（通年）</option>
               {MONTHS.map((item) => (

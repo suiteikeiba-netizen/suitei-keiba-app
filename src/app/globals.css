@@ -51,26 +51,26 @@
 }
 
 :root {
-  --background: oklch(0.984 0.008 155);
-  --foreground: oklch(0.27 0.04 165);
-  --card: oklch(0.998 0.003 150);
-  --card-foreground: oklch(0.27 0.04 165);
-  --popover: oklch(0.998 0.003 150);
-  --popover-foreground: oklch(0.27 0.04 165);
-  --primary: oklch(0.37 0.072 163);
-  --primary-foreground: oklch(0.985 0.012 155);
-  --secondary: oklch(0.95 0.02 155);
-  --secondary-foreground: oklch(0.32 0.05 163);
-  --muted: oklch(0.955 0.016 155);
-  --muted-foreground: oklch(0.48 0.03 165);
-  --accent: oklch(0.93 0.03 158);
-  --accent-foreground: oklch(0.32 0.06 163);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.9 0.02 160);
-  --input: oklch(0.9 0.02 160);
-  --ring: oklch(0.45 0.07 163);
-  --profit: oklch(0.9 0.08 92);
-  --profit-foreground: oklch(0.42 0.09 72);
+  --background: oklch(0.17 0.028 155);
+  --foreground: oklch(0.96 0.015 95);
+  --card: oklch(0.22 0.03 158);
+  --card-foreground: oklch(0.96 0.015 95);
+  --popover: oklch(0.24 0.03 158);
+  --popover-foreground: oklch(0.96 0.015 95);
+  --primary: oklch(0.58 0.12 160);
+  --primary-foreground: oklch(0.97 0.015 95);
+  --secondary: oklch(0.28 0.035 158);
+  --secondary-foreground: oklch(0.91 0.06 95);
+  --muted: oklch(0.26 0.03 158);
+  --muted-foreground: oklch(0.8 0.02 95);
+  --accent: oklch(0.3 0.04 158);
+  --accent-foreground: oklch(0.91 0.06 95);
+  --destructive: oklch(0.65 0.2 18);
+  --border: oklch(0.78 0.06 95 / 0.32);
+  --input: oklch(0.78 0.06 95 / 0.28);
+  --ring: oklch(0.78 0.08 85);
+  --profit: oklch(0.91 0.07 95);
+  --profit-foreground: oklch(0.32 0.06 75);
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -306,8 +306,8 @@
   line-height: 1.35;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: oklch(0.28 0.04 165);
-  background: linear-gradient(oklch(0.34 0.075 163), oklch(0.34 0.075 163)) left bottom 0.42rem / 100% 2px no-repeat;
+  color: oklch(0.91 0.06 95);
+  background: linear-gradient(oklch(0.78 0.08 85), oklch(0.78 0.08 85)) left bottom 0.42rem / 100% 2px no-repeat;
 }
 
 .bubble-heading::after {
@@ -319,7 +319,7 @@
   height: 0;
   border-style: solid;
   border-width: 0.42rem 0.34rem 0;
-  border-color: oklch(0.34 0.075 163) transparent transparent;
+  border-color: oklch(0.78 0.08 85) transparent transparent;
 }
 
 .panel-reveal {

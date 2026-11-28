@@ -94,17 +94,17 @@ export function RaceForecastPanel({
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
             <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
-              {forecast.basis}金色の線が100%です。100%を超えた券種をターフグリーンで示します。
+              {forecast.basis}金色の線が100%です。100%を超えた券種を金色で示します。
             </p>
             <div className="mt-3 space-y-2.5">
               {forecast.tickets.map((ticket) => {
                 const hot = ticket.roi > 100
                 return (
                   <div key={ticket.name} className="grid grid-cols-[3.5rem_minmax(0,1fr)_3.6rem] items-center gap-2">
-                    <span className={cn("text-xs font-medium", hot && "text-primary")}>{ticket.name}</span>
-                    <div className="relative h-3 overflow-hidden rounded-full bg-muted">
+                    <span className={cn("text-xs font-medium", hot && "text-[#F3E2A8]")}>{ticket.name}</span>
+                    <div className="relative h-3 overflow-hidden rounded-full bg-[#163028]">
                       <div
-                        className={cn("absolute inset-y-0 left-0 rounded-full", hot ? "bg-primary" : "bg-stone-300")}
+                        className={cn("absolute inset-y-0 left-0 rounded-full", hot ? "bg-[#F3E2A8]" : "bg-[#3A4A42]")}
                         style={{ width: `${Math.min(100, (ticket.roi / scale) * 100)}%` }}
                       />
                       <div
@@ -112,7 +112,7 @@ export function RaceForecastPanel({
                         style={{ left: `${(100 / scale) * 100}%` }}
                       />
                     </div>
-                    <span className={cn("text-right text-xs font-semibold tabular-nums", hot ? "text-primary" : "text-foreground")}>
+                    <span className={cn("text-right text-xs font-semibold tabular-nums", hot ? "text-[#F3E2A8]" : "text-foreground")}>
                       {ticket.roi.toFixed(1)}%
                     </span>
                   </div>
@@ -120,8 +120,8 @@ export function RaceForecastPanel({
               })}
             </div>
           </section>
-          <section className="relative rounded-xl border-2 border-[#1b6b4a] bg-[#f7f6ea] px-3.5 pt-5 pb-3">
-            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-md bg-[#0c5c3c] px-2.5 py-1 text-xs font-bold tracking-wide text-white">
+          <section className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3.5 pt-5 pb-3">
+            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
               おすすめ買い目プラン
             </h3>
             <p className="text-xs font-medium text-primary">中心は{forecast.best}</p>

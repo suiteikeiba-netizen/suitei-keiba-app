@@ -156,23 +156,23 @@ function compareLow(a: number | null, b: number | null, aNumber: number, bNumber
 }
 
 const CHAOS_CLASS: Record<ChaosLevel, string> = {
-  本命戦: "bg-teal-50 text-teal-800 ring-teal-200",
-  中波乱: "bg-stone-100 text-stone-600 ring-stone-200",
-  波乱含み: "bg-orange-50 text-orange-800 ring-orange-200",
-  大警戒: "bg-rose-50 text-rose-700 ring-rose-200",
+  本命戦: "bg-teal-950 text-teal-100 ring-teal-700",
+  中波乱: "bg-[#1A2420] text-[#C9C2B0] ring-[#C4A15A]/40",
+  波乱含み: "bg-orange-950 text-orange-100 ring-orange-800",
+  大警戒: "bg-rose-950 text-rose-100 ring-rose-800",
 }
 
 const CHAOS_PANEL: Record<ChaosLevel, string> = {
-  本命戦: "bg-teal-50/80",
-  中波乱: "bg-stone-50",
-  波乱含み: "bg-orange-50/80",
-  大警戒: "bg-rose-50/80",
+  本命戦: "bg-teal-950/80",
+  中波乱: "bg-[#12241C]",
+  波乱含み: "bg-orange-950/70",
+  大警戒: "bg-rose-950/70",
 }
 
 const SURFACE_CLASS: Record<Surface, string> = {
-  芝: "bg-emerald-50 text-emerald-800 border border-emerald-200",
-  ダート: "bg-amber-50 text-amber-900 border border-amber-200",
-  障害: "bg-sky-50 text-sky-800 border border-sky-200",
+  芝: "bg-emerald-950 text-emerald-200 border border-emerald-800",
+  ダート: "bg-amber-950 text-amber-100 border border-amber-800",
+  障害: "bg-sky-950 text-sky-100 border border-sky-800",
 }
 
 function MarkButton({
@@ -379,7 +379,7 @@ export function CardBoard({
                 </div>
               ) : null}
             </div>
-            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#e6ebe8] p-1 lg:w-[22.5rem] lg:shrink-0">
+            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#10241C] p-1 ring-1 ring-[#C4A15A]/30 lg:w-[22.5rem] lg:shrink-0">
               {SORTS.map((item) => {
                 const selected = sort === item.id
                 return (
@@ -392,8 +392,8 @@ export function CardBoard({
                     className={cn(
                       "min-h-9 rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight whitespace-nowrap sm:text-xs",
                       selected
-                        ? "bg-white font-bold text-[#0B2E1E] shadow-sm"
-                        : "font-medium text-[#4d6358] hover:bg-white/70"
+                        ? "bg-[#F3E2A8] font-bold text-[#1C1408] shadow-sm"
+                        : "font-medium text-[#C9C2B0] hover:bg-[#163028]"
                     )}
                   >
                     {item.label}
@@ -430,7 +430,7 @@ export function CardBoard({
                   className={cn(
                     "min-w-[4.75rem] flex-1 basis-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
                     index > 0 && "border-l border-foreground/10",
-                    selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
+                    selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
                   )}
                 >
                   {day.label}
@@ -461,7 +461,7 @@ export function CardBoard({
                     venues.length === 1 ? "min-w-28 px-8 text-xs sm:text-sm" : "flex-1 basis-0 px-1",
                     venues.length >= 3 ? "text-[11px] sm:text-xs" : venues.length === 1 ? "" : "text-xs sm:text-sm",
                     index > 0 && "border-l border-foreground/10",
-                    selected ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
+                    selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
                   )}
                 >
                   {item.key.split("|")[1] || item.label}
@@ -510,7 +510,7 @@ export function CardBoard({
                       ›
                     </span>
                   </span>
-                  <span className="hidden items-center justify-center rounded-lg border border-primary/30 bg-white px-2 py-1.5 text-xs font-medium whitespace-nowrap text-primary md:inline-flex">
+                  <span className="hidden items-center justify-center rounded-lg border border-[#C4A15A]/40 bg-[#10241C] px-2 py-1.5 text-xs font-medium whitespace-nowrap text-[#F3E2A8] md:inline-flex">
                     全頭評価 →
                   </span>
                 </button>
@@ -534,7 +534,7 @@ export function CardBoard({
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
         <div className="flex flex-col gap-2.5 border-b px-3 py-3 sm:px-5">
           <div className="flex items-center gap-2">
-            <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-primary" />
+            <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
             <p className="min-w-0 flex-1 overflow-x-auto font-heading text-base leading-none whitespace-nowrap sm:text-lg">
               {race.raceNo}R {race.raceName}
             </p>

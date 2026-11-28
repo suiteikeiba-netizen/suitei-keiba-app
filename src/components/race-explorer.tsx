@@ -622,8 +622,8 @@ function Chip({
           : tone === "include"
             ? "border-primary bg-primary text-primary-foreground shadow-sm"
             : pickMode === "exclude"
-              ? "border-border bg-white text-foreground hover:border-destructive/45 hover:bg-destructive/10"
-              : "border-border bg-white text-foreground hover:border-primary/35 hover:bg-accent",
+              ? "border-border bg-card text-foreground hover:border-destructive/45 hover:bg-destructive/10"
+              : "border-border bg-card text-foreground hover:border-[#C4A15A]/60 hover:bg-accent",
         className
       )}
     >
@@ -787,12 +787,19 @@ function Roi({ value, large = false, compact = false, starts = 1 }: { value: num
     <span
       className={cn(
         "inline-flex items-baseline rounded-md tabular-nums",
-        large ? "px-1.5 py-0.5 text-3xl tracking-tight" : compact ? "px-0.5 text-[11px] leading-none sm:px-1.5 sm:py-0.5 sm:text-sm" : "px-1.5 py-0.5 text-sm",
-        low
-          ? "bg-rose-50 font-bold text-rose-700"
-          : hot
-            ? "bg-profit font-semibold text-profit-foreground ring-1 ring-[#d4b15a]"
-            : "font-semibold text-foreground"
+        large
+          ? cn(
+              "bg-transparent px-0 text-6xl leading-none font-medium tracking-tight sm:text-7xl",
+              low ? "text-rose-300" : hot ? "text-[#F3E2A8]" : "text-[#F7F4EA]"
+            )
+          : cn(
+              compact ? "px-0.5 text-[11px] leading-none sm:px-1.5 sm:py-0.5 sm:text-sm" : "px-1.5 py-0.5 text-sm",
+              low
+                ? "bg-rose-50 font-bold text-rose-700"
+                : hot
+                  ? "bg-profit font-semibold text-profit-foreground ring-1 ring-[#d4b15a]"
+                  : "font-semibold text-foreground"
+            )
       )}
     >
       {value.toFixed(1)}
@@ -832,6 +839,7 @@ export function RaceExplorer({
   const [pickMode, setPickMode] = useState<PickMode>("include")
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [rankingOpen, setRankingOpen] = useState(false)
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
   const [view, setView] = useState<"condition" | "racecard">("condition")
@@ -934,8 +942,8 @@ export function RaceExplorer({
   }
 
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-[radial-gradient(circle_at_top_left,oklch(0.94_0.03_158),transparent_32%),linear-gradient(180deg,oklch(0.975_0.012_155),oklch(0.99_0.004_140))]">
-      <header className="relative overflow-hidden border-b border-white/10 bg-[oklch(0.22_0.04_160)] text-white">
+    <div className="flex min-h-full flex-1 flex-col bg-[#07140F] text-[#F7F4EA]">
+      <header className="relative overflow-hidden border-b border-[#C4A15A]/30 bg-[#07140F] text-[#F7F4EA]">
         <h1 className="sr-only">翠蹄</h1>
         <img
           src="/header.jpg"
@@ -953,28 +961,39 @@ export function RaceExplorer({
             <span className="block">回収率 100%超を強調</span>
           </p>
         ) : null}
-        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 pb-3 text-[13px] leading-5 text-[oklch(0.94_0.03_155)] sm:px-6 sm:pt-2 sm:pb-4 sm:text-sm sm:leading-5 lg:px-8">
+        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 pb-3 text-[13px] leading-5 text-[#C9C2B0] sm:px-6 sm:pt-2 sm:pb-4 sm:text-sm sm:leading-5 lg:px-8">
           <span className="block max-w-3xl">
             15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </span>
         </p>
       </header>
+      {view === "condition" ? (
+        <section aria-label="単勝回収" className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
+          <p className="font-heading text-[11px] tracking-[0.22em] text-[#C4A15A]">単勝回収</p>
+          <div className="mt-1">
+            <Roi value={summary.winRoi} large starts={summary.starts} />
+          </div>
+          <p className="mt-2 text-xs text-[#C9C2B0]">
+            勝率 <Rate value={summary.winRate} /> · 複勝回収 <Rate value={summary.placeRoi} /> · {summary.starts}走
+          </p>
+        </section>
+      ) : null}
 
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
-        <div className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
-        <h2 className="-mt-7 mb-3 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:mb-3.5 sm:text-sm">
+        <div className="relative mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+        <h2 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
           高期待値・スコア分析
         </h2>
         <div className="grid grid-cols-1 items-start gap-5 min-[720px]:grid-cols-2 min-[720px]:gap-6">
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#0B2E1E] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
+            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:text-xs">1秒で全頭自動採点・波乱度診断</p>
             <button
               type="button"
               aria-pressed={view === "racecard"}
               onClick={openRaceCard}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
-              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#0B2E1E]">
+              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#1C1408]">
                 出走表・全頭一括評価を見る
                 <PlateArrow direction="right" />
               </span>
@@ -982,7 +1001,7 @@ export function RaceExplorer({
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">15以上の専門指標で出走馬全頭を一括ランキング</p>
           </div>
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 毎週無料！全レースから厳選 ／</p>
+            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>
             <button
               type="button"
               aria-expanded={isTop10Open}
@@ -1017,7 +1036,7 @@ export function RaceExplorer({
               <button
                 type="button"
                 onClick={openConditionSearch}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[#0e6b45] bg-white px-3.5 text-xs font-bold text-[#0B2E1E] shadow-sm hover:bg-[#f4faf6] sm:text-sm"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#C4A15A]/50 bg-[#0E1C16] px-3.5 text-xs font-medium text-[#F7F4EA] hover:bg-[#163028] sm:text-sm"
               >
                 <PlateArrow direction="left" />
                 条件検索・データベース分析に戻る
@@ -1033,13 +1052,23 @@ export function RaceExplorer({
         ) : (
         <>
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
-        <section id="condition-search" className="relative mt-4 scroll-mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
-          <div className="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-            <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
-              条件検索・データベース分析
-            </h2>
-            <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">条件をタップするだけで過去データを即集計</p>
-          </div>
+        <section id="condition-search" className="relative mt-4 scroll-mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 py-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+            className="flex w-full items-center justify-between gap-3 text-left"
+          >
+            <span>
+              <span className="block font-heading text-base tracking-[0.08em] text-[#F7F4EA]">条件検索</span>
+              <span className="mt-0.5 block text-[11px] text-[#C9C2B0]">
+                {filtersOpen ? "条件をタップするだけで過去データを即集計" : applied > 0 ? `${applied}件の条件を適用中` : "開くと競馬場・距離・騎手で絞り込めます"}
+              </span>
+            </span>
+            <span className="shrink-0 text-xs font-medium text-[#F3E2A8]">{filtersOpen ? "閉じる" : "開く"}</span>
+          </button>
+          {filtersOpen ? (
+          <div className="mt-3">
           <div className="flex items-center justify-between gap-2">
             <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
               期間
@@ -1047,7 +1076,7 @@ export function RaceExplorer({
                 aria-label="集計期間"
                 value={filters.window}
                 onChange={(event) => patch({ window: event.target.value as Filters["window"] })}
-                className="h-7 max-w-[12rem] truncate rounded-md border border-border bg-white px-1.5 text-[11px] text-foreground"
+                className="h-11 max-w-[12rem] truncate rounded-md border border-border bg-[#10241C] px-2 text-base text-foreground"
               >
                 {PERIODS.map((item) => (
                   <option key={item.id} value={item.id}>{item.label}</option>
@@ -1089,7 +1118,7 @@ export function RaceExplorer({
                         "rounded-full border px-3 py-1 text-xs font-medium",
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-white text-foreground hover:bg-accent"
+                          : "border-border bg-card text-foreground hover:bg-accent"
                       )}
                     >
                       {surface}
@@ -1120,7 +1149,7 @@ export function RaceExplorer({
                         "rounded-full border px-3 py-1 text-xs font-medium",
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-white text-foreground hover:bg-accent"
+                          : "border-border bg-card text-foreground hover:bg-accent"
                       )}
                     >
                       {label}
@@ -1144,7 +1173,7 @@ export function RaceExplorer({
                         "rounded-full border px-3 py-1 text-xs font-medium",
                         selected
                           ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-white text-foreground hover:bg-accent"
+                          : "border-border bg-card text-foreground hover:bg-accent"
                       )}
                     >
                       {going}
@@ -1209,6 +1238,8 @@ export function RaceExplorer({
               ))}
             </HorizontalChipScroller>
           ) : null}
+          </div>
+          ) : null}
         </section>
         </FilterContext.Provider>
 
@@ -1247,7 +1278,7 @@ export function RaceExplorer({
           </div>
           <p className="mt-1 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
             該当 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対率 <Rate value={summary.exactaRate} /> · 平均単勝オッズ {oddsTimes(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
-            {lowRoiCount > 0 ? <span className="text-rose-700"> · 回収率50%以下 {lowRoiCount}件</span> : null}
+            {lowRoiCount > 0 ? <span className="text-rose-300"> · 回収率50%以下 {lowRoiCount}件</span> : null}
           </p>
         </section>
 
@@ -1282,7 +1313,7 @@ export function RaceExplorer({
                     onClick={() => setRank(item.id)}
                     className={cn(
                       "flex min-h-11 flex-col items-center justify-center rounded-lg px-0.5 text-center text-[11px] leading-tight font-medium sm:min-h-9 sm:text-xs",
-                      selected ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-muted-foreground hover:bg-white hover:text-foreground"
+                      selected ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-muted-foreground hover:bg-accent hover:text-foreground"
                     )}
                   >
                     <span className="sm:hidden">
@@ -1347,7 +1378,7 @@ export function RaceExplorer({
                   {ranking.map((row, index) => {
                     const lowItem = isLowRecovery(row.summary)
                     return (
-                    <TableRow key={row.key}>
+                    <TableRow key={row.key} className="odd:bg-[#163028]">
                       <TableCell className="px-1 py-1.5 text-center text-[10px] text-muted-foreground tabular-nums sm:px-2 sm:text-sm">
                         {index + 1}
                       </TableCell>
@@ -1467,7 +1498,7 @@ function RaceList({
                 </TableHeader>
                 <TableBody>
                   {shown.map((entry) => (
-                    <TableRow key={entry.id}>
+                    <TableRow key={entry.id} className="odd:bg-[#163028]">
                       <TableCell className="pl-4 whitespace-nowrap tabular-nums">{entry.date}</TableCell>
                       <TableCell className="whitespace-nowrap">{entry.raceName}</TableCell>
                       <TableCell className="whitespace-nowrap font-medium">{entry.horse}</TableCell>

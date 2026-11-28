@@ -68,7 +68,7 @@ export function ExpectancyTen({
               type="button"
               onClick={() => void copyCaption()}
               disabled={picks.length === 0}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/35 bg-white px-3 text-xs font-semibold text-[#9d174d] hover:bg-[#fff5f8] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/50 bg-[#10241C] px-3 text-xs font-semibold text-[#f9a8d4] hover:bg-[#1A3328] disabled:cursor-not-allowed disabled:opacity-40"
             >
               投稿文をコピー
             </button>
@@ -131,7 +131,7 @@ export function ExpectancySpotlight({
 
   return (
     <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-4">
-      <div className="overflow-hidden rounded-2xl bg-[#f7f4ea] text-foreground shadow-md ring-1 ring-black/10">
+      <div className="overflow-hidden rounded-2xl bg-card text-foreground shadow-[0_16px_40px_rgb(0_0_0/0.28)] ring-1 ring-[#C4A15A]/40">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {days.map((day, index) => {
             const active = day.date === selected.date
@@ -145,7 +145,7 @@ export function ExpectancySpotlight({
                 className={cn(
                   "min-w-[4.75rem] flex-1 basis-0 px-2 py-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
                   index > 0 && "border-l border-foreground/10",
-                  active ? "bg-primary text-primary-foreground" : "bg-white text-foreground hover:bg-accent"
+                  active ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
                 )}
               >
                 {day.label}

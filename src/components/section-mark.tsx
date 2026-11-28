@@ -20,7 +20,7 @@ export function AccentTitle({
   const Title = as
   return (
     <div className={cn("flex min-w-0 items-stretch gap-3", className)}>
-      <span aria-hidden className="w-1 shrink-0 self-stretch rounded-full bg-primary" />
+      <span aria-hidden className="w-1 shrink-0 self-stretch rounded-full bg-[#C4A15A]" />
       <div className="min-w-0">
         {eyebrow ? <p className="text-xs tracking-[0.16em] text-primary">{eyebrow}</p> : null}
         <Title className={cn("font-heading text-xl leading-snug", titleClassName)}>{title}</Title>

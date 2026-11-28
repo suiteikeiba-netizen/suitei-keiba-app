@@ -415,7 +415,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
               <li
                 key={item.id}
                 id={`race-comment-${item.res_number}`}
-                className="scroll-mt-24 rounded-xl bg-white px-3 py-3 ring-1 ring-foreground/8"
+                className="scroll-mt-24 rounded-xl bg-[#10241C] px-3 py-3 ring-1 ring-[#C4A15A]/25"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="text-sm">
@@ -448,7 +448,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
                       "rounded-full px-2.5 py-1 text-[11px] font-medium ring-1",
                       liked.includes(item.id)
                         ? "bg-primary text-primary-foreground ring-primary"
-                        : "bg-white text-foreground ring-border hover:bg-accent"
+                        : "bg-card text-foreground ring-border hover:bg-accent"
                     )}
                   >
                     参考になった {item.likes}
