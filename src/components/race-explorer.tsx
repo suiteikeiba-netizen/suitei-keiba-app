@@ -1113,7 +1113,7 @@ export function RaceExplorer({
           alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
           width={1024}
           height={384}
-          className="block h-28 w-full object-cover object-center sm:h-36 md:h-44 lg:h-52"
+          className="mx-auto block h-auto w-full object-center"
         />
         {mode === "card" ? (
           <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 text-[11px] leading-4 text-white/70 sm:px-6 lg:px-8">
@@ -1134,13 +1134,13 @@ export function RaceExplorer({
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 items-start gap-5 min-[720px]:grid-cols-2 min-[720px]:gap-6">
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#c45c12] sm:text-xs">＼ 毎日無料！全レースから厳選 ／</p>
+            <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 毎日無料！全レースから厳選 ／</p>
             <button
               type="button"
               aria-expanded={spotlightOpen}
               aria-controls="expectancy-spotlight"
               onClick={() => setSpotlightOpen((current) => !current)}
-              className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
+              className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
               <span className="relative z-10">
                 {spotlightOpen ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
@@ -1149,12 +1149,12 @@ export function RaceExplorer({
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
           </div>
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
+            <p className="text-[11px] leading-none font-bold tracking-wide text-[#a16207] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
             <button
               type="button"
               aria-pressed={mode === "card"}
               onClick={() => setMode((current) => (current === "card" ? "analysis" : "card"))}
-              className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
+              className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
               <span className="relative z-10">
                 {mode === "card" ? "◀ 条件検索・DB分析に戻る" : "出走表・全頭一括評価を見る ▶"}

@@ -240,10 +240,10 @@
 }
 
 .pill-shine-gold {
-  border: 1px solid #f0d48a;
+  border: 1px solid #f3d48a;
   color: #4a3008;
   text-shadow: 0 1px 0 rgb(255 236 180 / 0.55);
-  background-image: linear-gradient(180deg, #f2cc62 0%, #e0a62c 16%, #c48812 46%, #9a6810 74%, #68450c 100%);
+  background-image: linear-gradient(180deg, #ffe3a0 0%, #f0c14b 18%, #e0a020 42%, #c4840a 70%, #8d5a0c 100%);
 }
 
 .pill-shine-turf {
