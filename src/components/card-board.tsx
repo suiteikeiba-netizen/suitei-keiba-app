@@ -272,6 +272,7 @@ export function CardBoard({
     () => (race && diagnosis ? buildForecast(race, evaluated, diagnosis, recent) : null),
     [diagnosis, evaluated, race, recent]
   )
+  const graded = race ? isGradedRace(race.raceName) : false
   const shareHref =
     race && diagnosis
       ? buildTweetHref({
@@ -279,6 +280,7 @@ export function CardBoard({
           raceName: race.raceName,
           level: diagnosis.level,
           comment: diagnosis.comment,
+          board: graded,
         })
       : ""
   useEffect(() => {
@@ -358,7 +360,7 @@ export function CardBoard({
                 <span>
                   {race.raceNo}R {race.postTime} {race.raceName}
                 </span>
-                {isGradedRace(race.raceName) ? (
+                {graded ? (
                   <span className="inline-flex shrink-0 rounded-full bg-[#f4e4b3] px-2 py-0.5 text-[11px] font-bold text-[#6d5316]">
                     重賞・掲示板
                   </span>
@@ -371,7 +373,9 @@ export function CardBoard({
                   : ` · デモ出馬表 · 参照 ${recent.length} 走`}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {shareHref ? <ShareLink href={shareHref} label="予想・掲示板をシェア" /> : null}
+                {shareHref ? (
+                  <ShareLink href={shareHref} label={graded ? "予想・掲示板をシェア" : "予想をシェア"} />
+                ) : null}
               </div>
             </div>
             <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#e6ebe8] p-1 lg:w-[22.5rem] lg:shrink-0">
@@ -709,7 +713,7 @@ export function CardBoard({
           key={`forecast-${race.id}`}
           forecast={forecast}
           card={
-            diagnosis && isGradedRace(race.raceName)
+            diagnosis && graded
               ? ({
                   dateLabel: meetingDateLabel(race.meetingDate),
                   fileDate: race.meetingDate,
@@ -723,7 +727,7 @@ export function CardBoard({
           }
         />
       ) : null}
-      {race && diagnosis && isGradedRace(race.raceName) ? (
+      {race && diagnosis && graded ? (
         <RaceBoard key={`board-${race.id}`} race={race} shareHref={shareHref} />
       ) : null}
       {race ? (
