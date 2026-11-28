@@ -60,7 +60,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
         <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
           高期待値・注目馬10選の回収率実績
         </h2>
-        <p className="text-[11px] leading-snug font-medium text-[#C9C2B0] sm:text-xs">
+        <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
           各開催日の総合スコア上位10頭（注目馬10選）のリアルな過去成績
         </p>
       </div>

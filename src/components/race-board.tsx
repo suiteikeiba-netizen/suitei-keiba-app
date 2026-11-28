@@ -297,14 +297,14 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
 
   if (!client) {
     return (
-      <section className="rounded-2xl bg-card px-4 py-4 text-sm text-destructive shadow-sm ring-1 ring-foreground/8 sm:px-5">
+      <section id="race-board" className="scroll-mt-4 rounded-2xl bg-card px-4 py-4 text-sm text-destructive shadow-sm ring-1 ring-foreground/8 sm:px-5">
         掲示板は Supabase の接続後に使えます。supabase/race_comments.sql を実行してください。
       </section>
     )
   }
 
   return (
-    <section className="rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
+    <section id="race-board" className="scroll-mt-4 rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
       <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <AccentTitle
           eyebrow="GRADED RACE"
@@ -348,7 +348,8 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
         </div>
 
         <form
-          className="space-y-2 rounded-xl bg-muted/40 p-3"
+          id="race-board-form"
+          className="scroll-mt-6 space-y-2 rounded-xl bg-muted/40 p-3"
           onSubmit={(event) => {
             event.preventDefault()
             void submit()

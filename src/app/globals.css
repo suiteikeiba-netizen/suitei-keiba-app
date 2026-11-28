@@ -62,7 +62,7 @@
   --secondary: oklch(0.28 0.035 158);
   --secondary-foreground: oklch(0.91 0.06 95);
   --muted: oklch(0.26 0.03 158);
-  --muted-foreground: oklch(0.8 0.02 95);
+  --muted-foreground: oklch(0.92 0.012 95);
   --accent: oklch(0.3 0.04 158);
   --accent-foreground: oklch(0.91 0.06 95);
   --destructive: oklch(0.65 0.2 18);
@@ -306,7 +306,7 @@
   line-height: 1.35;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: oklch(0.91 0.06 95);
+  color: #f7f4ea;
   background: linear-gradient(oklch(0.78 0.08 85), oklch(0.78 0.08 85)) left bottom 0.42rem / 100% 2px no-repeat;
 }
 

@@ -32,7 +32,7 @@ export function RaceQuickNav({
               if (race) onSelect(race.id)
             }}
             className={cn(
-              "rounded-md py-2 text-center text-xs font-semibold tabular-nums sm:text-sm",
+              "flex h-10 items-center justify-center rounded-md text-center text-xs font-semibold tabular-nums sm:text-sm",
               selected
                 ? "bg-[#1F8A5B] text-[#F7F4EA] shadow-sm"
                 : "bg-card text-foreground ring-1 ring-border hover:bg-accent",

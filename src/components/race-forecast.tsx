@@ -124,7 +124,7 @@ export function RaceForecastPanel({
             <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
               おすすめ買い目プラン
             </h3>
-            <p className="text-xs font-medium text-primary">中心は{forecast.best}</p>
+            <p className="text-xs font-medium text-[#F7F4EA]">中心は{forecast.best}</p>
             <p className="mt-1 text-sm leading-7 text-foreground">{forecast.plan}</p>
           </section>
         </div>

@@ -25,7 +25,6 @@ import { actionButtonClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
-import { hasLiveRaceData } from "@/lib/expectancy-roi"
 import {
   breakdown,
   directionLabel,
@@ -952,28 +951,19 @@ export function RaceExplorer({
           height={384}
           className="mx-auto block h-auto w-full object-center"
         />
-        {view === "racecard" ? (
-          <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 text-[11px] leading-4 text-white/70 sm:px-6 lg:px-8">
-            <span className="block">登録 {entries.length} 走</span>
-            <span className="block">
-              {hasLiveRaceData(entries) ? "JRA-VAN実データ稼働中" : "デモデータ表示中（JRA-VAN連携待機）"}
-            </span>
-            <span className="block">回収率 100%超を強調</span>
-          </p>
-        ) : null}
-        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 pb-3 text-[13px] leading-5 text-[#C9C2B0] sm:px-6 sm:pt-2 sm:pb-4 sm:text-sm sm:leading-5 lg:px-8">
+        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3 text-[13px] leading-5 text-[#E6E2D8] sm:px-6 sm:pt-4 sm:pb-4 sm:text-sm sm:leading-5 lg:px-8">
           <span className="block max-w-3xl">
             15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </span>
         </p>
       </header>
-      {view === "condition" ? (
+      {view === "condition" && !isTop10Open ? (
         <section aria-label="単勝回収" className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
           <p className="font-heading text-[11px] tracking-[0.22em] text-[#C4A15A]">単勝回収</p>
           <div className="mt-1">
             <Roi value={summary.winRoi} large starts={summary.starts} />
           </div>
-          <p className="mt-2 text-xs text-[#C9C2B0]">
+          <p className="mt-2 text-xs text-[#E6E2D8]">
             勝率 <Rate value={summary.winRate} /> · 複勝回収 <Rate value={summary.placeRoi} /> · {summary.starts}走
           </p>
         </section>
@@ -1024,7 +1014,7 @@ export function RaceExplorer({
         </div>
       </section>
 
-      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", view === "condition" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
+      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", isTop10Open && "hidden", view === "condition" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}
@@ -1061,7 +1051,7 @@ export function RaceExplorer({
           >
             <span>
               <span className="block font-heading text-base tracking-[0.08em] text-[#F7F4EA]">条件検索</span>
-              <span className="mt-0.5 block text-[11px] text-[#C9C2B0]">
+              <span className="mt-0.5 block text-[11px] text-[#E6E2D8]">
                 {filtersOpen ? "条件をタップするだけで過去データを即集計" : applied > 0 ? `${applied}件の条件を適用中` : "開くと競馬場・距離・騎手で絞り込めます"}
               </span>
             </span>
