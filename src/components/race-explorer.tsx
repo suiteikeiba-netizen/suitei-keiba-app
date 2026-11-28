@@ -1280,55 +1280,53 @@ export function RaceExplorer({
                 <ChoiceRow field="distances" options={distanceChoices} layout="scroll" format={(distance) => `${distance}m`} />
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-1 sm:grid-cols-2 sm:gap-3">
-              <div className="flex items-center gap-1.5">
-                <p className="w-8 shrink-0 text-[11px] font-medium text-muted-foreground">性別</p>
-                <div className="flex gap-1">
-                  {SEXES.map((sex) => {
-                    const selected = filters.sexes.includes(sex)
-                    const label = sex === "セン" ? "セン" : `${sex}馬`
-                    return (
-                      <button
-                        key={sex}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => pick("sexes", sex)}
-                        className={cn(
-                          "rounded-full border px-2 py-0.5 text-[11px] font-medium sm:px-2.5 sm:text-xs",
-                          selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-white text-foreground hover:bg-accent"
-                        )}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">性別</p>
+              <div className="flex gap-1.5">
+                {SEXES.map((sex) => {
+                  const selected = filters.sexes.includes(sex)
+                  const label = sex === "セン" ? "セン" : `${sex}馬`
+                  return (
+                    <button
+                      key={sex}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => pick("sexes", sex)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-medium",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-white text-foreground hover:bg-accent"
+                      )}
+                    >
+                      {label}
+                    </button>
+                  )
+                })}
               </div>
-              <div className="flex items-center gap-1.5">
-                <p className="w-8 shrink-0 text-[11px] font-medium text-muted-foreground">馬場</p>
-                <div className="flex gap-1">
-                  {TRACK_CONDITIONS.map((going) => {
-                    const selected = filters.conditions.includes(going)
-                    return (
-                      <button
-                        key={going}
-                        type="button"
-                        aria-pressed={selected}
-                        onClick={() => pick("conditions", going)}
-                        className={cn(
-                          "rounded-full border px-2 py-0.5 text-[11px] font-medium sm:px-2.5 sm:text-xs",
-                          selected
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-white text-foreground hover:bg-accent"
-                        )}
-                      >
-                        {going}
-                      </button>
-                    )
-                  })}
-                </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <p className="w-12 shrink-0 text-[11px] font-medium text-muted-foreground">馬場</p>
+              <div className="flex gap-1.5">
+                {TRACK_CONDITIONS.map((going) => {
+                  const selected = filters.conditions.includes(going)
+                  return (
+                    <button
+                      key={going}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => pick("conditions", going)}
+                      className={cn(
+                        "rounded-full border px-3 py-1 text-xs font-medium",
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-white text-foreground hover:bg-accent"
+                      )}
+                    >
+                      {going}
+                    </button>
+                  )
+                })}
               </div>
             </div>
             <div className="flex items-center gap-2">
