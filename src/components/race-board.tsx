@@ -313,7 +313,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
           titleClassName="text-lg"
         />
         <div className="self-end sm:self-auto">
-          <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
+          <ShareLink href={shareHref} label="掲示板をシェア" />
         </div>
       </div>
       <div className="space-y-4 px-4 py-4 sm:px-5">
@@ -399,7 +399,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
           {notice === "投稿しました" ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="text-xs text-primary">{notice}</p>
-              <ShareLink href={shareHref} label="𝕏 で掲示板をシェア" />
+              <ShareLink href={shareHref} label="掲示板をシェア" />
             </div>
           ) : notice ? (
             <p className="text-xs text-primary">{notice}</p>

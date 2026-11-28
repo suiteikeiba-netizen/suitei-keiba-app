@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 import { AccentTitle } from "@/components/section-mark"
+import { ShareLink } from "@/components/share-link"
 import type { RaceForecast } from "@/lib/forecast"
 import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
 import { buildForecastTweetHref } from "@/lib/share"
@@ -51,14 +52,7 @@ export function RaceForecastPanel({
               >
                 𝕏 投稿用レポート画像を保存
               </button>
-              <a
-                href={tweetHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex cursor-pointer items-center rounded-full border border-foreground/15 bg-white px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-accent"
-              >
-                𝕏 でレポートを投稿
-              </a>
+              <ShareLink href={tweetHref} label="レポートを投稿" />
             </>
           ) : null}
           <button

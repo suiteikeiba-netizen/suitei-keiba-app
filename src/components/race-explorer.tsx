@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/table"
 import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
-import { rankNames, uniqueHorseNames, type NameCount } from "@/lib/name-rank"
+import { rankNames, type NameCount } from "@/lib/name-rank"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
 import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
@@ -55,7 +55,6 @@ import {
   type RaceEntry,
 } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
-import { isGradedRace } from "@/lib/stakes"
 import { inDataWindow, windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -75,18 +74,6 @@ function PlateArrow({ direction }: { direction: "left" | "right" }) {
       <path d={direction === "right" ? "M1.2 0.6 L8.8 6 L1.2 11.4 Z" : "M8.8 0.6 L1.2 6 L8.8 11.4 Z"} />
     </svg>
   )
-}
-
-function raceClassFromName(raceName: string): RaceClass | null {
-  const name = raceName.normalize("NFKC")
-  if (name.includes("新馬")) return "新馬"
-  if (name.includes("未勝利")) return "未勝利"
-  if (name.includes("3勝")) return "3勝"
-  if (name.includes("2勝")) return "2勝"
-  if (name.includes("1勝")) return "1勝"
-  if (/オープン|OP|リステッド/.test(name)) return "OP"
-  if (isGradedRace(name)) return "重賞"
-  return null
 }
 
 const PERIODS: { id: DataWindow; label: string }[] = [
@@ -786,46 +773,6 @@ function ChoiceRow<K extends keyof ChipFilters>({
   )
 }
 
-function LinkedNameRow({
-  title,
-  names,
-  selected,
-  onPick,
-}: {
-  title: string
-  names: readonly string[]
-  selected: readonly string[]
-  onPick: (name: string) => void
-}) {
-  if (names.length === 0) return null
-  return (
-    <div className="mt-3">
-      <p className="text-[11px] font-semibold tracking-[0.14em] text-primary uppercase">{title}</p>
-      <div className="mt-1.5 flex flex-wrap gap-1.5">
-        {names.map((name) => {
-          const on = selected.includes(name)
-          return (
-            <button
-              key={name}
-              type="button"
-              aria-pressed={on}
-              onClick={() => onPick(name)}
-              className={cn(
-                "min-h-9 rounded-full border px-3 py-1.5 text-xs font-medium",
-                on
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-white text-foreground hover:border-primary/35 hover:bg-accent"
-              )}
-            >
-              {name}
-            </button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
 function NameSuggest({
   field,
   label,
@@ -1004,17 +951,11 @@ export function RaceExplorer({
   const [listPage, setListPage] = useState(0)
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
   const [spotlightOpen, setSpotlightOpen] = useState(false)
-  const [linkedRace, setLinkedRace] = useState<{ id: string; label: string; jockeys: string[]; sires: string[] } | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
   }
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
-
-  useEffect(() => {
-    if (mode !== "analysis" || !linkedRace) return
-    document.getElementById("race-link-picks")?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }, [linkedRace, mode])
 
   useEffect(() => {
     if (urlSearch === null || draft === null) return
@@ -1065,46 +1006,6 @@ export function RaceExplorer({
     for (const distance of filters.exclude.distances) set.add(distance)
     return [...set].sort((a, b) => a - b)
   }, [filters.distances, filters.exclude.distances])
-
-  function openLinkedSearch(race: UpcomingRace) {
-    const raceClass = raceClassFromName(race.raceName)
-    setLinkedRace({
-      id: race.id,
-      label: `${race.raceNo}R ${race.raceName}`,
-      jockeys: uniqueHorseNames(race.horses, "jockey"),
-      sires: uniqueHorseNames(race.horses, "sire"),
-    })
-    if (raceClass) {
-      setPickMode("include")
-      setDraft((current) => {
-        const base = current ?? filters
-        return {
-          ...base,
-          classes: [raceClass],
-          exclude: {
-            ...base.exclude,
-            classes: base.exclude.classes.filter((item) => item !== raceClass),
-          },
-        }
-      })
-    }
-    setMode("analysis")
-  }
-
-  function setLinkedName(field: "jockeys" | "sires", name: string) {
-    setDraft((current) => {
-      const base = current ?? filters
-      const included = base[field].includes(name)
-      return {
-        ...base,
-        [field]: included ? base[field].filter((item) => item !== name) : [...base[field], name],
-        exclude: {
-          ...base.exclude,
-          [field]: base.exclude[field].filter((item) => item !== name),
-        },
-      }
-    })
-  }
 
   function patch(partial: Partial<Filters>) {
     setDraft((current) => ({ ...(current ?? filters), ...partial }))
@@ -1202,30 +1103,9 @@ export function RaceExplorer({
             races={upcoming}
             source={upcomingSource}
             asOf={asOf}
-            onSearchRace={openLinkedSearch}
           />
         ) : (
         <>
-        {linkedRace ? (
-          <section id="race-link-picks" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
-            <p className="font-heading text-lg">{linkedRace.label}</p>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              このレースの出走騎手・出走種牡馬です。タップすると検索条件に入り、成績が絞り込まれます。
-            </p>
-            <LinkedNameRow
-              title="出走騎手"
-              names={linkedRace.jockeys}
-              selected={filters.jockeys}
-              onPick={(name) => setLinkedName("jockeys", name)}
-            />
-            <LinkedNameRow
-              title="出走種牡馬"
-              names={linkedRace.sires}
-              selected={filters.sires}
-              onPick={(name) => setLinkedName("sires", name)}
-            />
-          </section>
-        ) : null}
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
         <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
           <div className="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">

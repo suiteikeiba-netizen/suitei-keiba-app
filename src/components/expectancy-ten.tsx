@@ -55,15 +55,20 @@ export function ExpectancyTen({
               type="button"
               onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
               disabled={picks.length === 0}
-              className="h-8 cursor-pointer rounded-lg bg-[oklch(0.32_0.055_163)] px-3 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[linear-gradient(45deg,#f09433_0%,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888_100%)] px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
             >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-[1.8]">
+                <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
+                <circle cx="12" cy="12" r="3.6" />
+                <circle cx="17.2" cy="6.8" r="0.8" fill="currentColor" stroke="none" />
+              </svg>
               Instagram用画像を保存
             </button>
             <button
               type="button"
               onClick={() => void copyCaption()}
               disabled={picks.length === 0}
-              className="h-8 cursor-pointer rounded-lg border border-[oklch(0.32_0.055_163)] bg-white px-3 text-xs font-semibold text-[oklch(0.32_0.055_163)] hover:bg-[#f4e4b3] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/35 bg-white px-3 text-xs font-semibold text-[#9d174d] hover:bg-[#fff5f8] disabled:cursor-not-allowed disabled:opacity-40"
             >
               投稿文をコピー
             </button>

@@ -1,7 +1,7 @@
 "use client"
 
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react"
-import { actionButtonClass, infoBadgeClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
+import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { RaceBoard } from "@/components/race-board"
@@ -232,13 +232,11 @@ export function CardBoard({
   races,
   source,
   asOf,
-  onSearchRace,
 }: {
   entries: RaceEntry[]
   races: UpcomingRace[]
   source: "database" | "sample"
   asOf: string
-  onSearchRace?: (race: UpcomingRace) => void
 }) {
   const days = useMemo(() => meetingDays(races), [races])
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
@@ -373,31 +371,30 @@ export function CardBoard({
                   : ` · デモ出馬表 · 参照 ${recent.length} 走`}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2">
-                {onSearchRace ? (
-                  <button
-                    type="button"
-                    onClick={() => onSearchRace(race)}
-                    className="rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:bg-primary/90"
-                  >
-                    このレース条件でデータ検索
-                  </button>
-                ) : null}
-                {shareHref ? <ShareLink href={shareHref} label="𝕏 で予想・掲示板をシェア" /> : null}
+                {shareHref ? <ShareLink href={shareHref} label="予想・掲示板をシェア" /> : null}
               </div>
             </div>
-            <div role="radiogroup" aria-label="並び順" className={segmentTrayClass}>
-              {SORTS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={sort === item.id}
-                  onClick={() => setSort(item.id)}
-                  className={cn(segmentButtonClass, sort === item.id ? segmentOnClass : segmentOffClass)}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#e6ebe8] p-1 lg:w-[22.5rem] lg:shrink-0">
+              {SORTS.map((item) => {
+                const selected = sort === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setSort(item.id)}
+                    className={cn(
+                      "min-h-9 rounded-lg px-2 py-1.5 text-center text-[11px] leading-tight whitespace-nowrap sm:text-xs",
+                      selected
+                        ? "bg-white font-bold text-[#0B2E1E] shadow-sm"
+                        : "font-medium text-[#4d6358] hover:bg-white/70"
+                    )}
+                  >
+                    {item.label}
+                  </button>
+                )
+              })}
             </div>
           </div>
         </div>
