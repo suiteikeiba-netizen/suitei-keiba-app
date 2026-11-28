@@ -1078,13 +1078,7 @@ export function RaceExplorer({
       </header>
 
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
-        <div className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
-        <div className="mb-3 flex flex-col gap-1.5 sm:mb-2 sm:flex-row sm:items-center sm:gap-2">
-          <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
-            ワンタップAI予想・注目馬
-          </h2>
-          <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">ボタンひとつで本日の注目馬や全頭スコアを即表示</p>
-        </div>
+        <div className="relative rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 py-4 shadow-sm sm:px-4 sm:py-5">
         <div className="grid grid-cols-1 items-start gap-5 min-[720px]:grid-cols-2 min-[720px]:gap-6">
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
             <p className="text-[11px] leading-none font-bold tracking-wide text-[#0B2E1E] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
