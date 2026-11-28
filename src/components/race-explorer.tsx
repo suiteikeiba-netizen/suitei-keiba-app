@@ -1149,14 +1149,14 @@ export function RaceExplorer({
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
           </div>
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#a16207] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
+            <p className="text-[11px] leading-none font-bold tracking-wide text-[#0B2E1E] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
             <button
               type="button"
               aria-pressed={mode === "card"}
               onClick={() => setMode((current) => (current === "card" ? "analysis" : "card"))}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
-              <span className="relative z-10 font-bold text-white drop-shadow-[0_1px_1px_rgba(32,14,0,0.55)]">
+              <span className="relative z-10 font-bold text-[#0B2E1E]">
                 {mode === "card" ? "◀ 条件検索・DB分析に戻る" : "出走表・全頭一括評価を見る ▶"}
               </span>
             </button>
