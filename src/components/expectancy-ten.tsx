@@ -28,7 +28,6 @@ export function ExpectancyTen({
   entries: RaceEntry[]
 }) {
   const picks = useMemo(() => topExpectancy(races, entries), [races, entries])
-  const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState("")
 
   async function copyCaption() {
@@ -70,18 +69,9 @@ export function ExpectancyTen({
             </button>
           </div>
         </div>
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((current) => !current)}
-          className="gold-shimmer mx-auto inline-flex h-10 w-auto cursor-pointer items-center justify-center gap-2 self-center rounded-full px-6 text-sm font-bold text-white active:translate-y-px"
-        >
-          <span aria-hidden className="relative z-10">{open ? "▲" : "▼"}</span>
-          <span className="relative z-10">{open ? "10頭の詳細を閉じる" : "10頭の詳細を見る"}</span>
-        </button>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
       </div>
-      {open ? (
+      {picks.length > 0 ? (
         <ol className="border-t border-foreground/10">
           {picks.map((pick) => (
             <li key={`${pick.venue}-${pick.raceNo}-${pick.number}`} className="flex items-center gap-3 border-b border-foreground/8 px-4 py-2.5 last:border-b-0 sm:px-5">
@@ -106,7 +96,9 @@ export function ExpectancyTen({
             </li>
           ))}
         </ol>
-      ) : null}
+      ) : (
+        <p className="border-t border-foreground/10 px-4 py-4 text-sm text-muted-foreground sm:px-5">この開催日の注目馬はまだありません</p>
+      )}
     </div>
   )
 }
@@ -133,7 +125,7 @@ export function ExpectancySpotlight({
   if (!selected) return null
 
   return (
-    <section aria-label="本日の高期待値・注目馬10選" className="relative z-10 mx-auto mb-2 w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+    <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full">
       <div className="overflow-hidden rounded-2xl bg-[#f7f4ea] text-foreground shadow-md ring-1 ring-black/10">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {days.map((day, index) => {
