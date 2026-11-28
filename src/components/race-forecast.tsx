@@ -120,10 +120,12 @@ export function RaceForecastPanel({
               })}
             </div>
           </section>
-          <section className="rounded-xl bg-accent/60 px-3 py-3 ring-1 ring-primary/15">
-            <BubbleHeading>おすすめ買い目プラン</BubbleHeading>
-            <p className="mt-1 text-xs font-medium text-primary">中心は{forecast.best}</p>
-            <p className="mt-1 text-sm leading-7">{forecast.plan}</p>
+          <section className="relative rounded-xl border-2 border-[#1b6b4a] bg-[#f7f6ea] px-3.5 pt-5 pb-3">
+            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-md bg-[#0c5c3c] px-2.5 py-1 text-xs font-bold tracking-wide text-white">
+              おすすめ買い目プラン
+            </h3>
+            <p className="text-xs font-medium text-primary">中心は{forecast.best}</p>
+            <p className="mt-1 text-sm leading-7 text-foreground">{forecast.plan}</p>
           </section>
         </div>
       ) : null}

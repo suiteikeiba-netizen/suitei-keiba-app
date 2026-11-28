@@ -1102,7 +1102,7 @@ export function RaceExplorer({
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">15以上の専門指標で出走馬全頭を一括ランキング</p>
           </div>
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 毎日無料！全レースから厳選 ／</p>
+            <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 毎週無料！全レースから厳選 ／</p>
             <button
               type="button"
               aria-expanded={isTop10Open}

@@ -159,28 +159,25 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   }
 
   y += 8
-  ctx.fillStyle = "rgba(228,197,106,0.12)"
-  ctx.beginPath()
-  ctx.roundRect(64, y, WIDTH - 128, 164, 16)
-  ctx.fill()
-  ctx.fillStyle = GOLD
-  ctx.font = `700 26px ${FONT}`
-  ctx.fillText("おすすめ買い目プラン", 88, y + 16)
-  const planLine = y + 46
+  const planLabel = "おすすめ買い目プラン"
+  ctx.font = `700 22px ${FONT}`
+  const planLabelWidth = ctx.measureText(planLabel).width + 28
+  ctx.fillStyle = "rgba(246,243,234,0.1)"
   ctx.strokeStyle = GOLD
   ctx.lineWidth = 2
   ctx.beginPath()
-  ctx.moveTo(88, planLine)
-  ctx.lineTo(WIDTH - 88, planLine)
-  ctx.stroke()
-  ctx.beginPath()
-  ctx.moveTo(100, planLine)
-  ctx.lineTo(110, planLine)
-  ctx.lineTo(105, planLine + 6)
-  ctx.closePath()
+  ctx.roundRect(64, y + 16, WIDTH - 128, 150, 16)
   ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = GOLD
+  ctx.beginPath()
+  ctx.roundRect(84, y, planLabelWidth, 34, 8)
+  ctx.fill()
+  ctx.fillStyle = "#14382f"
+  ctx.fillText(planLabel, 98, y + 6)
+  ctx.fillStyle = GOLD
   ctx.font = `600 22px ${FONT}`
-  ctx.fillText(`中心は${input.forecast.best}`, 88, y + 60)
+  ctx.fillText(`中心は${input.forecast.best}`, 88, y + 58)
   ctx.fillStyle = WHITE
   ctx.font = `500 22px ${FONT}`
   let planY = y + 90
