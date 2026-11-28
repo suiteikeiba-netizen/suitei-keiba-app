@@ -1,6 +1,6 @@
 "use client"
 
-import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -31,13 +31,16 @@ const RANK_CLASS: Record<CardRank, string> = {
 
 const headCell =
   "px-1 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:whitespace-normal"
-const bodyCell = "px-1 py-1.5 align-top leading-4 md:break-words"
+const bodyCell = "px-1 py-1.5 align-top leading-4 max-md:relative max-md:z-0 max-md:border-t max-md:border-border md:break-words"
+const headCellScroll = "max-md:relative max-md:z-0"
 const stickyNumber =
-  "max-md:sticky max-md:left-0 max-md:z-20 max-md:w-11 max-md:min-w-11 max-md:max-w-11 max-md:bg-card max-md:group-hover:bg-accent"
+  "max-md:sticky max-md:left-0 max-md:z-30 max-md:w-11 max-md:min-w-11 max-md:max-w-11 max-md:bg-card max-md:group-hover:bg-accent"
 const stickyMark =
-  "w-9 min-w-9 max-w-9 px-0 text-center max-md:sticky max-md:left-11 max-md:z-20 max-md:bg-card max-md:group-hover:bg-accent"
+  "w-9 min-w-9 max-w-9 px-0 text-center max-md:sticky max-md:left-11 max-md:z-30 max-md:bg-card max-md:group-hover:bg-accent"
+const stickyNameEdge =
+  "max-md:border-r max-md:border-r-[#d7ccb0]/55 max-md:after:pointer-events-none max-md:after:absolute max-md:after:content-[''] max-md:after:inset-y-0 max-md:after:-right-1 max-md:after:w-1"
 const stickyName =
-  "pl-3! max-md:sticky max-md:left-20 max-md:z-20 max-md:min-w-20 max-md:bg-card max-md:shadow-[4px_0_8px_-6px_rgba(20,30,24,0.45)] max-md:group-hover:bg-accent"
+  `pl-3! max-md:sticky max-md:left-20 max-md:z-30 max-md:min-w-20 max-md:bg-card max-md:group-hover:bg-accent ${stickyNameEdge}`
 const stickyHead = "max-md:bg-muted"
 
 const PICK_MARKS = ["◎", "〇", "▲", "☆", "△"] as const
@@ -249,6 +252,7 @@ export function CardBoard({
   const [raceId, setRaceId] = useState<string | null>(null)
   const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
+  const tableScrollRef = useRef<HTMLDivElement>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
   const race = raceId ? (races.find((item) => item.id === raceId) ?? null) : null
   const raceMarks = race ? (markMap[race.id] ?? {}) : {}
@@ -267,6 +271,44 @@ export function CardBoard({
   }, [meeting, recent])
   const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
   const rows = useMemo(() => [...evaluated].sort((a, b) => compareRows(a, b, sort)), [evaluated, sort])
+  useEffect(() => {
+    const scroller = tableScrollRef.current
+    if (!scroller) return
+    const mobile = window.matchMedia("(max-width: 767px)")
+    let frame = 0
+    const clipStraddlingTags = () => {
+      frame = 0
+      const tags = scroller.querySelectorAll<HTMLElement>("[data-reason-tag]")
+      if (!mobile.matches) {
+        tags.forEach((tag) => {
+          tag.style.visibility = ""
+        })
+        return
+      }
+      const edge = scroller.querySelector<HTMLElement>("[data-sticky-edge]")
+      if (!edge) return
+      const boundary = edge.getBoundingClientRect().right
+      tags.forEach((tag) => {
+        const rect = tag.getBoundingClientRect()
+        const straddles = rect.left < boundary - 0.5 && rect.right > boundary + 0.5
+        tag.style.visibility = straddles ? "hidden" : ""
+      })
+    }
+    const schedule = () => {
+      if (frame) return
+      frame = requestAnimationFrame(clipStraddlingTags)
+    }
+    clipStraddlingTags()
+    scroller.addEventListener("scroll", schedule, { passive: true })
+    mobile.addEventListener("change", schedule)
+    window.addEventListener("resize", schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      scroller.removeEventListener("scroll", schedule)
+      mobile.removeEventListener("change", schedule)
+      window.removeEventListener("resize", schedule)
+    }
+  }, [race?.id, rows])
   const diagnosis = useMemo(
     () => (race ? (diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
     [diagnoses, evaluated, race, recent]
@@ -533,25 +575,25 @@ export function CardBoard({
             </p>
             <span className={infoBadgeClass}>{race.horses.length}頭</span>
           </div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
             <ScrollHint />
-            <div className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
+            <div className="flex min-w-0 flex-col gap-2 md:ml-auto md:flex-row md:items-center md:justify-end">
               <p className="text-[11px] leading-none whitespace-nowrap text-[#E6E2D8]">
                 ※印欄をクリックで予想印を変更できます
               </p>
               <div className="flex items-center gap-1.5">
-                <Button type="button" variant="outline" size="sm" className={actionButtonClass} onClick={applyAiMarks}>
+                <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "min-w-0 flex-1 md:flex-none")} onClick={applyAiMarks}>
                   AI印反映
                 </Button>
-                <Button type="button" variant="outline" size="sm" className={actionButtonClass} onClick={clearRaceMarks}>
+                <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "min-w-0 flex-1 md:flex-none")} onClick={clearRaceMarks}>
                   印クリア
                 </Button>
               </div>
             </div>
           </div>
         </div>
-        <div className="max-md:overflow-x-auto md:overflow-x-hidden">
-          <table className="w-full text-left text-[11px] leading-tight max-md:w-max max-md:table-auto md:table-fixed md:text-xs">
+        <div ref={tableScrollRef} className="max-md:overflow-x-auto md:overflow-x-hidden">
+          <table className="w-full text-left text-[11px] leading-tight max-md:w-max max-md:table-auto max-md:border-separate max-md:border-spacing-0 md:table-fixed md:text-xs">
             <colgroup className="max-md:hidden">
               <col className="md:w-[3.2%]" />
               <col className="md:w-[3.6%]" />
@@ -573,23 +615,23 @@ export function CardBoard({
             </colgroup>
             <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
-                <th className={cn(headCell, "text-center")}>枠</th>
+                <th className={cn(headCell, headCellScroll, "text-center")}>枠</th>
                 <th className={cn(headCell, stickyNumber, stickyHead, "text-center")}>馬番</th>
                 <th className={cn(headCell, stickyMark, stickyHead)}>印</th>
-                <th className={cn(headCell, stickyName, stickyHead)}>馬名</th>
-                <th className={headCell}>性齢</th>
-                <th className={headCell}>騎手</th>
-                <th className={headCell}>継続回数</th>
-                <th className={headCell}>間隔</th>
-                <th className={headCell}>斤量</th>
-                <th className={headCell}>調教師</th>
-                <th className={headCell}>父</th>
-                <th className={headCell}>前走</th>
-                <th className={headCell}>同コース持ちタイム</th>
-                <th className={headCell}>スピード指数</th>
-                <th className={headCell}>総合スコア</th>
-                <th className={headCell}>評価</th>
-                <th className={cn(headCell, "max-md:min-w-[240px]")}>根拠</th>
+                <th className={cn(headCell, stickyName, stickyHead, "max-md:after:bg-muted")}>馬名</th>
+                <th className={cn(headCell, headCellScroll)}>性齢</th>
+                <th className={cn(headCell, headCellScroll)}>騎手</th>
+                <th className={cn(headCell, headCellScroll)}>継続回数</th>
+                <th className={cn(headCell, headCellScroll)}>間隔</th>
+                <th className={cn(headCell, headCellScroll)}>斤量</th>
+                <th className={cn(headCell, headCellScroll)}>調教師</th>
+                <th className={cn(headCell, headCellScroll)}>父</th>
+                <th className={cn(headCell, headCellScroll)}>前走</th>
+                <th className={cn(headCell, headCellScroll)}>同コース持ちタイム</th>
+                <th className={cn(headCell, headCellScroll)}>スピード指数</th>
+                <th className={cn(headCell, headCellScroll)}>総合スコア</th>
+                <th className={cn(headCell, headCellScroll)}>評価</th>
+                <th className={cn(headCell, headCellScroll, "max-md:min-w-[240px]")}>根拠</th>
               </tr>
             </thead>
             <tbody>
@@ -613,7 +655,7 @@ export function CardBoard({
                           onCycle={() => cycleHorseMark(horse.number)}
                         />
                       </td>
-                      <td className={cn(bodyCell, stickyName, "whitespace-nowrap")}>
+                      <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
                         <button
                           type="button"
                           className="font-medium underline-offset-2 hover:underline"
@@ -645,15 +687,15 @@ export function CardBoard({
                       <td className={bodyCell}>
                         <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
                       </td>
-                      <td className={cn(bodyCell, "max-md:min-w-[240px] md:whitespace-normal")}>
+                      <td className={cn(bodyCell, "max-md:min-w-[240px] max-md:overflow-hidden md:whitespace-normal")}>
                         <div className="flex min-w-0 flex-wrap gap-0.5">
                           {evaluation.lowRoi ? (
-                            <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
+                            <span data-reason-tag className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
                               低回収条件あり
                             </span>
                           ) : null}
                           {evaluation.tags.map((tag) => (
-                            <span key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap text-secondary-foreground">
+                            <span data-reason-tag key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap text-secondary-foreground">
                               {tag}
                             </span>
                           ))}
