@@ -33,6 +33,7 @@ export const metadata: Metadata = {
   ],
   alternates: { canonical: "/" },
   robots: { index: true, follow: true },
+  verification: { google: "3386Ix_GKMPrwccVqM6DiXyu8gELZ1aSz3B-71zycPk" },
   openGraph: {
     title,
     description,
