@@ -8,7 +8,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: "2026-11-28",
       changeFrequency: "daily",
       priority: 1,
-      images: [`${SITE_URL}/header.jpg`],
+      images: [`${SITE_URL}/og-image.png`],
     },
   ]
 }
