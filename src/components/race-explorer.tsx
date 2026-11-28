@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button"
 import {
   Card,
   CardContent,
-  CardHeader,
 } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import {
@@ -22,7 +21,7 @@ import { rankNames } from "@/lib/name-rank"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
-import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
+import { actionButtonClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
@@ -38,6 +37,7 @@ import {
   summarize,
   type BreakdownKind,
   type SortKey,
+  type Summary,
 } from "@/lib/stats"
 import {
   DISTANCE_PRESETS,
@@ -103,41 +103,21 @@ function readHistoryPop() {
   return historyPop
 }
 
-const RANK_TABS: { id: BreakdownKind; label: string; detail: string }[] = [
-  {
-    id: "course",
-    label: "コース・距離別",
-    detail: "競馬場、種別、距離、回り、内外、開催コース",
-  },
-  {
-    id: "pedigree",
-    label: "種牡馬・系統別",
-    detail: "父と父系統",
-  },
-  {
-    id: "connections",
-    label: "騎手・厩舎別",
-    detail: "騎手と調教師、所属",
-  },
-  {
-    id: "style",
-    label: "枠番・脚質別",
-    detail: "枠番と4角の脚質",
-  },
-  {
-    id: "popularity",
-    label: "人気別",
-    detail: "単勝人気",
-  },
+const RANK_TABS: { id: BreakdownKind; label: string; lines: readonly string[] }[] = [
+  { id: "course", label: "コース・距離別", lines: ["コース・", "距離別"] },
+  { id: "pedigree", label: "種牡馬・系統別", lines: ["種牡馬・", "系統別"] },
+  { id: "connections", label: "騎手・厩舎別", lines: ["騎手・", "厩舎別"] },
+  { id: "style", label: "枠番・脚質別", lines: ["枠番・", "脚質別"] },
+  { id: "popularity", label: "人気別", lines: ["人気別"] },
 ]
 
-const SORTS: { key: SortKey; label: string }[] = [
-  { key: "starts", label: "レース数" },
-  { key: "winRate", label: "勝率" },
-  { key: "exactaRate", label: "連対率" },
-  { key: "showRate", label: "複勝率" },
-  { key: "winRoi", label: "単勝回収" },
-  { key: "placeRoi", label: "複勝回収" },
+const RANK_COLUMNS: { key: SortKey; label: string; mobile: readonly string[]; wide?: boolean }[] = [
+  { key: "winRoi", label: "単勝回収", mobile: ["単勝", "回収"] },
+  { key: "placeRoi", label: "複勝回収", mobile: ["複勝", "回収"] },
+  { key: "winRate", label: "勝率", mobile: ["勝率"] },
+  { key: "showRate", label: "複勝率", mobile: ["複勝率"] },
+  { key: "starts", label: "出走数", mobile: ["出走数"] },
+  { key: "exactaRate", label: "連対率", mobile: ["連対率"], wide: true },
 ]
 
 type ActiveChip = {
@@ -774,8 +754,22 @@ function ChoiceRow<K extends keyof ChipFilters>({
   )
 }
 
-function Rate({ value }: { value: number }) {
-  return <span className="tabular-nums">{value.toFixed(1)}%</span>
+function RankValue({ column, summary }: { column: SortKey; summary: Summary }) {
+  if (column === "winRoi") return <Roi compact value={summary.winRoi} starts={summary.starts} />
+  if (column === "placeRoi") return <Roi compact value={summary.placeRoi} starts={summary.starts} />
+  if (column === "winRate") return <Rate compact value={summary.winRate} />
+  if (column === "showRate") return <Rate compact value={summary.showRate} />
+  if (column === "exactaRate") return <Rate compact value={summary.exactaRate} />
+  return (
+    <span className="text-[11px] leading-none tabular-nums sm:text-sm">
+      {summary.starts}
+      <span className="ml-1 hidden text-[11px] text-muted-foreground sm:inline">{recordLabel(summary)}</span>
+    </span>
+  )
+}
+
+function Rate({ value, compact = false }: { value: number; compact?: boolean }) {
+  return <span className={cn("tabular-nums", compact && "text-[11px] leading-none sm:text-sm")}>{value.toFixed(1)}%</span>
 }
 
 function LowRoiBadge() {
@@ -786,14 +780,14 @@ function LowRoiBadge() {
   )
 }
 
-function Roi({ value, large = false, starts = 1 }: { value: number; large?: boolean; starts?: number }) {
+function Roi({ value, large = false, compact = false, starts = 1 }: { value: number; large?: boolean; compact?: boolean; starts?: number }) {
   const low = starts >= 1 && value <= 50
   const hot = value > 100
   return (
     <span
       className={cn(
         "inline-flex items-baseline rounded-md tabular-nums",
-        large ? "px-1.5 py-0.5 text-3xl tracking-tight" : "px-1.5 py-0.5 text-sm",
+        large ? "px-1.5 py-0.5 text-3xl tracking-tight" : compact ? "px-0.5 text-[11px] leading-none sm:px-1.5 sm:py-0.5 sm:text-sm" : "px-1.5 py-0.5 text-sm",
         low
           ? "bg-rose-50 font-bold text-rose-700"
           : hot
@@ -910,8 +904,6 @@ export function RaceExplorer({
   const lowRoiCount = useMemo(() => ranking.filter((row) => isLowRecovery(row.summary)).length, [ranking])
   const applied = totalFilterCount(filters)
   const chips = useMemo(() => activeChips(filters), [filters])
-  const currentRank = RANK_TABS.find((item) => item.id === rank) ?? RANK_TABS[0]
-
   const namePool = useMemo(() => {
     const base = {
       ...filters,
@@ -1264,20 +1256,21 @@ export function RaceExplorer({
             type="button"
             aria-expanded={rankingOpen}
             onClick={() => setRankingOpen((open) => !open)}
-            className="flex w-full items-center justify-between gap-3 px-4 py-4 text-left hover:bg-accent/40 sm:px-5"
+            className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left hover:bg-accent/40 sm:px-5 sm:py-4"
           >
-            <AccentTitle as="span" title="内訳ランキング" />
-            <span className="shrink-0 text-xs font-medium text-primary">{rankingOpen ? "閉じる" : "開く"}</span>
+            <div className="min-w-0 flex-1">
+              <AccentTitle as="span" title="内訳ランキング" />
+              {rankingOpen ? (
+                <p className="mt-1 pl-4 text-[11px] leading-4 text-muted-foreground sm:text-xs">
+                  選択した条件の勝ちパターンを単勝回収率順に表示
+                </p>
+              ) : null}
+            </div>
+            <span className="shrink-0 pt-1 text-xs font-medium text-primary">{rankingOpen ? "閉じる" : "開く"}</span>
           </button>
           {rankingOpen ? (
-          <>
-          <CardHeader className="gap-4 border-t border-b">
-            <AccentTitle
-              as="span"
-              title="出走条件別ランキング"
-              description={`${currentRank.detail}で分割し、${SORTS.find((item) => item.key === sortKey)?.label}の高い順です。`}
-            />
-            <div role="tablist" aria-label="内訳の切り口" className={segmentTrayClass}>
+          <div className="border-t">
+            <div role="tablist" aria-label="内訳の切り口" className="grid grid-cols-5 gap-1 px-2 pt-2 pb-2 sm:px-4">
               {RANK_TABS.map((item) => {
                 const selected = rank === item.id
                 return (
@@ -1287,41 +1280,64 @@ export function RaceExplorer({
                     role="tab"
                     aria-selected={selected}
                     onClick={() => setRank(item.id)}
-                    className={cn(segmentButtonClass, selected ? segmentOnClass : segmentOffClass)}
+                    className={cn(
+                      "flex min-h-11 flex-col items-center justify-center rounded-lg px-0.5 text-center text-[11px] leading-tight font-medium sm:min-h-9 sm:text-xs",
+                      selected ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-muted-foreground hover:bg-white hover:text-foreground"
+                    )}
                   >
-                    {item.label}
+                    <span className="sm:hidden">
+                      {item.lines.map((line) => (
+                        <span key={line} className="block">{line}</span>
+                      ))}
+                    </span>
+                    <span className="hidden whitespace-nowrap sm:inline">{item.label}</span>
                   </button>
                 )
               })}
             </div>
-          </CardHeader>
-          <div className="flex justify-end px-4 pt-3 sm:px-5">
-            <ScrollHint />
-          </div>
-          <CardContent className="px-0">
             {ranking.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                 条件に一致するデータがありません。絞り込みを緩めてください。
               </p>
             ) : (
-              <Table className="min-w-[880px]">
+              <Table className="table-fixed text-[11px] sm:table-auto sm:text-sm">
                 <TableHeader>
                   <TableRow className="bg-muted/60 hover:bg-muted/60">
-                    <TableHead className="pl-4">#</TableHead>
-                    <TableHead>項目</TableHead>
-                    <TableHead>内訳</TableHead>
-                    {SORTS.map((sort) => (
-                      <TableHead key={sort.key} className="text-right">
+                    <TableHead className="h-auto w-6 px-1 py-1 text-center align-bottom sm:w-10 sm:px-2">#</TableHead>
+                    <TableHead className="h-auto px-1 py-1 align-bottom whitespace-normal sm:px-2">項目</TableHead>
+                    {RANK_COLUMNS.map((column) => (
+                      <TableHead
+                        key={column.key}
+                        className={cn(
+                          "h-auto px-0.5 py-1 text-right align-bottom whitespace-normal sm:px-2",
+                          column.wide && "hidden md:table-cell",
+                          column.key === "winRoi" && "w-[3.15rem] sm:w-auto",
+                          column.key === "placeRoi" && "w-[3.15rem] sm:w-auto",
+                          column.key === "winRate" && "w-[2.7rem] sm:w-auto",
+                          column.key === "showRate" && "w-[2.9rem] sm:w-auto",
+                          column.key === "starts" && "w-[2.35rem] sm:w-auto"
+                        )}
+                      >
                         <button
                           type="button"
                           className={cn(
-                            "inline-flex items-center justify-end gap-1",
-                            sortKey === sort.key && "text-primary"
+                            "inline-flex w-full flex-col items-end text-[10px] leading-tight font-medium sm:flex-row sm:items-center sm:justify-end sm:gap-0.5 sm:text-xs",
+                            sortKey === column.key && "text-primary"
                           )}
-                          onClick={() => setSortKey(sort.key)}
+                          onClick={() => setSortKey(column.key)}
                         >
-                          {sort.label}
-                          {sortKey === sort.key ? "↓" : ""}
+                          <span className="sm:hidden">
+                            {column.mobile.map((line, lineIndex) => (
+                              <span key={line} className="block">
+                                {line}
+                                {lineIndex === column.mobile.length - 1 && sortKey === column.key ? "↓" : ""}
+                              </span>
+                            ))}
+                          </span>
+                          <span className="hidden sm:inline">
+                            {column.label}
+                            {sortKey === column.key ? "↓" : ""}
+                          </span>
                         </button>
                       </TableHead>
                     ))}
@@ -1332,47 +1348,37 @@ export function RaceExplorer({
                     const lowItem = isLowRecovery(row.summary)
                     return (
                     <TableRow key={row.key}>
-                      <TableCell className="pl-4 text-muted-foreground tabular-nums">
+                      <TableCell className="px-1 py-1.5 text-center text-[10px] text-muted-foreground tabular-nums sm:px-2 sm:text-sm">
                         {index + 1}
                       </TableCell>
-                      <TableCell className="font-medium whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1.5">
+                      <TableCell className="px-1 py-1.5 whitespace-normal align-top sm:px-2">
+                        <span className="block text-[12px] leading-tight font-medium break-words sm:text-sm">
                           {row.primary}
-                          {lowItem ? <LowRoiBadge /> : null}
+                          {lowItem ? <span className="ml-1 align-middle"><LowRoiBadge /></span> : null}
+                        </span>
+                        <span className="mt-0.5 block text-[10px] leading-tight text-muted-foreground sm:text-xs">
+                          {row.secondary}
                         </span>
                       </TableCell>
-                      <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
-                        {row.secondary}
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">
-                        {row.summary.starts}
-                        <span className="ml-1 text-[11px] text-muted-foreground">
-                          {recordLabel(row.summary)}
-                        </span>
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Rate value={row.summary.winRate} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Rate value={row.summary.exactaRate} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Rate value={row.summary.showRate} />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Roi value={row.summary.winRoi} starts={row.summary.starts} />
-                      </TableCell>
-                      <TableCell className="pr-4 text-right">
-                        <Roi value={row.summary.placeRoi} starts={row.summary.starts} />
-                      </TableCell>
+                      {RANK_COLUMNS.map((column) => (
+                        <TableCell
+                          key={column.key}
+                          className={cn(
+                            "px-0.5 py-1.5 text-right align-middle sm:px-2",
+                            column.wide && "hidden md:table-cell",
+                            column.key === "starts" && "pr-1 sm:pr-4"
+                          )}
+                        >
+                          <RankValue column={column.key} summary={row.summary} />
+                        </TableCell>
+                      ))}
                     </TableRow>
                     )
                   })}
                 </TableBody>
               </Table>
             )}
-          </CardContent>
-          </>
+          </div>
           ) : null}
         </Card>
 
