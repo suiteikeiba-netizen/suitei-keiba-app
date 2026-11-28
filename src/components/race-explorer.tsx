@@ -949,11 +949,9 @@ export function RaceExplorer({
   const [rankingOpen, setRankingOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
-  const [mode, setMode] = useState<"analysis" | "card">("analysis")
-  const [spotlightOpen, setSpotlightOpen] = useState(false)
-  const modeRef = useRef<"analysis" | "card">("analysis")
-  const goldAt = useRef(0)
-  const scrollIntent = useRef<"card" | "analysis" | "spotlight" | null>(null)
+  const [view, setView] = useState<"condition" | "racecard">("condition")
+  const [isTop10Open, setIsTop10Open] = useState(false)
+  const scrollIntent = useRef<"racecard" | "condition" | "top10" | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
@@ -961,43 +959,37 @@ export function RaceExplorer({
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
 
   useLayoutEffect(() => {
-    modeRef.current = mode
     const intent = scrollIntent.current
-    if (intent === "card" && mode === "card") {
+    if (intent === "racecard" && view === "racecard") {
       scrollIntent.current = null
-      document.getElementById("race-sheet")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      document.getElementById("race-card-view")?.scrollIntoView({ behavior: "smooth", block: "start" })
     }
-    if (intent === "analysis" && mode === "analysis") {
+    if (intent === "condition" && view === "condition") {
       scrollIntent.current = null
       document.getElementById("condition-search")?.scrollIntoView({ behavior: "smooth", block: "start" })
     }
-    if (intent === "spotlight" && spotlightOpen) {
+    if (intent === "top10" && isTop10Open) {
       scrollIntent.current = null
       document.getElementById("expectancy-spotlight")?.scrollIntoView({ behavior: "smooth", block: "start" })
     }
-  }, [mode, spotlightOpen])
+  }, [view, isTop10Open])
 
-  function showMain(next: "analysis" | "card") {
-    modeRef.current = next
-    scrollIntent.current = next
-    if (next === "card") setSpotlightOpen(false)
-    setMode(next)
+  function openRaceCard() {
+    scrollIntent.current = "racecard"
+    setIsTop10Open(false)
+    setView("racecard")
   }
 
-  function onGoldClick() {
-    const now = performance.now()
-    if (now - goldAt.current < 500) return
-    goldAt.current = now
-    showMain(modeRef.current === "card" ? "analysis" : "card")
+  function openConditionSearch() {
+    scrollIntent.current = "condition"
+    setView("condition")
   }
 
-  function toggleSpotlight() {
-    if (spotlightOpen) {
-      setSpotlightOpen(false)
-      return
-    }
-    scrollIntent.current = "spotlight"
-    setSpotlightOpen(true)
+  function toggleTop10() {
+    setIsTop10Open((open) => {
+      if (!open) scrollIntent.current = "top10"
+      return !open
+    })
   }
 
   useEffect(() => {
@@ -1069,7 +1061,7 @@ export function RaceExplorer({
           height={384}
           className="mx-auto block h-auto w-full object-center"
         />
-        {mode === "card" ? (
+        {view === "racecard" ? (
           <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-1.5 text-[11px] leading-4 text-white/70 sm:px-6 lg:px-8">
             <span className="block">登録 {entries.length} 走</span>
             <span className="block">
@@ -1098,14 +1090,13 @@ export function RaceExplorer({
             <p className="text-[11px] leading-none font-bold tracking-wide text-[#0B2E1E] sm:text-xs">＼ 1秒で全頭自動採点・波乱度診断 ／</p>
             <button
               type="button"
-              aria-pressed={mode === "card"}
-              onClick={onGoldClick}
+              aria-pressed={view === "racecard"}
+              onClick={openRaceCard}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
               <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#0B2E1E]">
-                {mode === "card" ? <PlateArrow direction="left" /> : null}
-                {mode === "card" ? "条件検索・DB分析に戻る" : "出走表・全頭一括評価を見る"}
-                {mode === "card" ? null : <PlateArrow direction="right" />}
+                出走表・全頭一括評価を見る
+                <PlateArrow direction="right" />
               </span>
             </button>
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">15以上の専門指標で出走馬全頭を一括ランキング</p>
@@ -1114,19 +1105,19 @@ export function RaceExplorer({
             <p className="text-[11px] leading-none font-bold tracking-wide text-[#047857] sm:text-xs">＼ 毎日無料！全レースから厳選 ／</p>
             <button
               type="button"
-              aria-expanded={spotlightOpen}
+              aria-expanded={isTop10Open}
               aria-controls="expectancy-spotlight"
-              onClick={toggleSpotlight}
+              onClick={toggleTop10}
               className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
               <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
-                {spotlightOpen ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
+                {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
               </span>
             </button>
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
           </div>
         </div>
-        {spotlightOpen ? (
+        {isTop10Open ? (
           <div className="mt-4">
             <ExpectancySpotlight entries={entries} races={upcoming} asOf={asOf} />
           </div>
@@ -1134,19 +1125,31 @@ export function RaceExplorer({
         </div>
       </section>
 
-      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
+      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", view === "condition" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}
           </p>
         ) : null}
-        {mode === "card" ? (
-          <CardBoard
-            entries={entries}
-            races={upcoming}
-            source={upcomingSource}
-            asOf={asOf}
-          />
+        {view === "racecard" ? (
+          <div id="race-card-view" className="scroll-mt-4 space-y-3">
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={openConditionSearch}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border-2 border-[#0e6b45] bg-white px-3.5 text-xs font-bold text-[#0B2E1E] shadow-sm hover:bg-[#f4faf6] sm:text-sm"
+              >
+                <PlateArrow direction="left" />
+                条件検索・データベース分析に戻る
+              </button>
+            </div>
+            <CardBoard
+              entries={entries}
+              races={upcoming}
+              source={upcomingSource}
+              asOf={asOf}
+            />
+          </div>
         ) : (
         <>
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
