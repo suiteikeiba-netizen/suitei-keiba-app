@@ -13,6 +13,7 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
+import { GateBadge } from "@/components/gate-badge"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
@@ -574,7 +575,7 @@ export function CardBoard({
             </colgroup>
             <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
-                <th className={headCell}>枠</th>
+                <th className={cn(headCell, "text-center")}>枠</th>
                 <th className={cn(headCell, stickyNumber, stickyHead)}>馬番</th>
                 <th className={cn(headCell, stickyMark, stickyHead)}>印</th>
                 <th className={cn(headCell, stickyName, stickyHead)}>馬名</th>
@@ -602,7 +603,9 @@ export function CardBoard({
                       className="group cursor-pointer border-t hover:bg-accent/40"
                       onClick={() => setOpenNumber(open ? null : horse.number)}
                     >
-                      <td className={cn(bodyCell, "tabular-nums")}>{horse.gate}</td>
+                      <td className={cn(bodyCell, "text-center")}>
+                        <GateBadge gate={horse.gate} />
+                      </td>
                       <td className={cn(bodyCell, stickyNumber, "font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
                       <td className={cn(bodyCell, stickyMark, "p-0")}>
                         <MarkButton

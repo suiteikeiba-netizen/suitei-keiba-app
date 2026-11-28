@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { AccentTitle } from "@/components/section-mark"
+import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import { ShareLink } from "@/components/share-link"
 import type { RaceForecast } from "@/lib/forecast"
 import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
@@ -68,7 +68,7 @@ export function RaceForecastPanel({
       {open ? (
         <div className="space-y-5 border-t px-4 py-4 sm:px-5">
           <section>
-            <h3 className="text-sm font-semibold">① 推奨印</h3>
+            <BubbleHeading>推奨印</BubbleHeading>
             {forecast.marks.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">印を付けられる馬がいません。</p>
             ) : (
@@ -88,11 +88,11 @@ export function RaceForecastPanel({
             )}
           </section>
           <section>
-            <h3 className="text-sm font-semibold">② データ分析見解</h3>
+            <BubbleHeading>データ分析見解</BubbleHeading>
             <p className="mt-2 text-sm leading-7 text-foreground">{forecast.commentary}</p>
           </section>
           <section>
-            <h3 className="text-sm font-semibold">③ 券種別 期待回収率</h3>
+            <BubbleHeading>券種別 期待回収率</BubbleHeading>
             <p className="mt-1 text-[11px] leading-5 text-muted-foreground">
               {forecast.basis}金色の線が100%です。100%を超えた券種をターフグリーンで示します。
             </p>
@@ -121,7 +121,7 @@ export function RaceForecastPanel({
             </div>
           </section>
           <section className="rounded-xl bg-accent/60 px-3 py-3 ring-1 ring-primary/15">
-            <h3 className="text-sm font-semibold">④ おすすめ買い目プラン</h3>
+            <BubbleHeading>おすすめ買い目プラン</BubbleHeading>
             <p className="mt-1 text-xs font-medium text-primary">中心は{forecast.best}</p>
             <p className="mt-1 text-sm leading-7">{forecast.plan}</p>
           </section>

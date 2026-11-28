@@ -19,6 +19,28 @@ export type ForecastCardInput = {
   fileDate: string
 }
 
+function drawBubbleHeading(ctx: CanvasRenderingContext2D, text: string, x: number, y: number) {
+  ctx.fillStyle = GOLD
+  ctx.font = `700 26px ${FONT}`
+  ctx.fillText(text, x, y)
+  const lineY = y + 30
+  ctx.strokeStyle = GOLD
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(x, lineY)
+  ctx.lineTo(WIDTH - 64, lineY)
+  ctx.stroke()
+  const tip = x + 16
+  ctx.fillStyle = GOLD
+  ctx.beginPath()
+  ctx.moveTo(tip - 5, lineY)
+  ctx.lineTo(tip + 5, lineY)
+  ctx.lineTo(tip, lineY + 6)
+  ctx.closePath()
+  ctx.fill()
+  return lineY + 12
+}
+
 function wrap(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, maxLines: number) {
   const lines: string[] = []
   let line = ""
@@ -79,10 +101,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   ctx.fillText(badge, 82, 240)
 
   let y = 300
-  ctx.fillStyle = GOLD
-  ctx.font = `700 26px ${FONT}`
-  ctx.fillText("① 推奨印", 64, y)
-  y += 40
+  y = drawBubbleHeading(ctx, "推奨印", 64, y)
   for (const mark of input.forecast.marks) {
     ctx.fillStyle = GOLD
     ctx.font = `700 30px ${FONT}`
@@ -102,10 +121,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   }
 
   y += 8
-  ctx.fillStyle = GOLD
-  ctx.font = `700 26px ${FONT}`
-  ctx.fillText("② データ分析見解", 64, y)
-  y += 40
+  y = drawBubbleHeading(ctx, "データ分析見解", 64, y)
   ctx.fillStyle = WHITE
   ctx.font = `500 24px ${FONT}`
   for (const line of wrap(ctx, input.forecast.commentary, WIDTH - 128, 3)) {
@@ -114,10 +130,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   }
 
   y += 12
-  ctx.fillStyle = GOLD
-  ctx.font = `700 26px ${FONT}`
-  ctx.fillText("③ 券種別 期待回収率", 64, y)
-  y += 42
+  y = drawBubbleHeading(ctx, "券種別 期待回収率", 64, y)
   const scale = Math.max(130, ...input.forecast.tickets.map((ticket) => ticket.roi), 100)
   const barX = 210
   const barW = 680
@@ -148,16 +161,29 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   y += 8
   ctx.fillStyle = "rgba(228,197,106,0.12)"
   ctx.beginPath()
-  ctx.roundRect(64, y, WIDTH - 128, 150, 16)
+  ctx.roundRect(64, y, WIDTH - 128, 164, 16)
   ctx.fill()
   ctx.fillStyle = GOLD
   ctx.font = `700 26px ${FONT}`
-  ctx.fillText("④ おすすめ買い目プラン", 88, y + 16)
+  ctx.fillText("おすすめ買い目プラン", 88, y + 16)
+  const planLine = y + 46
+  ctx.strokeStyle = GOLD
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(88, planLine)
+  ctx.lineTo(WIDTH - 88, planLine)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(100, planLine)
+  ctx.lineTo(110, planLine)
+  ctx.lineTo(105, planLine + 6)
+  ctx.closePath()
+  ctx.fill()
   ctx.font = `600 22px ${FONT}`
-  ctx.fillText(`中心は${input.forecast.best}`, 88, y + 52)
+  ctx.fillText(`中心は${input.forecast.best}`, 88, y + 60)
   ctx.fillStyle = WHITE
   ctx.font = `500 22px ${FONT}`
-  let planY = y + 84
+  let planY = y + 90
   for (const line of wrap(ctx, input.forecast.plan, WIDTH - 176, 2)) {
     ctx.fillText(line, 88, planY)
     planY += 30

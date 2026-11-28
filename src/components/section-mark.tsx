@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { infoBadgeClass } from "@/components/chrome"
 import { cn } from "@/lib/utils"
 
@@ -27,6 +28,10 @@ export function AccentTitle({
       </div>
     </div>
   )
+}
+
+export function BubbleHeading({ children }: { children: ReactNode }) {
+  return <h3 className="bubble-heading">{children}</h3>
 }
 
 export function ScrollHint() {
