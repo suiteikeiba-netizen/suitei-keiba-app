@@ -1,25 +1,42 @@
-import type { Metadata } from "next";
-import "./globals.css";
+import type { Metadata } from "next"
+import { GoogleAnalytics } from "@/components/google-analytics"
+import { SITE_URL } from "@/lib/share"
+import "./globals.css"
 
-const title = "翠蹄（SUITEI TURF LAB）｜競馬データで、勝ちを導く。";
+const title = "翠蹄 -SUITEI TURF LAB- | 本格競馬データ分析・AI全頭一括評価"
 const description =
-  "PCI・スピード指数・持ちタイムなど15指標分析＆全頭一括スコア・重賞掲示板。過去成績データから期待値の高い馬を導き出す競馬データ分析ツール。";
+  "PCI・スピード指数など15以上の指標で過去成績を即集計し、出走馬を全頭一括スコア化。期待値・回収率・波乱度までわかる本格競馬データ分析ラボ、翠蹄（SUITEI TURF LAB）。"
 const ogImage = {
   url: "/header.jpg",
   width: 1024,
   height: 384,
   alt: "SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。",
   type: "image/jpeg",
-};
+}
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://suitei-keiba-app.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title,
   description,
+  keywords: [
+    "翠蹄",
+    "SUITEI TURF LAB",
+    "競馬",
+    "競馬データ分析",
+    "回収率",
+    "勝率",
+    "全頭評価",
+    "AI予想",
+    "PCI",
+    "スピード指数",
+    "JRA",
+  ],
+  alternates: { canonical: "/" },
+  robots: { index: true, follow: true },
   openGraph: {
     title,
     description,
-    url: "https://suitei-keiba-app.vercel.app",
+    url: "/",
     siteName: "翠蹄",
     locale: "ja_JP",
     type: "website",
@@ -31,12 +48,13 @@ export const metadata: Metadata = {
     description,
     images: [ogImage],
   },
-};
+}
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ja" className="h-full antialiased">
       <body className="min-h-full flex flex-col">{children}</body>
+      <GoogleAnalytics />
     </html>
-  );
+  )
 }
