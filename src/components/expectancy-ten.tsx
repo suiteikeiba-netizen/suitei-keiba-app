@@ -130,7 +130,7 @@ export function ExpectancySpotlight({
   if (!selected) return null
 
   return (
-    <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full">
+    <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-4">
       <div className="overflow-hidden rounded-2xl bg-[#f7f4ea] text-foreground shadow-md ring-1 ring-black/10">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {days.map((day, index) => {

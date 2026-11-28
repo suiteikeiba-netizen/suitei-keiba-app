@@ -951,11 +951,39 @@ export function RaceExplorer({
   const [listPage, setListPage] = useState(0)
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
   const [spotlightOpen, setSpotlightOpen] = useState(false)
+  const scrollIntent = useRef<"card" | "spotlight" | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
   }
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
+
+  useLayoutEffect(() => {
+    const intent = scrollIntent.current
+    if (intent === "card" && mode === "card") {
+      scrollIntent.current = null
+      document.getElementById("race-card-board")?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+    if (intent === "spotlight" && spotlightOpen) {
+      scrollIntent.current = null
+      document.getElementById("expectancy-spotlight")?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+  }, [mode, spotlightOpen])
+
+  function openRaceCards() {
+    scrollIntent.current = "card"
+    setSpotlightOpen(false)
+    setMode("card")
+  }
+
+  function toggleSpotlight() {
+    if (spotlightOpen) {
+      setSpotlightOpen(false)
+      return
+    }
+    scrollIntent.current = "spotlight"
+    setSpotlightOpen(true)
+  }
 
   useEffect(() => {
     if (urlSearch === null || draft === null) return
@@ -1056,10 +1084,16 @@ export function RaceExplorer({
             <button
               type="button"
               aria-pressed={mode === "card"}
-              onClick={() => setMode((current) => (current === "card" ? "analysis" : "card"))}
+              onClick={() => {
+                if (mode === "card") {
+                  setMode("analysis")
+                  return
+                }
+                openRaceCards()
+              }}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
-              <span className="relative z-10 inline-flex items-center gap-1 font-bold text-[#0B2E1E]">
+              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#0B2E1E]">
                 {mode === "card" ? <PlateArrow direction="left" /> : null}
                 {mode === "card" ? "条件検索・DB分析に戻る" : "出走表・全頭一括評価を見る"}
                 {mode === "card" ? null : <PlateArrow direction="right" />}
@@ -1073,10 +1107,10 @@ export function RaceExplorer({
               type="button"
               aria-expanded={spotlightOpen}
               aria-controls="expectancy-spotlight"
-              onClick={() => setSpotlightOpen((current) => !current)}
+              onClick={toggleSpotlight}
               className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
-              <span className="relative z-10">
+              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
                 {spotlightOpen ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
               </span>
             </button>
@@ -1091,7 +1125,7 @@ export function RaceExplorer({
         </div>
       </section>
 
-      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
+      <main id="race-card-board" className={cn("mx-auto w-full max-w-7xl flex-1 scroll-mt-4 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}

@@ -372,11 +372,11 @@ export function CardBoard({
                   ? ` · 過去データ参照 ${recent.length} 走`
                   : ` · デモ出馬表 · 参照 ${recent.length} 走`}
               </p>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                {shareHref ? (
-                  <ShareLink href={shareHref} label={graded ? "予想・掲示板をシェア" : "予想をシェア"} />
-                ) : null}
-              </div>
+              {graded && shareHref ? (
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <ShareLink href={shareHref} label="予想・掲示板をシェア" />
+                </div>
+              ) : null}
             </div>
             <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#e6ebe8] p-1 lg:w-[22.5rem] lg:shrink-0">
               {SORTS.map((item) => {
