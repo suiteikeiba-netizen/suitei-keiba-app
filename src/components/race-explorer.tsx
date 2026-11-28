@@ -1,6 +1,6 @@
 "use client"
 
-import { Children, createContext, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { Children, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -18,7 +18,8 @@ import {
 } from "@/components/ui/table"
 import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
-import { rankNames, type NameCount } from "@/lib/name-rank"
+import { rankNames } from "@/lib/name-rank"
+import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
 import { actionButtonClass, segmentButtonClass, segmentOffClass, segmentOnClass, segmentTrayClass } from "@/components/chrome"
@@ -773,116 +774,6 @@ function ChoiceRow<K extends keyof ChipFilters>({
   )
 }
 
-function NameSuggest({
-  field,
-  label,
-  stats,
-  compact = false,
-}: {
-  field: "sires" | "jockeys"
-  label: string
-  stats: readonly NameCount[]
-  compact?: boolean
-}) {
-  const context = useContext(FilterContext)
-  const listId = useId()
-  const [query, setQuery] = useState("")
-  const [open, setOpen] = useState(false)
-  if (!context) return null
-  const include = context.filters[field]
-  const excluded = context.filters.exclude[field]
-  const needle = query.trim().toLowerCase()
-  const matches = (needle ? stats.filter((item) => item.name.toLowerCase().includes(needle)) : stats).slice(0, 40)
-
-  function choose(name: string) {
-    context?.pick(field, name)
-    setQuery("")
-    setOpen(false)
-  }
-
-  return (
-    <div className={compact ? "space-y-1" : "space-y-2"}>
-      {include.length > 0 || excluded.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5">
-          {include.map((name) => (
-            <Chip key={`in-${name}`} tone="include" pickMode={context.pickMode} onClick={() => context.pick(field, name)}>
-              {name}
-            </Chip>
-          ))}
-          {excluded.map((name) => (
-            <Chip key={`out-${name}`} tone="exclude" pickMode={context.pickMode} onClick={() => context.pick(field, name)}>
-              {name}
-            </Chip>
-          ))}
-        </div>
-      ) : null}
-      <div className="relative">
-        <Input
-          role="combobox"
-          aria-expanded={open}
-          aria-controls={listId}
-          aria-autocomplete="list"
-          aria-label={label}
-          value={query}
-          placeholder={compact ? "候補をタップ" : "タップして候補を選ぶ"}
-          className={compact ? "h-8 px-2 text-xs" : "h-11"}
-          onClick={() => setOpen(true)}
-          onFocus={() => setOpen(true)}
-          onChange={(event) => {
-            setQuery(event.target.value)
-            setOpen(true)
-          }}
-          onBlur={() => setOpen(false)}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") setOpen(false)
-            if (event.key !== "Enter") return
-            event.preventDefault()
-            const exact = stats.find((item) => item.name.toLowerCase() === needle)
-            if (exact) choose(exact.name)
-          }}
-        />
-        {open ? (
-          <ul
-            id={listId}
-            role="listbox"
-            aria-label={label}
-            className={cn(
-              "absolute z-30 mt-1 w-full overflow-auto rounded-xl bg-card py-1 shadow-lg ring-1 ring-foreground/10",
-              compact ? "max-h-48" : "max-h-64"
-            )}
-          >
-            {matches.length === 0 ? (
-              <li className="px-3 py-2 text-xs text-muted-foreground">該当する候補がありません</li>
-            ) : (
-              matches.map((item) => {
-                const selected = include.includes(item.name)
-                return (
-                  <li key={item.name} role="option" aria-selected={selected}>
-                    <button
-                      type="button"
-                      onPointerDown={(event) => event.preventDefault()}
-                      onClick={() => choose(item.name)}
-                      className={cn(
-                        "flex w-full items-center justify-between gap-3 px-3 text-left hover:bg-accent",
-                        compact ? "min-h-9 text-xs" : "min-h-11 text-sm"
-                      )}
-                    >
-                      <span className={cn("font-medium", selected && "text-primary")}>{item.name}</span>
-                      <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
-                        {item.wins}勝 {item.starts}走
-                      </span>
-                    </button>
-                  </li>
-                )
-              })
-            )}
-          </ul>
-        ) : null}
-      </div>
-    </div>
-  )
-}
-
 function Rate({ value }: { value: number }) {
   return <span className="tabular-nums">{value.toFixed(1)}%</span>
 }
@@ -1285,11 +1176,25 @@ export function RaceExplorer({
             <div className="grid grid-cols-2 gap-2 pt-1">
               <div className="min-w-0">
                 <p className="mb-1 text-[11px] font-medium text-muted-foreground">騎手（任意）</p>
-                <NameSuggest field="jockeys" label="騎手" stats={nameStats.jockeys} compact />
+                <NameSuggest
+                  field="jockeys"
+                  label="騎手"
+                  stats={nameStats.jockeys}
+                  include={filters.jockeys}
+                  excluded={filters.exclude.jockeys}
+                  onPick={(name) => pick("jockeys", name)}
+                />
               </div>
               <div className="min-w-0">
                 <p className="mb-1 text-[11px] font-medium text-muted-foreground">種牡馬（任意）</p>
-                <NameSuggest field="sires" label="種牡馬" stats={nameStats.sires} compact />
+                <NameSuggest
+                  field="sires"
+                  label="種牡馬"
+                  stats={nameStats.sires}
+                  include={filters.sires}
+                  excluded={filters.exclude.sires}
+                  onPick={(name) => pick("sires", name)}
+                />
               </div>
             </div>
           {chips.length > 0 ? (
