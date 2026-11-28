@@ -1156,7 +1156,7 @@ export function RaceExplorer({
               onClick={() => setMode((current) => (current === "card" ? "analysis" : "card"))}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
-              <span className="relative z-10">
+              <span className="relative z-10 font-bold text-white drop-shadow-[0_1px_1px_rgba(32,14,0,0.55)]">
                 {mode === "card" ? "◀ 条件検索・DB分析に戻る" : "出走表・全頭一括評価を見る ▶"}
               </span>
             </button>
@@ -1207,7 +1207,13 @@ export function RaceExplorer({
           </section>
         ) : null}
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
-        <section className="rounded-2xl bg-card px-3 py-3 shadow-sm ring-1 ring-foreground/8 sm:px-4">
+        <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
+          <div className="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
+            <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
+              🔍 条件検索・データベース分析
+            </h2>
+            <p className="text-[11px] leading-snug font-medium text-[#3d6b56] sm:text-xs">条件をタップするだけで過去データを即集計</p>
+          </div>
           <div className="flex items-center justify-between gap-2">
             <label className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
               期間
