@@ -951,7 +951,9 @@ export function RaceExplorer({
   const [listPage, setListPage] = useState(0)
   const [mode, setMode] = useState<"analysis" | "card">("analysis")
   const [spotlightOpen, setSpotlightOpen] = useState(false)
-  const scrollIntent = useRef<"card" | "spotlight" | null>(null)
+  const modeRef = useRef<"analysis" | "card">("analysis")
+  const goldAt = useRef(0)
+  const scrollIntent = useRef<"card" | "analysis" | "spotlight" | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
@@ -959,10 +961,15 @@ export function RaceExplorer({
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
 
   useLayoutEffect(() => {
+    modeRef.current = mode
     const intent = scrollIntent.current
     if (intent === "card" && mode === "card") {
       scrollIntent.current = null
-      document.getElementById("race-card-board")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      document.getElementById("race-sheet")?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
+    if (intent === "analysis" && mode === "analysis") {
+      scrollIntent.current = null
+      document.getElementById("condition-search")?.scrollIntoView({ behavior: "smooth", block: "start" })
     }
     if (intent === "spotlight" && spotlightOpen) {
       scrollIntent.current = null
@@ -970,10 +977,18 @@ export function RaceExplorer({
     }
   }, [mode, spotlightOpen])
 
-  function openRaceCards() {
-    scrollIntent.current = "card"
-    setSpotlightOpen(false)
-    setMode("card")
+  function showMain(next: "analysis" | "card") {
+    modeRef.current = next
+    scrollIntent.current = next
+    if (next === "card") setSpotlightOpen(false)
+    setMode(next)
+  }
+
+  function onGoldClick() {
+    const now = performance.now()
+    if (now - goldAt.current < 500) return
+    goldAt.current = now
+    showMain(modeRef.current === "card" ? "analysis" : "card")
   }
 
   function toggleSpotlight() {
@@ -1084,13 +1099,7 @@ export function RaceExplorer({
             <button
               type="button"
               aria-pressed={mode === "card"}
-              onClick={() => {
-                if (mode === "card") {
-                  setMode("analysis")
-                  return
-                }
-                openRaceCards()
-              }}
+              onClick={onGoldClick}
               className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
             >
               <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#0B2E1E]">
@@ -1125,7 +1134,7 @@ export function RaceExplorer({
         </div>
       </section>
 
-      <main id="race-card-board" className={cn("mx-auto w-full max-w-7xl flex-1 scroll-mt-4 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
+      <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", mode === "analysis" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
         {loadError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError}
@@ -1141,7 +1150,7 @@ export function RaceExplorer({
         ) : (
         <>
         <FilterContext.Provider value={{ filters, pickMode, pick }}>
-        <section className="relative mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
+        <section id="condition-search" className="relative mt-4 scroll-mt-4 rounded-xl border-2 border-[#0e6b45] bg-[#f4faf6] px-3 pt-4 pb-3 shadow-sm sm:px-4">
           <div className="mb-2 flex flex-col gap-1.5 sm:flex-row sm:items-center sm:gap-2">
             <h2 className="-mt-7 w-fit max-w-full rounded-md bg-[#0c5c3c] px-2.5 py-1.5 text-[12px] leading-none font-bold text-white sm:-mt-8 sm:text-sm">
               条件検索・データベース分析
