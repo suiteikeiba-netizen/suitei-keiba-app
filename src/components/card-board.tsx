@@ -15,6 +15,7 @@ import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
 import { GateBadge } from "@/components/gate-badge"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
+import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { courseSummary, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
@@ -30,8 +31,8 @@ const RANK_CLASS: Record<CardRank, string> = {
 }
 
 const headCell =
-  "px-1 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:whitespace-normal"
-const bodyCell = "px-1 py-1.5 align-top leading-4 max-md:relative max-md:z-0 max-md:border-t max-md:border-border md:break-words"
+  "px-1.5 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:px-1 md:whitespace-normal"
+const bodyCell = "px-1.5 py-1.5 align-top leading-4 max-md:relative max-md:z-0 max-md:border-t max-md:border-border md:px-1 md:break-words"
 const headCellScroll = "max-md:relative max-md:z-0"
 const stickyNumber =
   "max-md:sticky max-md:left-0 max-md:z-30 max-md:w-11 max-md:min-w-11 max-md:max-w-11 max-md:bg-card max-md:group-hover:bg-accent"
@@ -448,6 +449,7 @@ export function CardBoard({
           </div>
         </div>
       ) : (
+        <>
         <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
           <div className="border-b px-4 py-3 sm:px-5">
             <p className="font-heading text-lg">出馬表</p>
@@ -551,6 +553,8 @@ export function CardBoard({
             })}
           </div>
         </div>
+        <TicketRoiChart entries={entries} />
+      </>
       )}
 
       {race && diagnosis ? (
@@ -567,28 +571,26 @@ export function CardBoard({
 
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
-        <div className="flex flex-col gap-2.5 border-b px-3 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-5">
+          <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-center gap-2 md:flex-[1_1_auto]">
             <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
-            <p className="min-w-0 flex-1 overflow-x-auto font-heading text-base leading-none whitespace-nowrap sm:text-lg">
+            <p className="min-w-0 flex-1 truncate font-heading text-base leading-none sm:text-lg">
               {race.raceNo}R {race.raceName}
             </p>
             <span className={infoBadgeClass}>{race.horses.length}頭</span>
           </div>
-          <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between">
+          <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
             <ScrollHint />
-            <div className="flex min-w-0 flex-col gap-2 md:ml-auto md:flex-row md:items-center md:justify-end">
-              <p className="text-[11px] leading-none whitespace-nowrap text-[#E6E2D8]">
-                ※印欄をクリックで予想印を変更できます
-              </p>
-              <div className="flex items-center gap-1.5">
-                <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "min-w-0 flex-1 md:flex-none")} onClick={applyAiMarks}>
-                  AI印反映
-                </Button>
-                <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "min-w-0 flex-1 md:flex-none")} onClick={clearRaceMarks}>
-                  印クリア
-                </Button>
-              </div>
+            <p className="max-w-full text-[11px] leading-5 whitespace-normal text-[#E6E2D8] md:whitespace-nowrap">
+              ※印欄をクリックで予想印を変更できます
+            </p>
+            <div className="grid w-full grid-cols-2 gap-1.5 md:flex md:w-auto">
+              <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "w-full min-w-0 shrink md:w-auto")} onClick={applyAiMarks}>
+                AI印反映
+              </Button>
+              <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "w-full min-w-0 shrink md:w-auto")} onClick={clearRaceMarks}>
+                印クリア
+              </Button>
             </div>
           </div>
         </div>
@@ -669,18 +671,20 @@ export function CardBoard({
                         </button>
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sex}{horse.age}</td>
-                      <td className={bodyCell}>{horse.jockey}</td>
-                      <td className={bodyCell}>{horse.rideStreak}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.jockey}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.rideStreak}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
-                      <td className={cn(bodyCell, "tabular-nums")}>{horse.impost}</td>
-                      <td className={bodyCell}>{horse.trainer}</td>
-                      <td className={bodyCell}>{horse.sire}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.trainer}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sire}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
-                      <td className={bodyCell}>
-                        <span className="tabular-nums">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
-                        {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? (
-                          <Badge className="mt-0.5 bg-[#f4e4b3] px-1 text-[9px] text-[#6d5316]">最速</Badge>
-                        ) : null}
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <span className="tabular-nums">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
+                          {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? (
+                            <Badge className="h-4 shrink-0 bg-[#f4e4b3] px-1 py-0 text-[9px] leading-none text-[#6d5316]">最速</Badge>
+                          ) : null}
+                        </span>
                       </td>
                       <td className={cn(bodyCell, "tabular-nums")}>{horse.prevSpeedIndex ?? "—"}</td>
                       <td className={cn(bodyCell, "font-semibold tabular-nums")}>{evaluation.score}</td>

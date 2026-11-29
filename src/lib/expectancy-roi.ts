@@ -260,6 +260,66 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
   return picks
 }
 
+export type CumulativeRoiPoint = {
+  date: string
+  races: number
+  roi: number
+}
+
+/** 各レースで、その日より前の成績だけで付けたスコア1位の単勝を100円買った累積回収率。 */
+export function cumulativeAiTicketRoi(entries: RaceEntry[]): CumulativeRoiPoint[] {
+  const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+  const totals = new Map<string, Totals>()
+  const pace = new Map<string, PaceCell>()
+  const rpci = new Map<string, Average>()
+  const priors = new Map<string, Prior>()
+  const points: CumulativeRoiPoint[] = []
+  let stake = 0
+  let returned = 0
+  let races = 0
+
+  let index = 0
+  while (index < ordered.length) {
+    const date = ordered[index].date
+    const day: RaceEntry[] = []
+    while (index < ordered.length && ordered[index].date === date) {
+      day.push(ordered[index])
+      index += 1
+    }
+    const groups = new Map<string, RaceEntry[]>()
+    for (const entry of day) {
+      const key = `${entry.venue}|${entry.raceName}`
+      const list = groups.get(key)
+      if (list) list.push(entry)
+      else groups.set(key, [entry])
+    }
+    for (const key of [...groups.keys()].sort()) {
+      const peers = groups.get(key) ?? []
+      let best: RaceEntry | null = null
+      let bestScore = -1
+      for (const entry of peers) {
+        const score = scoreHorse(entry, priors.get(entry.horse), peers, priors, totals, pace, rpci)
+        if (!best || score > bestScore || (score === bestScore && entry.id < best.id)) {
+          best = entry
+          bestScore = score
+        }
+      }
+      if (!best) continue
+      races += 1
+      stake += 100
+      if (best.finish === 1 && Number.isFinite(best.winOdds) && best.winOdds > 0) {
+        returned += best.winOdds * 100
+      }
+      points.push({ date, races, roi: Math.round((returned / stake) * 1000) / 10 })
+    }
+    for (const entry of day) {
+      learn(entry, totals, pace, rpci)
+      priors.set(entry.horse, { speed: entry.speedIndex, pci: entry.pci })
+    }
+  }
+  return points
+}
+
 export function expectancySummary(starts: ExpectancyStart[], year: string, month: number): Summary {
   const rows = starts
     .filter((start) => {
