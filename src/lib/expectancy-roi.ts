@@ -260,23 +260,68 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
   return picks
 }
 
-export type CumulativeRoiPoint = {
+export const AI_TICKETS = ["単勝", "複勝", "馬単", "馬連", "ワイド", "3連単", "3連複"] as const
+export type AiTicketName = (typeof AI_TICKETS)[number]
+
+/** 100円を1点買った払戻（円）。null はその券種を買っていない。0 は不的中。 */
+export type AiTicketRace = {
   date: string
+  returns: Record<AiTicketName, number | null>
+}
+
+export type AiTicketSummary = {
   races: number
+  hits: number
+  hitRate: number
   roi: number
 }
 
-/** 各レースで、その日より前の成績だけで付けたスコア1位の単勝を100円買った累積回収率。 */
-export function cumulativeAiTicketRoi(entries: RaceEntry[]): CumulativeRoiPoint[] {
+function blankReturns(): Record<AiTicketName, number | null> {
+  return { 単勝: null, 複勝: null, 馬単: null, 馬連: null, ワイド: null, "3連単": null, "3連複": null }
+}
+
+/** 組み合わせ券の公式配当は持っていない。的中時だけ、組んだ馬の単勝オッズから払戻を推定する。上限は1000倍。 */
+function estimatedComboReturn(name: AiTicketName, horses: RaceEntry[]) {
+  const odds = horses.map((entry) => entry.winOdds)
+  if (odds.some((value) => !Number.isFinite(value) || value <= 1)) return 100
+  const [first, second, third] = odds
+  let times = 0
+  if (name === "馬単" && second) times = first * second * 0.85
+  else if (name === "馬連" && second) times = first * second * 0.55
+  else if (name === "ワイド" && second) times = first * second * 0.28
+  else if (name === "3連単" && second && third) times = first * second * third * 0.5
+  else if (name === "3連複" && second && third) times = first * second * third * 0.15
+  if (!Number.isFinite(times) || times <= 0) return 100
+  const yen = Math.round((Math.min(times, 1000) * 100) / 10) * 10
+  return Math.max(100, yen)
+}
+
+function rankRace(
+  peers: RaceEntry[],
+  priors: Map<string, Prior>,
+  totals: Map<string, Totals>,
+  pace: Map<string, PaceCell>,
+  rpci: Map<string, Average>
+) {
+  const scored = peers.map((entry) => ({
+    entry,
+    score: scoreHorse(entry, priors.get(entry.horse), peers, priors, totals, pace, rpci),
+  }))
+  scored.sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
+  return scored.map((row) => row.entry)
+}
+
+/**
+ * 各レースで、その日より前の成績だけで付けたスコア順に100円を1点買う。
+ * 単勝・複勝はスコア1位。馬単・馬連・ワイドは1位と2位。3連単・3連複は1位から3位。
+ */
+export function aiTicketRaces(entries: RaceEntry[]): AiTicketRace[] {
   const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
   const totals = new Map<string, Totals>()
   const pace = new Map<string, PaceCell>()
   const rpci = new Map<string, Average>()
   const priors = new Map<string, Prior>()
-  const points: CumulativeRoiPoint[] = []
-  let stake = 0
-  let returned = 0
-  let races = 0
+  const races: AiTicketRace[] = []
 
   let index = 0
   while (index < ordered.length) {
@@ -294,30 +339,56 @@ export function cumulativeAiTicketRoi(entries: RaceEntry[]): CumulativeRoiPoint[
       else groups.set(key, [entry])
     }
     for (const key of [...groups.keys()].sort()) {
-      const peers = groups.get(key) ?? []
-      let best: RaceEntry | null = null
-      let bestScore = -1
-      for (const entry of peers) {
-        const score = scoreHorse(entry, priors.get(entry.horse), peers, priors, totals, pace, rpci)
-        if (!best || score > bestScore || (score === bestScore && entry.id < best.id)) {
-          best = entry
-          bestScore = score
-        }
+      const ranked = rankRace(groups.get(key) ?? [], priors, totals, pace, rpci)
+      const [first, second, third] = ranked
+      if (!first) continue
+      const returns = blankReturns()
+      returns.単勝 = first.finish === 1 && Number.isFinite(first.winOdds) && first.winOdds > 0 ? first.winOdds * 100 : 0
+      returns.複勝 = first.finish <= 3 && Number.isFinite(first.placeOdds) && first.placeOdds > 0 ? first.placeOdds * 100 : 0
+      if (second) {
+        const exacta = first.finish === 1 && second.finish === 2
+        const quinella = exacta || (first.finish === 2 && second.finish === 1)
+        const wide = first.finish <= 3 && second.finish <= 3
+        returns.馬単 = exacta ? estimatedComboReturn("馬単", [first, second]) : 0
+        returns.馬連 = quinella ? estimatedComboReturn("馬連", [first, second]) : 0
+        returns.ワイド = wide ? estimatedComboReturn("ワイド", [first, second]) : 0
       }
-      if (!best) continue
-      races += 1
-      stake += 100
-      if (best.finish === 1 && Number.isFinite(best.winOdds) && best.winOdds > 0) {
-        returned += best.winOdds * 100
+      if (second && third) {
+        const finishes = [first.finish, second.finish, third.finish]
+        const trifecta = first.finish === 1 && second.finish === 2 && third.finish === 3
+        const trio = finishes.length === new Set(finishes).size && [1, 2, 3].every((place) => finishes.includes(place))
+        returns["3連単"] = trifecta ? estimatedComboReturn("3連単", [first, second, third]) : 0
+        returns["3連複"] = trio ? estimatedComboReturn("3連複", [first, second, third]) : 0
       }
-      points.push({ date, races, roi: Math.round((returned / stake) * 1000) / 10 })
+      races.push({ date, returns })
     }
     for (const entry of day) {
       learn(entry, totals, pace, rpci)
       priors.set(entry.horse, { speed: entry.speedIndex, pci: entry.pci })
     }
   }
-  return points
+  return races
+}
+
+export function summarizeAiTicket(races: AiTicketRace[], name: AiTicketName, year: string, month: number): AiTicketSummary {
+  let count = 0
+  let hits = 0
+  let returned = 0
+  for (const race of races) {
+    if (year !== "all" && race.date.slice(0, 4) !== year) continue
+    if (month !== 0 && Number(race.date.slice(5, 7)) !== month) continue
+    const value = race.returns[name]
+    if (value === null) continue
+    count += 1
+    returned += value
+    if (value > 0) hits += 1
+  }
+  return {
+    races: count,
+    hits,
+    hitRate: count ? (hits / count) * 100 : 0,
+    roi: count ? (returned / (count * 100)) * 100 : 0,
+  }
 }
 
 export function expectancySummary(starts: ExpectancyStart[], year: string, month: number): Summary {
@@ -331,7 +402,7 @@ export function expectancySummary(starts: ExpectancyStart[], year: string, month
   return summarize(rows)
 }
 
-export function expectancyYears(starts: ExpectancyStart[], currentYear: number) {
+export function expectancyYears(starts: { date: string }[], currentYear: number) {
   const found = starts.map((start) => Number(start.date.slice(0, 4))).filter((year) => Number.isFinite(year))
   const newest = Math.max(currentYear, ...(found.length > 0 ? found : [currentYear]))
   const oldest = found.length > 0 ? Math.min(...found) : currentYear
