@@ -2,6 +2,9 @@ import { summarize, type Summary } from "@/lib/stats"
 import { isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 
+/** 公開後の実績として数える最初の日。これより前のレースは採点の材料にだけ使い、回収率には入れない。 */
+export const SERVICE_START = "2026-01-01"
+
 /** 開催日ごとに、出走表と同じ総合スコアの上位10頭。日付順に、その日より前の成績だけで採点する。 */
 export type ExpectancyStart = {
   date: string
@@ -245,12 +248,14 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
       }
     }
     scored.sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
-    const seen = new Set<string>()
-    for (const row of scored) {
-      if (seen.has(row.entry.horse)) continue
-      seen.add(row.entry.horse)
-      picks.push({ date, entry: row.entry })
-      if (seen.size >= 10) break
+    if (date >= SERVICE_START) {
+      const seen = new Set<string>()
+      for (const row of scored) {
+        if (seen.has(row.entry.horse)) continue
+        seen.add(row.entry.horse)
+        picks.push({ date, entry: row.entry })
+        if (seen.size >= 10) break
+      }
     }
     for (const entry of day) {
       learn(entry, totals, pace, rpci)
@@ -312,7 +317,7 @@ function rankRace(
 }
 
 /**
- * 各レースで、その日より前の成績だけで付けたスコア順に100円を1点買う。
+ * 2026年以降の各レースで、その日より前の成績だけで付けたスコア順に100円を1点買う。
  * 単勝・複勝はスコア1位。馬単・馬連・ワイドは1位と2位。3連単・3連複は1位から3位。
  */
 export function aiTicketRaces(entries: RaceEntry[]): AiTicketRace[] {
@@ -338,29 +343,31 @@ export function aiTicketRaces(entries: RaceEntry[]): AiTicketRace[] {
       if (list) list.push(entry)
       else groups.set(key, [entry])
     }
-    for (const key of [...groups.keys()].sort()) {
-      const ranked = rankRace(groups.get(key) ?? [], priors, totals, pace, rpci)
-      const [first, second, third] = ranked
-      if (!first) continue
-      const returns = blankReturns()
-      returns.単勝 = first.finish === 1 && Number.isFinite(first.winOdds) && first.winOdds > 0 ? first.winOdds * 100 : 0
-      returns.複勝 = first.finish <= 3 && Number.isFinite(first.placeOdds) && first.placeOdds > 0 ? first.placeOdds * 100 : 0
-      if (second) {
-        const exacta = first.finish === 1 && second.finish === 2
-        const quinella = exacta || (first.finish === 2 && second.finish === 1)
-        const wide = first.finish <= 3 && second.finish <= 3
-        returns.馬単 = exacta ? estimatedComboReturn("馬単", [first, second]) : 0
-        returns.馬連 = quinella ? estimatedComboReturn("馬連", [first, second]) : 0
-        returns.ワイド = wide ? estimatedComboReturn("ワイド", [first, second]) : 0
+    if (date >= SERVICE_START) {
+      for (const key of [...groups.keys()].sort()) {
+        const ranked = rankRace(groups.get(key) ?? [], priors, totals, pace, rpci)
+        const [first, second, third] = ranked
+        if (!first) continue
+        const returns = blankReturns()
+        returns.単勝 = first.finish === 1 && Number.isFinite(first.winOdds) && first.winOdds > 0 ? first.winOdds * 100 : 0
+        returns.複勝 = first.finish <= 3 && Number.isFinite(first.placeOdds) && first.placeOdds > 0 ? first.placeOdds * 100 : 0
+        if (second) {
+          const exacta = first.finish === 1 && second.finish === 2
+          const quinella = exacta || (first.finish === 2 && second.finish === 1)
+          const wide = first.finish <= 3 && second.finish <= 3
+          returns.馬単 = exacta ? estimatedComboReturn("馬単", [first, second]) : 0
+          returns.馬連 = quinella ? estimatedComboReturn("馬連", [first, second]) : 0
+          returns.ワイド = wide ? estimatedComboReturn("ワイド", [first, second]) : 0
+        }
+        if (second && third) {
+          const finishes = [first.finish, second.finish, third.finish]
+          const trifecta = first.finish === 1 && second.finish === 2 && third.finish === 3
+          const trio = finishes.length === new Set(finishes).size && [1, 2, 3].every((place) => finishes.includes(place))
+          returns["3連単"] = trifecta ? estimatedComboReturn("3連単", [first, second, third]) : 0
+          returns["3連複"] = trio ? estimatedComboReturn("3連複", [first, second, third]) : 0
+        }
+        races.push({ date, returns })
       }
-      if (second && third) {
-        const finishes = [first.finish, second.finish, third.finish]
-        const trifecta = first.finish === 1 && second.finish === 2 && third.finish === 3
-        const trio = finishes.length === new Set(finishes).size && [1, 2, 3].every((place) => finishes.includes(place))
-        returns["3連単"] = trifecta ? estimatedComboReturn("3連単", [first, second, third]) : 0
-        returns["3連複"] = trio ? estimatedComboReturn("3連複", [first, second, third]) : 0
-      }
-      races.push({ date, returns })
     }
     for (const entry of day) {
       learn(entry, totals, pace, rpci)
@@ -402,12 +409,12 @@ export function expectancySummary(starts: ExpectancyStart[], year: string, month
   return summarize(rows)
 }
 
-/** 成績に実際にある年だけを、新しい順で返す。間の空年は出さない。 */
+/** 2026年以降で、成績に実際にある年だけを新しい順で返す。 */
 export function expectancyYears(starts: { date: string }[]) {
   const found = new Set<number>()
   for (const start of starts) {
     const year = Number(start.date.slice(0, 4))
-    if (Number.isInteger(year) && year >= 1900 && year <= 2100) found.add(year)
+    if (Number.isInteger(year) && year >= 2026 && year <= 2100) found.add(year)
   }
   return [...found].sort((a, b) => b - a).map(String)
 }

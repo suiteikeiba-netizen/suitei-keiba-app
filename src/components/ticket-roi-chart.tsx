@@ -116,16 +116,16 @@ export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
   const counted = summaries.get(group.tickets[0].name)?.races ?? 0
 
   return (
-    <section aria-label="AI算出買い目の累積回収率（検証実績）" className="relative w-full min-w-0 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-4 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+    <section aria-label="AI算出買い目の回収率実績" className="relative w-full min-w-0 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-4 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
       <div className="mb-3 flex flex-col gap-1.5">
         <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-snug font-medium tracking-[0.06em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
-          AI算出買い目の累積回収率（検証実績）
+          AI算出買い目の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          独自スコアから自動算出した買い目の過去検証データ
+          サービス開始後のレースで、AIが算出した買い目の回収率です
         </p>
         <p className="text-[11px] leading-5 text-muted-foreground">
-          各レースで、その日より前の成績だけを見てスコア上位へ100円を買った回収率です。単勝・複勝は実際の払戻、組み合わせ券は単勝オッズからの推定払戻です。
+          2026年以降の各レースで、その日より前の成績だけを見てスコア上位へ100円を買った結果です。単勝・複勝は実際の払戻、組み合わせ券は単勝オッズからの推定払戻です。
         </p>
       </div>
       <div className="space-y-4">

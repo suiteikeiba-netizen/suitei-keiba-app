@@ -61,7 +61,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          各開催日の総合スコア上位10頭（注目馬10選）のリアルな過去成績
+          2026年以降の各開催日で選んだ注目馬10選の回収率です
         </p>
       </div>
       <div className="space-y-4">
