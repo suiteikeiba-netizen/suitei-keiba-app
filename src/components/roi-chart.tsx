@@ -48,7 +48,7 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
 
 export function RoiChart({ entries }: { entries: RaceEntry[] }) {
   const starts = useMemo(() => historicalExpectancyStarts(entries), [entries])
-  const years = useMemo(() => expectancyYears(starts, 2026), [starts])
+  const years = useMemo(() => expectancyYears(starts), [starts])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const summary = useMemo(() => expectancySummary(starts, year, month), [starts, year, month])

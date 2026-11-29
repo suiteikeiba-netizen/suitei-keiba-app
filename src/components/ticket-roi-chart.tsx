@@ -101,7 +101,7 @@ function Gauge({
 
 export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
   const races = useMemo(() => aiTicketRaces(entries), [entries])
-  const years = useMemo(() => expectancyYears(races, 2026), [races])
+  const years = useMemo(() => expectancyYears(races), [races])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const [groupId, setGroupId] = useState(GROUPS[0].id)

@@ -402,13 +402,14 @@ export function expectancySummary(starts: ExpectancyStart[], year: string, month
   return summarize(rows)
 }
 
-export function expectancyYears(starts: { date: string }[], currentYear: number) {
-  const found = starts.map((start) => Number(start.date.slice(0, 4))).filter((year) => Number.isFinite(year))
-  const newest = Math.max(currentYear, ...(found.length > 0 ? found : [currentYear]))
-  const oldest = found.length > 0 ? Math.min(...found) : currentYear
-  const years: string[] = []
-  for (let year = newest; year >= oldest; year -= 1) years.push(String(year))
-  return years
+/** 成績に実際にある年だけを、新しい順で返す。間の空年は出さない。 */
+export function expectancyYears(starts: { date: string }[]) {
+  const found = new Set<number>()
+  for (const start of starts) {
+    const year = Number(start.date.slice(0, 4))
+    if (Number.isInteger(year) && year >= 1900 && year <= 2100) found.add(year)
+  }
+  return [...found].sort((a, b) => b - a).map(String)
 }
 
 /** R001〜R150 と取り込みテスト JVTEST* だけならデモ。それ以外の id が1件でもあれば本番データ。 */
