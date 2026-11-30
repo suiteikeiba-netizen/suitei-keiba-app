@@ -1199,9 +1199,32 @@ def keep_in_range(rows: list[dict], read_ymd: str, flat_ymd: str, stakes_ymd: st
     return kept
 
 
+def _cp1252_byte_map() -> dict[str, int]:
+    """JV-Link の BSTR は Shift_JIS の各バイトを CP1252 の文字として返す。"""
+    mapping: dict[str, int] = {}
+    for index in range(256):
+        try:
+            mapping[bytes([index]).decode("cp1252")] = index
+        except UnicodeDecodeError:
+            mapping[chr(index)] = index
+    return mapping
+
+
+_CP1252_BYTES = _cp1252_byte_map()
+
+
+def jv_text_to_bytes(buff, size: int) -> bytes:
+    text = str(buff or "")
+    if isinstance(size, int) and size > 0:
+        text = text[:size]
+    try:
+        return bytes(_CP1252_BYTES[char] for char in text)
+    except KeyError:
+        return text.encode("cp932", errors="ignore")
+
+
 def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
     try:
-        import pythoncom
         import win32com.client
     except ImportError as error:
         raise RuntimeError("JV-Link から直接読むには pywin32 が必要です。手順書のインストールを先に実行してください。") from error
@@ -1215,18 +1238,27 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
 
     bundle = Bundle()
     for dataspec in ("RACE", "DIFF"):
-        read_count = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
-        download_count = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
-        last_ts = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
-        opened = jv.JVOpen(dataspec, from_time, option, read_count, download_count, last_ts)
+        res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
+        if isinstance(res, tuple):
+            opened = res[0]
+            read_count = res[1] if len(res) > 1 else 0
+            download_count = res[2] if len(res) > 2 else 0
+        else:
+            opened = res
+            read_count = 0
+            download_count = 0
+        if opened == -1:
+            print(f"JVOpen({dataspec}) に該当データはありません。")
+            jv.JVClose()
+            continue
         if opened != 0:
             jv.JVClose()
             raise RuntimeError(f"JVOpen({dataspec}) が失敗しました（コード {opened}）。")
+        print(f"JVOpen({dataspec}) を開きました。読み込み {read_count} 件、新規 {download_count} 件。")
+        kept = 0
         while True:
-            buff = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
-            size = win32com.client.VARIANT(pythoncom.VT_I4 | pythoncom.VT_BYREF, 0)
-            filename = win32com.client.VARIANT(pythoncom.VT_BSTR | pythoncom.VT_BYREF, "")
-            code = jv.JVRead(buff, size, filename)
+            r = jv.JVRead("", 110000, "")
+            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
             if code == 0:
                 break
             if code == -1:
@@ -1238,7 +1270,7 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
             if code < 0:
                 jv.JVClose()
                 raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
-            raw = str(buff.value or "").encode("cp932", errors="ignore")
+            raw = jv_text_to_bytes(buff, code)
             kind = raw[:2].decode("ascii", errors="ignore")
             if kind in {"RA", "SE", "HR", "UM"}:
                 if to_date and len(raw) >= 19:
@@ -1246,7 +1278,9 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
                     if ymd.isdigit() and (ymd < from_date or ymd > to_date):
                         continue
                 bundle.add_bytes(raw)
+                kept += 1
         jv.JVClose()
+        print(f"{dataspec}: {kept} レコードを読みました。")
     return bundle
 
 
