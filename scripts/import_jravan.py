@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import gc
 import json
 import sys
 import time
@@ -606,8 +607,8 @@ class Bundle:
         blood_id = text_of(raw, 12, 10)
         if not blood_id.strip("0"):
             return
-        sire = text_of(raw, 205 + 10, 36)
-        broodmare_sire = text_of(raw, 205 + 4 * 46 + 10, 36)
+        sire = text_of(raw, 205 + 8, 36)
+        broodmare_sire = text_of(raw, 205 + 4 * 44 + 8, 36)
         self.horses[blood_id] = {
             "sire": sire or "不明",
             "broodmare_sire": broodmare_sire or "不明",
@@ -617,6 +618,30 @@ class Bundle:
             "trainer": text_of(raw, 855, 8),
             "center": CENTERS.get(text_of(raw, 849, 1), ""),
         }
+
+
+def fit_numeric(row: dict) -> None:
+    """numeric(4,1) などは絶対値が桁を超えると登録できない。壊れた値は空にする。"""
+    for key, limit in (
+        ("prev_margin_sec", 1000),
+        ("cushion", 1000),
+        ("pci", 1000),
+        ("pci3", 1000),
+        ("rpci", 1000),
+        ("finish_time_sec", 100000),
+        ("best_course_time_sec", 100000),
+    ):
+        value = row.get(key)
+        if isinstance(value, (int, float)) and abs(float(value)) >= limit:
+            row[key] = None
+    for key in ("first_3f", "last_3f"):
+        value = row.get(key)
+        if not isinstance(value, (int, float)) or abs(float(value)) >= 10000:
+            row[key] = 35.0
+    for key in ("win_odds", "place_odds"):
+        value = row.get(key)
+        if not isinstance(value, (int, float)) or abs(float(value)) >= 10000000:
+            row[key] = 0.0
 
 
 def rows_from_bundle(bundle: Bundle) -> list[dict]:
@@ -700,6 +725,11 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
         }
         grouped[runner["blood_id"] or row["horse"]].append(row)
 
+    bundle.runners.clear()
+    bundle.races.clear()
+    bundle.payouts.clear()
+    bundle.horses.clear()
+
     ready: list[dict] = []
     for starts in grouped.values():
         starts.sort(key=lambda item: item["_date_key"])
@@ -717,10 +747,16 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
                 row["jockey_change"] = "あり"
             previous = row
             ready.append(row)
+    grouped.clear()
+    gc.collect()
     enrich_times(ready)
-    projected = [{key: row[key] for key in COLUMNS} for row in ready]
-    projected.sort(key=lambda item: (item["date"], item["id"]))
-    return projected
+    private = [key for key in ready[0] if key.startswith("_")] if ready else []
+    for row in ready:
+        for key in private:
+            row.pop(key, None)
+        fit_numeric(row)
+    ready.sort(key=lambda item: (item["date"], item["id"]))
+    return ready
 
 
 def enrich_times(rows: list[dict]) -> None:
@@ -1199,27 +1235,28 @@ def keep_in_range(rows: list[dict], read_ymd: str, flat_ymd: str, stakes_ymd: st
     return kept
 
 
-def _cp1252_byte_map() -> dict[str, int]:
+def _cp1252_translate():
     """JV-Link の BSTR は Shift_JIS の各バイトを CP1252 の文字として返す。"""
-    mapping: dict[str, int] = {}
+    mapping: dict[str, str] = {}
     for index in range(256):
         try:
-            mapping[bytes([index]).decode("cp1252")] = index
+            char = bytes([index]).decode("cp1252")
         except UnicodeDecodeError:
-            mapping[chr(index)] = index
-    return mapping
+            char = chr(index)
+        mapping[char] = chr(index)
+    return str.maketrans(mapping)
 
 
-_CP1252_BYTES = _cp1252_byte_map()
+_CP1252_TRANS = _cp1252_translate()
 
 
 def jv_text_to_bytes(buff, size: int) -> bytes:
-    text = str(buff or "")
+    text = buff if isinstance(buff, str) else str(buff or "")
     if isinstance(size, int) and size > 0:
         text = text[:size]
     try:
-        return bytes(_CP1252_BYTES[char] for char in text)
-    except KeyError:
+        return text.translate(_CP1252_TRANS).encode("latin-1")
+    except UnicodeEncodeError:
         return text.encode("cp932", errors="ignore")
 
 
@@ -1230,7 +1267,7 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
         raise RuntimeError("JV-Link から直接読むには pywin32 が必要です。手順書のインストールを先に実行してください。") from error
 
     from_time = f"{from_date}000000"
-    option = 4 if setup else 1
+    option = 3 if setup else 1
     jv = win32com.client.Dispatch("JVDTLab.JVLink")
     init_code = jv.JVInit("UNKNOWN")
     if init_code != 0:
@@ -1270,7 +1307,10 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
             if code < 0:
                 jv.JVClose()
                 raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
-            raw = jv_text_to_bytes(buff, code)
+            text = buff if isinstance(buff, str) else str(buff or "")
+            if text[:2] not in {"RA", "SE", "HR", "UM"}:
+                continue
+            raw = jv_text_to_bytes(text, code)
             kind = raw[:2].decode("ascii", errors="ignore")
             if kind in {"RA", "SE", "HR", "UM"}:
                 if to_date and len(raw) >= 19:
