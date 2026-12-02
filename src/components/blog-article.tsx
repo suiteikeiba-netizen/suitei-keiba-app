@@ -67,11 +67,11 @@ function BlockView({ block }: { block: BlogBlock }) {
 export function BlogArticle({ post }: { post: BlogPost }) {
   const category = categoryOf(post.category)
   return (
-    <article className="mx-auto w-full max-w-3xl px-4 py-6 sm:px-6">
+    <article className="mx-auto w-full max-w-3xl px-4 py-5 sm:px-6 sm:py-6">
       <p className="text-xs font-bold" style={{ color: category.color }}>
         {category.label}
       </p>
-      <h1 className="mt-2 font-heading text-2xl leading-snug font-bold text-[#0B281E] sm:text-3xl">{post.title}</h1>
+      <h1 className="mt-2 font-heading text-xl leading-snug font-bold break-words text-[#0B281E] sm:text-3xl">{post.title}</h1>
       <p className="mt-2 text-xs text-[#64748B]">{formatBlogDate(post.publishedAt)}</p>
       {post.cover ? <img src={post.cover} alt="" className="mt-4 h-auto w-full rounded-2xl" /> : null}
       <div className="mt-2">
