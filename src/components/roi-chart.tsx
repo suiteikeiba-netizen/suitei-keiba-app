@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react"
 import { ScrollHint } from "@/components/section-mark"
-import { expectancySummary, expectancyYears, historicalExpectancyStarts } from "@/lib/expectancy-roi"
+import { expectancySummary, historicalExpectancyStarts, retainedRoiYears } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
+import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
@@ -47,8 +48,9 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
 }
 
 export function RoiChart({ entries }: { entries: RaceEntry[] }) {
-  const starts = useMemo(() => historicalExpectancyStarts(entries), [entries])
-  const years = useMemo(() => expectancyYears(starts), [starts])
+  const asOf = todayInTokyo()
+  const starts = useMemo(() => historicalExpectancyStarts(entries, asOf), [asOf, entries])
+  const years = useMemo(() => retainedRoiYears(asOf), [asOf])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const summary = useMemo(() => expectancySummary(starts, year, month), [starts, year, month])
@@ -61,7 +63,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          2026年12月以降の各開催日で選んだ注目馬10選の回収率です
+          2026年12月以降の各開催日で選んだ注目馬10選の回収率（直近5年分まで保持）です
         </p>
       </div>
       <div className="space-y-4">

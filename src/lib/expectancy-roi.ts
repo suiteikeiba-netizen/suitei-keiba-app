@@ -1,9 +1,28 @@
 import { summarize, type Summary } from "@/lib/stats"
+import { todayInTokyo, yearsAgo } from "@/lib/window"
 import { isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 
 /** 公開後の実績として数える最初の日。これより前のレースは採点の材料にだけ使い、回収率には入れない。 */
 export const SERVICE_START = "2026-12-01"
+const ROI_FIRST_YEAR = 2026
+const ROI_KEEP_YEARS = 5
+
+/** 実行年の4年前から今年まで。2026年より前のタブは出さない。 */
+export function retainedRoiYears(asOf = todayInTokyo()) {
+  const year = Number(asOf.slice(0, 4))
+  const newest = Number.isInteger(year) && year >= ROI_FIRST_YEAR ? year : ROI_FIRST_YEAR
+  const oldest = Math.max(ROI_FIRST_YEAR, newest - (ROI_KEEP_YEARS - 1))
+  const years: string[] = []
+  for (let item = newest; item >= oldest; item -= 1) years.push(String(item))
+  return years
+}
+
+/** 回収率に残す最初の日。2026-12-01 と、実行日から5年前の遅い方。 */
+export function retainedRoiFrom(asOf = todayInTokyo()) {
+  const byAge = yearsAgo(asOf, ROI_KEEP_YEARS)
+  return byAge > SERVICE_START ? byAge : SERVICE_START
+}
 
 /** 開催日ごとに、出走表と同じ総合スコアの上位10頭。日付順に、その日より前の成績だけで採点する。 */
 export type ExpectancyStart = {
@@ -215,7 +234,8 @@ function learn(entry: RaceEntry, totals: Map<string, Totals>, pace: Map<string, 
   }
 }
 
-export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStart[] {
+export function historicalExpectancyStarts(entries: RaceEntry[], asOf = todayInTokyo()): ExpectancyStart[] {
+  const from = retainedRoiFrom(asOf)
   const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
   const totals = new Map<string, Totals>()
   const pace = new Map<string, PaceCell>()
@@ -248,7 +268,7 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
       }
     }
     scored.sort((a, b) => b.score - a.score || a.entry.id.localeCompare(b.entry.id))
-    if (date >= SERVICE_START) {
+    if (date >= from) {
       const seen = new Set<string>()
       for (const row of scored) {
         if (seen.has(row.entry.horse) || isSampleRaceId(row.entry.id)) continue
@@ -505,14 +525,15 @@ export function expectancySummary(starts: ExpectancyStart[], year: string, month
   return summarize(rows)
 }
 
-/** 2026年以降で、成績に実際にある年だけを新しい順で返す。 */
-export function expectancyYears(starts: { date: string }[]) {
-  const found = new Set<number>()
+/** 直近5年のうち、成績に実際にある年だけを新しい順で返す。 */
+export function expectancyYears(starts: { date: string }[], asOf = todayInTokyo()) {
+  const allowed = new Set(retainedRoiYears(asOf))
+  const found = new Set<string>()
   for (const start of starts) {
-    const year = Number(start.date.slice(0, 4))
-    if (Number.isInteger(year) && year >= 2026 && year <= 2100) found.add(year)
+    const year = start.date.slice(0, 4)
+    if (allowed.has(year)) found.add(year)
   }
-  return [...found].sort((a, b) => b - a).map(String)
+  return [...found].sort((a, b) => Number(b) - Number(a))
 }
 
 /** R001〜R150 と取り込みテスト JVTEST* だけならデモ。それ以外の id が1件でもあれば本番データ。 */

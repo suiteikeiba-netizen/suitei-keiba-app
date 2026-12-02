@@ -13,7 +13,8 @@
 取り込みの既定は、重賞（G1・G2・G3・J.G1・J.G2・J.G3）が過去10年、
 それ以外が過去5年です。この境界より前の race_entries を消すのは
 --cleanup を付けたときだけです。--test と --dry-run では削除しません。
-2026-12-01 以降の AI 推奨印ログ（ai_mark_logs）は削除しません。
+注目馬10選と AI 推奨印のログ（ai_mark_logs）は、実行日から5年より古く、
+かつ 2026-12-01 より前のものだけ --cleanup で削除する。直近5年は残す。
 """
 
 from __future__ import annotations
@@ -1653,8 +1654,31 @@ def delete_initial_demo(env: dict[str, str]) -> None:
     print(f"初期デモ {len(found)} 走を削除しました。本番の id には触れていません。")
 
 
+def roi_log_cutoff(today: date | None = None) -> str:
+    """実行日から5年前。2026-12-01 より前にはしない。"""
+    anchor = today or date.today()
+    try:
+        aged = anchor.replace(year=anchor.year - 5)
+    except ValueError:
+        aged = date(anchor.year - 5, anchor.month, 28)
+    aged_iso = aged.isoformat()
+    return aged_iso if aged_iso > LOG_START else LOG_START
+
+
+def delete_old_roi_logs(env: dict[str, str], today: date | None = None) -> None:
+    cutoff = roi_log_cutoff(today)
+    try:
+        delete_query(f"race_date=lt.{cutoff}", env, "ai_mark_logs")
+    except RuntimeError as error:
+        message = str(error)
+        if "ai_mark_logs" in message or "PGRST205" in message or "42P01" in message:
+            print("ai_mark_logs がまだないため、回収率実績の削除は飛ばしました。")
+            return
+        raise
+    print(f"注目馬10選・AI推奨印の回収率実績は {cutoff} より前を削除しました。直近5年は残しています。")
+
+
 def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
-    # ai_mark_logs は触らない。2026-12-01 以降の推奨印・注目馬10選はここに残る。
     if flat_iso > LOG_START or stakes_iso > LOG_START:
         print(f"保持境界が {LOG_START} 以降です。推奨印ログの開始日より新しい成績は、境界より古いものだけ消します。")
     stakes = urllib.parse.quote(STAKES_CLASS)
@@ -1716,7 +1740,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--open-from", dest="open_from", default="", help="JV-Link の取得開始点 YYYYMMDD。空なら --from と同じ。出馬表は公開日、成績は開催日より前でもよい")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--freeze", action="store_true", help="取り込んだ出馬表から AI 推奨印と注目馬10選を ai_mark_logs に固定保存する")
-    parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries を削除する。ai_mark_logs は消さない")
+    parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries と、実行日から5年より古い ai_mark_logs を削除する")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
     parser.add_argument("--delete-demo", action="store_true", help="初期デモ R001〜R150 だけを削除する。本番 id は対象外")
@@ -1794,7 +1818,7 @@ def main() -> int:
         print("テスト実行では、古い出走は削除しません。")
     elif args.cleanup:
         delete_outside(iso_from_ymd(flat_start), iso_from_ymd(stakes_start), env)
-        print(f"{LOG_START} 以降の ai_mark_logs は削除していません。")
+        delete_old_roi_logs(env)
     else:
         print("古い出走の削除はしていません。日曜の自動実行が --cleanup を付けます。")
     if args.test:

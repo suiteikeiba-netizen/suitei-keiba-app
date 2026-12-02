@@ -1,5 +1,5 @@
 -- 発走前に固定した AI 推奨印と注目馬10選。
--- race_entries の 5年/10年削除では消しません。2026-12-01 以降の回収率実績の元データです。
+-- 2026-12-01 以降の回収率実績。--cleanup は実行日から5年より古い行だけ消す。
 -- Supabase の SQL Editor でこのファイルを実行してください。
 
 create table if not exists public.ai_mark_logs (
