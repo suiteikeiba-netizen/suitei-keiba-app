@@ -4,7 +4,7 @@ import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
-export const MARKS = ["◎", "○", "▲", "☆", "△"] as const
+export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 export type ForecastMark = (typeof MARKS)[number]
 
 export const TICKETS = ["単勝", "複勝", "ワイド", "馬連", "3連複", "3連単"] as const
@@ -187,7 +187,7 @@ function joinNumbers(values: Array<number | undefined>) {
 
 function planOf(best: TicketName, marks: MarkPick[]) {
   const numbers = marks.map((item) => item.number)
-  const [a, b, c, d, e] = numbers
+  const [a, b, c, d, e, f] = numbers
   if (!a) return "出走馬がいないため、買い目は作れません。"
   const pairs = [
     b ? `${a}-${b}` : "",
@@ -206,16 +206,16 @@ function planOf(best: TicketName, marks: MarkPick[]) {
     return `ワイド ${pairs.join("、") || a}。◎${a}から相手を広げる買い目です。`
   }
   if (best === "馬連") {
-    return `馬連 ${pairs.slice(0, 2).join("、") || a}。◎${a}を軸に、相手は${joinNumbers([b, c, d]) || "上位印"}です。`
+    return `馬連 ${pairs.slice(0, 2).join("、") || a}。◎${a}を軸に、相手は${joinNumbers([b, c, d, e, f]) || "上位印"}です。`
   }
   if (best === "3連複") {
     const box = [a, b, c].filter((value): value is number => typeof value === "number")
     return box.length >= 3
-      ? `3連複は ${box.join("-")} を中心に、軸${a}・相手${joinNumbers([b, c, d, e])}。`
+      ? `3連複は ${box.join("-")} を中心に、軸${a}・相手${joinNumbers([b, c, d, e, f])}。`
       : `3連複は ${a} を軸に、印の馬で組み立てます。`
   }
   const second = joinNumbers([b, c])
-  const third = joinNumbers([b, c, d, e])
+  const third = joinNumbers([b, c, d, e, f])
   return second
     ? `3連単は1着${a}、2着${second}、3着${third}のフォーメーション。◎${a}を頭固定にします。`
     : `3連単は ${a} を1着に固定します。`

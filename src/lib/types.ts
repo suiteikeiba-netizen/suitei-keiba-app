@@ -283,6 +283,10 @@ export type RaceEntry = {
   winOdds: number
   /** 複勝オッズ（小数）。3着以内の払戻倍率。着外は 0 */
   placeOdds: number
+  /** 単勝の確定払戻（円）。100円あたり。1着以外は 0 */
+  winPayout: number
+  /** 複勝の確定払戻（円）。100円あたり。3着以外は 0 */
+  placePayout: number
 }
 
 export type ChipFilters = {

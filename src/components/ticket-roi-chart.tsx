@@ -8,6 +8,7 @@ import {
   summarizeAiTicket,
   type AiTicketName,
   type AiTicketSummary,
+  type RacePayout,
 } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { cn } from "@/lib/utils"
@@ -25,19 +26,18 @@ const GROUPS: { id: string; label: string; tickets: { name: AiTicketName; tone: 
   },
   {
     id: "pair",
-    label: "馬単・馬連・ワイド",
+    label: "馬連・馬単",
     tickets: [
-      { name: "馬単", tone: "win" },
-      { name: "馬連", tone: "place" },
-      { name: "ワイド", tone: "win" },
+      { name: "馬連", tone: "win" },
+      { name: "馬単", tone: "place" },
     ],
   },
   {
     id: "triple",
-    label: "3連単・3連複",
+    label: "3連複・3連単",
     tickets: [
-      { name: "3連単", tone: "win" },
       { name: "3連複", tone: "place" },
+      { name: "3連単", tone: "win" },
     ],
   },
 ]
@@ -99,14 +99,13 @@ function Gauge({
   )
 }
 
-export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
-  const races = useMemo(() => aiTicketRaces(entries), [entries])
+export function TicketRoiChart({ entries, payouts }: { entries: RaceEntry[]; payouts: RacePayout[] }) {
+  const races = useMemo(() => aiTicketRaces(entries, payouts), [entries, payouts])
   const years = useMemo(() => expectancyYears(races), [races])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const [groupId, setGroupId] = useState(GROUPS[0].id)
   const group = GROUPS.find((item) => item.id === groupId) ?? GROUPS[0]
-  const compact = group.tickets.length === 3
   const summaries = useMemo(() => {
     const next = new Map<AiTicketName, AiTicketSummary>()
     for (const ticket of group.tickets) next.set(ticket.name, summarizeAiTicket(races, ticket.name, year, month))
@@ -121,11 +120,8 @@ export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
         <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-snug font-medium tracking-[0.06em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
           AI算出買い目の回収率実績
         </h2>
-        <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          サービス開始後のレースで、AIが算出した買い目の回収率です
-        </p>
-        <p className="text-[11px] leading-5 text-muted-foreground">
-          2026年以降の各レースで、その日より前の成績だけを見てスコア上位へ100円を買った結果です。単勝・複勝は実際の払戻、組み合わせ券は単勝オッズからの推定払戻です。
+        <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
+          2026年12月以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定のフォーメーション（各100円）を購入した場合のJRA確定払戻金から集計しています。
         </p>
       </div>
       <div className="space-y-4">
@@ -181,7 +177,7 @@ export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
             </span>
           </span>
         </label>
-        <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" role="tablist" aria-label="券種">
+        <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="券種">
           {GROUPS.map((item) => (
             <button
               key={item.id}
@@ -190,7 +186,7 @@ export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
               aria-selected={group.id === item.id}
               onClick={() => setGroupId(item.id)}
               className={cn(
-                "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap",
+                "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-sm",
                 group.id === item.id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
               )}
             >
@@ -202,14 +198,14 @@ export function TicketRoiChart({ entries }: { entries: RaceEntry[] }) {
           <p className="py-8 text-center text-sm text-muted-foreground">{period}に集計できる実績がありません。</p>
         ) : (
           <>
-            <div className={cn("grid", compact ? "grid-cols-3 gap-1 sm:gap-3" : "grid-cols-2 gap-3 sm:gap-6")}>
+            <div className="grid grid-cols-2 gap-3 sm:gap-6">
               {group.tickets.map((ticket) => (
                 <Gauge
                   key={ticket.name}
                   label={`${ticket.name}回収率`}
                   value={summaries.get(ticket.name)?.roi ?? 0}
                   tone={ticket.tone}
-                  compact={compact}
+                  compact={false}
                 />
               ))}
             </div>

@@ -54,6 +54,7 @@ import {
   type RaceClass,
   type RaceEntry,
 } from "@/lib/types"
+import type { RacePayout } from "@/lib/expectancy-roi"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow, windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -819,6 +820,7 @@ function oddsTimes(payoutYen: number, ready: boolean) {
 
 export function RaceExplorer({
   entries,
+  payouts,
   loadError,
   loadedSpan,
   upcoming,
@@ -826,6 +828,7 @@ export function RaceExplorer({
   asOf,
 }: {
   entries: RaceEntry[]
+  payouts: RacePayout[]
   loadError: string | null
   loadedSpan: { from: string; to: string } | null
   upcoming: UpcomingRace[]
@@ -1041,6 +1044,7 @@ export function RaceExplorer({
             </div>
             <CardBoard
               entries={entries}
+              payouts={payouts}
               races={upcoming}
               source={upcomingSource}
               asOf={asOf}

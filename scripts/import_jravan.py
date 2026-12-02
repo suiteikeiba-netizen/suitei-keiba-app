@@ -477,6 +477,7 @@ class Bundle:
         self.runners: dict[tuple, dict] = {}
         self.horses: dict[str, dict] = {}
         self.payouts: dict[tuple, dict] = {}
+        self.exported_payouts: list[dict] = []
 
     def add_bytes(self, raw: bytes) -> None:
         body = strip_newline(raw)
@@ -539,8 +540,11 @@ class Bundle:
         umaban = int_of(raw, 29, 2) or 0
         finish = int_of(raw, 335, 2) or 0
         abnormal = text_of(raw, 332, 1)
-        if abnormal in {"1", "2", "3"} or finish <= 0 or umaban <= 0:
+        scratched = abnormal in {"1", "2", "3"}
+        if umaban <= 0 or (not scratched and (abnormal not in {"", "0"} or finish <= 0)):
             return
+        if scratched:
+            finish = 0
         weight_sign = text_of(raw, 328, 1)
         weight_delta = int_of(raw, 329, 3) or 0
         if weight_sign == "-":
@@ -571,6 +575,7 @@ class Bundle:
             "body_weight": int_of(raw, 325, 3) or 0,
             "weight_diff": weight_delta,
             "finish": finish,
+            "scratched": scratched,
             "finish_time_sec": parse_finish_time(raw),
             "margin_code_sec": margin_code_seconds(text_of(raw, 337, 3)),
             "corner4": int_of(raw, 358, 2),
@@ -599,7 +604,14 @@ class Bundle:
             payout = int_of(raw, base + 2, 9) or 0
             if horse_no and payout:
                 places[horse_no] = payout
-        self.payouts[key] = {"win": wins, "place": places}
+        self.payouts[key] = {
+            "win": wins,
+            "place": places,
+            "quinella": read_combos(raw, 246, 3, 16, 4),
+            "exacta": read_combos(raw, 454, 6, 16, 4),
+            "trio": read_combos(raw, 550, 3, 18, 6),
+            "trifecta": read_combos(raw, 604, 6, 19, 6),
+        }
 
     def add_um(self, raw: bytes) -> None:
         if text_of(raw, 3, 1) == "0":
@@ -618,6 +630,35 @@ class Bundle:
             "trainer": text_of(raw, 855, 8),
             "center": CENTERS.get(text_of(raw, 849, 1), ""),
         }
+
+
+def read_combos(raw: bytes, start: int, count: int, size: int, digits: int) -> list[dict]:
+    """馬連・馬単は組番4桁、3連複・3連単は6桁。払戻は組番の直後9桁。並びは着順のまま残す。"""
+    found: list[dict] = []
+    for index in range(count):
+        base = start + index * size
+        token = field(raw, base, digits).decode("ascii", errors="ignore")
+        if not token.strip() or set(token) <= {"0", " "}:
+            continue
+        horses: list[int] = []
+        valid = True
+        for offset in range(0, digits, 2):
+            part = token[offset : offset + 2]
+            if not part.isdigit():
+                valid = False
+                break
+            number = int(part)
+            if number <= 0:
+                valid = False
+                break
+            horses.append(number)
+        if not valid:
+            continue
+        payout = int_of(raw, base + digits, 9) or 0
+        if payout <= 0:
+            continue
+        found.append({"horses": horses, "payout": payout})
+    return found
 
 
 def fit_numeric(row: dict) -> None:
@@ -642,6 +683,31 @@ def fit_numeric(row: dict) -> None:
         value = row.get(key)
         if not isinstance(value, (int, float)) or abs(float(value)) >= 10000000:
             row[key] = 0.0
+
+
+def payout_rows_from_bundle(bundle: Bundle) -> list[dict]:
+    rows: list[dict] = []
+    for key, payout in bundle.payouts.items():
+        year, mmdd, venue, race_no = key
+        race = bundle.races.get(key)
+        if race and race.get("date"):
+            race_date = race["date"]
+        elif len(mmdd) == 4 and year.isdigit():
+            race_date = f"{year}-{mmdd[:2]}-{mmdd[2:]}"
+        else:
+            continue
+        rows.append(
+            {
+                "id": f"{race_date}|{venue}|{int(race_no)}",
+                "date": race_date,
+                "quinella": payout.get("quinella") or [],
+                "exacta": payout.get("exacta") or [],
+                "trio": payout.get("trio") or [],
+                "trifecta": payout.get("trifecta") or [],
+                "scratches": [],
+            }
+        )
+    return rows
 
 
 def rows_from_bundle(bundle: Bundle) -> list[dict]:
@@ -722,15 +788,19 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "_date_key": runner["date_key"],
             "_race_id": f"{race['date']}|{race['venue_code']}|{race['race_no']}",
             "_margin_code_sec": runner["margin_code_sec"],
+            "_scratched": bool(runner.get("scratched")),
         }
         grouped[runner["blood_id"] or row["horse"]].append(row)
 
+    payout_rows = payout_rows_from_bundle(bundle)
+    payout_by_id = {row["id"]: row for row in payout_rows}
     bundle.runners.clear()
     bundle.races.clear()
     bundle.payouts.clear()
     bundle.horses.clear()
 
     ready: list[dict] = []
+    scratched_rows: list[dict] = []
     for starts in grouped.values():
         starts.sort(key=lambda item: item["_date_key"])
         previous = None
@@ -745,17 +815,42 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
                 row["jockey_change"] = "あり" if previous["_jockey_code"] != row["_jockey_code"] else "なし"
             if row["_changed_in_race"]:
                 row["jockey_change"] = "あり"
+            if row.get("_scratched"):
+                scratched_rows.append(row)
+                continue
             previous = row
             ready.append(row)
     grouped.clear()
     gc.collect()
-    enrich_times(ready)
-    private = [key for key in ready[0] if key.startswith("_")] if ready else []
+    enrich_times(ready + scratched_rows)
+    linked = [(row.get("_race_id"), row) for row in scratched_rows]
+    private = [key for key in (ready[0] if ready else scratched_rows[0]) if key.startswith("_")] if (ready or scratched_rows) else []
     for row in ready:
         for key in private:
             row.pop(key, None)
         fit_numeric(row)
+    for race_id, row in linked:
+        for key in private:
+            row.pop(key, None)
+        fit_numeric(row)
+        if not race_id:
+            continue
+        target = payout_by_id.get(race_id)
+        if target is None:
+            target = {
+                "id": race_id,
+                "date": row["date"],
+                "quinella": [],
+                "exacta": [],
+                "trio": [],
+                "trifecta": [],
+                "scratches": [],
+            }
+            payout_by_id[race_id] = target
+        public = {key: row.get(key) for key in COLUMNS}
+        target["scratches"].append(public)
     ready.sort(key=lambda item: (item["date"], item["id"]))
+    bundle.exported_payouts = list(payout_by_id.values())
     return ready
 
 
@@ -1115,6 +1210,17 @@ def build_test_records() -> list[bytes]:
         winner = order.index(1) + 1
         put_num(hr, 103, 2, winner)
         put_num(hr, 105, 9, 320 + race_index * 50)
+        if race_index == 0:
+            second = order.index(2) + 1
+            third = order.index(3) + 1
+            put_text(hr, 246, 4, f"{winner:02d}{second:02d}")
+            put_num(hr, 250, 9, 4560)
+            put_text(hr, 454, 4, f"{winner:02d}{second:02d}")
+            put_num(hr, 458, 9, 8900)
+            put_text(hr, 550, 6, f"{winner:02d}{second:02d}{third:02d}")
+            put_num(hr, 556, 9, 12340)
+            put_text(hr, 604, 6, f"{winner:02d}{second:02d}{third:02d}")
+            put_num(hr, 610, 9, 45670)
         place_slots = [index + 1 for index, place in enumerate(order) if place <= 3]
         for slot, horse_no in enumerate(place_slots):
             base = 142 + slot * 13
@@ -1165,6 +1271,15 @@ def test_rows() -> list[dict]:
     for record in build_test_records():
         bundle.add_bytes(record)
     rows = rows_from_bundle(bundle)
+    payout = next((item for item in bundle.exported_payouts if item["id"] == "2026-01-10|05|11"), None)
+    if (
+        not payout
+        or payout["quinella"] != [{"horses": [1, 2], "payout": 4560}]
+        or payout["exacta"] != [{"horses": [1, 2], "payout": 8900}]
+        or payout["trio"] != [{"horses": [1, 2, 3], "payout": 12340}]
+        or payout["trifecta"] != [{"horses": [1, 2, 3], "payout": 45670}]
+    ):
+        raise RuntimeError(f"馬連・馬単・3連複・3連単の払戻を読めませんでした（{payout}）。")
     if len(rows) != 10:
         raise RuntimeError(f"模擬データが10走になりませんでした（{len(rows)}走）。")
     for index, row in enumerate(rows, start=1):
@@ -1328,6 +1443,40 @@ def service_key(env: dict[str, str]) -> str:
     return env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SECRET_KEY") or ""
 
 
+def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
+    endpoint = f"{url}/rest/v1/race_payouts?on_conflict=id"
+    for start in range(0, len(rows), 200):
+        chunk = rows[start : start + 200]
+        request = urllib.request.Request(
+            endpoint,
+            data=json.dumps(chunk, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "apikey": key,
+                "Authorization": f"Bearer {key}",
+                "Content-Type": "application/json",
+                "Prefer": "resolution=merge-duplicates,return=minimal",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                response.read()
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="ignore")[:300]
+            if error.code in {401, 403}:
+                raise RuntimeError("Supabase が秘密キーを拒否したか、書き込み権限がありません。service_role または Secret key を入れ直してください。") from error
+            raise RuntimeError(
+                "race_payouts への登録に失敗しました。"
+                "Supabase の SQL Editor で supabase/race_payouts.sql を実行してから、取り込みをやり直してください。"
+                f"（HTTP {error.code}）{detail}"
+            ) from error
+        print(f"払戻登録 {start + len(chunk)} / {len(rows)}")
+
+
 def upsert(rows: list[dict], env: dict[str, str]) -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
@@ -1358,13 +1507,13 @@ def upsert(rows: list[dict], env: dict[str, str]) -> None:
         print(f"登録 {start + len(chunk)} / {len(rows)}")
 
 
-def delete_query(query: str, env: dict[str, str]) -> None:
+def delete_query(query: str, env: dict[str, str], table: str = "race_entries") -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。古い出走を削除できません。")
     request = urllib.request.Request(
-        f"{url}/rest/v1/race_entries?{query}",
+        f"{url}/rest/v1/{table}?{query}",
         headers={
             "apikey": key,
             "Authorization": f"Bearer {key}",
@@ -1428,6 +1577,13 @@ def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
     print(f"平場・特別は {flat_iso} より前を削除しました。")
     delete_query(f"date=lt.{stakes_iso}&race_class=eq.{stakes}", env)
     print(f"重賞は {stakes_iso} より前を削除しました。")
+    try:
+        delete_query(f"date=lt.{stakes_iso}", env, "race_payouts")
+        print(f"払戻は {stakes_iso} より前を削除しました。")
+    except RuntimeError as error:
+        if "race_payouts" not in str(error):
+            raise
+        print("race_payouts がまだないため、古い払戻の削除は飛ばしました。")
 
 
 def dump_csv(rows: list[dict], path: Path) -> None:
@@ -1478,14 +1634,19 @@ def main() -> int:
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
         print("--to は YYYYMMDD で指定してください。", file=sys.stderr)
         return 2
+    payouts: list[dict] = []
     if args.test:
         rows = test_rows()
     elif args.jv:
-        rows = rows_from_bundle(read_jv_path(args.jv))
+        bundle = read_jv_path(args.jv)
+        rows = rows_from_bundle(bundle)
+        payouts = bundle.exported_payouts
     elif args.csv:
         rows = read_csv_path(args.csv)
     else:
-        rows = rows_from_bundle(read_jvlink(start, args.to_date or None, args.setup))
+        bundle = read_jvlink(start, args.to_date or None, args.setup)
+        rows = rows_from_bundle(bundle)
+        payouts = bundle.exported_payouts
     before = len(rows)
     rows = keep_in_range(rows, start, flat_start, stakes_start, args.to_date)
     if before != len(rows):
@@ -1506,6 +1667,12 @@ def main() -> int:
         print("Supabase への登録が完了しました。同じ id は上書きされます。")
     else:
         print("今回の期間に登録する出走はありません。")
+    if payouts:
+        kept_dates = {str(row.get("date") or "")[:10] for row in rows}
+        payouts = [item for item in payouts if str(item.get("date") or "")[:10] in kept_dates]
+    if payouts and not args.test:
+        upsert_payouts(payouts, env)
+        print(f"確定払戻 {len(payouts)} レースを登録しました。")
     if args.test:
         print("テスト実行では、古い出走は削除しません。")
     else:

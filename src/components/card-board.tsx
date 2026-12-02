@@ -10,6 +10,7 @@ import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
+import type { RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace } from "@/lib/stakes"
@@ -44,7 +45,7 @@ const stickyName =
   `pl-3! max-md:sticky max-md:left-20 max-md:z-30 max-md:min-w-20 max-md:bg-card max-md:group-hover:bg-accent ${stickyNameEdge}`
 const stickyHead = "max-md:bg-muted"
 
-const PICK_MARKS = ["◎", "〇", "▲", "☆", "△"] as const
+const PICK_MARKS = ["◎", "〇", "▲", "☆", "△", "×"] as const
 type PickedMark = (typeof PICK_MARKS)[number] | "消"
 const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
 const MARK_KEY = "suitei-race-marks"
@@ -54,6 +55,7 @@ const MARK_TONE: Record<PickedMark, string> = {
   "▲": "text-emerald-600",
   "☆": "text-amber-500",
   "△": "text-orange-600",
+  "×": "text-rose-700",
   消: "text-stone-400",
 }
 
@@ -80,7 +82,7 @@ function readMarksRaw() {
 
 function asPickedMark(value: unknown): PickedMark | null {
   if (value === "〇" || value === "○") return "〇"
-  if (value === "◎" || value === "▲" || value === "☆" || value === "△" || value === "消") return value
+  if (value === "◎" || value === "▲" || value === "☆" || value === "△" || value === "×" || value === "消") return value
   return null
 }
 
@@ -236,11 +238,13 @@ const BADGE_CLASS: Record<ValueBadge, string> = {
 
 export function CardBoard({
   entries,
+  payouts,
   races,
   source,
   asOf,
 }: {
   entries: RaceEntry[]
+  payouts: RacePayout[]
   races: UpcomingRace[]
   source: "database" | "sample"
   asOf: string
@@ -355,7 +359,7 @@ export function CardBoard({
     if (!race) return
     const ranked = [...evaluated].sort((a, b) => compareRows(a, b, "score"))
     const marks: Record<string, PickedMark> = {}
-    ranked.slice(0, 5).forEach((row, index) => {
+    ranked.slice(0, PICK_MARKS.length).forEach((row, index) => {
       const mark = PICK_MARKS[index]
       if (mark) marks[String(row.horse.number)] = mark
     })
@@ -553,7 +557,7 @@ export function CardBoard({
             })}
           </div>
         </div>
-        <TicketRoiChart entries={entries} />
+        <TicketRoiChart entries={entries} payouts={payouts} />
       </>
       )}
 

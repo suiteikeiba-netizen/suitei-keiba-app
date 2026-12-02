@@ -1,7 +1,7 @@
 import type { RaceForecast } from "@/lib/forecast"
 
 const WIDTH = 1080
-const HEIGHT = 1350
+const HEIGHT = 1420
 const GREEN = "#14382f"
 const GOLD = "#e4c56a"
 const WHITE = "#f6f3ea"
@@ -187,14 +187,14 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   }
 
   ctx.fillStyle = "rgba(228,197,106,0.45)"
-  ctx.fillRect(64, 1248, WIDTH - 128, 2)
+  ctx.fillRect(64, 1318, WIDTH - 128, 2)
   ctx.textAlign = "center"
   ctx.fillStyle = WHITE
   ctx.font = `500 22px ${FONT}`
-  ctx.fillText("全頭スコア・重賞掲示板は「翠蹄」で無料公開中", WIDTH / 2, 1268)
+  ctx.fillText("全頭スコア・重賞掲示板は「翠蹄」で無料公開中", WIDTH / 2, 1338)
   ctx.fillStyle = GOLD
   ctx.font = `600 24px ${FONT}`
-  ctx.fillText("suitei-keiba-app.vercel.app", WIDTH / 2, 1300)
+  ctx.fillText("suitei-keiba-app.vercel.app", WIDTH / 2, 1370)
   ctx.textAlign = "left"
 }
 

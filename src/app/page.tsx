@@ -21,10 +21,11 @@ export default function Home() {
 
 async function RaceBoard() {
   await connection()
-  const [{ entries, error, span }, upcoming] = await Promise.all([loadRaceEntries(), loadUpcomingRaces()])
+  const [{ entries, payouts, error, span }, upcoming] = await Promise.all([loadRaceEntries(), loadUpcomingRaces()])
   return (
     <RaceExplorer
       entries={entries}
+      payouts={payouts}
       loadError={error}
       loadedSpan={span}
       upcoming={upcoming.races}

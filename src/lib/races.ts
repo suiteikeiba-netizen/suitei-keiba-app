@@ -250,6 +250,8 @@ function buildRaces(): RaceEntry[] {
       finish,
       winOdds,
       placeOdds,
+      winPayout: finish === 1 ? Math.round(winOdds * 100) : 0,
+      placePayout: Math.round(placeOdds * 100),
       finishTimeSec: null,
       bestCourseTimeSec: null,
       bestCourseGoing: null,

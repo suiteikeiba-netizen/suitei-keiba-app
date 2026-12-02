@@ -265,10 +265,39 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
   return picks
 }
 
-export const AI_TICKETS = ["単勝", "複勝", "馬単", "馬連", "ワイド", "3連単", "3連複"] as const
+/** 固定買い目の回収率に入れる最初の日。これより前は印の材料にだけ使う。 */
+export const TICKET_START = "2026-12-01"
+
+export const AI_TICKETS = ["単勝", "複勝", "馬連", "馬単", "3連複", "3連単"] as const
 export type AiTicketName = (typeof AI_TICKETS)[number]
 
-/** 100円を1点買った払戻（円）。null はその券種を買っていない。0 は不的中。 */
+/** 1レースあたりの投資額。1点100円。 */
+export const AI_TICKET_STAKE: Record<AiTicketName, number> = {
+  単勝: 100,
+  複勝: 100,
+  馬連: 500,
+  馬単: 500,
+  "3連複": 700,
+  "3連単": 800,
+}
+
+export type ComboPayout = {
+  horses: number[]
+  payout: number
+}
+
+/** 1レース分の確定払戻。id は `YYYY-MM-DD|場コード|レース番号`。 */
+export type RacePayout = {
+  id: string
+  date: string
+  quinella: ComboPayout[]
+  exacta: ComboPayout[]
+  trio: ComboPayout[]
+  trifecta: ComboPayout[]
+  scratches: RaceEntry[]
+}
+
+/** そのレースの払戻合計（円）。null は集計対象外。0 は不的中。 */
 export type AiTicketRace = {
   date: string
   returns: Record<AiTicketName, number | null>
@@ -282,24 +311,60 @@ export type AiTicketSummary = {
 }
 
 function blankReturns(): Record<AiTicketName, number | null> {
-  return { 単勝: null, 複勝: null, 馬単: null, 馬連: null, ワイド: null, "3連単": null, "3連複": null }
+  return { 単勝: null, 複勝: null, 馬連: null, 馬単: null, "3連複": null, "3連単": null }
 }
 
-/** 組み合わせ券の公式配当は持っていない。的中時だけ、組んだ馬の単勝オッズから払戻を推定する。上限は1000倍。 */
-function estimatedComboReturn(name: AiTicketName, horses: RaceEntry[]) {
-  const odds = horses.map((entry) => entry.winOdds)
-  if (odds.some((value) => !Number.isFinite(value) || value <= 1)) return 100
-  const [first, second, third] = odds
-  let times = 0
-  if (name === "馬単" && second) times = first * second * 0.85
-  else if (name === "馬連" && second) times = first * second * 0.55
-  else if (name === "ワイド" && second) times = first * second * 0.28
-  else if (name === "3連単" && second && third) times = first * second * third * 0.5
-  else if (name === "3連複" && second && third) times = first * second * third * 0.15
-  if (!Number.isFinite(times) || times <= 0) return 100
-  const yen = Math.round((Math.min(times, 1000) * 100) / 10) * 10
-  return Math.max(100, yen)
+/** `YYYYMMDD-場コード-レース番号-馬番` を払戻テーブルの id に揃える。 */
+export function racePayoutId(entry: RaceEntry) {
+  const match = /^(\d{4})(\d{2})(\d{2})-(\d{2})-(\d{2})-(\d{2})$/.exec(entry.id)
+  if (!match) return ""
+  return `${match[1]}-${match[2]}-${match[3]}|${match[4]}|${Number(match[5])}`
 }
+
+function horseNumber(entry: RaceEntry) {
+  const match = /-(\d{2})$/.exec(entry.id)
+  if (!match) return 0
+  return Number(match[1])
+}
+
+function sameHorses(left: number[], right: number[], ordered: boolean) {
+  if (left.length !== right.length) return false
+  if (ordered) return left.every((horse, index) => horse === right[index])
+  const a = [...left].sort((x, y) => x - y)
+  const b = [...right].sort((x, y) => x - y)
+  return a.every((horse, index) => horse === b[index])
+}
+
+function matchedReturn(payouts: ComboPayout[], tickets: number[][], ordered: boolean) {
+  let total = 0
+  for (const item of payouts) {
+    if (!Number.isFinite(item.payout) || item.payout <= 0) continue
+    if (tickets.some((ticket) => sameHorses(ticket, item.horses, ordered))) total += item.payout
+  }
+  return total
+}
+
+const QUINELLA = [1, 2, 3, 4, 5].map((index) => [0, index])
+const EXACTA = [1, 2, 3, 4, 5].map((index) => [0, index])
+const TRIO = [
+  [0, 1, 2],
+  [0, 1, 3],
+  [0, 1, 4],
+  [0, 1, 5],
+  [0, 2, 3],
+  [0, 2, 4],
+  [0, 2, 5],
+]
+const TRIFECTA = [
+  [0, 1, 2],
+  [0, 1, 3],
+  [0, 1, 4],
+  [0, 1, 5],
+  [0, 2, 1],
+  [0, 2, 3],
+  [0, 2, 4],
+  [0, 2, 5],
+]
 
 function rankRace(
   peers: RaceEntry[],
@@ -316,16 +381,24 @@ function rankRace(
   return scored.map((row) => row.entry)
 }
 
+type Seat = {
+  entry: RaceEntry
+  number: number
+  scratched: boolean
+}
+
 /**
- * 2026年以降の各レースで、その日より前の成績だけで付けたスコア順に100円を1点買う。
- * 単勝・複勝はスコア1位。馬単・馬連・ワイドは1位と2位。3連単・3連複は1位から3位。
+ * 2026年12月以降の各レースで、その日より前の成績だけで付けたスコア上位6頭に固定買い目を買う。
+ * 印の馬が1頭でも出走取消・競走除外、または出走が6頭未満なら、そのレースは集計しない。
+ * 払戻は単勝・複勝・馬連・馬単・3連複・3連単の確定配当だけを使う。
  */
-export function aiTicketRaces(entries: RaceEntry[]): AiTicketRace[] {
+export function aiTicketRaces(entries: RaceEntry[], payouts: RacePayout[] = []): AiTicketRace[] {
   const ordered = [...entries].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
   const totals = new Map<string, Totals>()
   const pace = new Map<string, PaceCell>()
   const rpci = new Map<string, Average>()
   const priors = new Map<string, Prior>()
+  const payoutById = new Map(payouts.map((row) => [row.id, row]))
   const races: AiTicketRace[] = []
 
   let index = 0
@@ -338,38 +411,61 @@ export function aiTicketRaces(entries: RaceEntry[]): AiTicketRace[] {
     }
     const groups = new Map<string, RaceEntry[]>()
     for (const entry of day) {
-      const key = `${entry.venue}|${entry.raceName}`
+      if (entry.finish <= 0) continue
+      const key = racePayoutId(entry) || `${entry.date}|${entry.venue}|${entry.raceName}`
       const list = groups.get(key)
       if (list) list.push(entry)
       else groups.set(key, [entry])
     }
-    if (date >= SERVICE_START) {
+    if (date >= TICKET_START) {
       for (const key of [...groups.keys()].sort()) {
-        const ranked = rankRace(groups.get(key) ?? [], priors, totals, pace, rpci)
-        const [first, second, third] = ranked
-        if (!first) continue
-        const returns = blankReturns()
-        returns.単勝 = first.finish === 1 && Number.isFinite(first.winOdds) && first.winOdds > 0 ? first.winOdds * 100 : 0
-        returns.複勝 = first.finish <= 3 && Number.isFinite(first.placeOdds) && first.placeOdds > 0 ? first.placeOdds * 100 : 0
-        if (second) {
-          const exacta = first.finish === 1 && second.finish === 2
-          const quinella = exacta || (first.finish === 2 && second.finish === 1)
-          const wide = first.finish <= 3 && second.finish <= 3
-          returns.馬単 = exacta ? estimatedComboReturn("馬単", [first, second]) : 0
-          returns.馬連 = quinella ? estimatedComboReturn("馬連", [first, second]) : 0
-          returns.ワイド = wide ? estimatedComboReturn("ワイド", [first, second]) : 0
+        const payout = payoutById.get(key)
+        const runners = groups.get(key) ?? []
+        const seats: Seat[] = runners.map((entry) => ({ entry, number: horseNumber(entry), scratched: false }))
+        for (const scratch of payout?.scratches ?? []) {
+          seats.push({ entry: scratch, number: horseNumber(scratch), scratched: true })
         }
-        if (second && third) {
-          const finishes = [first.finish, second.finish, third.finish]
-          const trifecta = first.finish === 1 && second.finish === 2 && third.finish === 3
-          const trio = finishes.length === new Set(finishes).size && [1, 2, 3].every((place) => finishes.includes(place))
-          returns["3連単"] = trifecta ? estimatedComboReturn("3連単", [first, second, third]) : 0
-          returns["3連複"] = trio ? estimatedComboReturn("3連複", [first, second, third]) : 0
+        const rankedEntries = rankRace(
+          seats.map((seat) => seat.entry),
+          priors,
+          totals,
+          pace,
+          rpci
+        )
+        const order = new Map(rankedEntries.map((entry, place) => [entry.id, place]))
+        const ranked = [...seats].sort(
+          (a, b) => (order.get(a.entry.id) ?? 99) - (order.get(b.entry.id) ?? 99) || a.number - b.number
+        )
+        const marks = ranked.slice(0, 6)
+        const returns = blankReturns()
+        const runnable = seats.filter((seat) => !seat.scratched)
+        const voidRace =
+          runnable.length < 6 ||
+          marks.length < 6 ||
+          marks.some((seat) => seat.scratched || seat.number <= 0) ||
+          !payout
+        if (!voidRace && payout) {
+          const numbers = marks.map((seat) => seat.number)
+          const honmei = marks[0]
+          const pick = (indexes: number[][]) => indexes.map((combo) => combo.map((slot) => numbers[slot]))
+          const won = honmei.entry.finish === 1
+          const placed = honmei.entry.finish >= 1 && honmei.entry.finish <= 3
+          const missingWin = won && honmei.entry.winPayout <= 0
+          const missingPlace = placed && honmei.entry.placePayout <= 0
+          if (!missingWin && !missingPlace) {
+            returns.単勝 = won ? honmei.entry.winPayout : 0
+            returns.複勝 = placed ? honmei.entry.placePayout : 0
+            returns.馬連 = matchedReturn(payout.quinella, pick(QUINELLA), false)
+            returns.馬単 = matchedReturn(payout.exacta, pick(EXACTA), true)
+            returns["3連複"] = matchedReturn(payout.trio, pick(TRIO), false)
+            returns["3連単"] = matchedReturn(payout.trifecta, pick(TRIFECTA), true)
+          }
         }
         races.push({ date, returns })
       }
     }
     for (const entry of day) {
+      if (entry.finish <= 0) continue
       learn(entry, totals, pace, rpci)
       priors.set(entry.horse, { speed: entry.speedIndex, pci: entry.pci })
     }
@@ -394,7 +490,7 @@ export function summarizeAiTicket(races: AiTicketRace[], name: AiTicketName, yea
     races: count,
     hits,
     hitRate: count ? (hits / count) * 100 : 0,
-    roi: count ? (returned / (count * 100)) * 100 : 0,
+    roi: count ? (returned / (count * AI_TICKET_STAKE[name])) * 100 : 0,
   }
 }
 

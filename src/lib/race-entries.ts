@@ -1,3 +1,4 @@
+import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
 import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
@@ -75,6 +76,8 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     finish: number(row, "finish"),
     winOdds: number(row, "win_odds"),
     placeOdds: number(row, "place_odds"),
+    winPayout: optionalNumber(row, "win_payout") ?? 0,
+    placePayout: optionalNumber(row, "place_payout") ?? 0,
   }
 }
 
@@ -166,6 +169,8 @@ const RACE_ENTRY_COLUMNS = [
   "finish",
   "win_odds",
   "place_odds",
+  "win_payout",
+  "place_payout",
 ].join(",")
 
 const PAGE_SIZE = 1000
@@ -173,8 +178,60 @@ const MAX_PAGES = 8
 
 export type MeetingSpan = { from: string; to: string }
 
+function asCombos(value: unknown): ComboPayout[] {
+  if (!Array.isArray(value)) return []
+  const combos: ComboPayout[] = []
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue
+    const horses = (item as { horses?: unknown }).horses
+    const payout = Number((item as { payout?: unknown }).payout)
+    if (!Array.isArray(horses) || horses.some((horse) => !Number.isFinite(Number(horse))) || !Number.isFinite(payout)) continue
+    combos.push({ horses: horses.map((horse) => Number(horse)), payout })
+  }
+  return combos
+}
+
+function asScratches(value: unknown): RaceEntry[] {
+  if (!Array.isArray(value)) return []
+  return value
+    .filter((item): item is RaceRow => !!item && typeof item === "object")
+    .map((item) => raceEntryFromRow(item))
+}
+
+export async function loadRacePayouts(span: MeetingSpan): Promise<RacePayout[]> {
+  const supabase = createSupabase()
+  const pageSize = 1000
+  const rows: RacePayout[] = []
+  for (let page = 0; page < 4; page += 1) {
+    const from = page * pageSize
+    const { data, error } = await supabase
+      .from("race_payouts")
+      .select("id, date, quinella, exacta, trio, trifecta, scratches")
+      .gte("date", span.from)
+      .lte("date", span.to)
+      .order("id", { ascending: true })
+      .range(from, from + pageSize - 1)
+    if (error) return []
+    const chunk = (data ?? []) as unknown as RaceRow[]
+    for (const row of chunk) {
+      rows.push({
+        id: text(row, "id"),
+        date: text(row, "date").slice(0, 10),
+        quinella: asCombos(row.quinella),
+        exacta: asCombos(row.exacta),
+        trio: asCombos(row.trio),
+        trifecta: asCombos(row.trifecta),
+        scratches: asScratches(row.scratches),
+      })
+    }
+    if (chunk.length < pageSize) break
+  }
+  return rows
+}
+
 export async function loadRaceEntries(): Promise<{
   entries: RaceEntry[]
+  payouts: RacePayout[]
   error: string | null
   span: MeetingSpan | null
 }> {
@@ -186,9 +243,9 @@ export async function loadRaceEntries(): Promise<{
       .order("date", { ascending: false })
       .limit(1)
       .maybeSingle()
-    if (latest.error) return { entries: [], error: explainRaceLoadError(latest.error.message), span: null }
+    if (latest.error) return { entries: [], payouts: [], error: explainRaceLoadError(latest.error.message), span: null }
     const latestDate = latest.data?.date ? String(latest.data.date).slice(0, 10) : ""
-    if (!latestDate) return { entries: [], error: null, span: null }
+    if (!latestDate) return { entries: [], payouts: [], error: null, span: null }
 
     const span = recentMeetingSpan(latestDate)
     const rows: RaceRow[] = []
@@ -202,14 +259,15 @@ export async function loadRaceEntries(): Promise<{
         .order("date", { ascending: true })
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1)
-      if (error) return { entries: [], error: explainRaceLoadError(error.message), span: null }
+      if (error) return { entries: [], payouts: [], error: explainRaceLoadError(error.message), span: null }
       const chunk = (data ?? []) as unknown as RaceRow[]
       rows.push(...chunk)
       if (chunk.length < PAGE_SIZE) break
     }
-    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), error: null, span }
+    const payouts = await loadRacePayouts(span).catch(() => [])
+    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), payouts, error: null, span }
   } catch (error) {
     const message = error instanceof Error ? error.message : "不明なエラー"
-    return { entries: [], error: explainRaceLoadError(message), span: null }
+    return { entries: [], payouts: [], error: explainRaceLoadError(message), span: null }
   }
 }
