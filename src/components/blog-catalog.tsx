@@ -1,38 +1,203 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { CATEGORIES, categoryOf, formatBlogDate, PROFILE_SRC, type BlogPost, type CategoryId } from "@/lib/blog-content"
 import { cn } from "@/lib/utils"
 
-export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
-  const [category, setCategory] = useState<CategoryId | "all">("all")
-  const visible = useMemo(
-    () => (category === "all" ? posts : posts.filter((post) => post.category === category)),
-    [posts, category]
+function SectionTitle({ children }: { children: string }) {
+  return (
+    <h2 className="flex items-center gap-2 text-sm font-bold text-[#0B281E]">
+      <span className="h-4 w-1 rounded-full bg-[#D4AF37]" aria-hidden="true" />
+      {children}
+    </h2>
+  )
+}
+
+function LatestCarousel({ posts }: { posts: BlogPost[] }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const paused = useRef(false)
+  const resumeTimer = useRef<number | null>(null)
+  const moving = useRef(false)
+  const indexRef = useRef(0)
+  const resetTimer = useRef<number | null>(null)
+  const [index, setIndex] = useState(0)
+  const count = posts.length
+  const slides = count > 1 ? [...posts, ...posts.slice(0, Math.min(3, count))] : posts
+
+  const stepSize = useCallback(() => {
+    const el = scroller.current
+    const card = el?.querySelector<HTMLElement>("[data-card]")
+    if (!el || !card) return 0
+    const gap = Number.parseFloat(getComputedStyle(el).columnGap || "0") || 0
+    return card.offsetWidth + gap
+  }, [])
+
+  const go = useCallback(
+    (target: number, behavior: ScrollBehavior = "smooth") => {
+      const el = scroller.current
+      if (!el || count === 0) return
+      const step = stepSize()
+      if (step <= 0) return
+      if (resetTimer.current) window.clearTimeout(resetTimer.current)
+      moving.current = true
+      const finish = () => {
+        window.setTimeout(() => {
+          moving.current = false
+        }, behavior === "smooth" ? 560 : 40)
+      }
+      if (target < 0) {
+        el.scrollTo({ left: count * step, behavior: "auto" })
+        indexRef.current = count - 1
+        setIndex(count - 1)
+        window.requestAnimationFrame(() => {
+          el.scrollTo({ left: (count - 1) * step, behavior })
+          finish()
+        })
+        return
+      }
+      el.scrollTo({ left: target * step, behavior })
+      const logical = target % count
+      indexRef.current = logical
+      setIndex(logical)
+      if (target >= count) {
+        resetTimer.current = window.setTimeout(() => {
+          el.scrollTo({ left: 0, behavior: "auto" })
+        }, behavior === "smooth" ? 520 : 0)
+      }
+      finish()
+    },
+    [count, stepSize]
   )
 
+  useEffect(() => {
+    if (count < 2) return
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    const timer = window.setInterval(() => {
+      if (paused.current || moving.current) return
+      go(indexRef.current + 1)
+    }, 4000)
+    return () => {
+      window.clearInterval(timer)
+      if (resetTimer.current) window.clearTimeout(resetTimer.current)
+      if (resumeTimer.current) window.clearTimeout(resumeTimer.current)
+    }
+  }, [count, go])
+
+  function hold() {
+    paused.current = true
+    if (resumeTimer.current) window.clearTimeout(resumeTimer.current)
+  }
+
+  function release() {
+    if (resumeTimer.current) window.clearTimeout(resumeTimer.current)
+    resumeTimer.current = window.setTimeout(() => {
+      paused.current = false
+    }, 1200)
+  }
+
+  function onScroll() {
+    if (moving.current || count < 2) return
+    const step = stepSize()
+    if (step <= 0) return
+    const raw = Math.round((scroller.current?.scrollLeft ?? 0) / step)
+    const logical = ((raw % count) + count) % count
+    indexRef.current = logical
+    setIndex(logical)
+  }
+
+  if (count === 0) return null
+
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
-      <section className="flex items-start gap-3 rounded-2xl bg-white px-4 py-4 shadow-sm ring-1 ring-[#0B281E]/10 sm:gap-4">
+      <section className="mt-5" aria-roledescription="カルーセル" aria-label="新着記事" onMouseEnter={hold} onMouseLeave={release} onTouchStart={hold} onTouchEnd={release} onTouchCancel={release}>
+      <SectionTitle>新着記事</SectionTitle>
+      <div className="relative mt-2">
+        {count > 1 ? (
+          <>
+            <button type="button" aria-label="前の記事" onClick={() => go(indexRef.current - 1)} className="absolute top-[34%] left-1 z-10 grid size-10 place-items-center rounded-full bg-[#0B281E]/90 text-[#F3E2A8] shadow">
+              <Chevron direction="left" />
+            </button>
+            <button type="button" aria-label="次の記事" onClick={() => go(indexRef.current + 1)} className="absolute top-[34%] right-1 z-10 grid size-10 place-items-center rounded-full bg-[#0B281E]/90 text-[#F3E2A8] shadow">
+              <Chevron direction="right" />
+            </button>
+          </>
+        ) : null}
+        <div ref={scroller} onScroll={onScroll} className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {slides.map((post, slideIndex) => {
+            const item = categoryOf(post.category)
+            const rank = slideIndex % count
+            return (
+              <Link
+                key={`${post.slug}-${slideIndex < count ? "main" : "loop"}`}
+                href={`/blog/${post.slug}`}
+                data-card
+                className="w-[84%] shrink-0 snap-start overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#0B281E]/10 sm:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"
+              >
+                <span className="relative block">
+                  <img src={post.cover || item.cover} alt="" className="aspect-[16/10] w-full object-cover" />
+                  {rank < 2 ? <span className="absolute top-2 left-2 rounded-full bg-[#D4AF37] px-2 py-0.5 text-[10px] font-bold text-[#1C1408]">NEW</span> : null}
+                </span>
+                <span className="block px-3 py-2.5">
+                  <span className="text-[11px] font-bold" style={{ color: item.color }}>
+                    {item.label}
+                  </span>
+                  <span className="mt-1 block text-[11px] text-[#64748B]">{formatBlogDate(post.publishedAt)}</span>
+                  <span className="mt-1 block line-clamp-2 text-sm leading-snug font-bold text-[#0B281E]">{post.title}</span>
+                </span>
+              </Link>
+            )
+          })}
+        </div>
+      </div>
+      {count > 1 ? (
+        <div className="mt-3 flex justify-center gap-2">
+          {posts.map((post, dot) => (
+            <button
+              key={post.slug}
+              type="button"
+              aria-label={`${dot + 1}件目を表示`}
+              aria-current={dot === index}
+              onClick={() => go(dot)}
+              className={cn("size-2.5 rounded-full", dot === index ? "bg-[#D4AF37]" : "bg-[#0B281E]/20")}
+            />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  )
+}
+
+function Chevron({ direction }: { direction: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 20 20" aria-hidden="true" className="size-5 fill-none stroke-current stroke-[2]">
+      <path d={direction === "left" ? "M12 5 L7 10 L12 15" : "M8 5 L13 10 L8 15"} strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
+  const [category, setCategory] = useState<CategoryId | "all">("all")
+  const latest = useMemo(() => [...posts].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5), [posts])
+  const visible = useMemo(() => {
+    const rows = category === "all" ? posts : posts.filter((post) => post.category === category)
+    return [...rows].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.updatedAt.localeCompare(a.updatedAt))
+  }, [posts, category])
+
+  return (
+    <div className="mx-auto w-full max-w-5xl px-4 py-5 sm:px-6">
+      <section className="flex items-start gap-3 rounded-2xl bg-white px-3 py-3 shadow-sm ring-1 ring-[#0B281E]/10 sm:gap-4 sm:px-4">
         <div className="shrink-0 rounded-full bg-[#D4AF37] p-[3px]">
           <div className="rounded-full bg-[#14532D] p-[3px]">
-            <img
-              src={PROFILE_SRC}
-              alt="サイト管理人"
-              className="size-[76px] rounded-full bg-white object-cover object-[center_18%] sm:size-24"
-            />
+            <img src={PROFILE_SRC} alt="サイト管理人" className="size-16 rounded-full bg-white object-cover object-[center_18%] sm:size-[72px]" />
           </div>
         </div>
         <div className="min-w-0">
           <p className="text-sm font-bold text-[#0B281E]">サイト管理人</p>
-          <p className="mt-1 inline-flex rounded-full bg-[#0B281E] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#D4AF37]">
-            SITE ADMIN / データ分析担当
-          </p>
-          <p className="mt-2 text-sm leading-7 text-[#1E293B]">
+          <p className="mt-1 inline-flex rounded-full bg-[#0B281E] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#D4AF37]">SITE ADMIN / データ分析担当</p>
+          <p className="mt-1.5 text-sm leading-6 text-[#1E293B]">
             競馬データラボ『翠蹄（SUITEI TURF LAB）』の管理人です。感覚や印象だけに頼らず、過去5年〜重賞10年のJRA公式データ（PCI・スピード指数・回収率）をもとに『本当に期待値のある馬』を探求しています。助手たちと一緒に、データの見方や重賞の狙い目を分かりやすくお届けします！
           </p>
-          <ul className="mt-2 flex flex-wrap gap-1.5">
+          <ul className="mt-1.5 flex flex-wrap gap-1.5">
             {["#JRAデータ分析", "#回収率重視", "#重賞攻略", "#レース回顧"].map((tag) => (
               <li key={tag} className="rounded-full bg-[#F3E2A8]/70 px-2 py-0.5 text-[11px] font-bold text-[#14532D]">
                 {tag}
@@ -42,44 +207,52 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
         </div>
       </section>
 
-      <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {CATEGORIES.map((item) => {
-          const selected = category === item.id
-          return (
-            <button
-              key={item.id}
-              type="button"
-              aria-pressed={selected}
-              onClick={() => setCategory(selected ? "all" : item.id)}
-              className={cn("overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-2", selected ? "ring-[#D4AF37]" : "ring-transparent")}
-            >
-              <img src={item.cover} alt="" className="aspect-[16/10] w-full object-cover" />
-              <span className="block px-2.5 py-2 text-xs font-bold" style={{ color: item.color }}>
-                {item.label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      <LatestCarousel posts={latest} />
 
-      <div className="mt-6 space-y-3">
-        {visible.length === 0 ? <p className="py-10 text-center text-sm text-[#64748B]">このカテゴリーの記事はまだありません。</p> : null}
-        {visible.map((post) => {
-          const item = categoryOf(post.category)
-          return (
-            <Link key={post.slug} href={`/blog/${post.slug}`} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#0B281E]/10">
-              <img src={post.cover || item.cover} alt="" className="h-20 w-28 shrink-0 rounded-xl object-cover sm:h-24 sm:w-36" />
-              <span className="min-w-0">
-                <span className="text-[11px] font-bold" style={{ color: item.color }}>
+      <section className="mt-6">
+        <SectionTitle>カテゴリーから探す</SectionTitle>
+        <div className="mt-2 grid grid-cols-2 gap-3">
+          {CATEGORIES.map((item) => {
+            const selected = category === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-pressed={selected}
+                onClick={() => setCategory(selected ? "all" : item.id)}
+                className={cn("overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-2", selected ? "ring-[#D4AF37]" : "ring-transparent")}
+              >
+                <img src={item.cover} alt="" className="aspect-[16/10] w-full object-cover" />
+                <span className="block px-2.5 py-2 text-xs font-bold" style={{ color: item.color }}>
                   {item.label}
                 </span>
-                <span className="mt-1 block text-sm leading-snug font-bold text-[#0B281E]">{post.title}</span>
-                <span className="mt-1 block text-[11px] text-[#64748B]">{formatBlogDate(post.publishedAt)}</span>
-              </span>
-            </Link>
-          )
-        })}
-      </div>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section className="mt-6">
+        <SectionTitle>すべての記事一覧</SectionTitle>
+        <div className="mt-2 space-y-3">
+          {visible.length === 0 ? <p className="py-10 text-center text-sm text-[#64748B]">このカテゴリーの記事はまだありません。</p> : null}
+          {visible.map((post) => {
+            const item = categoryOf(post.category)
+            return (
+              <Link key={post.slug} href={`/blog/${post.slug}`} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#0B281E]/10">
+                <img src={post.cover || item.cover} alt="" className="h-20 w-28 shrink-0 rounded-xl object-cover sm:h-24 sm:w-36" />
+                <span className="min-w-0">
+                  <span className="text-[11px] font-bold" style={{ color: item.color }}>
+                    {item.label}
+                  </span>
+                  <span className="mt-1 block text-sm leading-snug font-bold text-[#0B281E]">{post.title}</span>
+                  <span className="mt-1 block text-[11px] text-[#64748B]">{formatBlogDate(post.publishedAt)}</span>
+                </span>
+              </Link>
+            )
+          })}
+        </div>
+      </section>
     </div>
   )
 }
