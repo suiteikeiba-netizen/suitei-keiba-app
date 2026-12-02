@@ -2,7 +2,7 @@
 """JRA-VAN Data Lab. の成績を race_entries へ upsert する。
 
 読み込めるもの:
-  - JV-Data 固定長（RA レース詳細 / SE 馬毎レース情報 / HR 払戻 / UM 競走馬マスタ）
+  - JV-Data 固定長（RA レース詳細 / SE 馬毎レース情報 / HR 払戻 / UM 競走馬マスタ / WH 速報馬体重）
   - 1行1出走の CSV
   - インストール済みの JV-Link（Windows COM）
   - --test で作る模擬10走
@@ -491,6 +491,29 @@ def course_letter(raw: str) -> str:
     return letter if letter in "ABCD" else "A"
 
 
+def wh_weight(raw: bytes, base: int) -> tuple[int | None, int | None]:
+    """馬番の位置 base から、その馬の速報体重と前走比を返す。計量不能・取消・初出走は None。"""
+    weight_token = field(raw, base + 38, 3).decode("ascii", errors="ignore").strip()
+    sign = field(raw, base + 41, 1).decode("ascii", errors="ignore")
+    diff_token = field(raw, base + 42, 3).decode("ascii", errors="ignore").strip()
+    weight = int(weight_token) if weight_token.isdigit() else None
+    if weight is None or weight < 2 or weight > 998:
+        return None, None
+    if not diff_token.isdigit():
+        return weight, None
+    diff = int(diff_token)
+    if diff == 999 or diff > 998:
+        return weight, None
+    if diff == 0:
+        return weight, 0
+    mark = sign.strip()
+    if mark == "-":
+        return weight, -diff
+    if mark == "+":
+        return weight, diff
+    return weight, None
+
+
 class Bundle:
     def __init__(self) -> None:
         self.races: dict[tuple, dict] = {}
@@ -500,6 +523,7 @@ class Bundle:
         self.cards: dict[tuple, dict] = {}
         self.exported_payouts: list[dict] = []
         self.exported_upcoming: list[dict] = []
+        self.weights: dict[str, dict] = {}
 
     def add_bytes(self, raw: bytes) -> None:
         body = strip_newline(raw)
@@ -514,6 +538,8 @@ class Bundle:
             self.add_hr(body)
         elif kind == "UM":
             self.add_um(body)
+        elif kind == "WH":
+            self.add_wh(body)
 
     def add_ra(self, raw: bytes) -> None:
         kubun = text_of(raw, 3, 1)
@@ -656,6 +682,30 @@ class Bundle:
             "trainer": text_of(raw, 855, 8),
             "center": CENTERS.get(text_of(raw, 849, 1), ""),
         }
+
+    def add_wh(self, raw: bytes) -> None:
+        """速報馬体重。位置は仕様書の1始まり。成績の race_entries には書かない。"""
+        if text_of(raw, 3, 1) in {"0", "9"}:
+            return
+        year = text_of(raw, 12, 4)
+        mmdd = text_of(raw, 16, 4)
+        venue_code = text_of(raw, 20, 2)
+        race_no = int_of(raw, 26, 2) or 0
+        if len(year) != 4 or len(mmdd) != 4 or venue_code not in VENUES or race_no <= 0:
+            return
+        date = f"{year}-{mmdd[:2]}-{mmdd[2:]}"
+        race_id = f"{date}|{VENUES[venue_code]}|{race_no}"
+        for index in range(18):
+            base = 36 + index * 45
+            number = int_of(raw, base, 2) or 0
+            if number <= 0:
+                continue
+            weight, diff = wh_weight(raw, base)
+            self.weights[f"{race_id}-{number}"] = {
+                "id": f"{race_id}-{number}",
+                "body_weight": weight,
+                "body_weight_diff": diff,
+            }
 
 
 def read_combos(raw: bytes, start: int, count: int, size: int, digits: int) -> list[dict]:
@@ -1454,21 +1504,23 @@ def jv_text_to_bytes(buff, size: int) -> bytes:
         return text.encode("cp932", errors="ignore")
 
 
-def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool) -> Bundle:
+def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool, weights_only: bool = False) -> Bundle:
     try:
         import win32com.client
     except ImportError as error:
         raise RuntimeError("JV-Link から直接読むには pywin32 が必要です。手順書のインストールを先に実行してください。") from error
 
     from_time = f"{open_from}000000"
-    option = 3 if setup else 1
+    option = 1 if weights_only else 3 if setup else 1
     jv = win32com.client.Dispatch("JVDTLab.JVLink")
     init_code = jv.JVInit("UNKNOWN")
     if init_code != 0:
         raise RuntimeError(f"JVInit が失敗しました（コード {init_code}）。JV-Link の利用キー設定を確認してください。")
 
     bundle = Bundle()
-    for dataspec in ("RACE", "DIFF"):
+    dataspecs = ("0B11",) if weights_only else ("RACE", "DIFF")
+    allowed = {"WH"} if weights_only else {"RA", "SE", "HR", "UM", "WH"}
+    for dataspec in dataspecs:
         res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
         if isinstance(res, tuple):
             opened = res[0]
@@ -1502,15 +1554,15 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
                 jv.JVClose()
                 raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
             text = buff if isinstance(buff, str) else str(buff or "")
-            if text[:2] not in {"RA", "SE", "HR", "UM"}:
+            if text[:2] not in allowed:
                 continue
             raw = jv_text_to_bytes(text, code)
             kind = raw[:2].decode("ascii", errors="ignore")
-            if kind in {"RA", "SE", "HR"} and len(raw) >= 19:
+            if kind in {"RA", "SE", "HR", "WH"} and len(raw) >= 19:
                 ymd = text_of(strip_newline(raw), 12, 8)
                 if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
                     continue
-            if kind in {"RA", "SE", "HR", "UM"}:
+            if kind in allowed:
                 bundle.add_bytes(raw)
                 kept += 1
         jv.JVClose()
@@ -1715,6 +1767,52 @@ def print_summary(rows: list[dict]) -> None:
         print(f"... ほか {len(rows) - 12} 走")
 
 
+def apply_live_weights(rows: list[dict], env: dict[str, str]) -> list[str]:
+    """既存の出馬表だけ馬体重を更新する。無い馬は挿入せず、race_entries も触らない。"""
+    if not rows:
+        print("速報馬体重はありませんでした。")
+        return []
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは更新できません。")
+    found: set[str] = set()
+    for start in range(0, len(rows), 80):
+        chunk = rows[start : start + 80]
+        listed = ",".join(urllib.parse.quote(str(item["id"]), safe="") for item in chunk)
+        request = urllib.request.Request(
+            f"{url}/rest/v1/upcoming_races?select=id&id=in.({listed})",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="ignore")[:300]
+            raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
+        if isinstance(payload, list):
+            found.update(str(item.get("id", "")) for item in payload)
+    ready = [item for item in rows if item["id"] in found]
+    missing = len(rows) - len(ready)
+    if missing:
+        print(f"出馬表に無い {missing} 頭は飛ばしました。木曜・金曜の出馬表取り込み後に体重が付きます。")
+    if not ready:
+        print("更新できる出馬表がありません。")
+        return []
+    try:
+        upsert_rows("upcoming_races", ready, env, "速報馬体重")
+    except RuntimeError as error:
+        if "body_weight" in str(error) or "PGRST204" in str(error) or "42703" in str(error):
+            raise RuntimeError(
+                "upcoming_races に馬体重の列がありません。"
+                "Supabase の SQL Editor で supabase/upcoming_races.sql を実行してから、もう一度取り込んでください。"
+            ) from error
+        raise
+    dates = sorted({str(item["id"]).split("|", 1)[0] for item in ready})
+    print(f"速報馬体重 {len(ready)} 頭を更新しました。race_entries は変更していません。")
+    return dates
+
+
 def freeze_marks(dates: list[str]) -> None:
     if not dates:
         print("固定する出馬表がないため、推奨印は保存しません。")
@@ -1740,6 +1838,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--open-from", dest="open_from", default="", help="JV-Link の取得開始点 YYYYMMDD。空なら --from と同じ。出馬表は公開日、成績は開催日より前でもよい")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--freeze", action="store_true", help="取り込んだ出馬表から AI 推奨印と注目馬10選を ai_mark_logs に固定保存する")
+    parser.add_argument("--weights", action="store_true", help="速報馬体重（0B11 の WH）だけを upcoming_races に反映し、印ログを上書きする。成績は更新しない")
     parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries と、実行日から5年より古い ai_mark_logs を削除する")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
@@ -1755,6 +1854,27 @@ def main() -> int:
         return 2
     if args.delete_demo:
         delete_initial_demo(load_env(ENV_PATH))
+        return 0
+    if args.weights:
+        if not args.jvlink:
+            print("--weights は --jvlink と一緒に指定してください。", file=sys.stderr)
+            return 2
+        today = date.today().strftime("%Y%m%d")
+        opened = args.open_from or today
+        race_from = args.from_date or today
+        race_to = args.to_date or today
+        for label, value in (("--open-from", opened), ("--from", race_from), ("--to", race_to)):
+            if len(value) != 8 or not value.isdigit():
+                print(f"{label} は YYYYMMDD で指定してください。", file=sys.stderr)
+                return 2
+        bundle = read_jvlink(opened, race_from, race_to, False, weights_only=True)
+        weights = list(bundle.weights.values())
+        print(f"速報馬体重 {len(weights)} 頭を読みました。")
+        if args.dry_run:
+            print("登録はしていません（--dry-run）。")
+            return 0
+        dates = apply_live_weights(weights, load_env(ENV_PATH))
+        freeze_marks(dates)
         return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
@@ -1813,7 +1933,10 @@ def main() -> int:
         upsert_rows("upcoming_races", upcoming, env, "出馬表")
         print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
     if args.freeze and not args.test:
-        freeze_marks(sorted({row["race_id"].split("|", 1)[0] for row in upcoming}))
+        dates = {row["race_id"].split("|", 1)[0] for row in upcoming}
+        if args.to_date and len(args.to_date) == 8 and args.to_date.isdigit():
+            dates.add(iso_from_ymd(args.to_date))
+        freeze_marks(sorted(dates))
     if args.test:
         print("テスト実行では、古い出走は削除しません。")
     elif args.cleanup:

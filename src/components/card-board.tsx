@@ -19,7 +19,7 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { courseSummary, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, formatBodyWeight, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -609,15 +609,16 @@ export function CardBoard({
               <col className="md:w-[7.4%]" />
               <col className="md:w-[7.6%]" />
               <col className="md:w-[5.6%]" />
-              <col className="md:w-[4%]" />
-              <col className="md:w-[7.2%]" />
-              <col className="md:w-[10%]" />
+              <col className="md:w-[3.6%]" />
+              <col className="md:w-[6.4%]" />
+              <col className="md:w-[5.6%]" />
+              <col className="md:w-[7.4%]" />
               <col className="md:w-[5%]" />
               <col className="md:w-[9.2%]" />
               <col className="md:w-[4.6%]" />
               <col className="md:w-[4.8%]" />
               <col className="md:w-[3.6%]" />
-              <col className="md:w-[12%]" />
+              <col className="md:w-[9.2%]" />
             </colgroup>
             <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
               <tr>
@@ -630,6 +631,7 @@ export function CardBoard({
                 <th className={cn(headCell, headCellScroll)}>継続回数</th>
                 <th className={cn(headCell, headCellScroll)}>間隔</th>
                 <th className={cn(headCell, headCellScroll)}>斤量</th>
+                <th className={cn(headCell, headCellScroll)}>馬体重</th>
                 <th className={cn(headCell, headCellScroll)}>調教師</th>
                 <th className={cn(headCell, headCellScroll)}>父</th>
                 <th className={cn(headCell, headCellScroll)}>前走</th>
@@ -679,6 +681,7 @@ export function CardBoard({
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.rideStreak}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.trainer}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sire}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
@@ -712,7 +715,7 @@ export function CardBoard({
                     </tr>
                     {open ? (
                       <tr className="border-t bg-muted/30">
-                        <td colSpan={17} className="px-3 py-3">
+                        <td colSpan={18} className="px-3 py-3">
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               継続 {horse.rideStreak}

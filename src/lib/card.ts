@@ -140,8 +140,9 @@ export function evaluateHorse(
   const speed = speedRank(horse, race.horses)
   const margin = marginBonus(horse)
   const pace = paceBonus(horse, race, entries)
+  const weight = weightAdjustment(horse)
   const base = blood.score * 0.3 + riderScore * 0.25 + courseScore * 0.25 + rotationScore * 0.2
-  const score = Math.round(clamp(base + clock.points + speed.points + margin.points + pace.points, 0, 100))
+  const score = Math.round(clamp(base + clock.points + speed.points + margin.points + pace.points + weight.points, 0, 100))
   const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
     pace.aptitude ? "得意PCI" : "",
@@ -159,6 +160,8 @@ export function evaluateHorse(
     previous.score >= 68 ? "前走好走" : "",
     spacing.score >= 68 ? "間隔良好" : "",
     route.score >= 68 ? "ローテ好転" : "",
+    weight.points > 0 ? "馬体安定" : "",
+    weight.points < 0 ? "馬体増減大" : "",
   ].filter(Boolean).slice(0, 4)
 
   return {
@@ -181,9 +184,26 @@ export function evaluateHorse(
     rotation: factor(
       "ローテ点",
       rotationScore,
-      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）`
+      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）${weight.note}`
     ),
   }
+}
+
+/** 速報馬体重があるときだけ加減点する。未発表・増減なしは 0 で、従来のスコアのまま。 */
+function weightAdjustment(horse: UpcomingHorse) {
+  if (horse.bodyWeight === null || horse.bodyWeightDiff === null) return { points: 0, note: "" }
+  const diff = horse.bodyWeightDiff
+  const abs = Math.abs(diff)
+  let points = 0
+  if (abs <= 4) points = 2
+  else if (abs >= 16) points = -6
+  else if (abs >= 10) points = -3
+  const signed = diff > 0 ? `+${diff}` : String(diff)
+  const note =
+    points === 0
+      ? ""
+      : ` / 馬体重 ${horse.bodyWeight}kg（${signed}、${points > 0 ? "+" : ""}${points}）`
+  return { points, note }
 }
 
 function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse) {

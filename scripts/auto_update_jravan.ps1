@@ -3,9 +3,10 @@
 # -Mode sunday-card      金曜 18:00。日曜の出馬表と推奨印を固定保存
 # -Mode saturday-results 土曜 18:00。土曜の確定成績と払戻
 # -Mode sunday-results   日曜 18:00。日曜の確定成績と払戻、5年/10年の削除
+# -Mode weights          土日の日中。速報馬体重だけを出馬表と印ログへ反映
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results")]
+  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights")]
   [string]$Mode
 )
 
@@ -24,6 +25,7 @@ $target = switch ($Mode) {
   "sunday-card" { Coming([DayOfWeek]::Sunday) }
   "saturday-results" { Coming([DayOfWeek]::Saturday) }
   "sunday-results" { Coming([DayOfWeek]::Sunday) }
+  "weights" { Get-Date }
 }
 $openFrom = (Get-Date).ToString("yyyyMMdd")
 $raceDay = $target.ToString("yyyyMMdd")
@@ -35,7 +37,8 @@ $pyArgs = @(
   "--from", $raceDay,
   "--to", $raceDay
 )
-if ($Mode -like "*-card") { $pyArgs += "--freeze" }
+if ($Mode -eq "weights") { $pyArgs += "--weights" }
+if ($Mode -like "*-card" -or $Mode -like "*-results") { $pyArgs += "--freeze" }
 if ($Mode -eq "sunday-results") { $pyArgs += "--cleanup" }
 
 Write-Host ("{0} 対象レース日 {1} 公開日 {2}" -f $Mode, $raceDay, $openFrom)

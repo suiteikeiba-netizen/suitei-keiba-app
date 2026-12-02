@@ -17,3 +17,8 @@ foreach ($task in $tasks) {
   if ($LASTEXITCODE -ne 0) { throw "タスク $($task.Name) を登録できませんでした。" }
   Write-Host "$($task.Name) を $($task.Day) 18:00 に登録しました。"
 }
+
+$weights = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" -Mode weights"
+schtasks /Create /F /TN SuiteiJvlinkWeights /SC WEEKLY /D SAT,SUN /ST 08:00 /RI 10 /DU 09:00 /TR $weights /RL LIMITED
+if ($LASTEXITCODE -ne 0) { throw "タスク SuiteiJvlinkWeights を登録できませんでした。" }
+Write-Host "SuiteiJvlinkWeights を土日 8:00 から 9 時間、10 分間隔で登録しました。"

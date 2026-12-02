@@ -48,10 +48,14 @@ alter table public.upcoming_races add column if not exists prev_margin_sec numer
 alter table public.upcoming_races add column if not exists prev_margin_label text;
 alter table public.upcoming_races add column if not exists ride_streak text;
 alter table public.upcoming_races add column if not exists prev_speed_index integer;
+alter table public.upcoming_races add column if not exists body_weight integer;
+alter table public.upcoming_races add column if not exists body_weight_diff integer;
 
 comment on column public.upcoming_races.interval is 'レース間隔。連闘、中1週、中2週、中3週、休み明け。';
 comment on column public.upcoming_races.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
 comment on column public.upcoming_races.prev_speed_index is '前走のスピード指数。';
+comment on column public.upcoming_races.body_weight is '発走約60分前の速報馬体重（kg）。未発表・計量不能・出走取消は NULL。race_entries の確定馬体重とは別。';
+comment on column public.upcoming_races.body_weight_diff is '速報馬体重の前走比（kg）。プラスが増、マイナスが減。初出走・前走海外・計量不能は NULL。';
 
 alter table public.upcoming_races enable row level security;
 

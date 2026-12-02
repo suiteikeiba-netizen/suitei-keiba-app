@@ -2,7 +2,7 @@ import { createSupabase } from "@/lib/supabase"
 import { racesFromRows, type UpcomingRace } from "@/lib/upcoming"
 import { addIsoDays, recentMeetingSpan } from "@/lib/window"
 
-const UPCOMING_COLUMNS = [
+const UPCOMING_BASE = [
   "id",
   "race_id",
   "race_label",
@@ -33,7 +33,10 @@ const UPCOMING_COLUMNS = [
   "best_course_going",
   "prev_margin_sec",
   "prev_margin_label",
-].join(",")
+] as const
+
+const UPCOMING_COLUMNS = [...UPCOMING_BASE, "body_weight", "body_weight_diff"].join(",")
+const UPCOMING_COLUMNS_WITHOUT_WEIGHT = UPCOMING_BASE.join(",")
 
 const PAGE_SIZE = 1000
 const MAX_PAGES = 8
@@ -61,16 +64,30 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
 
     const span = recentMeetingSpan(latestDate)
     const rows: Record<string, unknown>[] = []
+    let columns: string = UPCOMING_COLUMNS
     for (let page = 0; page < MAX_PAGES; page += 1) {
       const from = page * PAGE_SIZE
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from("upcoming_races")
-        .select(UPCOMING_COLUMNS)
+        .select(columns)
         .gte("race_id", span.from)
         .lt("race_id", addIsoDays(span.to, 1))
         .order("race_id", { ascending: true })
         .order("horse_number", { ascending: true })
         .range(from, from + PAGE_SIZE - 1)
+      if (error && columns !== UPCOMING_COLUMNS_WITHOUT_WEIGHT) {
+        columns = UPCOMING_COLUMNS_WITHOUT_WEIGHT
+        const again = await supabase
+          .from("upcoming_races")
+          .select(columns)
+          .gte("race_id", span.from)
+          .lt("race_id", addIsoDays(span.to, 1))
+          .order("race_id", { ascending: true })
+          .order("horse_number", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1)
+        data = again.data
+        error = again.error
+      }
       if (error || !data) return { races: [], source: "database" }
       rows.push(...((data ?? []) as unknown as Record<string, unknown>[]))
       if (data.length < PAGE_SIZE) break

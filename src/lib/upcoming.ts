@@ -38,6 +38,10 @@ export type UpcomingHorse = {
   distanceChange: DistanceChange
   popularity: number
   winOdds: number
+  /** 速報馬体重（kg）。未発表は null。 */
+  bodyWeight: number | null
+  /** 前走比（kg）。初出走などで増減がないときは null。 */
+  bodyWeightDiff: number | null
 }
 
 export type UpcomingRace = {
@@ -159,7 +163,16 @@ function rideStreakOf(value: string): RideStreak {
 function optionalNum(row: UpcomingRow, key: string) {
   const value = row[key]
   if (value === null || value === undefined || value === "") return null
-  return typeof value === "number" ? value : Number(value)
+  const parsed = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+/** 出走表の馬体重。未発表は —。例: 482kg (+4) */
+export function formatBodyWeight(kg: number | null, diff: number | null) {
+  if (kg === null) return "—"
+  if (diff === null) return `${kg}kg`
+  const signed = diff > 0 ? `+${diff}` : String(diff)
+  return `${kg}kg (${signed})`
 }
 
 export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
@@ -206,6 +219,8 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       distanceChange: text(row, "distance_change") as DistanceChange,
       popularity: num(row, "popularity"),
       winOdds: num(row, "win_odds"),
+      bodyWeight: optionalNum(row, "body_weight"),
+      bodyWeightDiff: optionalNum(row, "body_weight_diff"),
     })
     groups.set(id, race)
   }
