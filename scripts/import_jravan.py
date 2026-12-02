@@ -11,8 +11,9 @@
 公開キーでは書き込めません。手順は scripts/SETUP_JRAVAN.md。
 
 取り込みの既定は、重賞（G1・G2・G3・J.G1・J.G2・J.G3）が過去10年、
-それ以外が過去5年です。本番の登録が成功したあと、同じ境界より前の
-race_entries を削除します。--test と --dry-run では削除しません。
+それ以外が過去5年です。この境界より前の race_entries を消すのは
+--cleanup を付けたときだけです。--test と --dry-run では削除しません。
+2026-12-01 以降の AI 推奨印ログ（ai_mark_logs）は削除しません。
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import argparse
 import csv
 import gc
 import json
+import subprocess
 import sys
 import time
 import urllib.error
@@ -35,6 +37,7 @@ ENV_PATH = ROOT / ".env.local"
 FLAT_YEARS = 5
 STAKES_YEARS = 10
 STAKES_CLASS = "重賞"
+LOG_START = "2026-12-01"
 # 初期デモは R001〜R150 だけ。本番の id は 20241201-05-11-03 の形で、この一覧に入らない。
 DEMO_IDS = tuple(f"R{index:03d}" for index in range(1, 151))
 
@@ -466,6 +469,22 @@ def running_style(code: str, corner4: int | None) -> str:
     return "先行"
 
 
+def post_time_of(raw: bytes) -> str:
+    clock = text_of(raw, 874, 4)
+    if len(clock) == 4 and clock.isdigit() and int(clock[:2]) < 24 and int(clock[2:]) < 60:
+        return f"{clock[:2]}:{clock[2:]}"
+    return ""
+
+
+def impost_of(raw: bytes) -> float:
+    token = text_of(raw, 289, 3)
+    if token.isdigit():
+        value = int(token) / 10
+        if 40 <= value <= 70:
+            return value
+    return 55.0
+
+
 def course_letter(raw: str) -> str:
     letter = raw.strip()[:1].upper()
     return letter if letter in "ABCD" else "A"
@@ -477,7 +496,9 @@ class Bundle:
         self.runners: dict[tuple, dict] = {}
         self.horses: dict[str, dict] = {}
         self.payouts: dict[tuple, dict] = {}
+        self.cards: dict[tuple, dict] = {}
         self.exported_payouts: list[dict] = []
+        self.exported_upcoming: list[dict] = []
 
     def add_bytes(self, raw: bytes) -> None:
         body = strip_newline(raw)
@@ -522,6 +543,7 @@ class Bundle:
             "distance": int_of(raw, 698, 4) or 0,
             "course_code": course_letter(text_of(raw, 710, 2)),
             "race_class": race_class(text_of(raw, 615, 1), conditions, name),
+            "post_time": post_time_of(raw),
             "field_size": int_of(raw, 884, 2) or int_of(raw, 882, 2) or 0,
             "track_condition": BABA.get(baba_code, "良"),
             "first_3f": tenth(raw, 970, 3),
@@ -541,7 +563,8 @@ class Bundle:
         finish = int_of(raw, 335, 2) or 0
         abnormal = text_of(raw, 332, 1)
         scratched = abnormal in {"1", "2", "3"}
-        if umaban <= 0 or (not scratched and (abnormal not in {"", "0"} or finish <= 0)):
+        unfinished = (not scratched) and abnormal in {"", "0"} and finish <= 0
+        if umaban <= 0 or (not scratched and not unfinished and (abnormal not in {"", "0"} or finish <= 0)):
             return
         if scratched:
             finish = 0
@@ -554,16 +577,18 @@ class Bundle:
         changed = bool(previous_jockey.strip("0")) and previous_jockey != jockey_code
         key = (year, mmdd, venue_code, race_no, umaban)
         rank = {"7": 7, "6": 6, "5": 5, "4": 4, "3": 3, "2": 2, "1": 1}.get(kubun, 0)
-        current = self.runners.get(key)
+        store = self.cards if unfinished else self.runners
+        current = store.get(key)
         if current and current["rank"] > rank:
             return
-        self.runners[key] = {
+        store[key] = {
             "rank": rank,
             "race_key": (year, mmdd, venue_code, race_no),
             "blood_id": text_of(raw, 31, 10),
             "horse": text_of(raw, 41, 36),
             "gate": int_of(raw, 28, 1) or 1,
             "umaban": umaban,
+            "impost": impost_of(raw),
             "sex": SEXES.get(text_of(raw, 79, 1), "牡"),
             "age": int_of(raw, 83, 2) or 0,
             "center": CENTERS.get(text_of(raw, 85, 1), "美浦"),
@@ -685,6 +710,59 @@ def fit_numeric(row: dict) -> None:
             row[key] = 0.0
 
 
+def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
+    """着順の無い SE を出馬表にする。中央10場だけ。id は race_id-馬番。"""
+    rows: list[dict] = []
+    for runner in bundle.cards.values():
+        race = bundle.races.get(runner["race_key"])
+        if not race or not race.get("date") or race.get("venue_code") not in VENUES:
+            continue
+        venue = race["venue"]
+        race_no = int(race["race_no"])
+        number = int(runner["umaban"])
+        race_id = f"{race['date']}|{venue}|{race_no}"
+        name = race.get("race_name") or f"{venue}{race['surface']}{race['distance']}"
+        post = race.get("post_time") or ""
+        label = f"{post} {name}".strip()
+        master = bundle.horses.get(runner["blood_id"], {})
+        rows.append(
+            {
+                "id": f"{race_id}-{number}",
+                "race_id": race_id,
+                "race_label": label,
+                "venue": venue,
+                "race_no": race_no,
+                "surface": race["surface"] if race["surface"] in {"芝", "ダート", "障害"} else "芝",
+                "distance": int(race["distance"] or 0),
+                "direction": race["direction"] if race["direction"] in {"右", "左", "直線"} else "右",
+                "track_condition": race["track_condition"] or "良",
+                "gate": min(max(int(runner["gate"]), 1), 8),
+                "horse_number": number,
+                "horse": runner["horse"] or "不明",
+                "sex": runner["sex"] if runner["sex"] in {"牡", "牝", "セン"} else "牡",
+                "age": int(runner["age"] or 0),
+                "impost": runner.get("impost") or 55.0,
+                "jockey": runner["jockey"] or "不明",
+                "trainer": runner["trainer"] or master.get("trainer") or "不明",
+                "sire": master.get("sire") or "不明",
+                "prev_finish": None,
+                "running_style": runner["running_style"] or "先行",
+                "interval": "休み明け",
+                "ride_streak": "テン乗り",
+                "prev_speed_index": None,
+                "distance_change": "同距離",
+                "popularity": int(runner["popularity"] or number),
+                "win_odds": runner["win_odds"] or 0,
+                "best_course_time_sec": None,
+                "best_course_going": None,
+                "prev_margin_sec": None,
+                "prev_margin_label": None,
+            }
+        )
+    rows.sort(key=lambda item: (item["race_id"], item["horse_number"]))
+    return rows
+
+
 def payout_rows_from_bundle(bundle: Bundle) -> list[dict]:
     rows: list[dict] = []
     for key, payout in bundle.payouts.items():
@@ -717,7 +795,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
         runners_in_race[runner["race_key"]] += 1
     for runner in bundle.runners.values():
         race = bundle.races.get(runner["race_key"])
-        if not race or not race["date"]:
+        if not race or not race["date"] or race.get("venue_code") not in VENUES:
             continue
         master = bundle.horses.get(runner["blood_id"], {})
         payout = bundle.payouts.get(runner["race_key"], {"win": {}, "place": {}})
@@ -1375,13 +1453,13 @@ def jv_text_to_bytes(buff, size: int) -> bytes:
         return text.encode("cp932", errors="ignore")
 
 
-def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
+def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool) -> Bundle:
     try:
         import win32com.client
     except ImportError as error:
         raise RuntimeError("JV-Link から直接読むには pywin32 が必要です。手順書のインストールを先に実行してください。") from error
 
-    from_time = f"{from_date}000000"
+    from_time = f"{open_from}000000"
     option = 3 if setup else 1
     jv = win32com.client.Dispatch("JVDTLab.JVLink")
     init_code = jv.JVInit("UNKNOWN")
@@ -1427,11 +1505,11 @@ def read_jvlink(from_date: str, to_date: str | None, setup: bool) -> Bundle:
                 continue
             raw = jv_text_to_bytes(text, code)
             kind = raw[:2].decode("ascii", errors="ignore")
+            if kind in {"RA", "SE", "HR"} and len(raw) >= 19:
+                ymd = text_of(strip_newline(raw), 12, 8)
+                if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
+                    continue
             if kind in {"RA", "SE", "HR", "UM"}:
-                if to_date and len(raw) >= 19:
-                    ymd = text_of(strip_newline(raw), 12, 8)
-                    if ymd.isdigit() and (ymd < from_date or ymd > to_date):
-                        continue
                 bundle.add_bytes(raw)
                 kept += 1
         jv.JVClose()
@@ -1477,12 +1555,12 @@ def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
         print(f"払戻登録 {start + len(chunk)} / {len(rows)}")
 
 
-def upsert(rows: list[dict], env: dict[str, str]) -> None:
+def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
-    endpoint = f"{url}/rest/v1/race_entries?on_conflict=id"
+    endpoint = f"{url}/rest/v1/{table}?on_conflict=id"
     for start in range(0, len(rows), 200):
         chunk = rows[start : start + 200]
         request = urllib.request.Request(
@@ -1503,8 +1581,12 @@ def upsert(rows: list[dict], env: dict[str, str]) -> None:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
                 raise RuntimeError("Supabase が秘密キーを拒否したか、書き込み権限がありません。service_role または Secret key を入れ直してください。") from error
-            raise RuntimeError(f"登録に失敗しました（HTTP {error.code}）。{detail}") from error
-        print(f"登録 {start + len(chunk)} / {len(rows)}")
+            raise RuntimeError(f"{table} への登録に失敗しました（HTTP {error.code}）。{detail}") from error
+        print(f"{label} {start + len(chunk)} / {len(rows)}")
+
+
+def upsert(rows: list[dict], env: dict[str, str]) -> None:
+    upsert_rows("race_entries", rows, env, "登録")
 
 
 def delete_query(query: str, env: dict[str, str], table: str = "race_entries") -> None:
@@ -1572,6 +1654,9 @@ def delete_initial_demo(env: dict[str, str]) -> None:
 
 
 def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
+    # ai_mark_logs は触らない。2026-12-01 以降の推奨印・注目馬10選はここに残る。
+    if flat_iso > LOG_START or stakes_iso > LOG_START:
+        print(f"保持境界が {LOG_START} 以降です。推奨印ログの開始日より新しい成績は、境界より古いものだけ消します。")
     stakes = urllib.parse.quote(STAKES_CLASS)
     delete_query(f"date=lt.{flat_iso}&race_class=neq.{stakes}", env)
     print(f"平場・特別は {flat_iso} より前を削除しました。")
@@ -1606,15 +1691,32 @@ def print_summary(rows: list[dict]) -> None:
         print(f"... ほか {len(rows) - 12} 走")
 
 
+def freeze_marks(dates: list[str]) -> None:
+    if not dates:
+        print("固定する出馬表がないため、推奨印は保存しません。")
+        return
+    script = ROOT / "scripts" / "freeze-marks.ts"
+    flags = " ".join(f"--date {day}" for day in dates)
+    command = f'npx --yes tsx "{script}" {flags}'
+    print(f"推奨印を発走前データとして固定します（{', '.join(dates)}）。")
+    completed = subprocess.run(command, cwd=ROOT, shell=True)
+    if completed.returncode != 0:
+        print("推奨印の固定保存に失敗しました。成績と出馬表の登録は完了しています。")
+        print("Supabase の SQL Editor で supabase/ai_mark_logs.sql を実行してから、同じコマンドを再実行してください。")
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="JRA-VAN の成績を Supabase の race_entries へ登録します。")
     parser.add_argument("--test", action="store_true", help="模擬10走を作り、秘密キーがあれば登録する")
     parser.add_argument("--jv", type=Path, help="JV-Data の固定長ファイル、またはそのフォルダ")
     parser.add_argument("--csv", type=Path, help="1行1出走の CSV、または CSV フォルダ")
     parser.add_argument("--jvlink", action="store_true", help="この PC の JV-Link から読む")
-    parser.add_argument("--from", dest="from_date", default="", help="開始日 YYYYMMDD。空なら10年前。重賞は10年、それ以外は5年より古い行は残さない")
-    parser.add_argument("--to", dest="to_date", default="", help="この日までを残す YYYYMMDD")
+    parser.add_argument("--from", dest="from_date", default="", help="レース日の開始 YYYYMMDD。空なら10年前。重賞は10年、それ以外は5年より古い行は残さない")
+    parser.add_argument("--to", dest="to_date", default="", help="このレース日までを残す YYYYMMDD")
+    parser.add_argument("--open-from", dest="open_from", default="", help="JV-Link の取得開始点 YYYYMMDD。空なら --from と同じ。出馬表は公開日、成績は開催日より前でもよい")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
+    parser.add_argument("--freeze", action="store_true", help="取り込んだ出馬表から AI 推奨印と注目馬10選を ai_mark_logs に固定保存する")
+    parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries を削除する。ai_mark_logs は消さない")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
     parser.add_argument("--delete-demo", action="store_true", help="初期デモ R001〜R150 だけを削除する。本番 id は対象外")
@@ -1635,16 +1737,23 @@ def main() -> int:
         print("--to は YYYYMMDD で指定してください。", file=sys.stderr)
         return 2
     payouts: list[dict] = []
+    upcoming: list[dict] = []
     if args.test:
         rows = test_rows()
     elif args.jv:
         bundle = read_jv_path(args.jv)
+        upcoming = upcoming_rows_from_bundle(bundle)
         rows = rows_from_bundle(bundle)
         payouts = bundle.exported_payouts
     elif args.csv:
         rows = read_csv_path(args.csv)
     else:
-        bundle = read_jvlink(start, args.to_date or None, args.setup)
+        opened = args.open_from or start
+        if len(opened) != 8 or not opened.isdigit():
+            print("--open-from は YYYYMMDD で指定してください。", file=sys.stderr)
+            return 2
+        bundle = read_jvlink(opened, start, args.to_date or None, args.setup)
+        upcoming = upcoming_rows_from_bundle(bundle)
         rows = rows_from_bundle(bundle)
         payouts = bundle.exported_payouts
     before = len(rows)
@@ -1655,6 +1764,9 @@ def main() -> int:
             f"平場は {flat_start} 以降、重賞は {stakes_start} 以降です。"
         )
     print_summary(rows)
+    if upcoming:
+        dates = sorted({row["race_id"].split("|", 1)[0] for row in upcoming})
+        print(f"出馬表 {len(upcoming)} 頭（{dates[0]} 〜 {dates[-1]}）。同じ id は上書きします。")
     if args.dump:
         dump_csv(rows, args.dump)
         print(f"CSV を書き出しました: {args.dump}")
@@ -1672,11 +1784,19 @@ def main() -> int:
         payouts = [item for item in payouts if str(item.get("date") or "")[:10] in kept_dates]
     if payouts and not args.test:
         upsert_payouts(payouts, env)
-        print(f"確定払戻 {len(payouts)} レースを登録しました。")
+        print(f"確定払戻 {len(payouts)} レースを登録しました。同じ払戻 id は上書きします。")
+    if upcoming and not args.test:
+        upsert_rows("upcoming_races", upcoming, env, "出馬表")
+        print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
+    if args.freeze and not args.test:
+        freeze_marks(sorted({row["race_id"].split("|", 1)[0] for row in upcoming}))
     if args.test:
         print("テスト実行では、古い出走は削除しません。")
-    else:
+    elif args.cleanup:
         delete_outside(iso_from_ymd(flat_start), iso_from_ymd(stakes_start), env)
+        print(f"{LOG_START} 以降の ai_mark_logs は削除していません。")
+    else:
+        print("古い出走の削除はしていません。日曜の自動実行が --cleanup を付けます。")
     if args.test:
         print("テスト行の id は JVTEST01 から JVTEST10 です。不要なら SQL Editor で削除できます。")
         print("delete from public.race_entries where id like 'JVTEST%';")
