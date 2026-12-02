@@ -833,14 +833,10 @@ const EMPTY_NAMES: { jockeys: NameCount[]; sires: NameCount[]; stakes: NameCount
 }
 
 export function RaceExplorer({
-  headline,
   loadError,
-  loadedSpan,
   asOf,
 }: {
-  headline: Summary
   loadError: string | null
-  loadedSpan: { from: string; to: string } | null
   asOf: string
 }) {
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
@@ -1121,22 +1117,6 @@ export function RaceExplorer({
           </span>
         </p>
       </header>
-      {view === "condition" && !isTop10Open ? (
-        <section aria-label="単勝回収" className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
-          <p className="font-heading text-[11px] tracking-[0.22em] text-[#C4A15A]">単勝回収</p>
-          <div className="mt-1">
-            <Roi value={headline.winRoi} large starts={headline.starts} />
-          </div>
-          <p className="mt-2 text-xs text-[#E6E2D8]">
-            勝率 <Rate value={headline.winRate} /> · 複勝回収 <Rate value={headline.placeRoi} /> · {headline.starts}走
-          </p>
-          {loadedSpan ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              初期表示は直近の開催週 {loadedSpan.from.replaceAll("-", "/")} 〜 {loadedSpan.to.replaceAll("-", "/")} です。
-            </p>
-          ) : null}
-        </section>
-      ) : null}
 
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
         <div className="relative mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
