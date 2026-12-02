@@ -1,8 +1,7 @@
 import { Suspense } from "react"
 import { connection } from "next/server"
 import { RaceExplorer } from "@/components/race-explorer"
-import { loadRaceEntries } from "@/lib/race-entries"
-import { loadUpcomingRaces } from "@/lib/upcoming-load"
+import { loadHeadline } from "@/lib/race-entries"
 import { todayInTokyo } from "@/lib/window"
 
 export default function Home() {
@@ -21,15 +20,12 @@ export default function Home() {
 
 async function RaceBoard() {
   await connection()
-  const [{ entries, payouts, error, span }, upcoming] = await Promise.all([loadRaceEntries(), loadUpcomingRaces()])
+  const headline = await loadHeadline()
   return (
     <RaceExplorer
-      entries={entries}
-      payouts={payouts}
-      loadError={error}
-      loadedSpan={span}
-      upcoming={upcoming.races}
-      upcomingSource={upcoming.source}
+      headline={headline.summary}
+      loadError={headline.error}
+      loadedSpan={headline.span}
       asOf={todayInTokyo()}
     />
   )

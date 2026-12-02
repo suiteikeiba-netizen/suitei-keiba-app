@@ -1,5 +1,6 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
 import { createSupabase } from "@/lib/supabase"
+import { summarize, type Summary } from "@/lib/stats"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 import { recentMeetingSpan } from "@/lib/window"
 
@@ -206,7 +207,51 @@ export async function loadRacePayouts(span: MeetingSpan): Promise<RacePayout[]> 
   return rows
 }
 
-export async function loadRaceEntries(): Promise<{
+export async function loadHeadline(): Promise<{
+  summary: Summary
+  error: string | null
+  span: MeetingSpan | null
+}> {
+  const empty = summarize([])
+  try {
+    const supabase = createSupabase()
+    const latest = await supabase.from("race_entries").select("date").order("date", { ascending: false }).limit(1).maybeSingle()
+    if (latest.error) return { summary: empty, error: explainRaceLoadError(latest.error.message), span: null }
+    const latestDate = latest.data?.date ? String(latest.data.date).slice(0, 10) : ""
+    if (!latestDate) return { summary: empty, error: null, span: null }
+    const span = recentMeetingSpan(latestDate)
+    const rows: { finish: number; winOdds: number; placeOdds: number }[] = []
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const from = page * PAGE_SIZE
+      const { data, error } = await supabase
+        .from("race_entries")
+        .select("finish, win_odds, place_odds")
+        .gte("date", span.from)
+        .lte("date", span.to)
+        .order("id", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+      if (error) return { summary: empty, error: explainRaceLoadError(error.message), span: null }
+      for (const row of data ?? []) {
+        rows.push({
+          finish: Number(row.finish),
+          winOdds: Number(row.win_odds),
+          placeOdds: Number(row.place_odds),
+        })
+      }
+      if ((data ?? []).length < PAGE_SIZE) break
+    }
+    return {
+      summary: summarize(rows.map((row) => ({ finish: row.finish, winOdds: row.winOdds, placeOdds: row.placeOdds }) as RaceEntry)),
+      error: null,
+      span,
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "不明なエラー"
+    return { summary: empty, error: explainRaceLoadError(message), span: null }
+  }
+}
+
+export async function loadRaceEntries(options?: { payouts?: boolean }): Promise<{
   entries: RaceEntry[]
   payouts: RacePayout[]
   error: string | null
@@ -241,7 +286,7 @@ export async function loadRaceEntries(): Promise<{
       rows.push(...chunk)
       if (chunk.length < PAGE_SIZE) break
     }
-    const payouts = await loadRacePayouts(span).catch(() => [])
+    const payouts = options?.payouts === false ? [] : await loadRacePayouts(span).catch(() => [])
     return { entries: rows.map(raceEntryFromRow), payouts, error: null, span }
   } catch (error) {
     const message = error instanceof Error ? error.message : "不明なエラー"

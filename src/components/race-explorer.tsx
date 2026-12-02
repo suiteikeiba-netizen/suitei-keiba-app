@@ -17,8 +17,9 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
+import { cachedJson } from "@/lib/client-cache"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
-import { rankNames, rankStakes } from "@/lib/name-rank"
+import type { NameCount } from "@/lib/name-rank"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
@@ -27,15 +28,13 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { SiteFooter } from "@/components/site-guide"
 import { RoiChart } from "@/components/roi-chart"
 import {
-  breakdown,
   directionLabel,
-  filterRaces,
   isLowRecovery,
   loopLabel,
   recordLabel,
   sortBreakdown,
-  summarize,
   type BreakdownKind,
+  type BreakdownRow,
   type SortKey,
   type Summary,
 } from "@/lib/stats"
@@ -57,7 +56,7 @@ import {
 } from "@/lib/types"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { UpcomingRace } from "@/lib/upcoming"
-import { inDataWindow, windowCaption } from "@/lib/window"
+import { windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const CLASS_LABEL: Record<RaceClass, string> = {
@@ -827,21 +826,21 @@ function oddsTimes(payoutYen: number, ready: boolean) {
   return `${(payoutYen / 100).toFixed(2)}倍`
 }
 
+const EMPTY_NAMES: { jockeys: NameCount[]; sires: NameCount[]; stakes: NameCount[] } = {
+  jockeys: [],
+  sires: [],
+  stakes: [],
+}
+
 export function RaceExplorer({
-  entries,
-  payouts,
+  headline,
   loadError,
   loadedSpan,
-  upcoming,
-  upcomingSource,
   asOf,
 }: {
-  entries: RaceEntry[]
-  payouts: RacePayout[]
+  headline: Summary
   loadError: string | null
   loadedSpan: { from: string; to: string } | null
-  upcoming: UpcomingRace[]
-  upcomingSource: "database" | "sample"
   asOf: string
 }) {
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
@@ -858,6 +857,34 @@ export function RaceExplorer({
   const [listPage, setListPage] = useState(0)
   const [view, setView] = useState<"condition" | "racecard">("condition")
   const [isTop10Open, setIsTop10Open] = useState(false)
+  const [summary, setSummary] = useState<Summary>({
+    starts: 0,
+    wins: 0,
+    seconds: 0,
+    thirds: 0,
+    outs: 0,
+    winRate: 0,
+    exactaRate: 0,
+    showRate: 0,
+    winRoi: 0,
+    placeRoi: 0,
+    avgWinPayout: 0,
+    avgPlacePayout: 0,
+  })
+  const [lowRoiCount, setLowRoiCount] = useState(0)
+  const [rankingRows, setRankingRows] = useState<BreakdownRow[]>([])
+  const [raceRows, setRaceRows] = useState<RaceEntry[]>([])
+  const [names, setNames] = useState(EMPTY_NAMES)
+  const [searchError, setSearchError] = useState<string | null>(null)
+  const [rankingLoading, setRankingLoading] = useState(false)
+  const [listLoading, setListLoading] = useState(false)
+  const [cardBundle, setCardBundle] = useState<{
+    entries: RaceEntry[]
+    payouts: RacePayout[]
+    races: UpcomingRace[]
+    source: "database" | "sample"
+  } | null>(null)
+  const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
   const scrollIntent = useRef<"racecard" | "condition" | "top10" | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
@@ -908,47 +935,159 @@ export function RaceExplorer({
   }, [draft, urlSearch])
 
   const searching = totalFilterCount(filters) > 0
-  const matched = useMemo(
-    () => (searching ? filterRaces(entries, filters, asOf) : []),
-    [asOf, entries, filters, searching]
-  )
-  const listKey = `${matched.length}:${matched[0]?.id ?? ""}:${matched.at(-1)?.id ?? ""}`
+  const searchQuery = filtersToQuery(filters)
+  const nameFilters: Filters = {
+    ...filters,
+    jockeys: [],
+    sires: [],
+    stakesNames: [],
+    exclude: { ...filters.exclude, jockeys: [], sires: [], stakesNames: [] },
+  }
+  const namesQuery = filtersToQuery(nameFilters)
+  const listKey = `${searchQuery}:${summary.starts}`
   const [seenListKey, setSeenListKey] = useState(listKey)
   if (seenListKey !== listKey) {
     setSeenListKey(listKey)
     setListPage(0)
   }
-  const periodCount = useMemo(
-    () => entries.filter((entry) => inDataWindow(entry, filters.window, asOf)).length,
-    [asOf, entries, filters.window]
-  )
-  const summary = useMemo(() => summarize(matched), [matched])
-  const headline = useMemo(() => summarize(entries), [entries])
-  const ranking = useMemo(
-    () => sortBreakdown(breakdown(matched, rank), sortKey),
-    [matched, rank, sortKey]
-  )
-  const lowRoiCount = useMemo(() => ranking.filter((row) => isLowRecovery(row.summary)).length, [ranking])
+  const ranking = useMemo(() => sortBreakdown(rankingRows, sortKey), [rankingRows, sortKey])
   const applied = searching ? totalFilterCount(filters) : 0
   const chips = useMemo(() => activeChips(filters), [filters])
-  const namePool = useMemo(() => {
-    const base = {
-      ...filters,
-      jockeys: [],
-      sires: [],
-      stakesNames: [],
-      exclude: { ...filters.exclude, jockeys: [], sires: [], stakesNames: [] },
+
+  useEffect(() => {
+    if (!searching) {
+      setSummary({
+        starts: 0,
+        wins: 0,
+        seconds: 0,
+        thirds: 0,
+        outs: 0,
+        winRate: 0,
+        exactaRate: 0,
+        showRate: 0,
+        winRoi: 0,
+        placeRoi: 0,
+        avgWinPayout: 0,
+        avgPlacePayout: 0,
+      })
+      setLowRoiCount(0)
+      setRankingRows([])
+      setRaceRows([])
+      return
     }
-    return filterRaces(entries, base, asOf, { keepStakes: true })
-  }, [asOf, entries, filters])
-  const nameStats = useMemo(
-    () => ({
-      jockeys: rankNames(namePool, "jockey"),
-      sires: rankNames(namePool, "sire"),
-      stakes: rankStakes(namePool),
-    }),
-    [namePool]
-  )
+    let cancel = false
+    const rankQuery = rank
+    cachedJson<{ summary: Summary; lowRoiCount: number; error?: string }>(
+      `/api/search?part=summary&rank=${rankQuery}${searchQuery ? `&${searchQuery}` : ""}`
+    )
+      .then((data) => {
+        if (cancel || data.error) return
+        setSummary(data.summary)
+        setLowRoiCount(data.lowRoiCount)
+        setSearchError(null)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("条件の集計を取得できませんでした。")
+      })
+    return () => {
+      cancel = true
+    }
+  }, [rank, searchQuery, searching])
+
+  useEffect(() => {
+    if (!searching || !rankingOpen) return
+    let cancel = false
+    setRankingLoading(true)
+    cachedJson<{ ranking: BreakdownRow[]; error?: string }>(
+      `/api/search?part=ranking&rank=${rank}${searchQuery ? `&${searchQuery}` : ""}`
+    )
+      .then((data) => {
+        if (cancel || data.error) return
+        setRankingRows(data.ranking)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("内訳ランキングを取得できませんでした。")
+      })
+      .finally(() => {
+        if (!cancel) setRankingLoading(false)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [rank, rankingOpen, searchQuery, searching])
+
+  useEffect(() => {
+    if (!searching || !listOpen) return
+    let cancel = false
+    setListLoading(true)
+    cachedJson<{ total: number; races: RaceEntry[]; error?: string }>(
+      `/api/search?part=races${searchQuery ? `&${searchQuery}` : ""}`
+    )
+      .then((data) => {
+        if (cancel || data.error) return
+        setRaceRows(data.races)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("該当レースを取得できませんでした。")
+      })
+      .finally(() => {
+        if (!cancel) setListLoading(false)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [listOpen, searchQuery, searching])
+
+  useEffect(() => {
+    if (!filtersOpen) return
+    let cancel = false
+    cachedJson<typeof EMPTY_NAMES>(`/api/search?part=names${namesQuery ? `&${namesQuery}` : ""}`)
+      .then((data) => {
+        if (!cancel) setNames(data)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("名簿を取得できませんでした。")
+      })
+    return () => {
+      cancel = true
+    }
+  }, [filtersOpen, namesQuery])
+
+  useEffect(() => {
+    if (view !== "racecard") return
+    let cancel = false
+    cachedJson<{
+      entries: RaceEntry[]
+      payouts: RacePayout[]
+      races: UpcomingRace[]
+      source: "database" | "sample"
+      error: string | null
+    }>("/api/card?part=board")
+      .then((data) => {
+        if (!cancel) setCardBundle(data)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("出走表を取得できませんでした。")
+      })
+    return () => {
+      cancel = true
+    }
+  }, [view])
+
+  useEffect(() => {
+    if (!isTop10Open) return
+    let cancel = false
+    cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight")
+      .then((data) => {
+        if (!cancel) setSpotlight(data)
+      })
+      .catch(() => {
+        if (!cancel) setSearchError("注目馬10選を取得できませんでした。")
+      })
+    return () => {
+      cancel = true
+    }
+  }, [isTop10Open])
 
   const distanceChoices = useMemo(() => {
     const set = new Set<number>(DISTANCE_PRESETS)
@@ -1038,16 +1177,22 @@ export function RaceExplorer({
         </div>
         {isTop10Open ? (
           <div className="mt-4">
-            <ExpectancySpotlight entries={entries} races={upcoming} asOf={asOf} />
+            {spotlight && spotlight.races.length > 0 ? (
+              <ExpectancySpotlight entries={spotlight.entries} races={spotlight.races} asOf={asOf} />
+            ) : (
+              <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
+                {spotlight ? "この開催日の注目馬はまだありません" : "注目馬10選を読み込んでいます"}
+              </p>
+            )}
           </div>
         ) : null}
         </div>
       </section>
 
       <main className={cn("mx-auto w-full max-w-7xl flex-1 px-4 sm:px-6 lg:px-8", isTop10Open && "hidden", view === "condition" ? "space-y-2 py-2" : "space-y-6 py-6 lg:py-8")}>
-        {loadError ? (
+        {loadError || searchError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
-            {loadError}
+            {loadError || searchError}
           </p>
         ) : null}
         {view === "racecard" ? (
@@ -1062,13 +1207,17 @@ export function RaceExplorer({
                 条件検索・データベース分析に戻る
               </button>
             </div>
-            <CardBoard
-              entries={entries}
-              payouts={payouts}
-              races={upcoming}
-              source={upcomingSource}
-              asOf={asOf}
-            />
+            {cardBundle ? (
+              <CardBoard
+                entries={cardBundle.entries}
+                payouts={cardBundle.payouts}
+                races={cardBundle.races}
+                source={cardBundle.source}
+                asOf={asOf}
+              />
+            ) : (
+              <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">出走表を読み込んでいます</p>
+            )}
           </div>
         ) : (
         <>
@@ -1238,7 +1387,7 @@ export function RaceExplorer({
                   field="jockeys"
                   label="騎手"
                   placeholder="名前の一部（ルメ、川田、武豊など）"
-                  stats={nameStats.jockeys}
+                  stats={names.jockeys}
                   include={filters.jockeys}
                   excluded={filters.exclude.jockeys}
                   onPick={(name) => pick("jockeys", name)}
@@ -1250,7 +1399,7 @@ export function RaceExplorer({
                   field="sires"
                   label="種牡馬"
                   placeholder="名前の一部（キズナ、ロードカナロア、キタサンブラックなど）"
-                  stats={nameStats.sires}
+                  stats={names.sires}
                   include={filters.sires}
                   excluded={filters.exclude.sires}
                   onPick={(name) => pick("sires", name)}
@@ -1262,7 +1411,7 @@ export function RaceExplorer({
                   field="stakes"
                   label="重賞"
                   placeholder="レース名の一部（有馬、ダービー、記念など）"
-                  stats={nameStats.stakes}
+                  stats={names.stakes}
                   include={filters.stakesNames}
                   excluded={filters.exclude.stakesNames}
                   onPick={(name) => pick("stakesNames", name)}
@@ -1298,10 +1447,36 @@ export function RaceExplorer({
           <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs font-medium text-foreground">検索条件に該当する過去成績</p>
             <div className="flex shrink-0 gap-1.5">
-              <Button type="button" variant="outline" size="sm" className={actionButtonClass} disabled={matched.length === 0} onClick={() => downloadRaceCsv(matched)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={actionButtonClass}
+                disabled={applied === 0}
+                onClick={() => {
+                  void cachedJson<{ races: RaceEntry[] }>(`/api/search?part=races${searchQuery ? `&${searchQuery}` : ""}`).then((data) => {
+                    setRaceRows(data.races)
+                    downloadRaceCsv(data.races)
+                  })
+                }}
+              >
                 出走CSV
               </Button>
-              <Button type="button" variant="outline" size="sm" className={actionButtonClass} disabled={ranking.length === 0} onClick={() => downloadRankingCsv(ranking)}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={actionButtonClass}
+                disabled={applied === 0}
+                onClick={() => {
+                  void cachedJson<{ ranking: BreakdownRow[] }>(
+                    `/api/search?part=ranking&rank=${rank}${searchQuery ? `&${searchQuery}` : ""}`
+                  ).then((data) => {
+                    setRankingRows(data.ranking)
+                    downloadRankingCsv(sortBreakdown(data.ranking, sortKey))
+                  })
+                }}
+              >
                 順位CSV
               </Button>
             </div>
@@ -1383,7 +1558,9 @@ export function RaceExplorer({
                 )
               })}
             </div>
-            {ranking.length === 0 ? (
+            {rankingLoading && ranking.length === 0 ? (
+              <p className="px-4 py-10 text-center text-sm text-muted-foreground">内訳を集計しています。</p>
+            ) : ranking.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">
                 {applied === 0 ? "条件を選択してください。" : "条件に一致するデータがありません。絞り込みを緩めてください。"}
               </p>
@@ -1470,8 +1647,8 @@ export function RaceExplorer({
           ) : null}
         </Card>
 
-        <RaceList matched={matched} idle={applied === 0} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
-        <RoiChart entries={entries} />
+        <RaceList rows={raceRows} total={searching ? summary.starts : 0} idle={applied === 0} loading={listLoading} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
+        <RoiChart entries={[]} />
         </>
         )}
       </main>
@@ -1534,24 +1711,28 @@ function SearchHelp({ onClose }: { onClose: () => void }) {
 }
 
 function RaceList({
-  matched,
+  rows,
+  total,
   idle,
+  loading,
   open,
   page,
   onOpen,
   onPage,
 }: {
-  matched: RaceEntry[]
+  rows: RaceEntry[]
+  total: number
   idle: boolean
+  loading: boolean
   open: boolean
   page: number
   onOpen: (open: boolean) => void
   onPage: (page: number) => void
 }) {
-  const pageCount = Math.max(1, Math.ceil(matched.length / RACE_PAGE_SIZE))
+  const pageCount = Math.max(1, Math.ceil(rows.length / RACE_PAGE_SIZE))
   const safePage = Math.min(page, pageCount - 1)
   const start = safePage * RACE_PAGE_SIZE
-  const shown = matched.slice(start, start + RACE_PAGE_SIZE)
+  const shown = rows.slice(start, start + RACE_PAGE_SIZE)
   return (
     <Card id="race-list" className="overflow-hidden">
       <button
@@ -1565,17 +1746,19 @@ function RaceList({
           title="該当レース一覧"
           description={
             open
-              ? "条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。20件ずつ表示します。"
+              ? "条件に一致した出走の最新50件です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。20件ずつ表示します。"
               : idle
                 ? "条件を選択してください"
-                : `該当する過去レースを ${matched.length} 走表示できます`
+                : `該当する過去レースは ${total} 走です`
           }
         />
         <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
       </button>
       {open ? (
         <CardContent className="border-t px-0">
-          {matched.length === 0 ? (
+          {loading && rows.length === 0 ? (
+            <p className="px-4 py-10 text-center text-sm text-muted-foreground">該当レースを読み込んでいます。</p>
+          ) : rows.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
               {idle ? "条件を選択してください。" : "条件に一致するデータがありません。"}
             </p>
@@ -1620,7 +1803,7 @@ function RaceList({
               </Table>
               <div className="flex flex-col gap-3 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5">
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {start + 1}–{start + shown.length} / {matched.length}走
+                  {start + 1}–{start + shown.length} / 最新{rows.length}件（全{total}走）
                 </p>
                 <div className="flex items-center gap-2">
                   <Button
