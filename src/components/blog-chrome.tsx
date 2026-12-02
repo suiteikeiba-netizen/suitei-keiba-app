@@ -1,16 +1,18 @@
 import Link from "next/link"
 import { SiteMenu } from "@/components/site-menu"
-import { BANNER_SRC, PROFILE_SRC } from "@/lib/blog-content"
+import { BANNER_SRC } from "@/lib/blog-content"
+
+const LOGO_SRC = "/images/blog/blog_logo.png"
 
 export function BlogChrome({ children, banner = false }: { children: React.ReactNode; banner?: boolean }) {
   return (
     <div className="flex min-h-full flex-1 flex-col bg-[#F9FBFA] text-[#1E293B]">
-      <header className="border-b border-[#D4AF37]/40 bg-[#0B281E] text-[#F7F4EA]">
-        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
-          <img src={PROFILE_SRC} alt="" className="size-12 rounded-full bg-white object-cover object-[center_18%] ring-2 ring-[#14532D] ring-offset-2 ring-offset-[#D4AF37]" />
+      <header className="border-b border-white/30 bg-[linear-gradient(135deg,#0284c7_0%,#0ea5e9_55%,#10b981_100%)] text-white">
+        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6">
+          <img src={LOGO_SRC} alt="翠蹄 SUITEI TURF LAB" className="h-12 w-auto shrink-0 object-contain sm:h-14" />
           <div className="min-w-0 flex-1">
-            <p className="font-heading text-lg leading-none font-bold text-[#D4AF37]">翠蹄ブログ</p>
-            <p className="mt-1 text-[11px] text-[#E6E2D8]">データでもっと、競馬を楽しく。</p>
+            <p className="font-heading text-lg leading-none font-bold text-white drop-shadow-[0_1px_2px_rgba(7,20,15,0.45)]">翠蹄ブログ</p>
+            <p className="mt-1 text-[11px] font-medium text-white drop-shadow-[0_1px_1px_rgba(7,20,15,0.4)]">データでもっと、競馬を楽しく。</p>
             <SiteMenu current="blog" />
           </div>
         </div>
