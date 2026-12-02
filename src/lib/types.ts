@@ -330,7 +330,7 @@ export type ChipFilters = {
   popularities: number[]
 }
 
-/** standard は平場5年・重賞10年。3 と 1 は全クラス同じ年数。all は登録済みの全期間。 */
+/** standard は平場5年・重賞10年。all は全クラス5年。3 と 1 は全クラス同じ年数。 */
 export type DataWindow = "standard" | "3" | "1" | "all"
 
 export const DATA_WINDOWS = ["standard", "3", "1", "all"] as const satisfies readonly DataWindow[]

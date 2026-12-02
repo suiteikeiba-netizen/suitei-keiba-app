@@ -41,16 +41,15 @@ export function inDataWindow(
   window: DataWindow,
   asOf: string
 ) {
-  if (window === "all") return true
   const years =
-    window === "standard" ? (entry.raceClass === STAKES_CLASS ? 10 : 5) : Number(window)
+    window === "all" ? 5 : window === "standard" ? (entry.raceClass === STAKES_CLASS ? 10 : 5) : Number(window)
   return entry.date.slice(0, 10) >= yearsAgo(asOf, years)
 }
 
 export function windowCaption(window: DataWindow, asOf: string) {
   const slash = (years: number) => yearsAgo(asOf, years).replaceAll("-", "/")
   if (window === "all") {
-    return "登録されている全期間を集計します。取り込み後は重賞10年、それ以外は5年です。"
+    return `${slash(5)} 以降の全クラスを集計します。`
   }
   if (window === "standard") {
     return `平場・特別は ${slash(5)} 以降だけです。重賞はクラスの「重賞」か重賞名を選んだときだけ、${slash(10)} 以降を集計します。`

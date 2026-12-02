@@ -79,10 +79,10 @@ function PlateArrow({ direction }: { direction: "left" | "right" }) {
 }
 
 const PERIODS: { id: DataWindow; label: string }[] = [
-  { id: "standard", label: "標準 平場5年（重賞10年）" },
+  { id: "standard", label: "標準" },
   { id: "3", label: "直近3年" },
   { id: "1", label: "直近1年" },
-  { id: "all", label: "全期間" },
+  { id: "all", label: "5年" },
 ]
 
 let historyPop = 0

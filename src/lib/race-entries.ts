@@ -1,5 +1,4 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
-import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 import { recentMeetingSpan } from "@/lib/window"
@@ -83,28 +82,6 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
 
 function rideStreakOf(value: string): RideStreak {
   return (RIDE_STREAKS as readonly string[]).includes(value) ? (value as RideStreak) : "テン乗り"
-}
-
-function fillSampleForm(entries: RaceEntry[]) {
-  const sample = new Map(races.map((row) => [row.id, row]))
-  return entries.map((entry) => {
-    const known = sample.get(entry.id)
-    if (!known) return entry
-    return {
-      ...entry,
-      finishTimeSec: entry.finishTimeSec ?? known.finishTimeSec,
-      bestCourseTimeSec: entry.bestCourseTimeSec ?? known.bestCourseTimeSec,
-      bestCourseGoing: entry.bestCourseGoing ?? known.bestCourseGoing,
-      prevMarginSec: entry.prevMarginSec ?? known.prevMarginSec,
-      prevMarginLabel: entry.prevMarginLabel ?? known.prevMarginLabel,
-      pci: entry.pci ?? known.pci,
-      pci3: entry.pci3 ?? known.pci3,
-      rpci: entry.rpci ?? known.rpci,
-      speedIndex: entry.speedIndex ?? known.speedIndex,
-      rideStreak: entry.speedIndex === null ? known.rideStreak : entry.rideStreak,
-      jockeyChange: entry.speedIndex === null ? known.jockeyChange : entry.jockeyChange,
-    }
-  })
 }
 
 export function explainRaceLoadError(message: string) {
@@ -265,7 +242,7 @@ export async function loadRaceEntries(): Promise<{
       if (chunk.length < PAGE_SIZE) break
     }
     const payouts = await loadRacePayouts(span).catch(() => [])
-    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), payouts, error: null, span }
+    return { entries: rows.map(raceEntryFromRow), payouts, error: null, span }
   } catch (error) {
     const message = error instanceof Error ? error.message : "不明なエラー"
     return { entries: [], payouts: [], error: explainRaceLoadError(message), span: null }
