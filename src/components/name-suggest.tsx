@@ -11,13 +11,15 @@ const PAGE = 100
 export function NameSuggest({
   field,
   label,
+  placeholder,
   stats,
   include,
   excluded,
   onPick,
 }: {
-  field: "sires" | "jockeys"
+  field: "sires" | "jockeys" | "stakes"
   label: string
+  placeholder: string
   stats: readonly NameCount[]
   include: readonly string[]
   excluded: readonly string[]
@@ -128,7 +130,7 @@ export function NameSuggest({
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
-                    placeholder="名前の一部（ルメ、川田、キズナ）"
+                    placeholder={placeholder}
                     aria-label={`${label}を検索`}
                     autoComplete="off"
                     autoCorrect="off"
@@ -161,7 +163,6 @@ export function NameSuggest({
                 </div>
                 <p className="px-3 pb-1 text-[11px] text-muted-foreground">
                   {matches.length.toLocaleString("ja-JP")}件
-                  {query.trim() || row !== "all" ? "" : " · 勝利数順"}
                 </p>
                 <div
                   ref={listRef}
@@ -198,9 +199,6 @@ export function NameSuggest({
                                 )}
                               >
                                 {item.name}
-                              </span>
-                              <span className="shrink-0 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
-                                {item.wins}勝 {item.starts}走
                               </span>
                             </button>
                           </li>

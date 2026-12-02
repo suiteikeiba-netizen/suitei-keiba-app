@@ -59,6 +59,7 @@ const ALLOWED = {
   conditions: TRACK_CONDITIONS,
   meetingDays: MEETING_DAYS,
   classes: RACE_CLASSES,
+  stakesNames: "name",
   fieldSizes: FIELD_SIZES,
   lapTypes: LAP_TYPES,
   pciBands: PCI_BANDS,
@@ -106,12 +107,13 @@ function fillChips(target: ChipFilters, raw: Record<string, unknown>) {
       for (const item of incoming) {
         if (typeof item !== "string") continue
         const name = item.trim()
-        if (!name || name.length > 40 || seen.has(name)) continue
+        if (!name || name.length > (key === "stakesNames" ? 80 : 40) || seen.has(name)) continue
         seen.add(name)
         names.push(name)
       }
       if (key === "sires") target.sires = names
       if (key === "jockeys") target.jockeys = names
+      if (key === "stakesNames") target.stakesNames = names
       continue
     }
     const picked = incoming.filter((item): item is string | number =>

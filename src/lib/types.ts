@@ -300,6 +300,7 @@ export type ChipFilters = {
   conditions: TrackCondition[]
   meetingDays: number[]
   classes: RaceClass[]
+  stakesNames: string[]
   fieldSizes: number[]
   lapTypes: LapType[]
   pciBands: PciBand[]
@@ -361,6 +362,7 @@ export function emptyChips(): ChipFilters {
     conditions: [],
     meetingDays: [],
     classes: [],
+    stakesNames: [],
     fieldSizes: [],
     lapTypes: [],
     pciBands: [],
@@ -515,6 +517,7 @@ function chipTabCount(filters: ChipFilters, tab: FilterTab) {
         filters.conditions.length +
         filters.meetingDays.length +
         filters.classes.length +
+        filters.stakesNames.length +
         filters.fieldSizes.length
       )
     case "pace":

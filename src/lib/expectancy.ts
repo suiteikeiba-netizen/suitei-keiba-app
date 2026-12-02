@@ -47,15 +47,6 @@ export function topExpectancy(races: UpcomingRace[], entries: RaceEntry[]): Expe
     .map((pick, index) => ({ ...pick, place: index + 1 }))
 }
 
-export function expectancyCaption(dateLabel: string, picks: ExpectancyPick[]) {
-  const lines = picks.map(
-    (pick) => `${pick.place}位 ${pick.venue}${pick.raceNo}R ${pick.number}番 ${pick.name} ${pick.rank} ${pick.score}\n${pick.reasons}`
-  )
-  return [
-    `本日の高期待値・注目馬10選（${dateLabel}）`,
-    "",
-    ...lines,
-    "",
-    "#競馬予想 #データ競馬 #高期待値 #特注馬 #翠蹄 #JRA",
-  ].join("\n")
+export function expectancyCaption(_dateLabel: string, _picks: ExpectancyPick[]) {
+  return "#競馬予想 #データ競馬 #高期待値 #特注馬 #翠蹄 #JRA"
 }

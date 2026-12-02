@@ -11,6 +11,7 @@ import {
   type RaceEntry,
 } from "@/lib/types"
 import { pciBand, prevMarginBand } from "@/lib/time"
+import { raceNameHits } from "@/lib/stakes"
 import { inDataWindow } from "@/lib/window"
 
 export type Summary = {
@@ -87,9 +88,18 @@ function inRange(value: number | null, minText: string, maxText: string) {
   return true
 }
 
-export function filterRaces(entries: RaceEntry[], filters: Filters, asOf: string) {
+export function filterRaces(
+  entries: RaceEntry[],
+  filters: Filters,
+  asOf: string,
+  options?: { keepStakes?: boolean }
+) {
+  const stakesOn = filters.classes.includes("重賞") || filters.stakesNames.length > 0
   return entries.filter((entry) => {
     if (!inDataWindow(entry, filters.window, asOf)) return false
+    if (!options?.keepStakes && entry.raceClass === "重賞" && !stakesOn) return false
+    if (raceNameHits(entry.raceName, filters.exclude.stakesNames)) return false
+    if (filters.stakesNames.length > 0 && !raceNameHits(entry.raceName, filters.stakesNames)) return false
     if (!passes(filters.venues, filters.exclude.venues, entry.venue)) return false
     if (!passes(filters.surfaces, filters.exclude.surfaces, entry.surface)) return false
     if (!distanceMatches(entry.distance, filters)) return false

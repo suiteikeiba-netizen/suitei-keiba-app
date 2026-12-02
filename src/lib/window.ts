@@ -53,7 +53,7 @@ export function windowCaption(window: DataWindow, asOf: string) {
     return "登録されている全期間を集計します。取り込み後は重賞10年、それ以外は5年です。"
   }
   if (window === "standard") {
-    return `平場・特別は ${slash(5)} 以降、重賞（G1・G2・G3・J.G1・J.G2・J.G3）は ${slash(10)} 以降を集計します。`
+    return `平場・特別は ${slash(5)} 以降だけです。重賞はクラスの「重賞」か重賞名を選んだときだけ、${slash(10)} 以降を集計します。`
   }
   return `${slash(Number(window))} 以降の全クラスを集計します。`
 }

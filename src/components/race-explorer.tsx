@@ -1,6 +1,7 @@
 "use client"
 
 import { Children, createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { createPortal } from "react-dom"
 import { Button } from "@/components/ui/button"
 import {
   Card,
@@ -17,7 +18,7 @@ import {
 } from "@/components/ui/table"
 import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
-import { rankNames } from "@/lib/name-rank"
+import { rankNames, rankStakes } from "@/lib/name-rank"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
@@ -206,6 +207,7 @@ function activeChips(filters: Filters): ActiveChip[] {
       "include"
     ),
     ...chipsFromList("class", filters.classes, (value) => CLASS_LABEL[value], (classes) => ({ classes }), "include"),
+    ...chipsFromList("stakes", filters.stakesNames, (value) => `重賞 ${value}`, (stakesNames) => ({ stakesNames }), "include"),
     ...chipsFromList(
       "field",
       filters.fieldSizes,
@@ -403,6 +405,13 @@ function activeChips(filters: Filters): ActiveChip[] {
       filters.exclude.classes,
       (value) => `${CLASS_LABEL[value]}以外`,
       (classes) => excludeOf("classes", classes),
+      "exclude"
+    ),
+    ...chipsFromList(
+      "x-stakes",
+      filters.exclude.stakesNames,
+      (value) => `重賞 ${value}以外`,
+      (stakesNames) => excludeOf("stakesNames", stakesNames),
       "exclude"
     ),
     ...chipsFromList(
@@ -844,6 +853,7 @@ export function RaceExplorer({
   const [sortKey, setSortKey] = useState<SortKey>("winRoi")
   const [rankingOpen, setRankingOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [helpOpen, setHelpOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
   const [view, setView] = useState<"condition" | "racecard">("condition")
@@ -897,7 +907,11 @@ export function RaceExplorer({
     if (current !== next) window.history.replaceState(null, "", next)
   }, [draft, urlSearch])
 
-  const matched = useMemo(() => filterRaces(entries, filters, asOf), [asOf, entries, filters])
+  const searching = totalFilterCount(filters) > 0
+  const matched = useMemo(
+    () => (searching ? filterRaces(entries, filters, asOf) : []),
+    [asOf, entries, filters, searching]
+  )
   const listKey = `${matched.length}:${matched[0]?.id ?? ""}:${matched.at(-1)?.id ?? ""}`
   const [seenListKey, setSeenListKey] = useState(listKey)
   if (seenListKey !== listKey) {
@@ -909,24 +923,30 @@ export function RaceExplorer({
     [asOf, entries, filters.window]
   )
   const summary = useMemo(() => summarize(matched), [matched])
+  const headline = useMemo(() => summarize(entries), [entries])
   const ranking = useMemo(
     () => sortBreakdown(breakdown(matched, rank), sortKey),
     [matched, rank, sortKey]
   )
   const lowRoiCount = useMemo(() => ranking.filter((row) => isLowRecovery(row.summary)).length, [ranking])
-  const applied = totalFilterCount(filters)
+  const applied = searching ? totalFilterCount(filters) : 0
   const chips = useMemo(() => activeChips(filters), [filters])
   const namePool = useMemo(() => {
     const base = {
       ...filters,
       jockeys: [],
       sires: [],
-      exclude: { ...filters.exclude, jockeys: [], sires: [] },
+      stakesNames: [],
+      exclude: { ...filters.exclude, jockeys: [], sires: [], stakesNames: [] },
     }
-    return filterRaces(entries, base, asOf)
+    return filterRaces(entries, base, asOf, { keepStakes: true })
   }, [asOf, entries, filters])
   const nameStats = useMemo(
-    () => ({ jockeys: rankNames(namePool, "jockey"), sires: rankNames(namePool, "sire") }),
+    () => ({
+      jockeys: rankNames(namePool, "jockey"),
+      sires: rankNames(namePool, "sire"),
+      stakes: rankStakes(namePool),
+    }),
     [namePool]
   )
 
@@ -966,10 +986,10 @@ export function RaceExplorer({
         <section aria-label="単勝回収" className="mx-auto w-full max-w-7xl px-4 pt-5 sm:px-6 lg:px-8">
           <p className="font-heading text-[11px] tracking-[0.22em] text-[#C4A15A]">単勝回収</p>
           <div className="mt-1">
-            <Roi value={summary.winRoi} large starts={summary.starts} />
+            <Roi value={headline.winRoi} large starts={headline.starts} />
           </div>
           <p className="mt-2 text-xs text-[#E6E2D8]">
-            勝率 <Rate value={summary.winRate} /> · 複勝回収 <Rate value={summary.placeRoi} /> · {summary.starts}走
+            勝率 <Rate value={headline.winRate} /> · 複勝回収 <Rate value={headline.placeRoi} /> · {headline.starts}走
           </p>
           {loadedSpan ? (
             <p className="mt-1 text-[11px] text-muted-foreground">
@@ -1084,16 +1104,32 @@ export function RaceExplorer({
                 ))}
               </select>
             </label>
-            <Button
-              variant="outline"
-              size="sm"
-              className={actionButtonClass}
-              disabled={applied === 0}
-              onClick={() => setDraft(EMPTY_FILTERS)}
-            >
-              クリア{applied > 0 ? ` ${applied}` : ""}
-            </Button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className={actionButtonClass}
+                aria-haspopup="dialog"
+                aria-expanded={helpOpen}
+                onClick={() => setHelpOpen(true)}
+              >
+                説明
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                className={actionButtonClass}
+                disabled={applied === 0}
+                onClick={() => setDraft(EMPTY_FILTERS)}
+              >
+                クリア{applied > 0 ? ` ${applied}` : ""}
+              </Button>
+            </div>
           </div>
+          {helpOpen ? (
+            <SearchHelp onClose={() => setHelpOpen(false)} />
+          ) : null}
           <div className="mt-2 flex justify-end">
             <ScrollHint />
           </div>
@@ -1195,12 +1231,13 @@ export function RaceExplorer({
               </div>
             </div>
           </div>
-            <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="grid grid-cols-1 gap-2 pt-1 sm:grid-cols-3">
               <div className="min-w-0">
                 <p className="mb-1 text-[11px] font-medium text-muted-foreground">騎手（任意）</p>
                 <NameSuggest
                   field="jockeys"
                   label="騎手"
+                  placeholder="名前の一部（ルメ、川田、武豊など）"
                   stats={nameStats.jockeys}
                   include={filters.jockeys}
                   excluded={filters.exclude.jockeys}
@@ -1212,10 +1249,23 @@ export function RaceExplorer({
                 <NameSuggest
                   field="sires"
                   label="種牡馬"
+                  placeholder="名前の一部（キズナ、ロードカナロア、キタサンブラックなど）"
                   stats={nameStats.sires}
                   include={filters.sires}
                   excluded={filters.exclude.sires}
                   onPick={(name) => pick("sires", name)}
+                />
+              </div>
+              <div className="min-w-0">
+                <p className="mb-1 text-[11px] font-medium text-muted-foreground">重賞（任意）</p>
+                <NameSuggest
+                  field="stakes"
+                  label="重賞"
+                  placeholder="レース名の一部（有馬、ダービー、記念など）"
+                  stats={nameStats.stakes}
+                  include={filters.stakesNames}
+                  excluded={filters.exclude.stakesNames}
+                  onPick={(name) => pick("stakesNames", name)}
                 />
               </div>
             </div>
@@ -1278,8 +1328,14 @@ export function RaceExplorer({
             <ScrollHint />
           </div>
           <p className="mt-1 overflow-x-auto text-[11px] whitespace-nowrap text-muted-foreground">
-            該当 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対率 <Rate value={summary.exactaRate} /> · 平均単勝オッズ {oddsTimes(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
-            {lowRoiCount > 0 ? <span className="text-rose-300"> · 回収率50%以下 {lowRoiCount}件</span> : null}
+            {applied === 0 ? (
+              "条件を選択してください"
+            ) : (
+              <>
+                該当 {summary.starts}走 · 着度数 {recordLabel(summary)} · 連対率 <Rate value={summary.exactaRate} /> · 平均単勝オッズ {oddsTimes(summary.avgWinPayout, summary.wins > 0)} · 平均複勝 {yen(summary.avgPlacePayout, summary.wins + summary.seconds + summary.thirds > 0)}
+                {lowRoiCount > 0 ? <span className="text-rose-300"> · 回収率50%以下 {lowRoiCount}件</span> : null}
+              </>
+            )}
           </p>
         </section>
 
@@ -1329,7 +1385,7 @@ export function RaceExplorer({
             </div>
             {ranking.length === 0 ? (
               <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                条件に一致するデータがありません。絞り込みを緩めてください。
+                {applied === 0 ? "条件を選択してください。" : "条件に一致するデータがありません。絞り込みを緩めてください。"}
               </p>
             ) : (
               <Table className="table-fixed text-[11px] sm:table-auto sm:text-sm">
@@ -1414,7 +1470,7 @@ export function RaceExplorer({
           ) : null}
         </Card>
 
-        <RaceList matched={matched} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
+        <RaceList matched={matched} idle={applied === 0} open={listOpen} page={listPage} onOpen={setListOpen} onPage={setListPage} />
         <RoiChart entries={entries} />
         </>
         )}
@@ -1434,14 +1490,59 @@ export function RaceExplorer({
 
 const RACE_PAGE_SIZE = 20
 
+function SearchHelp({ onClose }: { onClose: () => void }) {
+  useEffect(() => {
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose()
+    }
+    document.addEventListener("keydown", onKey)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener("keydown", onKey)
+    }
+  }, [onClose])
+
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
+      <button type="button" aria-label="閉じる" className="absolute inset-0 bg-black/40" onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="機能の説明"
+        className="relative w-full max-w-lg rounded-t-2xl bg-card px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] text-foreground shadow-2xl sm:m-4 sm:rounded-2xl"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-sm font-semibold">条件検索の説明</p>
+          <button type="button" onClick={onClose} className="rounded-full px-3 py-1.5 text-sm font-medium text-primary">
+            閉じる
+          </button>
+        </div>
+        <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground">
+          <li>
+            平場・特別は過去5年分だけを集計します。重賞は過去10年分で、クラスの「重賞」か重賞名簿のレース名を選んだときだけ集計します。期間の違うデータは混ぜません。
+          </li>
+          <li>
+            競馬場、芝/ダ、距離、騎手、種牡馬などの条件を1つ以上選ぶと、該当する過去成績と回収率をその場で集計します。何も選んでいないあいだは勝率・複勝率・回収率・該当走数は 0 です。
+          </li>
+        </ul>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
 function RaceList({
   matched,
+  idle,
   open,
   page,
   onOpen,
   onPage,
 }: {
   matched: RaceEntry[]
+  idle: boolean
   open: boolean
   page: number
   onOpen: (open: boolean) => void
@@ -1465,7 +1566,9 @@ function RaceList({
           description={
             open
               ? "条件に一致した出走です。PCIは各馬、PCI3は1〜3着平均、RPCIはレース全体のペースです。20件ずつ表示します。"
-              : `該当する過去レースを ${matched.length} 走表示できます`
+              : idle
+                ? "条件を選択してください"
+                : `該当する過去レースを ${matched.length} 走表示できます`
           }
         />
         <span className="shrink-0 text-xs font-medium text-primary">{open ? "閉じる" : "開く"}</span>
@@ -1474,7 +1577,7 @@ function RaceList({
         <CardContent className="border-t px-0">
           {matched.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-              条件に一致するデータがありません。
+              {idle ? "条件を選択してください。" : "条件に一致するデータがありません。"}
             </p>
           ) : (
             <>
