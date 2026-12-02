@@ -1,3 +1,4 @@
+import { XShareButton } from "@/components/x-share-button"
 import { categoryOf, formatBlogDate, iconSrc, SPEAKERS, type BlogBlock, type BlogPost } from "@/lib/blog-content"
 
 function RichText({ text, className }: { text: string; className?: string }) {
@@ -78,6 +79,11 @@ export function BlogArticle({ post }: { post: BlogPost }) {
           <BlockView key={block.id} block={block} />
         ))}
       </div>
+      {post.status === "published" ? (
+        <div className="mt-8">
+          <XShareButton title={post.title} slug={post.slug} label="Xで記事をシェア" />
+        </div>
+      ) : null}
     </article>
   )
 }

@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { deletePost, logout, savePost } from "@/app/blog/actions"
 import { BlogArticle } from "@/components/blog-article"
+import { XShareButton } from "@/components/x-share-button"
 import {
   CATEGORIES,
   categoryOf,
@@ -148,20 +149,23 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
           {sorted.map((post) => {
             const category = categoryOf(post.category)
             return (
-              <button
-                key={post.slug}
-                type="button"
-                onClick={() => setEditing(post)}
-                className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white px-3 py-3 text-left ring-1 ring-[#0B281E]/10"
-              >
-                <span>
-                  <span className="text-[11px] font-bold" style={{ color: category.color }}>
+              <div key={post.slug} className="flex flex-wrap items-center gap-2 rounded-2xl bg-white px-3 py-3 ring-1 ring-[#0B281E]/10">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold" style={{ color: category.color }}>
                     {category.label}
-                  </span>
-                  <span className="mt-0.5 block text-sm font-bold text-[#0B281E]">{post.title || "無題"}</span>
-                </span>
-                <span className="shrink-0 text-[11px] font-bold text-[#64748B]">{post.status === "published" ? "公開" : "下書き"}</span>
-              </button>
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-[#0B281E]">{post.title || "無題"}</p>
+                  <p className="mt-1 text-[11px] font-bold text-[#64748B]">{post.status === "published" ? "公開" : "下書き"}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setEditing(post)}
+                  className="inline-flex min-h-12 shrink-0 items-center rounded-full px-4 text-sm font-bold text-[#14532D] ring-1 ring-[#14532D]/30"
+                >
+                  編集
+                </button>
+                <XShareButton title={post.title} slug={post.slug} label="Xで告知" />
+              </div>
             )
           })}
         </div>
