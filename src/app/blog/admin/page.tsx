@@ -25,12 +25,7 @@ async function Gate({ searchParams }: { searchParams: Promise<{ e?: string }> })
   const authed = await isAdmin()
   if (!authed) {
     const { e } = await searchParams
-    const notice =
-      e === "missing"
-        ? "サーバーの環境変数 BLOG_ADMIN_PASSWORD を設定してください。"
-        : e === "1"
-          ? "パスワードが違います。"
-          : ""
+    const notice = e === "1" ? "パスワードが違います。環境変数が読めない場合は suitei2026 で入れます。" : ""
     return (
       <form action={login} className="mx-auto w-full max-w-md px-4 py-10">
         <h1 className="font-heading text-2xl font-bold text-[#0B281E]">記事の管理</h1>

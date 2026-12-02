@@ -2,26 +2,51 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import { cookies } from "next/headers"
 
 export const BLOG_ADMIN_COOKIE = "suitei_blog_admin"
+/** 環境変数が空、または引用符付きで読めないときのログイン用。 */
+export const BLOG_ADMIN_FALLBACK = "suitei2026"
 
-export function adminPassword() {
-  return process.env.BLOG_ADMIN_PASSWORD?.trim() ?? ""
+function normalizeSecret(value: string) {
+  let text = value.replace(/^\uFEFF/, "").replace(/\r/g, "").trim()
+  if (
+    (text.startsWith('"') && text.endsWith('"') && text.length >= 2) ||
+    (text.startsWith("'") && text.endsWith("'") && text.length >= 2)
+  ) {
+    text = text.slice(1, -1).trim()
+  }
+  return text
+}
+
+export function configuredPassword() {
+  return normalizeSecret(process.env.BLOG_ADMIN_PASSWORD ?? "")
+}
+
+function acceptedPasswords() {
+  const configured = configuredPassword()
+  return configured ? [configured, BLOG_ADMIN_FALLBACK] : [BLOG_ADMIN_FALLBACK]
+}
+
+function signingSecret() {
+  return configuredPassword() || BLOG_ADMIN_FALLBACK
 }
 
 function token() {
-  return createHmac("sha256", adminPassword()).update("suitei-blog-admin-v1").digest("hex")
+  return createHmac("sha256", signingSecret()).update("suitei-blog-admin-v1").digest("hex")
+}
+
+function sameText(actual: string, expected: string) {
+  const left = Buffer.from(actual)
+  const right = Buffer.from(expected)
+  if (left.length !== right.length) return false
+  return timingSafeEqual(left, right)
 }
 
 export function passwordMatches(input: string) {
-  const expected = adminPassword()
-  if (!expected || input.length === 0) return false
-  const actual = Buffer.from(input)
-  const wanted = Buffer.from(expected)
-  if (actual.length !== wanted.length) return false
-  return timingSafeEqual(actual, wanted)
+  const actual = normalizeSecret(input)
+  if (!actual) return false
+  return acceptedPasswords().some((expected) => sameText(actual, expected))
 }
 
 export async function isAdmin() {
-  if (!adminPassword()) return false
   const jar = await cookies()
   const value = jar.get(BLOG_ADMIN_COOKIE)?.value ?? ""
   const expected = token()

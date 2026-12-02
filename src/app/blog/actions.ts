@@ -3,7 +3,7 @@
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { revalidatePath } from "next/cache"
-import { adminCookieValue, adminPassword, BLOG_ADMIN_COOKIE, isAdmin, passwordMatches } from "@/lib/blog-auth"
+import { adminCookieValue, BLOG_ADMIN_COOKIE, isAdmin, passwordMatches } from "@/lib/blog-auth"
 import { normalizePost, serviceClient, toRow } from "@/lib/blog"
 import type { BlogPost } from "@/lib/blog-content"
 
@@ -18,7 +18,6 @@ function cookieOptions() {
 }
 
 export async function login(formData: FormData) {
-  if (!adminPassword()) redirect("/blog/admin?e=missing")
   const password = String(formData.get("password") ?? "")
   if (!passwordMatches(password)) redirect("/blog/admin?e=1")
   const jar = await cookies()
