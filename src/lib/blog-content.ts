@@ -59,7 +59,7 @@ export const SPEAKERS: Record<Speaker, { label: string; moods: { id: string; lab
   girl: { label: "女の子", moods: icons.girl },
 }
 
-export const PROFILE_SRC = "/images/blog/profile-admin.png"
+export const PROFILE_SRC = "/images/blog/admin_profile_new.png"
 export const BANNER_SRC = "/images/blog/banner.png"
 
 export function categoryOf(id: string) {

@@ -7,7 +7,7 @@ export function BlogChrome({ children, banner = false }: { children: React.React
     <div className="flex min-h-full flex-1 flex-col bg-[#F9FBFA] text-[#1E293B]">
       <header className="border-b border-[#D4AF37]/40 bg-[#0B281E] text-[#F7F4EA]">
         <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-3 sm:px-6">
-          <img src={PROFILE_SRC} alt="" className="size-11 rounded-full bg-white ring-2 ring-[#D4AF37]" />
+          <img src={PROFILE_SRC} alt="" className="size-12 rounded-full bg-white object-cover object-[center_18%] ring-2 ring-[#14532D] ring-offset-2 ring-offset-[#D4AF37]" />
           <div className="min-w-0 flex-1">
             <p className="font-heading text-lg leading-none font-bold text-[#D4AF37]">翠蹄ブログ</p>
             <p className="mt-1 text-[11px] text-[#E6E2D8]">データでもっと、競馬を楽しく。</p>

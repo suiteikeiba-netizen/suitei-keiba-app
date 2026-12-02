@@ -20,7 +20,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
             <img
               src={PROFILE_SRC}
               alt="サイト管理人"
-              className="size-[76px] rounded-full bg-white object-cover sm:size-24"
+              className="size-[76px] rounded-full bg-white object-cover object-[center_18%] sm:size-24"
             />
           </div>
         </div>
