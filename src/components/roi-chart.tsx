@@ -61,7 +61,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          2026年以降の各開催日で選んだ注目馬10選の回収率です
+          2026年12月以降の各開催日で選んだ注目馬10選の回収率です
         </p>
       </div>
       <div className="space-y-4">
@@ -117,29 +117,23 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
             </span>
           </span>
         </label>
-        {summary.starts === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{period}に集計できる実績がありません。</p>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 sm:gap-6">
-              <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
-              <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
-            </div>
-            <p className="text-center text-sm leading-6 text-muted-foreground">
-              {period}
-              <span className="mx-1.5 text-foreground/30">·</span>
-              対象
-              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.starts}</span>
-              走
-              <span className="mx-1.5 text-foreground/30">·</span>
-              勝率
-              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.winRate.toFixed(1)}%</span>
-              <span className="mx-1.5 text-foreground/30">·</span>
-              複勝率
-              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.showRate.toFixed(1)}%</span>
-            </p>
-          </>
-        )}
+        <div className="grid grid-cols-2 gap-3 sm:gap-6">
+          <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
+          <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
+        </div>
+        <p className="text-center text-sm leading-6 text-muted-foreground">
+          {period}
+          <span className="mx-1.5 text-foreground/30">·</span>
+          対象
+          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.starts}</span>
+          走
+          <span className="mx-1.5 text-foreground/30">·</span>
+          勝率
+          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.winRate.toFixed(1)}%</span>
+          <span className="mx-1.5 text-foreground/30">·</span>
+          複勝率
+          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.showRate.toFixed(1)}%</span>
+        </p>
       </div>
     </section>
   )

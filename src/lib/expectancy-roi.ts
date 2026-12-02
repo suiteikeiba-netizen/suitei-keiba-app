@@ -3,7 +3,7 @@ import { isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 
 /** 公開後の実績として数える最初の日。これより前のレースは採点の材料にだけ使い、回収率には入れない。 */
-export const SERVICE_START = "2026-01-01"
+export const SERVICE_START = "2026-12-01"
 
 /** 開催日ごとに、出走表と同じ総合スコアの上位10頭。日付順に、その日より前の成績だけで採点する。 */
 export type ExpectancyStart = {
@@ -251,7 +251,7 @@ export function historicalExpectancyStarts(entries: RaceEntry[]): ExpectancyStar
     if (date >= SERVICE_START) {
       const seen = new Set<string>()
       for (const row of scored) {
-        if (seen.has(row.entry.horse)) continue
+        if (seen.has(row.entry.horse) || isSampleRaceId(row.entry.id)) continue
         seen.add(row.entry.horse)
         picks.push({ date, entry: row.entry })
         if (seen.size >= 10) break
