@@ -12,6 +12,20 @@ export function todayInTokyo(now = new Date()) {
   }).format(now)
 }
 
+/** YYYY-MM-DD に日数を足す。月をまたいでも日付だけを返す。 */
+export function addIsoDays(iso: string, days: number) {
+  const [year, month, day] = iso.slice(0, 10).split("-").map(Number)
+  const date = new Date(Date.UTC(year, month - 1, day))
+  date.setUTCDate(date.getUTCDate() + days)
+  return date.toISOString().slice(0, 10)
+}
+
+/** 最新開催日とその6日前。土日開催と月曜の変則開催を同じ週として読む。 */
+export function recentMeetingSpan(latest: string) {
+  const to = latest.slice(0, 10)
+  return { from: addIsoDays(to, -6), to }
+}
+
 /** asOf（YYYY-MM-DD）から years 年前の同じ月日。2月29日は存在しなければ2月28日。 */
 export function yearsAgo(asOf: string, years: number) {
   const [year, month, day] = asOf.split("-").map(Number)

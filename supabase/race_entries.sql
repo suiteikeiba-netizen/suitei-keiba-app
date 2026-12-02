@@ -80,6 +80,7 @@ comment on column public.race_entries.jockey_change is 'テン乗りならあり
 comment on column public.race_entries.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
 
 create index race_entries_date_idx on public.race_entries (date);
+create index race_entries_date_id_idx on public.race_entries (date, id);
 create index race_entries_course_idx on public.race_entries (venue, surface, distance);
 create index race_entries_jockey_idx on public.race_entries (jockey);
 create index race_entries_trainer_idx on public.race_entries (trainer);

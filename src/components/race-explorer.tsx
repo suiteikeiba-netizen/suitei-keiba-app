@@ -820,12 +820,14 @@ function oddsTimes(payoutYen: number, ready: boolean) {
 export function RaceExplorer({
   entries,
   loadError,
+  loadedSpan,
   upcoming,
   upcomingSource,
   asOf,
 }: {
   entries: RaceEntry[]
   loadError: string | null
+  loadedSpan: { from: string; to: string } | null
   upcoming: UpcomingRace[]
   upcomingSource: "database" | "sample"
   asOf: string
@@ -966,6 +968,11 @@ export function RaceExplorer({
           <p className="mt-2 text-xs text-[#E6E2D8]">
             勝率 <Rate value={summary.winRate} /> · 複勝回収 <Rate value={summary.placeRoi} /> · {summary.starts}走
           </p>
+          {loadedSpan ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              初期表示は直近の開催週 {loadedSpan.from.replaceAll("-", "/")} 〜 {loadedSpan.to.replaceAll("-", "/")} です。
+            </p>
+          ) : null}
         </section>
       ) : null}
 

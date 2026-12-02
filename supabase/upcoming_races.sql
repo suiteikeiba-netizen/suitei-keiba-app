@@ -64,6 +64,9 @@ create policy "public can read upcoming races"
 
 grant select on table public.upcoming_races to anon, authenticated;
 
+create index if not exists upcoming_races_race_id_idx on public.upcoming_races (race_id);
+create index if not exists upcoming_races_race_horse_idx on public.upcoming_races (race_id, horse_number);
+
 -- デモ開催だけ入れ直す。他の race_id の出馬表は残します。
 delete from public.upcoming_races
 where race_id in ('sample-tokyo-11', 'sample-kyoto-11', 'sample-nakayama-11')

@@ -1,6 +1,7 @@
 import { races } from "@/lib/races"
 import { createSupabase } from "@/lib/supabase"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
+import { recentMeetingSpan } from "@/lib/window"
 
 type RaceRow = Record<string, unknown>
 
@@ -113,25 +114,102 @@ export function explainRaceLoadError(message: string) {
   return `データベースから出走データを読めませんでした。${message}`
 }
 
-export async function loadRaceEntries(): Promise<{ entries: RaceEntry[]; error: string | null }> {
+const RACE_ENTRY_COLUMNS = [
+  "id",
+  "date",
+  "race_name",
+  "horse",
+  "venue",
+  "surface",
+  "distance",
+  "direction",
+  "loop",
+  "course_code",
+  "meeting_day",
+  "race_class",
+  "field_size",
+  "sire",
+  "sire_line",
+  "broodmare_sire",
+  "broodmare_sire_line",
+  "farm",
+  "sex",
+  "age",
+  "body_weight",
+  "weight_diff",
+  "prev_finish",
+  "finish_time_sec",
+  "best_course_time_sec",
+  "best_course_going",
+  "prev_margin_sec",
+  "prev_margin_label",
+  "distance_change",
+  "interval",
+  "speed_index",
+  "jockey",
+  "jockey_change",
+  "ride_streak",
+  "trainer",
+  "center",
+  "owner",
+  "gate",
+  "running_style",
+  "popularity",
+  "track_condition",
+  "cushion",
+  "first_3f",
+  "last_3f",
+  "lap_type",
+  "pci",
+  "pci3",
+  "rpci",
+  "finish",
+  "win_odds",
+  "place_odds",
+].join(",")
+
+const PAGE_SIZE = 1000
+const MAX_PAGES = 8
+
+export type MeetingSpan = { from: string; to: string }
+
+export async function loadRaceEntries(): Promise<{
+  entries: RaceEntry[]
+  error: string | null
+  span: MeetingSpan | null
+}> {
   try {
     const supabase = createSupabase()
-    const pageSize = 1000
+    const latest = await supabase
+      .from("race_entries")
+      .select("date")
+      .order("date", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (latest.error) return { entries: [], error: explainRaceLoadError(latest.error.message), span: null }
+    const latestDate = latest.data?.date ? String(latest.data.date).slice(0, 10) : ""
+    if (!latestDate) return { entries: [], error: null, span: null }
+
+    const span = recentMeetingSpan(latestDate)
     const rows: RaceRow[] = []
-    for (let from = 0; ; from += pageSize) {
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const from = page * PAGE_SIZE
       const { data, error } = await supabase
         .from("race_entries")
-        .select("*")
+        .select(RACE_ENTRY_COLUMNS)
+        .gte("date", span.from)
+        .lte("date", span.to)
         .order("date", { ascending: true })
         .order("id", { ascending: true })
-        .range(from, from + pageSize - 1)
-      if (error) return { entries: [], error: explainRaceLoadError(error.message) }
-      rows.push(...((data ?? []) as RaceRow[]))
-      if (!data || data.length < pageSize) break
+        .range(from, from + PAGE_SIZE - 1)
+      if (error) return { entries: [], error: explainRaceLoadError(error.message), span: null }
+      const chunk = (data ?? []) as unknown as RaceRow[]
+      rows.push(...chunk)
+      if (chunk.length < PAGE_SIZE) break
     }
-    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), error: null }
+    return { entries: fillSampleForm(rows.map(raceEntryFromRow)), error: null, span }
   } catch (error) {
     const message = error instanceof Error ? error.message : "不明なエラー"
-    return { entries: [], error: explainRaceLoadError(message) }
+    return { entries: [], error: explainRaceLoadError(message), span: null }
   }
 }
