@@ -1140,6 +1140,9 @@ export function RaceExplorer({
               </span>
             </button>
             <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">15以上の専門指標で出走馬全頭を一括ランキング</p>
+            <p className="text-left text-xs leading-relaxed text-[#9AA59C]">
+              ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。
+            </p>
           </div>
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
             <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>

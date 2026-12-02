@@ -385,6 +385,9 @@ export function CardBoard({
 
   return (
     <section id="race-sheet" className="scroll-mt-4 space-y-4">
+      <p className="text-xs leading-relaxed text-muted-foreground">
+        ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。
+      </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
           <button
