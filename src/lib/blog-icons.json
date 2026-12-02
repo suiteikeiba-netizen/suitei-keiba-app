@@ -1,0 +1,118 @@
+{
+  "admin": [
+    {
+      "id": "think",
+      "label": "疑問",
+      "src": "/images/blog/icons/admin/think.png"
+    },
+    {
+      "id": "good",
+      "label": "納得",
+      "src": "/images/blog/icons/admin/good.png"
+    },
+    {
+      "id": "write",
+      "label": "執筆",
+      "src": "/images/blog/icons/admin/write.png"
+    },
+    {
+      "id": "surprise",
+      "label": "驚き",
+      "src": "/images/blog/icons/admin/surprise.png"
+    },
+    {
+      "id": "relax",
+      "label": "ほっと",
+      "src": "/images/blog/icons/admin/relax.png"
+    },
+    {
+      "id": "laptop",
+      "label": "基本",
+      "src": "/images/blog/icons/admin/laptop.png"
+    }
+  ],
+  "boy": [
+    {
+      "id": "think",
+      "label": "疑問",
+      "src": "/images/blog/icons/boy/think.png"
+    },
+    {
+      "id": "good",
+      "label": "笑顔",
+      "src": "/images/blog/icons/boy/good.png"
+    },
+    {
+      "id": "write",
+      "label": "勉強",
+      "src": "/images/blog/icons/boy/write.png"
+    },
+    {
+      "id": "surprise",
+      "label": "驚き",
+      "src": "/images/blog/icons/boy/surprise.png"
+    },
+    {
+      "id": "down",
+      "label": "落ち込み",
+      "src": "/images/blog/icons/boy/down.png"
+    },
+    {
+      "id": "laptop",
+      "label": "作業",
+      "src": "/images/blog/icons/boy/laptop.png"
+    },
+    {
+      "id": "cheer",
+      "label": "応援",
+      "src": "/images/blog/icons/boy/cheer.png"
+    },
+    {
+      "id": "wave",
+      "label": "あいさつ",
+      "src": "/images/blog/icons/boy/wave.png"
+    }
+  ],
+  "girl": [
+    {
+      "id": "happy",
+      "label": "笑顔",
+      "src": "/images/blog/icons/girl/happy.png"
+    },
+    {
+      "id": "good",
+      "label": "納得",
+      "src": "/images/blog/icons/girl/good.png"
+    },
+    {
+      "id": "laptop",
+      "label": "作業",
+      "src": "/images/blog/icons/girl/laptop.png"
+    },
+    {
+      "id": "surprise",
+      "label": "驚き",
+      "src": "/images/blog/icons/girl/surprise.png"
+    },
+    {
+      "id": "think",
+      "label": "疑問",
+      "src": "/images/blog/icons/girl/think.png"
+    },
+    {
+      "id": "down",
+      "label": "落ち込み",
+      "src": "/images/blog/icons/girl/down.png"
+    },
+    {
+      "id": "cheer",
+      "label": "ガッツ",
+      "src": "/images/blog/icons/girl/cheer.png"
+    },
+    {
+      "id": "wave",
+      "label": "あいさつ",
+      "src": "/images/blog/icons/girl/wave.png"
+    }
+  ]
+}

@@ -26,6 +26,7 @@ import { ExpectancySpotlight } from "@/components/expectancy-ten"
 import { actionButtonClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { SiteFooter } from "@/components/site-guide"
+import { SiteMenu } from "@/components/site-menu"
 import { RoiChart } from "@/components/roi-chart"
 import {
   directionLabel,
@@ -1111,11 +1112,12 @@ export function RaceExplorer({
           height={384}
           className="mx-auto block h-auto w-full object-center"
         />
-        <p className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3 text-[13px] leading-5 text-[#E6E2D8] sm:px-6 sm:pt-4 sm:pb-4 sm:text-sm sm:leading-5 lg:px-8">
-          <span className="block max-w-3xl">
+        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3 sm:px-6 sm:pt-4 sm:pb-4 lg:px-8">
+          <p className="max-w-3xl text-[13px] leading-5 text-[#E6E2D8] sm:text-sm sm:leading-5">
             15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
-          </span>
-        </p>
+          </p>
+          <SiteMenu current="lab" />
+        </div>
       </header>
 
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
