@@ -6,7 +6,7 @@ const LOGO_SRC = "/images/blog/blog_logo.png"
 
 export function BlogChrome({ children, banner = false }: { children: React.ReactNode; banner?: boolean }) {
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-[#F9FBFA] text-[#1E293B]">
+    <div className="flex min-h-full flex-1 flex-col bg-[#f2fbf9] text-[#1E293B]">
       <header className="border-b border-white/30 bg-[linear-gradient(135deg,#0284c7_0%,#0ea5e9_55%,#10b981_100%)] text-white">
         <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-3 sm:gap-4 sm:px-6">
           <img src={LOGO_SRC} alt="翠蹄 SUITEI TURF LAB" className="h-12 w-auto shrink-0 object-contain sm:h-14" />
@@ -19,7 +19,7 @@ export function BlogChrome({ children, banner = false }: { children: React.React
         {banner ? <img src={BANNER_SRC} alt="データでもっと、競馬を楽しく！翠蹄" className="block h-auto w-full" /> : null}
       </header>
       <main className="flex-1">{children}</main>
-      <footer className="border-t border-[#0B281E]/10 bg-white">
+      <footer className="border-t border-[#0B281E]/10 bg-[#f2fbf9]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 py-4 text-xs text-[#64748B]">
           <Link href="/" className="font-semibold text-[#14532D]">
             データラボへ戻る
