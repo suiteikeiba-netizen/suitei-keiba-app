@@ -14,11 +14,31 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
 
   return (
     <div className="mx-auto w-full max-w-5xl px-4 py-6 sm:px-6">
-      <section className="flex items-center gap-3 rounded-2xl bg-white px-4 py-3 shadow-sm ring-1 ring-[#0B281E]/10">
-        <img src={PROFILE_SRC} alt="" className="size-16 rounded-full bg-[#F9FBFA] ring-2 ring-[#D4AF37]" />
-        <div>
+      <section className="flex items-start gap-3 rounded-2xl bg-white px-4 py-4 shadow-sm ring-1 ring-[#0B281E]/10 sm:gap-4">
+        <div className="shrink-0 rounded-full bg-[#D4AF37] p-[3px]">
+          <div className="rounded-full bg-[#14532D] p-[3px]">
+            <img
+              src={PROFILE_SRC}
+              alt="サイト管理人"
+              className="size-[76px] rounded-full bg-white object-cover sm:size-24"
+            />
+          </div>
+        </div>
+        <div className="min-w-0">
           <p className="text-sm font-bold text-[#0B281E]">サイト管理人</p>
-          <p className="mt-1 text-sm leading-6 text-[#1E293B]">翠蹄の数字の見方と、レース後の振り返りを書いています。</p>
+          <p className="mt-1 inline-flex rounded-full bg-[#0B281E] px-2 py-0.5 text-[10px] font-bold tracking-wide text-[#D4AF37]">
+            SITE ADMIN / データ分析担当
+          </p>
+          <p className="mt-2 text-sm leading-7 text-[#1E293B]">
+            競馬データラボ『翠蹄（SUITEI TURF LAB）』の管理人です。感覚や印象だけに頼らず、過去5年〜重賞10年のJRA公式データ（PCI・スピード指数・回収率）をもとに『本当に期待値のある馬』を探求しています。助手たちと一緒に、データの見方や重賞の狙い目を分かりやすくお届けします！
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
+            {["#JRAデータ分析", "#回収率重視", "#重賞攻略", "#レース回顧"].map((tag) => (
+              <li key={tag} className="rounded-full bg-[#F3E2A8]/70 px-2 py-0.5 text-[11px] font-bold text-[#14532D]">
+                {tag}
+              </li>
+            ))}
+          </ul>
         </div>
       </section>
 
