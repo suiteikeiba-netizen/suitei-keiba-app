@@ -1,3 +1,33 @@
+import { VENUES } from "@/lib/types"
+
+/** JRA-VAN の競馬場コード。01〜10 が中央の10場。 */
+const JRA_VENUE_CODES = new Set(["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"])
+
+const LOCAL_TRACKS = [
+  "浦和",
+  "大井",
+  "川崎",
+  "船橋",
+  "盛岡",
+  "門別",
+  "名古屋",
+  "園田",
+  "佐賀",
+  "高知",
+  "金沢",
+  "笠松",
+  "水沢",
+  "帯広",
+  "姫路",
+]
+
+/** 中央競馬の10場（札幌〜小倉、または競馬場コード 01〜10）なら true。 */
+export function isJraVenue(venue: string) {
+  const text = venue.normalize("NFKC").trim()
+  if ((VENUES as readonly string[]).includes(text)) return true
+  return JRA_VENUE_CODES.has(text)
+}
+
 /** レース名にグレード表記が無くても重賞として扱う名前。 */
 export const GRADED_RACE_NAMES = [
   "東京スポーツ杯",
@@ -72,6 +102,7 @@ const COURSE_STUB = /^(札幌|函館|福島|新潟|東京|中山|中京|京都|�
 export function stakesRosterName(raceName: string) {
   const compact = compactRaceName(raceName)
   if (!compact || COURSE_STUB.test(compact) || compact.startsWith("サラ系")) return ""
+  if (LOCAL_TRACKS.some((track) => compact.includes(track))) return ""
   for (const item of GRADED_RACE_NAMES) {
     if (compact.includes(compactRaceName(item))) return item
   }

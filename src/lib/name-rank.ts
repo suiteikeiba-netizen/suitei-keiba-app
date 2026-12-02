@@ -1,4 +1,4 @@
-import { GRADED_RACE_NAMES, stakesRosterName } from "@/lib/stakes"
+import { GRADED_RACE_NAMES, isJraVenue, stakesRosterName } from "@/lib/stakes"
 
 export type NameCount = {
   name: string
@@ -30,12 +30,12 @@ export function rankNames(rows: readonly NamedRow[], key: "jockey" | "sire"): Na
 
 /** 重賞名簿。勝利数は持たせても画面には出さず、名前の五十音順。 */
 export function rankStakes(
-  rows: readonly { finish: number; raceName: string; raceClass: string }[]
+  rows: readonly { finish: number; raceName: string; raceClass: string; venue: string }[]
 ): NameCount[] {
   const map = new Map<string, NameCount>()
   for (const name of GRADED_RACE_NAMES) map.set(name, { name, starts: 0, wins: 0 })
   for (const row of rows) {
-    if (row.raceClass !== "重賞") continue
+    if (row.raceClass !== "重賞" || !isJraVenue(row.venue)) continue
     const name = stakesRosterName(row.raceName)
     if (!name) continue
     const current = map.get(name) ?? { name, starts: 0, wins: 0 }
