@@ -161,9 +161,6 @@ export function NameSuggest({
                     )
                   })}
                 </div>
-                <p className="px-3 pb-1 text-[11px] text-muted-foreground">
-                  {matches.length.toLocaleString("ja-JP")}件
-                </p>
                 <div
                   ref={listRef}
                   className="min-h-0 max-h-[min(52dvh,28rem)] flex-1 overflow-y-auto overscroll-contain"
