@@ -15,7 +15,7 @@ export function RaceForecastPanel({
   forecast: RaceForecast
   card?: ForecastCardInput | null
 }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(true)
   const scale = Math.max(130, ...forecast.tickets.map((ticket) => ticket.roi), 100)
   const honmei = forecast.marks[0]
   const tweetHref = card
