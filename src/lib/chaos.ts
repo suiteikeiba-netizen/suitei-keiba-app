@@ -27,13 +27,14 @@ export function diagnoseField(
   rows: ScoredHorse[],
   entries: RaceEntry[]
 ): ChaosDiagnosis {
-  const scores = rows.map((row) => row.evaluation.score).sort((a, b) => b - a)
+  const active = rows.filter((row) => !row.horse.scratched)
+  const scores = active.map((row) => row.evaluation.score).sort((a, b) => b - a)
   const top = scores[0] ?? 0
   const second = scores[1] ?? top
   const gap = top - second
   const near = scores.filter((score) => top - score <= 4).length
-  const contenders = rows.filter((row) => row.evaluation.rank === "S" || row.evaluation.rank === "A").length
-  const field = rows.length
+  const contenders = active.filter((row) => row.evaluation.rank === "S" || row.evaluation.rank === "A").length
+  const field = active.length
   const reasons: string[] = []
   let points = 0
 
@@ -58,7 +59,7 @@ export function diagnoseField(
     reasons.push(`S/A評価が${contenders}頭に集中`)
   }
 
-  const favorite = rows.find((row) => row.horse.popularity === 1)
+  const favorite = active.find((row) => row.horse.popularity === 1)
   if (favorite) {
     const favoriteGap = top - favorite.evaluation.score
     if (favoriteGap >= 10) {
@@ -110,7 +111,7 @@ export function diagnoseField(
     reasons.push("過去同条件の平均配当が高め")
   }
 
-  const riskyFavorites = rows.filter((row) => row.horse.popularity <= 3 && row.evaluation.lowRoi).length
+  const riskyFavorites = active.filter((row) => row.horse.popularity <= 3 && row.evaluation.lowRoi).length
   if (riskyFavorites >= 1) {
     points += 1
     reasons.push("人気馬に回収率が低い傾向の条件あり")

@@ -19,7 +19,7 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { courseSummary, formatBodyWeight, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -410,7 +410,7 @@ export function CardBoard({
                 {race.raceNo}R {race.postTime} {race.raceName}
               </p>
               <p className="text-xs text-muted-foreground">
-                {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {race.trackCondition}
+                {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {formatTrack(race)}
                 {source === "database"
                   ? ` · 過去データ参照 ${recent.length} 走`
                   : ` · デモ出馬表 · 参照 ${recent.length} 走`}
@@ -648,7 +648,7 @@ export function CardBoard({
                 return (
                   <Fragment key={horse.number}>
                     <tr
-                      className="group cursor-pointer border-t hover:bg-accent/40"
+                      className={cn("group cursor-pointer border-t hover:bg-accent/40", horse.scratched && "opacity-45")}
                       onClick={() => setOpenNumber(open ? null : horse.number)}
                     >
                       <td className={cn(bodyCell, "text-center")}>
@@ -681,7 +681,7 @@ export function CardBoard({
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.rideStreak}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.scratched ? "取消" : formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.trainer}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sire}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
@@ -694,7 +694,7 @@ export function CardBoard({
                         </span>
                       </td>
                       <td className={cn(bodyCell, "tabular-nums")}>{horse.prevSpeedIndex ?? "—"}</td>
-                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>{evaluation.score}</td>
+                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>{horse.scratched ? "取消" : evaluation.score}</td>
                       <td className={bodyCell}>
                         <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
                       </td>

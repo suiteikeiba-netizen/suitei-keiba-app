@@ -2,7 +2,7 @@
 """JRA-VAN Data Lab. の成績を race_entries へ upsert する。
 
 読み込めるもの:
-  - JV-Data 固定長（RA レース詳細 / SE 馬毎レース情報 / HR 払戻 / UM 競走馬マスタ / WH 速報馬体重）
+  - JV-Data 固定長（RA / SE / HR / UM / WH 速報馬体重 / WE 馬場 / AV 取消 / JC 騎手変更）
   - 1行1出走の CSV
   - インストール済みの JV-Link（Windows COM）
   - --test で作る模擬10走
@@ -145,6 +145,7 @@ COLUMNS = [
     "age",
     "body_weight",
     "weight_diff",
+    "impost",
     "prev_finish",
     "finish_time_sec",
     "best_course_time_sec",
@@ -524,6 +525,10 @@ class Bundle:
         self.exported_payouts: list[dict] = []
         self.exported_upcoming: list[dict] = []
         self.weights: dict[str, dict] = {}
+        self.scratches: set[str] = set()
+        self.jockeys: dict[str, dict] = {}
+        self.goings: dict[tuple[str, str], dict] = {}
+        self.saw_meeting = False
 
     def add_bytes(self, raw: bytes) -> None:
         body = strip_newline(raw)
@@ -540,6 +545,12 @@ class Bundle:
             self.add_um(body)
         elif kind == "WH":
             self.add_wh(body)
+        elif kind == "WE":
+            self.add_we(body)
+        elif kind == "AV":
+            self.add_av(body)
+        elif kind == "JC":
+            self.add_jc(body)
 
     def add_ra(self, raw: bytes) -> None:
         kubun = text_of(raw, 3, 1)
@@ -706,6 +717,69 @@ class Bundle:
                 "body_weight": weight,
                 "body_weight_diff": diff,
             }
+
+    def add_we(self, raw: bytes) -> None:
+        """天候・馬場。変更が天候だけのときは馬場コードが初期値なので上書きしない。"""
+        if text_of(raw, 3, 1) in {"0", "9"}:
+            return
+        when = meeting_of(raw)
+        if not when or text_of(raw, 34, 1) == "2":
+            return
+        turf = BABA.get(text_of(raw, 36, 1))
+        dirt = BABA.get(text_of(raw, 37, 1))
+        if not turf and not dirt:
+            return
+        current = self.goings.get(when, {"going_turf": None, "going_dirt": None})
+        if turf:
+            current["going_turf"] = turf
+        if dirt:
+            current["going_dirt"] = dirt
+        self.goings[when] = current
+
+    def add_av(self, raw: bytes) -> None:
+        """出走取消・競走除外。馬番が取れないレコードは無視する。"""
+        if text_of(raw, 3, 1) not in {"1", "2"}:
+            return
+        race_id = race_id_of(raw)
+        number = int_of(raw, 36, 2) or 0
+        if not race_id or number <= 0:
+            return
+        self.scratches.add(f"{race_id}-{number}")
+
+    def add_jc(self, raw: bytes) -> None:
+        """騎手変更。未定のままなら騎手名は空のままにし、後から名前が入ったレコードで上書きする。"""
+        if text_of(raw, 3, 1) in {"0", "9"}:
+            return
+        race_id = race_id_of(raw)
+        number = int_of(raw, 36, 2) or 0
+        if not race_id or number <= 0:
+            return
+        name = text_of(raw, 82, 34)
+        code = text_of(raw, 77, 5)
+        if code.strip("0") == "":
+            code = ""
+        weight = int_of(raw, 74, 3)
+        impost = round(weight / 10, 1) if weight and 400 <= weight <= 700 else None
+        if not name or name == "未定":
+            name = ""
+        self.jockeys[f"{race_id}-{number}"] = {"jockey": name, "jockey_code": code, "impost": impost}
+
+
+def meeting_of(raw: bytes) -> tuple[str, str] | None:
+    year = text_of(raw, 12, 4)
+    mmdd = text_of(raw, 16, 4)
+    venue_code = text_of(raw, 20, 2)
+    if len(year) != 4 or len(mmdd) != 4 or venue_code not in VENUES:
+        return None
+    return f"{year}-{mmdd[:2]}-{mmdd[2:]}", VENUES[venue_code]
+
+
+def race_id_of(raw: bytes) -> str:
+    when = meeting_of(raw)
+    race_no = int_of(raw, 26, 2) or 0
+    if not when or race_no <= 0:
+        return ""
+    return f"{when[0]}|{when[1]}|{race_no}"
 
 
 def read_combos(raw: bytes, start: int, count: int, size: int, digits: int) -> list[dict]:
@@ -882,6 +956,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "age": runner["age"],
             "body_weight": runner["body_weight"],
             "weight_diff": runner["weight_diff"],
+            "impost": runner.get("impost"),
             "prev_finish": None,
             "finish_time_sec": runner["finish_time_sec"],
             "best_course_time_sec": None,
@@ -1448,6 +1523,11 @@ def iso_from_ymd(ymd: str) -> str:
     return f"{ymd[0:4]}-{ymd[4:6]}-{ymd[6:8]}"
 
 
+def next_day(ymd: str) -> str:
+    current = date(int(ymd[0:4]), int(ymd[4:6]), int(ymd[6:8]))
+    return date.fromordinal(current.toordinal() + 1).strftime("%Y%m%d")
+
+
 def resolve_window(from_date: str, today: date | None = None) -> tuple[str, str, str]:
     flat = rolling_start(FLAT_YEARS, today)
     stakes = rolling_start(STAKES_YEARS, today)
@@ -1518,8 +1598,8 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
         raise RuntimeError(f"JVInit が失敗しました（コード {init_code}）。JV-Link の利用キー設定を確認してください。")
 
     bundle = Bundle()
-    dataspecs = ("0B11",) if weights_only else ("RACE", "DIFF")
-    allowed = {"WH"} if weights_only else {"RA", "SE", "HR", "UM", "WH"}
+    dataspecs = ("0B11", "0B14") if weights_only else ("RACE", "DIFF")
+    allowed = {"WH", "WE", "AV", "JC"} if weights_only else {"RA", "SE", "HR", "UM", "WH", "WE", "AV", "JC"}
     for dataspec in dataspecs:
         res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
         if isinstance(res, tuple):
@@ -1534,6 +1614,8 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
             print(f"JVOpen({dataspec}) に該当データはありません。")
             jv.JVClose()
             continue
+        if dataspec == "0B14":
+            bundle.saw_meeting = True
         if opened != 0:
             jv.JVClose()
             raise RuntimeError(f"JVOpen({dataspec}) が失敗しました（コード {opened}）。")
@@ -1558,7 +1640,7 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
                 continue
             raw = jv_text_to_bytes(text, code)
             kind = raw[:2].decode("ascii", errors="ignore")
-            if kind in {"RA", "SE", "HR", "WH"} and len(raw) >= 19:
+            if kind in {"RA", "SE", "HR", "WH", "WE", "AV", "JC"} and len(raw) >= 19:
                 ymd = text_of(strip_newline(raw), 12, 8)
                 if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
                     continue
@@ -1767,50 +1849,141 @@ def print_summary(rows: list[dict]) -> None:
         print(f"... ほか {len(rows) - 12} 走")
 
 
-def apply_live_weights(rows: list[dict], env: dict[str, str]) -> list[str]:
-    """既存の出馬表だけ馬体重を更新する。無い馬は挿入せず、race_entries も触らない。"""
-    if not rows:
-        print("速報馬体重はありませんでした。")
-        return []
+def fetch_upcoming_day(env: dict[str, str], start: str, end: str) -> list[dict]:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは更新できません。")
-    found: set[str] = set()
-    for start in range(0, len(rows), 80):
-        chunk = rows[start : start + 80]
-        listed = ",".join(urllib.parse.quote(str(item["id"]), safe="") for item in chunk)
-        request = urllib.request.Request(
-            f"{url}/rest/v1/upcoming_races?select=id&id=in.({listed})",
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", errors="ignore")[:300]
-            raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
-        if isinstance(payload, list):
-            found.update(str(item.get("id", "")) for item in payload)
-    ready = [item for item in rows if item["id"] in found]
-    missing = len(rows) - len(ready)
-    if missing:
-        print(f"出馬表に無い {missing} 頭は飛ばしました。木曜・金曜の出馬表取り込み後に体重が付きます。")
-    if not ready:
-        print("更新できる出馬表がありません。")
-        return []
+    request = urllib.request.Request(
+        f"{url}/rest/v1/upcoming_races?select=id,race_id,surface,venue&race_id=gte.{start}&race_id=lt.{end}&limit=2000",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
     try:
-        upsert_rows("upcoming_races", ready, env, "速報馬体重")
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
+    return payload if isinstance(payload, list) else []
+
+
+def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) -> list[str]:
+    """出馬表だけ速報を反映する。成績テーブルは更新しない。"""
+    horses = fetch_upcoming_day(env, start, end)
+    if not horses:
+        print("対象日の出馬表がありません。速報は出馬表の取り込み後に付きます。")
+        return []
+    patches: dict[str, dict] = {}
+    for horse in horses:
+        horse_id = str(horse.get("id") or "")
+        if not horse_id:
+            continue
+        patch: dict = {"id": horse_id}
+        weight = bundle.weights.get(horse_id)
+        if weight:
+            patch["body_weight"] = weight["body_weight"]
+            patch["body_weight_diff"] = weight["body_weight_diff"]
+        if bundle.saw_meeting:
+            patch["is_scratched"] = horse_id in bundle.scratches
+        elif horse_id in bundle.scratches:
+            patch["is_scratched"] = True
+        change = bundle.jockeys.get(horse_id)
+        if change:
+            if change["jockey"]:
+                patch["jockey"] = change["jockey"]
+                patch["ride_streak"] = "テン乗り"
+            if change["jockey_code"]:
+                patch["jockey_code"] = change["jockey_code"]
+            if change["impost"] is not None:
+                patch["impost"] = change["impost"]
+        race_id = str(horse.get("race_id") or "")
+        date = race_id.split("|", 1)[0]
+        venue = str(horse.get("venue") or "")
+        going = bundle.goings.get((date, venue))
+        if going:
+            if going.get("going_turf"):
+                patch["going_turf"] = going["going_turf"]
+            if going.get("going_dirt"):
+                patch["going_dirt"] = going["going_dirt"]
+            surface = str(horse.get("surface") or "")
+            live = going.get("going_dirt") if surface == "ダート" else going.get("going_turf")
+            if live:
+                patch["track_condition"] = live
+        if len(patch) > 1:
+            patches[horse_id] = patch
+    if not patches:
+        print("反映する速報はありませんでした。race_entries は変更していません。")
+        return []
+    ready = list(patches.values())
+    try:
+        upsert_rows("upcoming_races", ready, env, "速報")
     except RuntimeError as error:
-        if "body_weight" in str(error) or "PGRST204" in str(error) or "42703" in str(error):
+        if "PGRST204" in str(error) or "42703" in str(error):
             raise RuntimeError(
-                "upcoming_races に馬体重の列がありません。"
+                "upcoming_races に速報用の列がありません。"
                 "Supabase の SQL Editor で supabase/upcoming_races.sql を実行してから、もう一度取り込んでください。"
             ) from error
         raise
     dates = sorted({str(item["id"]).split("|", 1)[0] for item in ready})
-    print(f"速報馬体重 {len(ready)} 頭を更新しました。race_entries は変更していません。")
+    print(
+        f"速報を {len(ready)} 頭に反映しました。"
+        f"馬体重 {len(bundle.weights)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}。"
+        "race_entries は変更していません。"
+    )
     return dates
+
+
+def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
+    """前走斤量と休み明け成績を出馬表に付ける。列が無い、または失敗しても取り込みは続ける。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        return
+    cache: dict[str, dict] = {}
+    for row in rows:
+        name = str(row.get("horse") or "")
+        day = str(row.get("race_id") or "").split("|", 1)[0]
+        if not name or len(day) != 10:
+            continue
+        if name not in cache:
+            cache[name] = prior_for_horse(url, key, name, day)
+        prior = cache[name]
+        row["prev_impost"] = prior.get("impost")
+        row["layoff_starts"] = prior.get("starts")
+        row["layoff_places"] = prior.get("places")
+
+
+def prior_for_horse(url: str, key: str, name: str, day: str) -> dict:
+    quoted = urllib.parse.quote(name)
+    select = "impost,interval,finish"
+    request = urllib.request.Request(
+        f"{url}/rest/v1/race_entries?select={select}&horse=eq.{quoted}&date=lt.{day}&finish=gt.0&order=date.desc&limit=40",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError:
+        request = urllib.request.Request(
+            f"{url}/rest/v1/race_entries?select=interval,finish&horse=eq.{quoted}&date=lt.{day}&finish=gt.0&order=date.desc&limit=40",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError:
+            return {}
+    if not isinstance(payload, list) or not payload:
+        return {}
+    first = payload[0] if isinstance(payload[0], dict) else {}
+    impost = first.get("impost")
+    starts = [item for item in payload if isinstance(item, dict) and item.get("interval") == "休み明け"]
+    places = [item for item in starts if int(item.get("finish") or 99) <= 3]
+    return {
+        "impost": float(impost) if isinstance(impost, (int, float)) else None,
+        "starts": len(starts),
+        "places": len(places),
+    }
 
 
 def freeze_marks(dates: list[str]) -> None:
@@ -1838,7 +2011,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--open-from", dest="open_from", default="", help="JV-Link の取得開始点 YYYYMMDD。空なら --from と同じ。出馬表は公開日、成績は開催日より前でもよい")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--freeze", action="store_true", help="取り込んだ出馬表から AI 推奨印と注目馬10選を ai_mark_logs に固定保存する")
-    parser.add_argument("--weights", action="store_true", help="速報馬体重（0B11 の WH）だけを upcoming_races に反映し、印ログを上書きする。成績は更新しない")
+    parser.add_argument("--weights", action="store_true", help="速報（馬体重・馬場・取消・騎手変更）だけを upcoming_races に反映し、印ログを上書きする。成績は更新しない")
     parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries と、実行日から5年より古い ai_mark_logs を削除する")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
@@ -1868,12 +2041,14 @@ def main() -> int:
                 print(f"{label} は YYYYMMDD で指定してください。", file=sys.stderr)
                 return 2
         bundle = read_jvlink(opened, race_from, race_to, False, weights_only=True)
-        weights = list(bundle.weights.values())
-        print(f"速報馬体重 {len(weights)} 頭を読みました。")
+        print(
+            f"速報を読みました。馬体重 {len(bundle.weights)}、馬場 {len(bundle.goings)}、"
+            f"取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}。"
+        )
         if args.dry_run:
             print("登録はしていません（--dry-run）。")
             return 0
-        dates = apply_live_weights(weights, load_env(ENV_PATH))
+        dates = apply_live_board(bundle, load_env(ENV_PATH), iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
         freeze_marks(dates)
         return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
@@ -1930,6 +2105,10 @@ def main() -> int:
         upsert_payouts(payouts, env)
         print(f"確定払戻 {len(payouts)} レースを登録しました。同じ払戻 id は上書きします。")
     if upcoming and not args.test:
+        try:
+            enrich_priors(upcoming, env)
+        except Exception as error:
+            print(f"前走斤量と休み明けの付与は飛ばしました（{error}）。")
         upsert_rows("upcoming_races", upcoming, env, "出馬表")
         print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
     if args.freeze and not args.test:

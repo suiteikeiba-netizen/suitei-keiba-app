@@ -26,6 +26,7 @@ export function topExpectancy(races: UpcomingRace[], entries: RaceEntry[]): Expe
   const seen = new Map<string, ExpectancyPick>()
   for (const race of races) {
     for (const row of evaluateRace(race, entries)) {
+      if (row.horse.scratched) continue
       const candidate: ExpectancyPick = {
         place: 0,
         venue: race.venue,

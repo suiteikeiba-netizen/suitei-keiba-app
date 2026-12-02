@@ -42,6 +42,14 @@ export type UpcomingHorse = {
   bodyWeight: number | null
   /** 前走比（kg）。初出走などで増減がないときは null。 */
   bodyWeightDiff: number | null
+  /** 出走取消・競走除外。 */
+  scratched: boolean
+  /** 前走斤量。無いときは null で補正しない。 */
+  prevImpost: number | null
+  /** 過去の休み明け出走数。未集計は null。 */
+  layoffStarts: number | null
+  /** そのうち3着以内の回数。 */
+  layoffPlaces: number | null
 }
 
 export type UpcomingRace = {
@@ -59,6 +67,14 @@ export type UpcomingRace = {
   distance: number
   direction: Direction
   trackCondition: TrackCondition
+  /** 当日発表の芝馬場。未発表は null。 */
+  goingTurf: TrackCondition | null
+  /** 当日発表のダート馬場。未発表は null。 */
+  goingDirt: TrackCondition | null
+  /** 芝のクッション値。速報に無いあいだは null。 */
+  cushionValue: number | null
+  /** ダートの含水率。速報に無いあいだは null。 */
+  moisture: number | null
   horses: UpcomingHorse[]
 }
 
@@ -175,6 +191,21 @@ export function formatBodyWeight(kg: number | null, diff: number | null) {
   return `${kg}kg (${signed})`
 }
 
+function goingOf(value: string): TrackCondition | null {
+  if (!value) return null
+  const going = canonicalGoing(value)
+  return going === "良" || going === "稍重" || going === "重" || going === "不良" ? going : null
+}
+
+/** 馬場と、数値があるときだけクッション値・含水率を足す。 */
+export function formatTrack(race: Pick<UpcomingRace, "surface" | "trackCondition" | "goingTurf" | "goingDirt" | "cushionValue" | "moisture">) {
+  const live = race.surface === "ダート" ? race.goingDirt : race.goingTurf
+  const going = live ?? race.trackCondition
+  if (race.cushionValue !== null) return `${going} / クッション値 ${race.cushionValue.toFixed(1)}`
+  if (race.surface === "ダート" && race.moisture !== null) return `${going} / 含水率 ${race.moisture}`
+  return going
+}
+
 export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
   const groups = new Map<string, UpcomingRace>()
   for (const row of rows) {
@@ -194,8 +225,16 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       distance: num(row, "distance"),
       direction: text(row, "direction") as Direction,
       trackCondition: canonicalGoing(text(row, "track_condition")),
+      goingTurf: goingOf(text(row, "going_turf")),
+      goingDirt: goingOf(text(row, "going_dirt")),
+      cushionValue: optionalNum(row, "cushion_value"),
+      moisture: optionalNum(row, "moisture"),
       horses: [],
     }
+    if (!race.goingTurf) race.goingTurf = goingOf(text(row, "going_turf"))
+    if (!race.goingDirt) race.goingDirt = goingOf(text(row, "going_dirt"))
+    if (race.cushionValue === null) race.cushionValue = optionalNum(row, "cushion_value")
+    if (race.moisture === null) race.moisture = optionalNum(row, "moisture")
     race.horses.push({
       gate: num(row, "gate"),
       number: num(row, "horse_number"),
@@ -221,6 +260,10 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       winOdds: num(row, "win_odds"),
       bodyWeight: optionalNum(row, "body_weight"),
       bodyWeightDiff: optionalNum(row, "body_weight_diff"),
+      scratched: row.is_scratched === true,
+      prevImpost: optionalNum(row, "prev_impost"),
+      layoffStarts: optionalNum(row, "layoff_starts"),
+      layoffPlaces: optionalNum(row, "layoff_places"),
     })
     groups.set(id, race)
   }

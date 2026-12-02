@@ -50,12 +50,31 @@ alter table public.upcoming_races add column if not exists ride_streak text;
 alter table public.upcoming_races add column if not exists prev_speed_index integer;
 alter table public.upcoming_races add column if not exists body_weight integer;
 alter table public.upcoming_races add column if not exists body_weight_diff integer;
+alter table public.upcoming_races add column if not exists going_turf text;
+alter table public.upcoming_races add column if not exists going_dirt text;
+alter table public.upcoming_races add column if not exists cushion_value numeric(4, 1);
+alter table public.upcoming_races add column if not exists moisture numeric(5, 1);
+alter table public.upcoming_races add column if not exists is_scratched boolean;
+alter table public.upcoming_races add column if not exists jockey_code text;
+alter table public.upcoming_races add column if not exists prev_impost numeric(4, 1);
+alter table public.upcoming_races add column if not exists layoff_starts integer;
+alter table public.upcoming_races add column if not exists layoff_places integer;
+alter table public.race_entries add column if not exists impost numeric(4, 1);
 
 comment on column public.upcoming_races.interval is 'レース間隔。連闘、中1週、中2週、中3週、休み明け。';
 comment on column public.upcoming_races.ride_streak is '乗り替わりと継続回数。テン乗り、継続2戦目、3〜4戦目、5戦目以上。';
 comment on column public.upcoming_races.prev_speed_index is '前走のスピード指数。';
 comment on column public.upcoming_races.body_weight is '発走約60分前の速報馬体重（kg）。未発表・計量不能・出走取消は NULL。race_entries の確定馬体重とは別。';
 comment on column public.upcoming_races.body_weight_diff is '速報馬体重の前走比（kg）。プラスが増、マイナスが減。初出走・前走海外・計量不能は NULL。';
+comment on column public.upcoming_races.going_turf is '当日の芝馬場。未発表は NULL。';
+comment on column public.upcoming_races.going_dirt is '当日のダート馬場。未発表は NULL。';
+comment on column public.upcoming_races.cushion_value is '芝のクッション値。JRA-VAN の速報には含まれないため、未取得のあいだは NULL。';
+comment on column public.upcoming_races.moisture is 'ダートの含水率（%）。速報に含まれないあいだは NULL。';
+comment on column public.upcoming_races.is_scratched is '出走取消・競走除外。未発表は NULL、取消は true。';
+comment on column public.upcoming_races.prev_impost is '前走の斤量（kg）。無いときは NULL。';
+comment on column public.upcoming_races.layoff_starts is '過去の休み明け出走数。';
+comment on column public.upcoming_races.layoff_places is '過去の休み明け複勝内の回数。';
+comment on column public.race_entries.impost is '確定成績の斤量（kg）。速報では上書きしない。';
 
 alter table public.upcoming_races enable row level security;
 

@@ -92,7 +92,7 @@ function take(chosen: ScoredHorse[], row: ScoredHorse | undefined) {
 
 /** 総合スコアが高い順を土台に、根拠バッジで◎と☆を入れ替える。 */
 export function selectMarks(rows: ScoredHorse[]): MarkPick[] {
-  const ranked = [...rows].sort(
+  const ranked = rows.filter((row) => !row.horse.scratched).sort(
     (a, b) => b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
   )
   const chosen: ScoredHorse[] = []

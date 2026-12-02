@@ -3,7 +3,7 @@
 # -Mode sunday-card      金曜 18:00。日曜の出馬表と推奨印を固定保存
 # -Mode saturday-results 土曜 18:00。土曜の確定成績と払戻
 # -Mode sunday-results   日曜 18:00。日曜の確定成績と払戻、5年/10年の削除
-# -Mode weights          土日の日中。速報馬体重だけを出馬表と印ログへ反映
+# -Mode weights          土日の日中。馬体重・馬場・取消・騎手変更を出馬表と印ログへ反映
 param(
   [Parameter(Mandatory = $true)]
   [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights")]

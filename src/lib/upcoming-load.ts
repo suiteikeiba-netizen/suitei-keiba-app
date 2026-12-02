@@ -35,7 +35,19 @@ const UPCOMING_BASE = [
   "prev_margin_label",
 ] as const
 
-const UPCOMING_COLUMNS = [...UPCOMING_BASE, "body_weight", "body_weight_diff"].join(",")
+const UPCOMING_COLUMNS = [
+  ...UPCOMING_BASE,
+  "body_weight",
+  "body_weight_diff",
+  "going_turf",
+  "going_dirt",
+  "cushion_value",
+  "moisture",
+  "is_scratched",
+  "prev_impost",
+  "layoff_starts",
+  "layoff_places",
+].join(",")
 const UPCOMING_COLUMNS_WITHOUT_WEIGHT = UPCOMING_BASE.join(",")
 
 const PAGE_SIZE = 1000

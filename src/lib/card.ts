@@ -97,6 +97,19 @@ export function evaluateHorse(
   race: UpcomingRace,
   entries: RaceEntry[]
 ): HorseEvaluation {
+  if (horse.scratched) {
+    return {
+      score: 0,
+      rank: "C",
+      badge: "様子見",
+      lowRoi: false,
+      tags: ["取消"],
+      blood: factor("血統点", 0, "出走取消・競走除外"),
+      jockey: factor("騎手点", 0, "出走取消・競走除外"),
+      course: factor("コース適性点", 0, "出走取消・競走除外"),
+      rotation: factor("ローテ点", 0, "出走取消・競走除外"),
+    }
+  }
   const courseRows = entries.filter((entry) => sameCourse(entry, race))
   const trackRows = entries.filter((entry) => sameTrack(entry, race))
   const blood = blended(
@@ -141,8 +154,13 @@ export function evaluateHorse(
   const margin = marginBonus(horse)
   const pace = paceBonus(horse, race, entries)
   const weight = weightAdjustment(horse)
+  const impost = impostAdjustment(horse)
+  const layoff = layoffAdjustment(horse)
+  const ground = groundAdjustment(horse, race, speed.points, blood.score)
   const base = blood.score * 0.3 + riderScore * 0.25 + courseScore * 0.25 + rotationScore * 0.2
-  const score = Math.round(clamp(base + clock.points + speed.points + margin.points + pace.points + weight.points, 0, 100))
+  const score = Math.round(
+    clamp(base + clock.points + speed.points + margin.points + pace.points + weight.points + impost.points + layoff.points + ground.points, 0, 100)
+  )
   const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
     pace.aptitude ? "得意PCI" : "",
@@ -162,6 +180,12 @@ export function evaluateHorse(
     route.score >= 68 ? "ローテ好転" : "",
     weight.points > 0 ? "馬体安定" : "",
     weight.points < 0 ? "馬体増減大" : "",
+    impost.points > 0 ? "斤量減" : "",
+    impost.points < 0 ? "斤量増" : "",
+    layoff.points > 0 ? "鉄砲巧者" : "",
+    layoff.points < 0 ? "鉄砲凡走" : "",
+    ground.points > 0 ? "馬場向き" : "",
+    ground.points < 0 ? "馬場不向き" : "",
   ].filter(Boolean).slice(0, 4)
 
   return {
@@ -184,7 +208,7 @@ export function evaluateHorse(
     rotation: factor(
       "ローテ点",
       rotationScore,
-      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）${weight.note}`
+      `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）${weight.note}${impost.note}${layoff.note}${ground.note}`
     ),
   }
 }
@@ -197,6 +221,7 @@ function weightAdjustment(horse: UpcomingHorse) {
   let points = 0
   if (abs <= 4) points = 2
   else if (abs >= 16) points = -6
+  else if (abs >= 15) points = -4
   else if (abs >= 10) points = -3
   const signed = diff > 0 ? `+${diff}` : String(diff)
   const note =
@@ -204,6 +229,60 @@ function weightAdjustment(horse: UpcomingHorse) {
       ? ""
       : ` / 馬体重 ${horse.bodyWeight}kg（${signed}、${points > 0 ? "+" : ""}${points}）`
   return { points, note }
+}
+
+/** 前走比の斤量。前走斤量が無いときは 0。 */
+function impostAdjustment(horse: UpcomingHorse) {
+  if (horse.prevImpost === null || !Number.isFinite(horse.impost)) return { points: 0, note: "" }
+  const diff = Math.round((horse.impost - horse.prevImpost) * 10) / 10
+  let points = 0
+  if (diff <= -2) points = 3
+  else if (diff >= 3) points = -3
+  else if (diff >= 2) points = -2
+  if (points === 0) return { points: 0, note: "" }
+  const signed = diff > 0 ? `+${diff}` : String(diff)
+  return { points, note: ` / 斤量 ${signed}kg（${points > 0 ? "+" : ""}${points}）` }
+}
+
+/** 休み明けだけ。過去の休み明け成績が無いときは 0。 */
+function layoffAdjustment(horse: UpcomingHorse) {
+  if (horse.interval !== "休み明け" || horse.layoffStarts === null || horse.layoffStarts <= 0) {
+    return { points: 0, note: "" }
+  }
+  const rate = (horse.layoffPlaces ?? 0) / horse.layoffStarts
+  const points = rate >= 0.5 ? 3 : horse.layoffStarts >= 2 && rate < 0.2 ? -3 : 0
+  if (points === 0) return { points: 0, note: "" }
+  return {
+    points,
+    note: ` / 休み明け ${horse.layoffPlaces ?? 0}/${horse.layoffStarts}（${points > 0 ? "+" : ""}${points}）`,
+  }
+}
+
+/**
+ * 当日の馬場・クッション値が発表されたときだけ。
+ * クッション値は速報に無いあいだ null のまま、道悪だけでも加減する。
+ */
+function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints: number, bloodScore: number) {
+  const live = race.surface === "ダート" ? race.goingDirt : race.goingTurf
+  if (!live && race.cushionValue === null) return { points: 0, note: "" }
+  let points = 0
+  const notes: string[] = []
+  if (race.cushionValue !== null && race.cushionValue >= 9.5 && speedPoints >= 5) {
+    points += 2
+    notes.push("クッション高め")
+  } else if (race.cushionValue !== null && race.cushionValue <= 8.5 && speedPoints >= 5) {
+    points -= 2
+    notes.push("クッション低め")
+  }
+  if (live && live !== "良") {
+    if (speedPoints >= 5) points -= 1
+    if (bloodScore >= 68) points += 2
+    if (horse.runningStyle === "差し" || horse.runningStyle === "追込") points += 1
+    notes.push(live)
+  }
+  points = clamp(points, -4, 4)
+  if (points === 0) return { points: 0, note: "" }
+  return { points, note: ` / 馬場 ${notes.join("・")}（${points > 0 ? "+" : ""}${points}）` }
 }
 
 function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse) {
