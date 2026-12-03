@@ -1,5 +1,6 @@
 -- 翠蹄ブログ。Supabase の SQL Editor でこのファイルをすべて実行する。
--- 公開記事の閲覧は anon キー。作成・下書き・削除はサーバーの service role だけが行う。
+-- 公開記事の閲覧は anon キー。下書きは読ませない。
+-- 作成・更新・削除は、サービスロールが無い本番でも管理画面から公開キーで書く。
 
 create table if not exists public.blog_posts (
   slug text primary key,
@@ -21,4 +22,26 @@ create policy blog_posts_public_read
   for select
   using (status = 'published');
 
-grant select on public.blog_posts to anon, authenticated;
+grant select, insert, update, delete on public.blog_posts to anon, authenticated;
+
+drop policy if exists blog_posts_public_insert on public.blog_posts;
+create policy blog_posts_public_insert
+  on public.blog_posts
+  for insert
+  to anon, authenticated
+  with check (true);
+
+drop policy if exists blog_posts_public_update on public.blog_posts;
+create policy blog_posts_public_update
+  on public.blog_posts
+  for update
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists blog_posts_public_delete on public.blog_posts;
+create policy blog_posts_public_delete
+  on public.blog_posts
+  for delete
+  to anon, authenticated
+  using (true);

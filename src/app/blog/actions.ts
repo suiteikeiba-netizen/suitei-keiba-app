@@ -4,7 +4,7 @@ import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
 import { revalidatePath, updateTag } from "next/cache"
 import { adminCookieValue, BLOG_ADMIN_COOKIE, isAdmin, passwordMatches } from "@/lib/blog-auth"
-import { normalizePost, serviceClient, toRow } from "@/lib/blog"
+import { blogWriteClient, normalizePost, toRow } from "@/lib/blog"
 import type { BlogPost } from "@/lib/blog-content"
 
 function cookieOptions() {
@@ -50,8 +50,8 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
   if (!(await isAdmin())) return { ok: false, message: "ログインが必要です。" }
   const normalized = normalizePost(input)
   if ("error" in normalized) return { ok: false, message: normalized.error }
-  const client = serviceClient()
-  if (!client) return { ok: false, message: "サーバーに SUPABASE_SERVICE_ROLE_KEY がありません。" }
+  const client = blogWriteClient()
+  if (!client) return { ok: false, message: "Supabaseの接続情報がありません。" }
   const { error } = await client.from("blog_posts").upsert(toRow(normalized.post))
   if (error) return { ok: false, message: tableMessage(error.message) }
   refreshBlog(normalized.post.slug)
@@ -60,8 +60,8 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
 
 export async function deletePost(slug: string): Promise<{ ok: boolean; message: string }> {
   if (!(await isAdmin())) return { ok: false, message: "ログインが必要です。" }
-  const client = serviceClient()
-  if (!client) return { ok: false, message: "サーバーに SUPABASE_SERVICE_ROLE_KEY がありません。" }
+  const client = blogWriteClient()
+  if (!client) return { ok: false, message: "Supabaseの接続情報がありません。" }
   const { error } = await client.from("blog_posts").delete().eq("slug", slug)
   if (error) return { ok: false, message: tableMessage(error.message) }
   refreshBlog(slug)

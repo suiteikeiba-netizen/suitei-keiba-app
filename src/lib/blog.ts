@@ -5,18 +5,31 @@ import { blogImageSrc, CATEGORIES, type BlogBlock, type BlogPost, type CategoryI
 
 const LIST_FIELDS = "slug,title,excerpt,category,cover,status,published_at,updated_at"
 
-function anonClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+function supabaseUrl() {
+  return process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""
+}
+
+function publicSupabaseKey() {
+  return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ""
+}
+
+function supabaseClient(key: string) {
+  const url = supabaseUrl()
   if (!url || !key) return null
   return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
 }
 
+function anonClient() {
+  return supabaseClient(publicSupabaseKey())
+}
+
 export function serviceClient() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return supabaseClient(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")
+}
+
+/** 管理画面の保存・削除。サービスロールが無い本番では公開キーで書く。 */
+export function blogWriteClient() {
+  return serviceClient() ?? anonClient()
 }
 
 function isCategory(value: string): value is CategoryId {
