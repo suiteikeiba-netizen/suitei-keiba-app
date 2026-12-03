@@ -1,6 +1,9 @@
+import { cacheLife, cacheTag } from "next/cache"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { BLOG_SEED } from "@/lib/blog-seed"
-import { CATEGORIES, type BlogBlock, type BlogPost, type CategoryId } from "@/lib/blog-content"
+import { blogImageSrc, CATEGORIES, type BlogBlock, type BlogPost, type CategoryId } from "@/lib/blog-content"
+
+const LIST_FIELDS = "slug,title,excerpt,category,cover,status,published_at,updated_at"
 
 function anonClient() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -38,7 +41,7 @@ function mapRow(row: Record<string, unknown>): BlogPost | null {
     title: String(row.title ?? ""),
     excerpt: String(row.excerpt ?? ""),
     category,
-    cover: String(row.cover ?? ""),
+    cover: blogImageSrc(String(row.cover ?? "")),
     body: asBlocks(row.body),
     status: row.status === "draft" ? "draft" : "published",
     publishedAt: row.published_at ? String(row.published_at) : new Date().toISOString(),
@@ -46,11 +49,15 @@ function mapRow(row: Record<string, unknown>): BlogPost | null {
   }
 }
 
-async function readTable(client: SupabaseClient, publishedOnly: boolean) {
-  const query = client.from("blog_posts").select("*")
+async function readTable(client: SupabaseClient, publishedOnly: boolean, columns = "*") {
+  const query = client.from("blog_posts").select(columns)
   const { data, error } = publishedOnly ? await query.eq("status", "published") : await query
   if (error) return null
-  return (data ?? []).map((row) => mapRow(row as Record<string, unknown>)).filter((post): post is BlogPost => post !== null)
+  return (data ?? []).map((row) => mapRow(row as unknown as Record<string, unknown>)).filter((post): post is BlogPost => post !== null)
+}
+
+function withoutBody(post: BlogPost): BlogPost {
+  return post.body.length === 0 ? post : { ...post, body: [] }
 }
 
 function merge(stored: BlogPost[] | null) {
@@ -63,10 +70,13 @@ function merge(stored: BlogPost[] | null) {
 }
 
 export async function listPublishedPosts() {
+  "use cache"
+  cacheLife("days")
+  cacheTag("blog-posts")
   const client = anonClient()
-  if (!client) return BLOG_SEED.filter((post) => post.status === "published")
-  const stored = await readTable(client, true)
-  return merge(stored).filter((post) => post.status === "published")
+  if (!client) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
+  const stored = await readTable(client, true, LIST_FIELDS)
+  return merge(stored).filter((post) => post.status === "published").map(withoutBody)
 }
 
 export async function listAllPosts() {
@@ -77,8 +87,19 @@ export async function listAllPosts() {
 }
 
 export async function getPublishedPost(slug: string) {
-  const posts = await listPublishedPosts()
-  return posts.find((post) => post.slug === slug) ?? null
+  "use cache"
+  cacheLife("days")
+  cacheTag("blog-posts", `blog-post-${slug}`)
+  const client = anonClient()
+  if (client) {
+    const { data, error } = await client.from("blog_posts").select("*").eq("slug", slug).maybeSingle()
+    if (!error && data) {
+      const post = mapRow(data as Record<string, unknown>)
+      if (!post || post.status !== "published") return null
+      return post
+    }
+  }
+  return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
 }
 
 export function toRow(post: BlogPost) {

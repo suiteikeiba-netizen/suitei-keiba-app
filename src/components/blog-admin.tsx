@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import { deletePost, logout, savePost } from "@/app/blog/actions"
 import { BlogArticle } from "@/components/blog-article"
+import { BlogImage } from "@/components/blog-image"
 import { XShareButton } from "@/components/x-share-button"
 import {
   CATEGORIES,
@@ -299,7 +300,7 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
             ) : null}
             {block.type === "image" ? (
               <div className="space-y-2">
-                {block.src ? <img src={block.src} alt="" className="max-h-40 rounded-xl" /> : null}
+                {block.src ? <BlogImage src={block.src} alt="" width={640} height={400} sizes="240px" className="max-h-40 w-auto rounded-xl" /> : null}
                 <input
                   value={block.alt}
                   onChange={(event) => updateBlock(block.id, { alt: event.target.value })}
@@ -322,7 +323,7 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
             {block.type === "bubble" ? (
               <div className="space-y-2">
                 <div className="flex gap-2">
-                  <img src={iconSrc(block.speaker, block.mood)} alt="" className="size-12 rounded-full" />
+                  <BlogImage src={iconSrc(block.speaker, block.mood)} alt="" width={256} height={256} sizes="48px" frameClassName="size-12 shrink-0 rounded-full" className="object-cover" />
                   <p className="text-xs font-bold text-[#14532D]">
                     {SPEAKERS[block.speaker].label} / {SPEAKERS[block.speaker].moods.find((item) => item.id === block.mood)?.label}
                   </p>
@@ -394,7 +395,7 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
               onClick={() => setMood(item.id)}
               className={`rounded-xl p-1 ${activeMood === item.id ? "ring-2 ring-[#D4AF37]" : ""}`}
             >
-              <img src={item.src} alt={item.label} className="mx-auto size-14 rounded-full" />
+              <BlogImage src={item.src} alt={item.label} width={256} height={256} sizes="56px" frameClassName="mx-auto size-14 rounded-full" className="object-cover" />
               <span className="mt-1 block text-center text-[10px] font-bold text-[#1E293B]">{item.label}</span>
             </button>
           ))}

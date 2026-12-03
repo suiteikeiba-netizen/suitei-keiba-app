@@ -1,3 +1,4 @@
+import { BlogImage } from "@/components/blog-image"
 import { XShareButton } from "@/components/x-share-button"
 import { categoryOf, formatBlogDate, iconSrc, SPEAKERS, type BlogBlock, type BlogPost } from "@/lib/blog-content"
 
@@ -47,13 +48,13 @@ function BlockView({ block }: { block: BlogBlock }) {
   }
   if (block.type === "image") {
     if (!block.src) return null
-    return <img src={block.src} alt={block.alt || ""} className="mt-5 h-auto w-full rounded-2xl bg-white" />
+    return <BlogImage src={block.src} alt={block.alt || ""} width={1200} height={800} sizes="(max-width: 768px) 100vw, 768px" className="mt-5 h-auto w-full rounded-2xl bg-white" />
   }
   const speaker = SPEAKERS[block.speaker]
   const mine = block.speaker === "girl"
   return (
     <div className={`mt-4 flex items-end gap-2 ${mine ? "flex-row-reverse" : ""}`}>
-      <img src={iconSrc(block.speaker, block.mood)} alt="" className="size-14 shrink-0 rounded-full bg-white ring-2 ring-[#D4AF37]/70" />
+      <BlogImage src={iconSrc(block.speaker, block.mood)} alt="" width={256} height={256} sizes="56px" frameClassName="size-14 shrink-0 rounded-full bg-white ring-2 ring-[#D4AF37]/70" className="object-cover" />
       <div className={`max-w-[85%] rounded-2xl bg-white px-3 py-2 shadow-sm ring-1 ring-[#0B281E]/10 ${mine ? "rounded-br-sm" : "rounded-bl-sm"}`}>
         <p className="text-[11px] font-bold text-[#14532D]">{speaker.label}</p>
         <p className="mt-0.5 text-sm leading-6 text-[#1E293B]">
@@ -73,7 +74,7 @@ export function BlogArticle({ post }: { post: BlogPost }) {
       </p>
       <h1 className="mt-2 font-heading text-xl leading-snug font-bold break-words text-[#0B281E] sm:text-3xl">{post.title}</h1>
       <p className="mt-2 text-xs text-[#64748B]">{formatBlogDate(post.publishedAt)}</p>
-      {post.cover ? <img src={post.cover} alt="" className="mt-4 h-auto w-full rounded-2xl" /> : null}
+      {post.cover ? <BlogImage src={post.cover} alt="" width={1200} height={800} sizes="(max-width: 768px) 100vw, 768px" eager className="mt-4 h-auto w-full rounded-2xl" /> : null}
       <div className="mt-2">
         {post.body.map((block) => (
           <BlockView key={block.id} block={block} />

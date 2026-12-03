@@ -1,4 +1,3 @@
-import { Suspense } from "react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound } from "next/navigation"
@@ -8,6 +7,8 @@ import { getPublishedPost, listPublishedPosts } from "@/lib/blog"
 import { blogPostUrl, blogShareImage } from "@/lib/blog-share"
 
 type Params = { slug: string }
+
+export const instant = false
 
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params
@@ -35,29 +36,19 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   }
 }
 
-export default function BlogPostPage({ params }: { params: Promise<Params> }) {
-  return (
-    <BlogChrome>
-      <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-[#64748B]">記事を読み込んでいます</p>}>
-        <Post params={params} />
-      </Suspense>
-    </BlogChrome>
-  )
-}
-
-async function Post({ params }: { params: Promise<Params> }) {
+export default async function BlogPostPage({ params }: { params: Promise<Params> }) {
   const { slug } = await params
   const post = await getPublishedPost(slug)
   if (!post) notFound()
   return (
-    <>
+    <BlogChrome>
       <div className="mx-auto w-full max-w-3xl px-4 pt-4 sm:px-6">
         <Link href="/blog" className="text-sm font-bold text-[#14532D]">
           ← ブログトップ
         </Link>
       </div>
       <BlogArticle post={post} />
-    </>
+    </BlogChrome>
   )
 }
 

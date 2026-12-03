@@ -3,116 +3,116 @@
     {
       "id": "think",
       "label": "疑問",
-      "src": "/images/blog/icons/admin/think.png"
+      "src": "/images/blog/icons/admin/think.webp"
     },
     {
       "id": "good",
       "label": "納得",
-      "src": "/images/blog/icons/admin/good.png"
+      "src": "/images/blog/icons/admin/good.webp"
     },
     {
       "id": "write",
       "label": "執筆",
-      "src": "/images/blog/icons/admin/write.png"
+      "src": "/images/blog/icons/admin/write.webp"
     },
     {
       "id": "surprise",
       "label": "驚き",
-      "src": "/images/blog/icons/admin/surprise.png"
+      "src": "/images/blog/icons/admin/surprise.webp"
     },
     {
       "id": "relax",
       "label": "ほっと",
-      "src": "/images/blog/icons/admin/relax.png"
+      "src": "/images/blog/icons/admin/relax.webp"
     },
     {
       "id": "laptop",
       "label": "基本",
-      "src": "/images/blog/icons/admin/laptop.png"
+      "src": "/images/blog/icons/admin/laptop.webp"
     }
   ],
   "boy": [
     {
       "id": "think",
       "label": "疑問",
-      "src": "/images/blog/icons/boy/think.png"
+      "src": "/images/blog/icons/boy/think.webp"
     },
     {
       "id": "good",
       "label": "笑顔",
-      "src": "/images/blog/icons/boy/good.png"
+      "src": "/images/blog/icons/boy/good.webp"
     },
     {
       "id": "write",
       "label": "勉強",
-      "src": "/images/blog/icons/boy/write.png"
+      "src": "/images/blog/icons/boy/write.webp"
     },
     {
       "id": "surprise",
       "label": "驚き",
-      "src": "/images/blog/icons/boy/surprise.png"
+      "src": "/images/blog/icons/boy/surprise.webp"
     },
     {
       "id": "down",
       "label": "落ち込み",
-      "src": "/images/blog/icons/boy/down.png"
+      "src": "/images/blog/icons/boy/down.webp"
     },
     {
       "id": "laptop",
       "label": "作業",
-      "src": "/images/blog/icons/boy/laptop.png"
+      "src": "/images/blog/icons/boy/laptop.webp"
     },
     {
       "id": "cheer",
       "label": "応援",
-      "src": "/images/blog/icons/boy/cheer.png"
+      "src": "/images/blog/icons/boy/cheer.webp"
     },
     {
       "id": "wave",
       "label": "あいさつ",
-      "src": "/images/blog/icons/boy/wave.png"
+      "src": "/images/blog/icons/boy/wave.webp"
     }
   ],
   "girl": [
     {
       "id": "happy",
       "label": "笑顔",
-      "src": "/images/blog/icons/girl/happy.png"
+      "src": "/images/blog/icons/girl/happy.webp"
     },
     {
       "id": "good",
       "label": "納得",
-      "src": "/images/blog/icons/girl/good.png"
+      "src": "/images/blog/icons/girl/good.webp"
     },
     {
       "id": "laptop",
       "label": "作業",
-      "src": "/images/blog/icons/girl/laptop.png"
+      "src": "/images/blog/icons/girl/laptop.webp"
     },
     {
       "id": "surprise",
       "label": "驚き",
-      "src": "/images/blog/icons/girl/surprise.png"
+      "src": "/images/blog/icons/girl/surprise.webp"
     },
     {
       "id": "think",
       "label": "疑問",
-      "src": "/images/blog/icons/girl/think.png"
+      "src": "/images/blog/icons/girl/think.webp"
     },
     {
       "id": "down",
       "label": "落ち込み",
-      "src": "/images/blog/icons/girl/down.png"
+      "src": "/images/blog/icons/girl/down.webp"
     },
     {
       "id": "cheer",
       "label": "ガッツ",
-      "src": "/images/blog/icons/girl/cheer.png"
+      "src": "/images/blog/icons/girl/cheer.webp"
     },
     {
       "id": "wave",
       "label": "あいさつ",
-      "src": "/images/blog/icons/girl/wave.png"
+      "src": "/images/blog/icons/girl/wave.webp"
     }
   ]
 }

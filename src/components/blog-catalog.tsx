@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
+import { BlogImage } from "@/components/blog-image"
 import { CATEGORIES, categoryOf, formatBlogDate, PROFILE_SRC, type BlogPost, type CategoryId } from "@/lib/blog-content"
 import { cn } from "@/lib/utils"
 
@@ -134,7 +135,7 @@ function LatestCarousel({ posts }: { posts: BlogPost[] }) {
                 className="w-[84%] shrink-0 snap-start overflow-hidden rounded-2xl bg-white shadow-sm ring-1 ring-[#0B281E]/10 sm:w-[calc((100%-0.75rem)/2)] lg:w-[calc((100%-1.5rem)/3)]"
               >
                 <span className="relative block">
-                  <img src={post.cover || item.cover} alt="" className="aspect-[16/10] w-full object-cover" />
+                  <BlogImage src={post.cover || item.cover} alt="" width={1200} height={800} sizes="(max-width: 640px) 84vw, (max-width: 1024px) 45vw, 320px" frameClassName="aspect-[16/10] w-full" className="object-cover" />
                   {rank < 2 ? <span className="absolute top-2 left-2 rounded-full bg-[#D4AF37] px-2 py-0.5 text-[10px] font-bold text-[#1C1408]">NEW</span> : null}
                 </span>
                 <span className="block px-3 py-2.5">
@@ -206,7 +207,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
       <section className="flex flex-col items-center gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-sm ring-1 ring-[#0B281E]/10 sm:flex-row sm:items-start sm:gap-4 sm:px-4 sm:py-3">
         <div className="shrink-0 rounded-full bg-[#D4AF37] p-[3px]">
           <div className="rounded-full bg-[#14532D] p-[3px]">
-            <img src={PROFILE_SRC} alt="サイト管理人" className="size-20 rounded-full bg-white object-cover object-[center_18%] sm:size-[72px]" />
+            <BlogImage src={PROFILE_SRC} alt="サイト管理人" width={640} height={640} sizes="80px" frameClassName="size-20 rounded-full bg-white sm:size-[72px]" className="object-cover object-[center_18%]" />
           </div>
         </div>
         <div className="min-w-0 w-full">
@@ -244,7 +245,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
                 onClick={() => setCategory(selected ? "all" : item.id)}
                 className={cn("overflow-hidden rounded-2xl bg-white text-left shadow-sm ring-2", selected ? "ring-[#D4AF37]" : "ring-transparent")}
               >
-                <img src={item.cover} alt="" className="aspect-[16/10] w-full object-cover" />
+                <BlogImage src={item.cover} alt="" width={1200} height={800} sizes="(max-width: 640px) 50vw, 280px" frameClassName="aspect-[16/10] w-full" className="object-cover" />
                 <span className="block px-2.5 pt-2 text-[13px] leading-snug font-bold sm:text-sm" style={{ color: item.color }}>
                   {item.label}
                 </span>
@@ -263,7 +264,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
             const item = categoryOf(post.category)
             return (
               <Link key={post.slug} href={`/blog/${post.slug}`} className="flex gap-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-[#0B281E]/10">
-                <img src={post.cover || item.cover} alt="" className="h-20 w-28 shrink-0 rounded-xl object-cover sm:h-24 sm:w-36" />
+                <BlogImage src={post.cover || item.cover} alt="" width={1200} height={800} sizes="144px" frameClassName="h-20 w-28 shrink-0 rounded-xl sm:h-24 sm:w-36" className="object-cover" />
                 <span className="min-w-0">
                   <span className="text-[11px] font-bold" style={{ color: item.color }}>
                     {item.label}

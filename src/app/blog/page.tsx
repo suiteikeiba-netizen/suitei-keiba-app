@@ -1,4 +1,3 @@
-import { Suspense } from "react"
 import type { Metadata } from "next"
 import { BlogCatalog } from "@/components/blog-catalog"
 import { BlogChrome } from "@/components/blog-chrome"
@@ -10,17 +9,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/blog" },
 }
 
-export default function BlogPage() {
+export default async function BlogPage() {
+  const posts = await listPublishedPosts()
   return (
     <BlogChrome banner>
-      <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-[#64748B]">記事を読み込んでいます</p>}>
-        <BlogIndex />
-      </Suspense>
+      <BlogCatalog posts={posts} />
     </BlogChrome>
   )
-}
-
-async function BlogIndex() {
-  const posts = await listPublishedPosts()
-  return <BlogCatalog posts={posts} />
 }

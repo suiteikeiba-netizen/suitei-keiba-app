@@ -2,7 +2,7 @@
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
-import { revalidatePath } from "next/cache"
+import { revalidatePath, updateTag } from "next/cache"
 import { adminCookieValue, BLOG_ADMIN_COOKIE, isAdmin, passwordMatches } from "@/lib/blog-auth"
 import { normalizePost, serviceClient, toRow } from "@/lib/blog"
 import type { BlogPost } from "@/lib/blog-content"
@@ -31,6 +31,14 @@ export async function logout() {
   redirect("/blog/admin")
 }
 
+function refreshBlog(slug: string) {
+  updateTag("blog-posts")
+  updateTag(`blog-post-${slug}`)
+  revalidatePath("/blog")
+  revalidatePath(`/blog/${slug}`)
+  revalidatePath("/blog/admin")
+}
+
 function tableMessage(message: string) {
   if (/blog_posts|schema cache|does not exist|PGRST205/i.test(message)) {
     return "blog_posts テーブルがありません。SupabaseのSQL Editorで supabase/blog.sql を実行してください。"
@@ -46,9 +54,7 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
   if (!client) return { ok: false, message: "サーバーに SUPABASE_SERVICE_ROLE_KEY がありません。" }
   const { error } = await client.from("blog_posts").upsert(toRow(normalized.post))
   if (error) return { ok: false, message: tableMessage(error.message) }
-  revalidatePath("/blog")
-  revalidatePath(`/blog/${normalized.post.slug}`)
-  revalidatePath("/blog/admin")
+  refreshBlog(normalized.post.slug)
   return { ok: true, message: normalized.post.status === "published" ? "公開しました。" : "下書きを保存しました。" }
 }
 
@@ -58,8 +64,6 @@ export async function deletePost(slug: string): Promise<{ ok: boolean; message: 
   if (!client) return { ok: false, message: "サーバーに SUPABASE_SERVICE_ROLE_KEY がありません。" }
   const { error } = await client.from("blog_posts").delete().eq("slug", slug)
   if (error) return { ok: false, message: tableMessage(error.message) }
-  revalidatePath("/blog")
-  revalidatePath(`/blog/${slug}`)
-  revalidatePath("/blog/admin")
+  refreshBlog(slug)
   return { ok: true, message: "削除しました。" }
 }
