@@ -126,7 +126,7 @@ export function blocksFromManuscript(source: string): BlogBlock[] {
 }
 
 export const PROFILE_SRC = "/images/blog/admin_profile_new.png"
-export const BANNER_SRC = "/images/blog/banner.png"
+export const BANNER_SRC = "/images/blog/banner-blog.png"
 
 export function categoryOf(id: string) {
   return CATEGORIES.find((item) => item.id === id) ?? CATEGORIES[0]
