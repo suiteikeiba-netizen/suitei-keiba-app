@@ -981,13 +981,17 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       `/api/search?part=summary&rank=${rankQuery}${searchQuery ? `&${searchQuery}` : ""}`
     )
       .then((data) => {
-        if (cancel || data.error) return
+        if (cancel) return
+        if (data.error) {
+          setSearchError(data.error)
+          return
+        }
         setSummary(data.summary)
         setLowRoiCount(data.lowRoiCount)
         setSearchError(null)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("条件の集計を取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "条件の集計を取得できませんでした。")
       })
     return () => {
       cancel = true
@@ -1002,11 +1006,15 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       `/api/search?part=ranking&rank=${rank}${searchQuery ? `&${searchQuery}` : ""}`
     )
       .then((data) => {
-        if (cancel || data.error) return
+        if (cancel) return
+        if (data.error) {
+          setSearchError(data.error)
+          return
+        }
         setRankingRows(data.ranking)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("内訳ランキングを取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "内訳ランキングを取得できませんでした。")
       })
       .finally(() => {
         if (!cancel) setRankingLoading(false)
@@ -1024,11 +1032,15 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       `/api/search?part=races${searchQuery ? `&${searchQuery}` : ""}`
     )
       .then((data) => {
-        if (cancel || data.error) return
+        if (cancel) return
+        if (data.error) {
+          setSearchError(data.error)
+          return
+        }
         setRaceRows(data.races)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("該当レースを取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "該当レースを取得できませんでした。")
       })
       .finally(() => {
         if (!cancel) setListLoading(false)
@@ -1041,7 +1053,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (!filtersOpen) return
     let cancel = false
-    cachedJson<typeof EMPTY_NAMES>(`/api/search?part=names${namesQuery ? `&${namesQuery}` : ""}`)
+    cachedJson<typeof EMPTY_NAMES & { error?: string }>(`/api/search?part=names${namesQuery ? `&${namesQuery}` : ""}`)
       .then((data) => {
         if (cancel || !Array.isArray(data.stakes)) return
         setNames({
@@ -1049,9 +1061,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           sires: Array.isArray(data.sires) ? data.sires : [],
           stakes: data.stakes.length > 0 ? data.stakes : EMPTY_NAMES.stakes,
         })
+        if (data.error) setSearchError(data.error)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("名簿を取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "名簿を取得できませんでした。")
       })
     return () => {
       cancel = true
@@ -1069,10 +1082,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       error: string | null
     }>("/api/card?part=board")
       .then((data) => {
-        if (!cancel) setCardBundle(data)
+        if (cancel) return
+        setCardBundle(data)
+        if (data.error) setSearchError(data.error)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("出走表を取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
       })
     return () => {
       cancel = true
@@ -1086,8 +1101,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       .then((data) => {
         if (!cancel) setSpotlight(data)
       })
-      .catch(() => {
-        if (!cancel) setSearchError("注目馬10選を取得できませんでした。")
+      .catch((error: unknown) => {
+        if (!cancel) setSearchError(error instanceof Error ? error.message : "注目馬10選を取得できませんでした。")
       })
     return () => {
       cancel = true

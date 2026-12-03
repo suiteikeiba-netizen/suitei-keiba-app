@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { revalidatePath, updateTag } from "next/cache"
 import { adminCookieValue, BLOG_ADMIN_COOKIE, isAdmin, passwordMatches } from "@/lib/blog-auth"
 import { blogWriteClient, normalizePost, toRow } from "@/lib/blog"
+import { supabaseFailureDetail } from "@/lib/supabase"
 import type { BlogPost } from "@/lib/blog-content"
 
 function cookieOptions() {
@@ -51,14 +52,13 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
   const normalized = normalizePost(input)
   if ("error" in normalized) return { ok: false, message: normalized.error }
   const client = blogWriteClient()
-  if (!client) return { ok: false, message: "Supabaseの接続情報がありません。" }
+  if (!client) return { ok: false, message: `Supabaseの接続情報がありません。${supabaseFailureDetail()}` }
   try {
     const { error } = await client.from("blog_posts").upsert(toRow(normalized.post))
-    if (error) return { ok: false, message: tableMessage(error.message) }
+    if (error) return { ok: false, message: tableMessage(`${error.message} / ${supabaseFailureDetail(error)}`) }
   } catch (error) {
     const message = error instanceof Error ? error.message : "公開に失敗しました。"
-    const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : ""
-    return { ok: false, message: tableMessage(cause ? `${message}（${cause}）` : message) }
+    return { ok: false, message: tableMessage(`${message} / ${supabaseFailureDetail(error)}`) }
   }
   refreshBlog(normalized.post.slug)
   return { ok: true, message: normalized.post.status === "published" ? "公開しました。" : "下書きを保存しました。" }
@@ -67,9 +67,14 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
 export async function deletePost(slug: string): Promise<{ ok: boolean; message: string }> {
   if (!(await isAdmin())) return { ok: false, message: "ログインが必要です。" }
   const client = blogWriteClient()
-  if (!client) return { ok: false, message: "Supabaseの接続情報がありません。" }
-  const { error } = await client.from("blog_posts").delete().eq("slug", slug)
-  if (error) return { ok: false, message: tableMessage(error.message) }
+  if (!client) return { ok: false, message: `Supabaseの接続情報がありません。${supabaseFailureDetail()}` }
+  try {
+    const { error } = await client.from("blog_posts").delete().eq("slug", slug)
+    if (error) return { ok: false, message: tableMessage(`${error.message} / ${supabaseFailureDetail(error)}`) }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "削除に失敗しました。"
+    return { ok: false, message: tableMessage(`${message} / ${supabaseFailureDetail(error)}`) }
+  }
   refreshBlog(slug)
   return { ok: true, message: "削除しました。" }
 }

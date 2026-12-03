@@ -1,7 +1,7 @@
 import "server-only"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici"
-import { supabaseEnv, supabaseProjectUrl } from "@/lib/supabase"
+import { cleanEnvValue, supabaseEnv, supabaseFailureDetail, supabaseProjectUrl } from "@/lib/supabase"
 
 // 本番の Next が差し替える fetch は、Vercel から Supabase へ繋ぐときに
 // TypeError: fetch failed になる。Node の fetch を IPv4 指定でそのまま使う。
@@ -26,7 +26,7 @@ export function supabaseServerFetch(input: RequestInfo | URL, init?: RequestInit
 
 export function createServerSupabaseClient(key: string) {
   const url = supabaseProjectUrl()
-  const cleaned = key.replace(/^\uFEFF/, "").trim().replace(/^['"]+|['"]+$/g, "")
+  const cleaned = cleanEnvValue(key)
   if (!url || !cleaned) return null
   return createClient(url, cleaned, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -40,7 +40,7 @@ export function createServerSupabase() {
   if (client) return client
   const key = supabaseEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || supabaseEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
   const created = createServerSupabaseClient(key)
-  if (!created) throw new Error("Supabaseの接続情報がありません。")
+  if (!created) throw new Error(`Supabaseの接続情報がありません。${supabaseFailureDetail()}`)
   client = created
   return client
 }

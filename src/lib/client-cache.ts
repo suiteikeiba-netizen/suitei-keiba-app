@@ -9,7 +9,11 @@ export function cachedJson<T>(url: string): Promise<T> {
   if (pending) return pending as Promise<T>
   const task = fetch(url, { headers: { Accept: "application/json" } })
     .then(async (response) => {
-      if (!response.ok) throw new Error(`リクエストに失敗しました (${response.status})`)
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { error?: unknown } | null
+        const detail = body && typeof body.error === "string" ? body.error : `リクエストに失敗しました (${response.status})`
+        throw new Error(detail)
+      }
       return (await response.json()) as T
     })
     .then((data) => {

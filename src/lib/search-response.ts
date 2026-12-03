@@ -60,10 +60,11 @@ export async function buildSearchResponse(search: string, part: string, rank: Br
     const pool = meeting.error
       ? []
       : filterRaces(meeting.entries, withoutNames(filters), asOf, { keepStakes: true })
-    const body: { jockeys: NameCount[]; sires: NameCount[]; stakes: NameCount[] } = {
+    const body: { jockeys: NameCount[]; sires: NameCount[]; stakes: NameCount[]; error?: string } = {
       jockeys: meeting.error ? [] : rankNames(pool, "jockey"),
       sires: meeting.error ? [] : rankNames(pool, "sire"),
       stakes: await stakesRoster(pool),
+      ...(meeting.error ? { error: meeting.error } : {}),
     }
     return { status: 200 as const, body }
   }

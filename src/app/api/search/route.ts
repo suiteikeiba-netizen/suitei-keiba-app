@@ -1,6 +1,7 @@
 import { connection } from "next/server"
 import { rankStakes } from "@/lib/name-rank"
 import { buildSearchResponse, parseRank } from "@/lib/search-response"
+import { supabaseFailureDetail } from "@/lib/supabase"
 
 const CACHE_CONTROL = "private, max-age=60, must-revalidate"
 
@@ -12,17 +13,21 @@ export async function GET(request: Request) {
   if (part === "names") {
     try {
       const result = await buildSearchResponse(url.search, part, rank)
-      const body = result.body as { stakes?: unknown }
+      const body = result.body as { stakes?: unknown; error?: unknown }
       if (result.status === 200 && Array.isArray(body.stakes) && body.stakes.length > 0) {
         return Response.json(result.body, { headers: { "Cache-Control": CACHE_CONTROL } })
       }
-    } catch {
-      // 成績の取得に失敗しても、下の固定名簿を返す。
+      const failure = typeof body.error === "string" ? body.error : supabaseFailureDetail()
+      return Response.json(
+        { jockeys: [], sires: [], stakes: rankStakes([]), error: failure },
+        { headers: { "Cache-Control": CACHE_CONTROL } }
+      )
+    } catch (error) {
+      return Response.json(
+        { jockeys: [], sires: [], stakes: rankStakes([]), error: supabaseFailureDetail(error) },
+        { headers: { "Cache-Control": CACHE_CONTROL } }
+      )
     }
-    return Response.json(
-      { jockeys: [], sires: [], stakes: rankStakes([]) },
-      { headers: { "Cache-Control": CACHE_CONTROL } }
-    )
   }
   try {
     const result = await buildSearchResponse(url.search, part, rank)
@@ -32,6 +37,9 @@ export async function GET(request: Request) {
     })
   } catch (error) {
     const message = error instanceof Error ? error.message : "取得に失敗しました。"
-    return Response.json({ error: message }, { status: 500, headers: { "Cache-Control": CACHE_CONTROL } })
+    return Response.json(
+      { error: `${message} / ${supabaseFailureDetail(error)}` },
+      { status: 500, headers: { "Cache-Control": CACHE_CONTROL } }
+    )
   }
 }

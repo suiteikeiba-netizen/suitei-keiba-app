@@ -1,5 +1,6 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
+import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 import { recentMeetingSpan } from "@/lib/window"
@@ -83,6 +84,16 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
 
 function rideStreakOf(value: string): RideStreak {
   return (RIDE_STREAKS as readonly string[]).includes(value) ? (value as RideStreak) : "テン乗り"
+}
+
+function reportedRaceError(error: unknown) {
+  const message =
+    error instanceof Error
+      ? error.message
+      : error && typeof error === "object" && "message" in error
+        ? String((error as { message: unknown }).message)
+        : "不明なエラー"
+  return `${explainRaceLoadError(message)} / ${supabaseFailureDetail(error)}`
 }
 
 export function explainRaceLoadError(message: string) {
@@ -216,7 +227,7 @@ export async function loadHeadline(): Promise<{
   try {
     const supabase = createSupabase()
     const latest = await supabase.from("race_entries").select("date").order("date", { ascending: false }).limit(1).maybeSingle()
-    if (latest.error) return { summary: empty, error: explainRaceLoadError(latest.error.message), span: null }
+    if (latest.error) return { summary: empty, error: reportedRaceError(latest.error), span: null }
     const latestDate = latest.data?.date ? String(latest.data.date).slice(0, 10) : ""
     if (!latestDate) return { summary: empty, error: null, span: null }
     const span = recentMeetingSpan(latestDate)
@@ -230,7 +241,7 @@ export async function loadHeadline(): Promise<{
         .lte("date", span.to)
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1)
-      if (error) return { summary: empty, error: explainRaceLoadError(error.message), span: null }
+      if (error) return { summary: empty, error: reportedRaceError(error), span: null }
       for (const row of data ?? []) {
         rows.push({
           finish: Number(row.finish),
@@ -246,8 +257,7 @@ export async function loadHeadline(): Promise<{
       span,
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "不明なエラー"
-    return { summary: empty, error: explainRaceLoadError(message), span: null }
+    return { summary: empty, error: reportedRaceError(error), span: null }
   }
 }
 
@@ -265,7 +275,7 @@ export async function loadRaceEntries(options?: { payouts?: boolean }): Promise<
       .order("date", { ascending: false })
       .limit(1)
       .maybeSingle()
-    if (latest.error) return { entries: [], payouts: [], error: explainRaceLoadError(latest.error.message), span: null }
+    if (latest.error) return { entries: [], payouts: [], error: reportedRaceError(latest.error), span: null }
     const latestDate = latest.data?.date ? String(latest.data.date).slice(0, 10) : ""
     if (!latestDate) return { entries: [], payouts: [], error: null, span: null }
 
@@ -281,7 +291,7 @@ export async function loadRaceEntries(options?: { payouts?: boolean }): Promise<
         .order("date", { ascending: true })
         .order("id", { ascending: true })
         .range(from, from + PAGE_SIZE - 1)
-      if (error) return { entries: [], payouts: [], error: explainRaceLoadError(error.message), span: null }
+      if (error) return { entries: [], payouts: [], error: reportedRaceError(error), span: null }
       const chunk = (data ?? []) as unknown as RaceRow[]
       rows.push(...chunk)
       if (chunk.length < PAGE_SIZE) break
@@ -289,7 +299,6 @@ export async function loadRaceEntries(options?: { payouts?: boolean }): Promise<
     const payouts = options?.payouts === false ? [] : await loadRacePayouts(span).catch(() => [])
     return { entries: rows.map(raceEntryFromRow), payouts, error: null, span }
   } catch (error) {
-    const message = error instanceof Error ? error.message : "不明なエラー"
-    return { entries: [], payouts: [], error: explainRaceLoadError(message), span: null }
+    return { entries: [], payouts: [], error: reportedRaceError(error), span: null }
   }
 }
