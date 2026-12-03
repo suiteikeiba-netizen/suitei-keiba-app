@@ -1,22 +1,18 @@
 import { cacheLife, cacheTag } from "next/cache"
-import { createClient, type SupabaseClient } from "@supabase/supabase-js"
+import type { SupabaseClient } from "@supabase/supabase-js"
 import { BLOG_SEED } from "@/lib/blog-seed"
 import { blogImageSrc, CATEGORIES, type BlogBlock, type BlogPost, type CategoryId } from "@/lib/blog-content"
+import { createServerSupabaseClient } from "@/lib/supabase-server"
+import { supabaseEnv } from "@/lib/supabase"
 
 const LIST_FIELDS = "slug,title,excerpt,category,cover,status,published_at,updated_at"
 
-function supabaseUrl() {
-  return process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""
-}
-
 function publicSupabaseKey() {
-  return process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || ""
+  return supabaseEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY") || supabaseEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
 }
 
 function supabaseClient(key: string) {
-  const url = supabaseUrl()
-  if (!url || !key) return null
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+  return createServerSupabaseClient(key)
 }
 
 function anonClient() {
@@ -24,7 +20,7 @@ function anonClient() {
 }
 
 export function serviceClient() {
-  return supabaseClient(process.env.SUPABASE_SERVICE_ROLE_KEY ?? "")
+  return supabaseClient(supabaseEnv("SUPABASE_SERVICE_ROLE_KEY"))
 }
 
 /** 管理画面の保存・削除。サービスロールが無い本番では公開キーで書く。 */

@@ -1,5 +1,5 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
-import { createSupabase } from "@/lib/supabase"
+import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { summarize, type Summary } from "@/lib/stats"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 import { recentMeetingSpan } from "@/lib/window"

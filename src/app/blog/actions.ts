@@ -52,8 +52,14 @@ export async function savePost(input: BlogPost): Promise<{ ok: boolean; message:
   if ("error" in normalized) return { ok: false, message: normalized.error }
   const client = blogWriteClient()
   if (!client) return { ok: false, message: "Supabaseの接続情報がありません。" }
-  const { error } = await client.from("blog_posts").upsert(toRow(normalized.post))
-  if (error) return { ok: false, message: tableMessage(error.message) }
+  try {
+    const { error } = await client.from("blog_posts").upsert(toRow(normalized.post))
+    if (error) return { ok: false, message: tableMessage(error.message) }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "公開に失敗しました。"
+    const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : ""
+    return { ok: false, message: tableMessage(cause ? `${message}（${cause}）` : message) }
+  }
   refreshBlog(normalized.post.slug)
   return { ok: true, message: normalized.post.status === "published" ? "公開しました。" : "下書きを保存しました。" }
 }

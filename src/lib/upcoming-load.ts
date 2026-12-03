@@ -1,4 +1,4 @@
-import { createSupabase } from "@/lib/supabase"
+import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { racesFromRows, type UpcomingRace } from "@/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
