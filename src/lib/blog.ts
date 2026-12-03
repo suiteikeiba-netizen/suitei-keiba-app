@@ -78,10 +78,16 @@ function merge(stored: BlogPost[] | null) {
   return [...posts.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
 }
 
+function duringProductionBuild() {
+  return process.env.NEXT_PHASE === "phase-production-build"
+}
+
 export async function listPublishedPosts() {
   "use cache"
-  cacheLife("days")
+  // ビルドでは接続しない。接続待ちが 50 秒を超えると Vercel のデプロイ自体が失敗する。
+  cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
   cacheTag("blog-posts")
+  if (duringProductionBuild()) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
   try {
     const client = anonClient()
     if (!client) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
@@ -105,8 +111,9 @@ export async function listAllPosts() {
 
 export async function getPublishedPost(slug: string) {
   "use cache"
-  cacheLife("days")
+  cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
   cacheTag("blog-posts", `blog-post-${slug}`)
+  if (duringProductionBuild()) return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
   try {
     const client = anonClient()
     if (client) {
