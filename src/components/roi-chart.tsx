@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ScrollHint } from "@/components/section-mark"
 import { expectancySummary, historicalExpectancyStarts, retainedRoiYears } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
@@ -48,9 +48,12 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
 }
 
 export function RoiChart({ entries }: { entries: RaceEntry[] }) {
-  const asOf = todayInTokyo()
-  const starts = useMemo(() => historicalExpectancyStarts(entries, asOf), [asOf, entries])
-  const years = useMemo(() => retainedRoiYears(asOf), [asOf])
+  const [asOf, setAsOf] = useState<string | null>(null)
+  useEffect(() => {
+    setAsOf(todayInTokyo())
+  }, [])
+  const starts = useMemo(() => (asOf ? historicalExpectancyStarts(entries, asOf) : []), [asOf, entries])
+  const years = useMemo(() => (asOf ? retainedRoiYears(asOf) : ["2026"]), [asOf])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const summary = useMemo(() => expectancySummary(starts, year, month), [starts, year, month])
