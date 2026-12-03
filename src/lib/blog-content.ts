@@ -128,10 +128,20 @@ export function blocksFromManuscript(source: string): BlogBlock[] {
 export const PROFILE_SRC = "/images/blog/admin_profile_new.webp"
 export const BANNER_SRC = "/images/blog/banner-blog.webp"
 
+/** カテゴリー画像を差し替えたとき、同じファイル名でもブラウザと画像最適化のキャッシュを外す。 */
+const CATEGORY_COVER_VERSION = "20261203"
+
 /** 以前の PNG パスが記事データに残っていても、変換後の WebP を読む。 */
 export function blogImageSrc(src: string) {
-  if (src.startsWith("/images/blog/") && src.endsWith(".png")) return `${src.slice(0, -4)}.webp`
-  return src
+  const split = src.indexOf("?")
+  const path = split === -1 ? src : src.slice(0, split)
+  const query = split === -1 ? "" : src.slice(split + 1)
+  let next = path
+  if (next.startsWith("/images/blog/") && next.endsWith(".png")) next = `${next.slice(0, -4)}.webp`
+  if (!/^\/images\/blog\/category-[a-z0-9-]+\.webp$/.test(next)) return query ? `${next}?${query}` : next
+  const params = new URLSearchParams(query)
+  params.set("v", CATEGORY_COVER_VERSION)
+  return `${next}?${params.toString()}`
 }
 
 export function categoryOf(id: string) {
