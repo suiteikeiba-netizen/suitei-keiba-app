@@ -228,13 +228,13 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       goingTurf: goingOf(text(row, "going_turf")),
       goingDirt: goingOf(text(row, "going_dirt")),
       cushionValue: optionalNum(row, "cushion_value"),
-      moisture: optionalNum(row, "moisture"),
+      moisture: optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content"),
       horses: [],
     }
     if (!race.goingTurf) race.goingTurf = goingOf(text(row, "going_turf"))
     if (!race.goingDirt) race.goingDirt = goingOf(text(row, "going_dirt"))
     if (race.cushionValue === null) race.cushionValue = optionalNum(row, "cushion_value")
-    if (race.moisture === null) race.moisture = optionalNum(row, "moisture")
+    if (race.moisture === null) race.moisture = optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content")
     race.horses.push({
       gate: num(row, "gate"),
       number: num(row, "horse_number"),

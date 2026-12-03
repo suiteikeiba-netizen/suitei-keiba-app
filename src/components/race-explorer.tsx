@@ -20,6 +20,7 @@ import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
 import { cachedJson } from "@/lib/client-cache"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import type { NameCount } from "@/lib/name-rank"
+import { GRADED_RACE_NAMES } from "@/lib/stakes"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
@@ -57,7 +58,7 @@ import {
 } from "@/lib/types"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { UpcomingRace } from "@/lib/upcoming"
-import { windowCaption } from "@/lib/window"
+import { todayInTokyo, windowCaption } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const CLASS_LABEL: Record<RaceClass, string> = {
@@ -830,16 +831,16 @@ function oddsTimes(payoutYen: number, ready: boolean) {
 const EMPTY_NAMES: { jockeys: NameCount[]; sires: NameCount[]; stakes: NameCount[] } = {
   jockeys: [],
   sires: [],
-  stakes: [],
+  stakes: [...GRADED_RACE_NAMES]
+    .map((name) => ({ name, starts: 0, wins: 0 }))
+    .sort((a, b) => a.name.localeCompare(b.name, "ja")),
 }
 
-export function RaceExplorer({
-  loadError,
-  asOf,
-}: {
-  loadError: string | null
-  asOf: string
-}) {
+export function RaceExplorer({ loadError }: { loadError: string | null }) {
+  const [asOf, setAsOf] = useState("")
+  useEffect(() => {
+    setAsOf(todayInTokyo())
+  }, [])
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
   const historyMark = useSyncExternalStore(subscribeUrl, readHistoryPop, () => 0)
   const [draft, setDraft] = useState<Filters | null>(null)
@@ -907,6 +908,7 @@ export function RaceExplorer({
 
   function openRaceCard() {
     scrollIntent.current = "racecard"
+    setAsOf((current) => current || todayInTokyo())
     setIsTop10Open(false)
     setView("racecard")
   }
@@ -917,6 +919,7 @@ export function RaceExplorer({
   }
 
   function toggleTop10() {
+    setAsOf((current) => current || todayInTokyo())
     setIsTop10Open((open) => {
       if (!open) scrollIntent.current = "top10"
       return !open
@@ -1040,7 +1043,12 @@ export function RaceExplorer({
     let cancel = false
     cachedJson<typeof EMPTY_NAMES>(`/api/search?part=names${namesQuery ? `&${namesQuery}` : ""}`)
       .then((data) => {
-        if (!cancel) setNames(data)
+        if (cancel || !Array.isArray(data.stakes)) return
+        setNames({
+          jockeys: Array.isArray(data.jockeys) ? data.jockeys : [],
+          sires: Array.isArray(data.sires) ? data.sires : [],
+          stakes: data.stakes.length > 0 ? data.stakes : EMPTY_NAMES.stakes,
+        })
       })
       .catch(() => {
         if (!cancel) setSearchError("名簿を取得できませんでした。")

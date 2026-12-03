@@ -1,7 +1,7 @@
 import { connection } from "next/server"
 import { cachedCardBundle, cachedSpotlight } from "@/lib/meeting-data"
 
-const CACHE_CONTROL = "private, max-age=120, stale-while-revalidate=600"
+const CACHE_CONTROL = "private, max-age=60, must-revalidate"
 
 export async function GET(request: Request) {
   await connection()

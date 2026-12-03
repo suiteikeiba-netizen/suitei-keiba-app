@@ -1,7 +1,7 @@
 import { connection } from "next/server"
 import { buildSearchResponse, parseRank } from "@/lib/search-response"
 
-const CACHE_CONTROL = "private, max-age=60, stale-while-revalidate=300"
+const CACHE_CONTROL = "private, max-age=60, must-revalidate"
 
 export async function GET(request: Request) {
   await connection()
