@@ -1,7 +1,7 @@
 import "server-only"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici"
-import { cleanEnvValue, supabaseEnv, supabaseFailureDetail, supabaseProjectUrl } from "@/lib/supabase"
+import { cleanEnvValue, describeError, supabaseEnv, supabaseFailureDetail, supabaseProjectUrl } from "@/lib/supabase"
 
 // 本番の Next が差し替える fetch は、Vercel から Supabase へ繋ぐときに
 // TypeError: fetch failed になる。Node の fetch を IPv4 指定でそのまま使う。
@@ -13,15 +13,22 @@ const dispatcher = new Agent({
   bodyTimeout: 8_000,
 })
 
-export function supabaseServerFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export async function supabaseServerFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const timeout = AbortSignal.timeout(8_000)
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
-  const request = undiciFetch(input as Parameters<typeof undiciFetch>[0], {
-    ...(init as UndiciRequestInit | undefined),
-    dispatcher,
-    signal,
-  })
-  return request as unknown as Promise<Response>
+  try {
+    const request = await undiciFetch(input as Parameters<typeof undiciFetch>[0], {
+      ...(init as UndiciRequestInit | undefined),
+      dispatcher,
+      signal,
+    })
+    return request as unknown as Response
+  } catch (error) {
+    const wrapped = new Error(describeError(error) || "fetch failed")
+    wrapped.name = error instanceof Error ? error.name : "FetchError"
+    wrapped.cause = error
+    throw wrapped
+  }
 }
 
 export function createServerSupabaseClient(key: string) {

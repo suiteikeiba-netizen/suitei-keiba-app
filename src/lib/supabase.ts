@@ -2,13 +2,6 @@ import { createClient, type SupabaseClient } from "@supabase/supabase-js"
 
 let client: SupabaseClient | null = null
 
-const SUPABASE_ENV_NAMES = [
-  "NEXT_PUBLIC_SUPABASE_URL",
-  "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
-  "NEXT_PUBLIC_SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
-] as const
-
 /** 環境変数の前後の空白・引用符を除く。Vercel に貼った値でも URL が壊れないようにする。 */
 export function cleanEnvValue(value: string) {
   return value.replace(/^\uFEFF/, "").trim().replace(/^["']|["']$/g, "")
@@ -18,21 +11,35 @@ export function supabaseEnv(name: string) {
   return cleanEnvValue(process.env[name] ?? "")
 }
 
-function causeDetail(error: unknown): string {
-  if (!error || typeof error !== "object" || !("cause" in error)) return ""
-  const cause = (error as { cause?: unknown }).cause
-  if (!cause) return ""
-  if (cause instanceof Error) {
-    const code = "code" in cause && cause.code ? ` code=${String(cause.code)}` : ""
-    const nested = causeDetail(cause)
-    return `${cause.message}${code}${nested ? ` / cause: ${nested}` : ""}`
-  }
-  return typeof cause === "string" ? cause : ""
+function field(error: object, key: string) {
+  const value = (error as Record<string, unknown>)[key]
+  return typeof value === "string" && value ? value : ""
 }
 
-/** 接続失敗時に、未設定の変数名・ホスト名・cause を秘密値なしで返す。 */
+/** fetch が投げたオブジェクトの name, message, stack, cause を落とさず文字列にする。 */
+export function describeError(error: unknown, depth = 0): string {
+  if (depth > 4 || error == null) return ""
+  if (typeof error === "string") return error
+  if (typeof error !== "object") return String(error)
+  const parts = [
+    field(error, "name") && `name: ${field(error, "name")}`,
+    field(error, "message") && `message: ${field(error, "message")}`,
+    field(error, "code") && `code: ${field(error, "code")}`,
+    field(error, "details") && `details: ${field(error, "details")}`,
+    field(error, "hint") && `hint: ${field(error, "hint")}`,
+    field(error, "stack") && `stack: ${field(error, "stack")}`,
+  ].filter(Boolean)
+  if ("cause" in error && error.cause) parts.push(`cause: { ${describeError(error.cause, depth + 1)} }`)
+  return parts.join(" / ")
+}
+
+/** 読み取りに必要な変数が空のときだけ名前を返す。任意の ANON_KEY は数えない。 */
 export function supabaseFailureDetail(error?: unknown) {
-  const missing = SUPABASE_ENV_NAMES.filter((name) => supabaseEnv(name) === "")
+  const missing: string[] = []
+  if (!supabaseEnv("NEXT_PUBLIC_SUPABASE_URL")) missing.push("NEXT_PUBLIC_SUPABASE_URL")
+  if (!supabaseEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") && !supabaseEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")) {
+    missing.push("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+  }
   const url = supabaseProjectUrl()
   let host = "未設定"
   if (url) {
@@ -42,7 +49,7 @@ export function supabaseFailureDetail(error?: unknown) {
       host = "URLとして解釈できません"
     }
   }
-  return `未設定: ${missing.length ? missing.join(", ") : "なし"} / 接続先ホスト: ${host} / cause: ${causeDetail(error) || "なし"}`
+  return `未設定の必須変数: ${missing.length ? missing.join(", ") : "なし"} / 接続先ホスト: ${host} / ${describeError(error) || "name: なし / message: なし / stack: なし / cause: なし"}`
 }
 
 export function supabaseProjectUrl() {
