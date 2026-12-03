@@ -75,6 +75,8 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
     if (!latestDate) return { races: [], source: "database" }
 
     const span = recentMeetingSpan(latestDate)
+    // 直近6日に戻すと、12月より前のデモ出馬表が本番カードに混ざる。
+    const raceFrom = span.from < LIVE_CARD_FROM ? LIVE_CARD_FROM : span.from
     const rows: Record<string, unknown>[] = []
     let columns: string = UPCOMING_COLUMNS
     for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -82,7 +84,7 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
       let { data, error } = await supabase
         .from("upcoming_races")
         .select(columns)
-        .gte("race_id", span.from)
+        .gte("race_id", raceFrom)
         .lt("race_id", addIsoDays(span.to, 1))
         .order("race_id", { ascending: true })
         .order("horse_number", { ascending: true })
@@ -92,7 +94,7 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
         const again = await supabase
           .from("upcoming_races")
           .select(columns)
-          .gte("race_id", span.from)
+          .gte("race_id", raceFrom)
           .lt("race_id", addIsoDays(span.to, 1))
           .order("race_id", { ascending: true })
           .order("horse_number", { ascending: true })

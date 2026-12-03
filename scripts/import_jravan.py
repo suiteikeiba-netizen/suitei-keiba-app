@@ -23,6 +23,7 @@ import argparse
 import csv
 import gc
 import json
+import re
 import subprocess
 import sys
 import time
@@ -1696,7 +1697,8 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
     endpoint = f"{url}/rest/v1/{table}?on_conflict=id"
-    for start in range(0, len(rows), 200):
+    start = 0
+    while start < len(rows):
         chunk = rows[start : start + 200]
         request = urllib.request.Request(
             endpoint,
@@ -1715,9 +1717,17 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
-                raise RuntimeError("Supabase が秘密キーを拒否したか、書き込み権限がありません。service_role または Secret key を入れ直してください。") from error
+                raise RuntimeError(f"{table} への登録が拒否されました（HTTP {error.code}）。{detail}") from error
+            missing = re.search(r"Could not find the '([^']+)' column", detail)
+            if error.code == 400 and missing and any(missing.group(1) in row for row in chunk):
+                column = missing.group(1)
+                for row in rows:
+                    row.pop(column, None)
+                print(f"{table} に {column} 列が無いため、その項目を外して登録します。")
+                continue
             raise RuntimeError(f"{table} への登録に失敗しました（HTTP {error.code}）。{detail}") from error
         print(f"{label} {start + len(chunk)} / {len(rows)}")
+        start += 200
 
 
 def upsert(rows: list[dict], env: dict[str, str]) -> None:
@@ -2085,7 +2095,10 @@ def main() -> int:
     print_summary(rows)
     if upcoming:
         dates = sorted({row["race_id"].split("|", 1)[0] for row in upcoming})
-        print(f"出馬表 {len(upcoming)} 頭（{dates[0]} 〜 {dates[-1]}）。同じ id は上書きします。")
+        races = sorted({row["race_id"] for row in upcoming})
+        print(f"出馬表 {len(upcoming)} 頭、{len(races)} レース（{dates[0]} 〜 {dates[-1]}）。同じ id は上書きします。")
+        if len(races) <= 12:
+            print("対象レース: " + " / ".join(races))
     if args.dump:
         dump_csv(rows, args.dump)
         print(f"CSV を書き出しました: {args.dump}")

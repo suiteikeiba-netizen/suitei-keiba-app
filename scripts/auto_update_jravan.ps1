@@ -27,7 +27,8 @@ $target = switch ($Mode) {
   "sunday-results" { Coming([DayOfWeek]::Sunday) }
   "weights" { Get-Date }
 }
-$openFrom = (Get-Date).ToString("yyyyMMdd")
+# 出馬表は開催日より前に公開される。取得開始をレース当日にすると、木曜時点の土曜カードを読み落とす。
+$openFrom = if ($Mode -like "*-card") { $target.AddDays(-6).ToString("yyyyMMdd") } else { (Get-Date).ToString("yyyyMMdd") }
 $raceDay = $target.ToString("yyyyMMdd")
 $pyArgs = @(
   "-3-32",
