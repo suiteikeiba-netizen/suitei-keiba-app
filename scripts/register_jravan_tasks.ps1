@@ -1,21 +1,24 @@
-﻿# Windows タスクスケジューラへ、日本時間 18:00 の4本を登録する。
+﻿# Windows タスクスケジューラへ登録する。
+# 出馬表は木曜・金曜・土曜の 11:00。確定成績は土日の 18:00。
+# 馬体重などの当日更新は土日 8:00 から 10 分おきで、11:00 の変更とは別タスク。
 # PC にログオンしているときだけ実行する。管理者でなくても登録できる。
 # 使い方: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\register_jravan_tasks.ps1
 
 $ErrorActionPreference = "Stop"
 $ps1 = Join-Path $PSScriptRoot "auto_update_jravan.ps1"
 $tasks = @(
-  @{ Name = "SuiteiJvlinkThu"; Day = "THU"; Mode = "saturday-card" },
-  @{ Name = "SuiteiJvlinkFri"; Day = "FRI"; Mode = "sunday-card" },
-  @{ Name = "SuiteiJvlinkSat"; Day = "SAT"; Mode = "saturday-results" },
-  @{ Name = "SuiteiJvlinkSun"; Day = "SUN"; Mode = "sunday-results" }
+  @{ Name = "SuiteiJvlinkThu"; Day = "THU"; Mode = "saturday-card"; Time = "11:00" },
+  @{ Name = "SuiteiJvlinkFri"; Day = "FRI"; Mode = "sunday-card"; Time = "11:00" },
+  @{ Name = "SuiteiJvlinkSatCard"; Day = "SAT"; Mode = "sunday-card"; Time = "11:00" },
+  @{ Name = "SuiteiJvlinkSat"; Day = "SAT"; Mode = "saturday-results"; Time = "18:00" },
+  @{ Name = "SuiteiJvlinkSun"; Day = "SUN"; Mode = "sunday-results"; Time = "18:00" }
 )
 
 foreach ($task in $tasks) {
   $command = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" -Mode $($task.Mode)"
-  schtasks /Create /F /TN $task.Name /SC WEEKLY /D $task.Day /ST 18:00 /TR $command /RL LIMITED
+  schtasks /Create /F /TN $task.Name /SC WEEKLY /D $task.Day /ST $task.Time /TR $command /RL LIMITED
   if ($LASTEXITCODE -ne 0) { throw "タスク $($task.Name) を登録できませんでした。" }
-  Write-Host "$($task.Name) を $($task.Day) 18:00 に登録しました。"
+  Write-Host "$($task.Name) を $($task.Day) $($task.Time) に登録しました。"
 }
 
 $weights = "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$ps1`" -Mode weights"
