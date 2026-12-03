@@ -1,28 +1,25 @@
 import Link from "next/link"
-import { SiteMenu } from "@/components/site-menu"
 import { BANNER_SRC } from "@/lib/blog-content"
-
-const LOGO_SRC = "/images/blog/blog_logo.png"
 
 export function BlogChrome({ children, banner = false }: { children: React.ReactNode; banner?: boolean }) {
   return (
     <div className="flex min-h-full flex-1 flex-col overflow-x-clip bg-[#f2fbf9] text-[#1E293B]">
-      <header className="border-b border-white/30 bg-[linear-gradient(135deg,#0284c7_0%,#0ea5e9_55%,#10b981_100%)] text-white">
-        <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
-          <img src={LOGO_SRC} alt="翠蹄 SUITEI TURF LAB" className="h-[3.4rem] w-auto max-w-[46%] shrink-0 object-contain sm:h-16 sm:max-w-none" />
-          <div className="min-w-0 flex-1">
-            <p className="font-heading text-xl leading-tight font-bold tracking-wide text-white drop-shadow-[0_1px_2px_rgba(7,20,15,0.45)] sm:text-[1.35rem]">翠蹄ブログ</p>
-            <p className="mt-1 text-xs leading-snug font-medium text-white/95 drop-shadow-[0_1px_1px_rgba(7,20,15,0.4)]">データでもっと、競馬を楽しく。</p>
-            <SiteMenu current="blog" />
-          </div>
+      <header className="bg-[linear-gradient(180deg,#0284c7_0%,#0ea5e9_42%,#14b8a6_100%)] text-white">
+        <div className="flex justify-center px-4 py-2">
+          <Link
+            href="/"
+            className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/95 shadow-[0_1px_2px_rgba(7,20,15,0.25)] ring-1 ring-white/40"
+          >
+            データラボへ戻る
+          </Link>
         </div>
         {banner ? (
           <img
             src={BANNER_SRC}
-            alt="データでもっと、競馬を楽しく！翠蹄。競馬データで、勝ちを導く。"
+            alt="翠蹄ブログ。データでもっと、競馬を楽しく！"
             width={1672}
             height={941}
-            className="block aspect-[1672/941] h-auto w-full max-w-full object-contain"
+            className="mx-auto block h-auto w-full max-w-full object-contain"
           />
         ) : null}
       </header>

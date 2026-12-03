@@ -55,8 +55,74 @@ export type BlogPost = {
 
 export const SPEAKERS: Record<Speaker, { label: string; moods: { id: string; label: string; src: string }[] }> = {
   admin: { label: "管理人", moods: icons.admin },
-  boy: { label: "男の子", moods: icons.boy },
-  girl: { label: "女の子", moods: icons.girl },
+  boy: { label: "とら", moods: icons.boy },
+  girl: { label: "りん", moods: icons.girl },
+}
+
+const SPEAKER_NAMES: Record<string, Speaker> = {
+  管理人: "admin",
+  とら: "boy",
+  男の子: "boy",
+  りん: "girl",
+  女の子: "girl",
+}
+
+/** 表示名から話者を決める。古い「男の子」「女の子」も受け付ける。 */
+export function speakerFromName(name: string): Speaker | null {
+  return SPEAKER_NAMES[name.trim()] ?? null
+}
+
+export function moodIdFromLabel(speaker: Speaker, label: string) {
+  const moods = SPEAKERS[speaker].moods
+  const found = moods.find((item) => item.label === label || item.id === label)
+  return found?.id ?? moods[0]?.id ?? ""
+}
+
+function newBlockId() {
+  return Math.random().toString(36).slice(2, 10)
+}
+
+/** 原稿の一括貼り付けを、見出し・本文・ポイント・吹き出しに分ける。 */
+export function blocksFromManuscript(source: string): BlogBlock[] {
+  const blocks: BlogBlock[] = []
+  const chunks = source.replace(/\r\n/g, "\n").split(/\n{2,}/)
+  for (const chunk of chunks) {
+    const lines = chunk.split("\n").map((line) => line.trim()).filter(Boolean)
+    if (lines.length === 0) continue
+    const [head, ...rest] = lines
+    const heading = /^(#{1,3})\s+(.+)$/.exec(head)
+    if (heading) {
+      blocks.push({
+        id: newBlockId(),
+        type: "heading",
+        level: heading[1].length >= 3 ? 3 : 2,
+        text: [heading[2], ...rest].join("\n"),
+      })
+      continue
+    }
+    const point = /^【ポイント】\s*(.*)$/.exec(head)
+    if (point) {
+      blocks.push({ id: newBlockId(), type: "point", title: point[1] || "ポイント", text: rest.join("\n") })
+      continue
+    }
+    const speech = /^(管理人|とら|りん|男の子|女の子)(?:[（(]([^）)]+)[）)])?(?:[:：]\s*([\s\S]*))?$/.exec(head)
+    if (speech) {
+      const speaker = speakerFromName(speech[1])
+      if (speaker) {
+        const inline = speech[3]?.trim() ?? ""
+        blocks.push({
+          id: newBlockId(),
+          type: "bubble",
+          speaker,
+          mood: moodIdFromLabel(speaker, speech[2]?.trim() || ""),
+          text: [inline, ...rest].filter(Boolean).join("\n"),
+        })
+        continue
+      }
+    }
+    blocks.push({ id: newBlockId(), type: "paragraph", text: lines.join("\n") })
+  }
+  return blocks.filter((block) => block.type !== "bubble" || block.text.trim() !== "")
 }
 
 export const PROFILE_SRC = "/images/blog/admin_profile_new.png"

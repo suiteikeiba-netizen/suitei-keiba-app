@@ -8,6 +8,7 @@ import { XShareButton } from "@/components/x-share-button"
 import {
   CATEGORIES,
   categoryOf,
+  blocksFromManuscript,
   iconSrc,
   SPEAKERS,
   type BlogBlock,
@@ -60,6 +61,7 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
   const [speaker, setSpeaker] = useState<Speaker>("admin")
   const [mood, setMood] = useState("laptop")
   const [line, setLine] = useState("")
+  const [manuscript, setManuscript] = useState("")
   const selection = useRef<{ id: string; start: number; end: number } | null>(null)
   const moods = SPEAKERS[speaker].moods
   const activeMood = moods.some((item) => item.id === mood) ? mood : moods[0]?.id ?? ""
@@ -336,6 +338,36 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
           </div>
         ))}
       </div>
+
+      <section className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-[#0B281E]/10">
+        <p className="text-xs font-bold text-[#14532D]">原稿をまとめて変換</p>
+        <p className="mt-1 text-[11px] leading-5 text-[#64748B]">
+          空行で区切ります。吹き出しは「とら（疑問）：セリフ」「りん（驚き）：セリフ」「管理人（納得）：セリフ」です。
+        </p>
+        <textarea
+          value={manuscript}
+          onChange={(event) => setManuscript(event.target.value)}
+          rows={5}
+          placeholder={"とら（疑問）：数字がたくさんあるよ\n\nりん（驚き）：本当？\n\n管理人（納得）：最初に見るのは3つだけ。"}
+          className="mt-2 w-full rounded-xl border border-[#0B281E]/15 px-3 py-2 text-base"
+        />
+        <button
+          type="button"
+          onClick={() => {
+            const blocks = blocksFromManuscript(manuscript)
+            if (blocks.length === 0) {
+              setMessage("変換できる行がありません。話者は「とら」「りん」「管理人」です。")
+              return
+            }
+            setEditing((current) => (current ? { ...current, body: [...current.body, ...blocks] } : current))
+            setManuscript("")
+            setMessage(`${blocks.length}件を追加しました。`)
+          }}
+          className="mt-2 min-h-11 w-full rounded-xl bg-[#14532D] text-sm font-bold text-white"
+        >
+          原稿をブロックに変換
+        </button>
+      </section>
 
       <section className="mt-4 rounded-2xl bg-white p-3 ring-1 ring-[#D4AF37]">
         <p className="text-xs font-bold text-[#14532D]">吹き出しを追加</p>
