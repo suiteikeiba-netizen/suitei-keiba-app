@@ -1,6 +1,7 @@
 "use client"
 
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 import { useRouter } from "next/navigation"
 import { deletePost, logout, savePost } from "@/app/blog/actions"
 import { BlogArticle } from "@/components/blog-article"
@@ -57,13 +58,19 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
   const router = useRouter()
   const [editing, setEditing] = useState<BlogPost | null>(null)
   const [message, setMessage] = useState("")
+  const [saveNote, setSaveNote] = useState("")
+  const [saveTone, setSaveTone] = useState<"pending" | "ok" | "error">("pending")
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState(false)
+  const [barReady, setBarReady] = useState(false)
   const [speaker, setSpeaker] = useState<Speaker>("admin")
   const [mood, setMood] = useState("laptop")
   const [line, setLine] = useState("")
   const [manuscript, setManuscript] = useState("")
   const selection = useRef<{ id: string; start: number; end: number } | null>(null)
+  useEffect(() => {
+    setBarReady(true)
+  }, [])
   const moods = SPEAKERS[speaker].moods
   const activeMood = moods.some((item) => item.id === mood) ? mood : moods[0]?.id ?? ""
 
@@ -105,15 +112,24 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
   }
 
   async function persist(status: BlogPost["status"]) {
-    if (!editing) return
+    if (!editing || busy) return
     setBusy(true)
-    setMessage("")
-    const result = await savePost({ ...editing, status })
-    setMessage(result.message)
-    setBusy(false)
-    if (result.ok) {
-      setEditing({ ...editing, status })
-      router.refresh()
+    setSaveTone("pending")
+    setSaveNote(status === "published" ? "公開中..." : "保存中...")
+    try {
+      const result = await savePost({ ...editing, status })
+      setSaveTone(result.ok ? "ok" : "error")
+      setSaveNote(result.ok ? (status === "published" ? "公開完了" : "下書きを保存しました") : result.message)
+      if (result.ok) {
+        setEditing({ ...editing, status })
+        router.refresh()
+      }
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "保存できませんでした。"
+      setSaveTone("error")
+      setSaveNote(detail)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -177,10 +193,46 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-28 sm:px-6">
+    <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-[calc(9rem+env(safe-area-inset-bottom))] sm:px-6">
       <button type="button" onClick={() => setEditing(null)} className="text-sm font-bold text-[#14532D]">
         ← 一覧へ
       </button>
+      <form
+        className="relative z-30 mt-3"
+        onSubmit={(event) => {
+          event.preventDefault()
+          const submitter = (event.nativeEvent as SubmitEvent).submitter
+          const status = submitter?.getAttribute("value") === "published" ? "published" : "draft"
+          void persist(status)
+        }}
+      >
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="submit"
+            value="draft"
+            disabled={busy}
+            className="min-h-12 touch-manipulation rounded-xl bg-white text-sm font-bold text-[#0B281E] ring-1 ring-[#0B281E]/20 disabled:opacity-60"
+          >
+            下書き保存
+          </button>
+          <button
+            type="submit"
+            value="published"
+            disabled={busy}
+            className="min-h-12 touch-manipulation rounded-xl bg-[#D4AF37] text-sm font-bold text-[#1C1408] disabled:opacity-60"
+          >
+            公開する
+          </button>
+        </div>
+        {saveNote ? (
+          <p
+            role="status"
+            className={`mt-2 text-sm font-bold ${saveTone === "error" ? "text-red-700" : "text-[#14532D]"}`}
+          >
+            {saveNote}
+          </p>
+        ) : null}
+      </form>
       <div className="mt-3 space-y-3">
         <label className="block text-xs font-bold text-[#14532D]">
           タイトル
@@ -427,34 +479,44 @@ export function BlogAdmin({ posts }: { posts: BlogPost[] }) {
       ) : null}
       {message ? <p className="mt-3 text-sm font-bold text-[#14532D]">{message}</p> : null}
 
-      <div className="fixed inset-x-0 bottom-0 z-20 border-t border-[#D4AF37]/50 bg-[#0B281E] px-2 py-2">
-        <div className="mx-auto flex max-w-3xl gap-1 overflow-x-auto">
-          <button type="button" onClick={() => addBlock({ id: blockId(), type: "heading", level: 2, text: "見出し" })} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
-            見出し
-          </button>
-          <button type="button" onClick={() => addBlock({ id: blockId(), type: "paragraph", text: "" })} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
-            本文
-          </button>
-          <button type="button" onClick={() => addBlock({ id: blockId(), type: "point", title: "ポイント", text: "" })} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
-            ポイント枠
-          </button>
-          <button type="button" onClick={() => addBlock({ id: blockId(), type: "image", src: "", alt: "" })} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
-            画像
-          </button>
-          <button type="button" onClick={() => setPreview((value) => !value)} className="min-h-11 shrink-0 rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
-            {preview ? "編集" : "プレビュー"}
-          </button>
-          <button type="button" disabled={busy} onClick={() => persist("draft")} className="min-h-11 shrink-0 rounded-xl bg-white px-3 text-xs font-bold text-[#0B281E]">
-            下書き
-          </button>
-          <button type="button" disabled={busy} onClick={() => persist("published")} className="min-h-11 shrink-0 rounded-xl bg-[#D4AF37] px-3 text-xs font-bold text-[#1C1408]">
-            公開
-          </button>
-          <button type="button" disabled={busy} onClick={remove} className="min-h-11 shrink-0 rounded-xl px-3 text-xs font-bold text-red-200">
-            削除
-          </button>
-        </div>
-      </div>
+      {barReady
+        ? createPortal(
+            <div className="fixed inset-x-0 bottom-0 z-[80] border-t border-[#D4AF37]/50 bg-[#0B281E] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+              <div className="mx-auto max-w-3xl space-y-1">
+                <div className="flex gap-1 overflow-x-auto">
+                  <button type="button" onClick={() => addBlock({ id: blockId(), type: "heading", level: 2, text: "見出し" })} className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
+                    見出し
+                  </button>
+                  <button type="button" onClick={() => addBlock({ id: blockId(), type: "paragraph", text: "" })} className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
+                    本文
+                  </button>
+                  <button type="button" onClick={() => addBlock({ id: blockId(), type: "point", title: "ポイント", text: "" })} className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
+                    ポイント枠
+                  </button>
+                  <button type="button" onClick={() => addBlock({ id: blockId(), type: "image", src: "", alt: "" })} className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
+                    画像
+                  </button>
+                  <button type="button" onClick={() => setPreview((value) => !value)} className="min-h-11 shrink-0 touch-manipulation rounded-xl bg-white/10 px-3 text-xs font-bold text-[#F7F4EA]">
+                    {preview ? "編集" : "プレビュー"}
+                  </button>
+                  <button type="button" disabled={busy} onClick={remove} className="min-h-11 shrink-0 touch-manipulation rounded-xl px-3 text-xs font-bold text-red-200">
+                    削除
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1">
+                  <button type="button" disabled={busy} onClick={() => void persist("draft")} className="min-h-12 touch-manipulation rounded-xl bg-white text-sm font-bold text-[#0B281E] disabled:opacity-60">
+                    下書き
+                  </button>
+                  <button type="button" disabled={busy} onClick={() => void persist("published")} className="min-h-12 touch-manipulation rounded-xl bg-[#D4AF37] text-sm font-bold text-[#1C1408] disabled:opacity-60">
+                    公開
+                  </button>
+                </div>
+                {saveNote ? <p role="status" className={`px-1 text-xs font-bold ${saveTone === "error" ? "text-red-200" : "text-[#F3E2A8]"}`}>{saveNote}</p> : null}
+              </div>
+            </div>,
+            document.body
+          )
+        : null}
     </div>
   )
 }

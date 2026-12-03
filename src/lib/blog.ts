@@ -82,31 +82,43 @@ export async function listPublishedPosts() {
   "use cache"
   cacheLife("days")
   cacheTag("blog-posts")
-  const client = anonClient()
-  if (!client) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
-  const stored = await readTable(client, true, LIST_FIELDS)
-  return merge(stored).filter((post) => post.status === "published").map(withoutBody)
+  try {
+    const client = anonClient()
+    if (!client) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
+    const stored = await readTable(client, true, LIST_FIELDS)
+    return merge(stored).filter((post) => post.status === "published").map(withoutBody)
+  } catch {
+    return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
+  }
 }
 
 export async function listAllPosts() {
-  const client = serviceClient() ?? anonClient()
-  if (!client) return BLOG_SEED
-  const stored = await readTable(client, !serviceClient())
-  return merge(stored)
+  try {
+    const client = serviceClient() ?? anonClient()
+    if (!client) return BLOG_SEED
+    const stored = await readTable(client, !serviceClient())
+    return merge(stored)
+  } catch {
+    return BLOG_SEED
+  }
 }
 
 export async function getPublishedPost(slug: string) {
   "use cache"
   cacheLife("days")
   cacheTag("blog-posts", `blog-post-${slug}`)
-  const client = anonClient()
-  if (client) {
-    const { data, error } = await client.from("blog_posts").select("*").eq("slug", slug).maybeSingle()
-    if (!error && data) {
-      const post = mapRow(data as Record<string, unknown>)
-      if (!post || post.status !== "published") return null
-      return post
+  try {
+    const client = anonClient()
+    if (client) {
+      const { data, error } = await client.from("blog_posts").select("*").eq("slug", slug).maybeSingle()
+      if (!error && data) {
+        const post = mapRow(data as Record<string, unknown>)
+        if (!post || post.status !== "published") return null
+        return post
+      }
     }
+  } catch {
+    // 接続できないときは同梱の記事に戻す。ビルドをここで止めない。
   }
   return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
 }
