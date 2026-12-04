@@ -20,7 +20,7 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { courseSummary, formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, meetingLabel, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
+import { formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -351,6 +351,8 @@ export function CardBoard({
   boardFocus = null,
   boardSeed = null,
   instantBoard = false,
+  onOpenJockey,
+  onOpenCourse,
 }: {
   entries: RaceEntry[]
   /** 総合スコア用。回収率グラフは entries のまま。 */
@@ -365,6 +367,8 @@ export function CardBoard({
   boardSeed?: { raceId: string; comments: RaceComment[]; error: string } | null
   /** 掲示板直行の初回だけ、描画と同時に掲示板へ置く。 */
   instantBoard?: boolean
+  onOpenJockey?: (name: string) => void
+  onOpenCourse?: (course: { venue: string; surface: string; distance: number }) => void
 }) {
   const days = useMemo(() => meetingDays(races), [races])
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
@@ -570,8 +574,18 @@ export function CardBoard({
                 <span className="min-w-0 truncate">{race.raceName}</span>
                 <GradeBadge raceName={race.raceName} />
               </p>
-              <p className="text-xs text-muted-foreground">
-                {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {formatTrack(race)}
+              <p className="text-xs leading-5 text-muted-foreground">
+                <button
+                  type="button"
+                  onClick={() => onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })}
+                  className={cn(
+                    "font-bold underline decoration-2 underline-offset-2",
+                    race.surface === "ダート" ? "text-orange-200" : race.surface === "芝" ? "text-emerald-200" : "text-[#F3E2A8]"
+                  )}
+                >
+                  {race.venue} {race.surface}{race.distance}m
+                </button>
+                {` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭 · ${formatTrack(race)}`}
                 {source === "database"
                   ? ` · 過去データ参照 ${recent.length} 走`
                   : ` · デモ出馬表 · 参照 ${recent.length} 走`}
@@ -803,7 +817,19 @@ export function CardBoard({
                         </button>
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sex}{horse.age}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.jockey}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>
+                        <button
+                          type="button"
+                          className="font-bold text-sky-200 underline decoration-sky-300/70 underline-offset-2"
+                          aria-label={`${horse.jockey}の騎手別データ`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onOpenJockey?.(horse.jockey)
+                          }}
+                        >
+                          {horse.jockey}
+                        </button>
+                      </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.rideStreak}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>

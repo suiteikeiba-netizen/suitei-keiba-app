@@ -1,0 +1,48 @@
+import { connection } from "next/server"
+import { canonicalSurface, isKnownVenue } from "@/lib/courses"
+import { loadCourseReport, loadJockeyReport } from "@/lib/profile-load"
+import { supabaseFailureDetail } from "@/lib/supabase"
+
+const CACHE_CONTROL = "private, max-age=120, must-revalidate"
+
+export const maxDuration = 60
+
+function safeName(value: string | null) {
+  const name = (value ?? "").normalize("NFKC").trim()
+  if (!name || name.length > 40) return ""
+  if (/[\u0000-\u001f%]/.test(name)) return ""
+  return name
+}
+
+export async function GET(request: Request) {
+  await connection()
+  const url = new URL(request.url)
+  const kind = url.searchParams.get("kind")
+  try {
+    if (kind === "jockey") {
+      const name = safeName(url.searchParams.get("name"))
+      if (!name) {
+        return Response.json({ error: "騎手名を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+      }
+      const report = await loadJockeyReport(name)
+      return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
+    }
+    if (kind === "course") {
+      const venue = safeName(url.searchParams.get("venue"))
+      const surface = canonicalSurface(url.searchParams.get("surface") ?? "")
+      const distance = Number(url.searchParams.get("distance"))
+      if (!isKnownVenue(venue) || !surface || !Number.isInteger(distance) || distance < 800 || distance > 4500) {
+        return Response.json({ error: "コースの指定を確認してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+      }
+      const report = await loadCourseReport(venue, surface, distance)
+      return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
+    }
+    return Response.json({ error: "集計の種類を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "取得に失敗しました。"
+    return Response.json(
+      { error: `${message} / ${supabaseFailureDetail(error)}` },
+      { status: 500, headers: { "Cache-Control": "no-store" } }
+    )
+  }
+}
