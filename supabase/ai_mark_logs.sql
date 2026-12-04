@@ -22,3 +22,4 @@ create policy "public can read ai mark logs"
   using (true);
 
 grant select on table public.ai_mark_logs to anon, authenticated;
+grant select, insert, update, delete on table public.ai_mark_logs to service_role;

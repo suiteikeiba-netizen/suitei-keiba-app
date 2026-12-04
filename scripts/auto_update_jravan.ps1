@@ -67,10 +67,39 @@ if ($Mode -like "*-card" -or $Mode -like "*-results") { $pyArgs += "--freeze" }
 if ($Mode -eq "sunday-results") { $pyArgs += "--cleanup" }
 
 Write-Host ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
-& py @pyArgs
-if ($LASTEXITCODE -ne 0) {
-  Write-Host "32bit Python で失敗したため、通常の py で再実行します。"
-  & py @($pyArgs | Where-Object { $_ -ne "-3-32" })
-  exit $LASTEXITCODE
+
+# タスクスケジューラにはウィンドウが無い。Python の出力はログへ残し、
+# 権限エラーで別の JV-Link を起動しない。
+$env:PYTHONUNBUFFERED = "1"
+$env:PYTHONIOENCODING = "utf-8"
+$logDir = Join-Path $env:LOCALAPPDATA "suitei-keiba"
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+$log = Join-Path $logDir "jvlink.log"
+$stamp = "---- {0:yyyy-MM-dd HH:mm:ss} {1} ----`r`n{2}`r`n" -f (Get-Date), $Mode, ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
+[System.IO.File]::AppendAllText($log, $stamp, [System.Text.UTF8Encoding]::new($false))
+
+function Invoke-JvImport([string[]]$Arguments) {
+  $previous = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  $quoted = ($Arguments | ForEach-Object {
+    if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+  }) -join " "
+  cmd /c "chcp 65001 >nul & py $quoted >> `"$log`" 2>&1"
+  $code = $LASTEXITCODE
+  $ErrorActionPreference = $previous
+  if ($null -eq $code) { return 1 }
+  return $code
 }
-exit 0
+
+$code = Invoke-JvImport $pyArgs
+if ($code -ne 0) {
+  $tail = @(Get-Content -Path $log -Tail 40 -ErrorAction SilentlyContinue) -join "`n"
+  # 32bit が起動できないときだけ再実行する。権限エラーで二本目を起動すると JV-Link が止まる。
+  if ($tail -match "No suitable Python runtime|pywin32|指定された Python") {
+    Write-Host "32bit Python で失敗したため、通常の py で再実行します。"
+    Add-Content -Path $log -Value "32bit Python で失敗したため、通常の py で再実行します。"
+    $code = Invoke-JvImport @($pyArgs | Where-Object { $_ -ne "-3-32" })
+  }
+}
+Write-Host "ログ: $log"
+exit $code

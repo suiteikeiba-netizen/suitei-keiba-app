@@ -1963,6 +1963,16 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
         row["layoff_places"] = prior.get("places")
 
 
+def prior_query_failed(error: urllib.error.HTTPError) -> None:
+    """索引の無い馬名検索は全頭分待つと1時間以上かかる。時間切れは一度で打ち切る。"""
+    detail = error.read().decode("utf-8", errors="ignore")
+    if error.code >= 500 or "57014" in detail or "statement timeout" in detail.lower():
+        raise RuntimeError(
+            "race_entries の前走検索が時間内に終わりませんでした。"
+            "前走斤量は付けずに出馬表の登録へ進みます。"
+        )
+
+
 def prior_for_horse(url: str, key: str, name: str, day: str) -> dict:
     quoted = urllib.parse.quote(name)
     select = "impost,interval,finish"
@@ -1971,18 +1981,22 @@ def prior_for_horse(url: str, key: str, name: str, day: str) -> dict:
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=20) as response:
             payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError:
+    except urllib.error.HTTPError as error:
+        prior_query_failed(error)
         request = urllib.request.Request(
             f"{url}/rest/v1/race_entries?select=interval,finish&horse=eq.{quoted}&date=lt.{day}&finish=gt.0&order=date.desc&limit=40",
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with urllib.request.urlopen(request, timeout=20) as response:
                 payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError:
+        except urllib.error.HTTPError as retry_error:
+            prior_query_failed(retry_error)
             return {}
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"race_entries の前走検索に接続できませんでした（{error.reason}）。") from error
     if not isinstance(payload, list) or not payload:
         return {}
     first = payload[0] if isinstance(payload[0], dict) else {}
