@@ -875,6 +875,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [rankingRows, setRankingRows] = useState<BreakdownRow[]>([])
   const [raceRows, setRaceRows] = useState<RaceEntry[]>([])
   const [names, setNames] = useState(EMPTY_NAMES)
+  const [namesLoading, setNamesLoading] = useState(false)
   const [searchError, setSearchError] = useState<string | null>(null)
   const [rankingLoading, setRankingLoading] = useState(false)
   const [listLoading, setListLoading] = useState(false)
@@ -959,14 +960,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   const searching = totalFilterCount(filters) > 0
   const searchQuery = filtersToQuery(filters)
-  const nameFilters: Filters = {
-    ...filters,
-    jockeys: [],
-    sires: [],
-    stakesNames: [],
-    exclude: { ...filters.exclude, jockeys: [], sires: [], stakesNames: [] },
-  }
-  const namesQuery = filtersToQuery(nameFilters)
   const listKey = `${searchQuery}:${summary.starts}`
   const [seenListKey, setSeenListKey] = useState(listKey)
   if (seenListKey !== listKey) {
@@ -1076,7 +1069,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (!filtersOpen) return
     let cancel = false
-    cachedJson<typeof EMPTY_NAMES & { error?: string }>(`/api/search?part=names${namesQuery ? `&${namesQuery}` : ""}`)
+    setNamesLoading(true)
+    cachedJson<typeof EMPTY_NAMES & { error?: string }>("/api/search?part=names")
       .then((data) => {
         if (cancel || !Array.isArray(data.stakes)) return
         setNames({
@@ -1089,10 +1083,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       .catch((error: unknown) => {
         if (!cancel) setSearchError(error instanceof Error ? error.message : "名簿を取得できませんでした。")
       })
+      .finally(() => {
+        if (!cancel) setNamesLoading(false)
+      })
     return () => {
       cancel = true
     }
-  }, [filtersOpen, namesQuery])
+  }, [filtersOpen])
 
   useEffect(() => {
     if (view !== "racecard") return
@@ -1420,6 +1417,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   label="騎手"
                   placeholder="名前の一部（ルメ、川田、武豊など）"
                   stats={names.jockeys}
+                  loading={namesLoading}
                   include={filters.jockeys}
                   excluded={filters.exclude.jockeys}
                   onPick={(name) => pick("jockeys", name)}
@@ -1432,6 +1430,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   label="種牡馬"
                   placeholder="名前の一部（キズナ、ロードカナロア、キタサンブラックなど）"
                   stats={names.sires}
+                  loading={namesLoading}
                   include={filters.sires}
                   excluded={filters.exclude.sires}
                   onPick={(name) => pick("sires", name)}
@@ -1444,6 +1443,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   label="重賞"
                   placeholder="レース名の一部（有馬、ダービー、記念など）"
                   stats={names.stakes}
+                  loading={namesLoading && names.stakes.length === 0}
                   include={filters.stakesNames}
                   excluded={filters.exclude.stakesNames}
                   onPick={(name) => pick("stakesNames", name)}

@@ -5,6 +5,8 @@ import { supabaseFailureDetail } from "@/lib/supabase"
 
 const CACHE_CONTROL = "private, max-age=60, must-revalidate"
 
+export const maxDuration = 60
+
 export async function GET(request: Request) {
   await connection()
   const url = new URL(request.url)

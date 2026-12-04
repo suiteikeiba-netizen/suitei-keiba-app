@@ -15,6 +15,7 @@ export function NameSuggest({
   stats,
   include,
   excluded,
+  loading = false,
   onPick,
 }: {
   field: "sires" | "jockeys" | "stakes"
@@ -23,6 +24,7 @@ export function NameSuggest({
   stats: readonly NameCount[]
   include: readonly string[]
   excluded: readonly string[]
+  loading?: boolean
   onPick: (name: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -172,7 +174,9 @@ export function NameSuggest({
                   }}
                 >
                   {shown.length === 0 ? (
-                    <p className="px-3 py-6 text-center text-sm text-muted-foreground">該当する候補がありません</p>
+                    <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                      {loading ? "候補を読み込んでいます" : "該当する候補がありません"}
+                    </p>
                   ) : (
                     <ul aria-label={label}>
                       {shown.map(({ item }) => {
