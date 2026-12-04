@@ -4,6 +4,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceBoard } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
@@ -822,6 +823,7 @@ export function CardBoard({
           }
         />
       ) : null}
+      {race ? <ConfirmedPayouts tickets={race.payouts} /> : null}
       {race && diagnosis && graded ? (
         <RaceBoard key={`board-${race.id}`} race={race} shareHref={shareHref} />
       ) : null}

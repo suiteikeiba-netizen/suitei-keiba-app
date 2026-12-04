@@ -1653,6 +1653,215 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
     return bundle
 
 
+def _ticket(kind: str, combo: str, payout: int | None, popularity: int | None) -> dict | None:
+    if not combo or not payout or payout <= 0:
+        return None
+    return {
+        "type": kind,
+        "combo": combo,
+        "payout": payout,
+        "popularity": popularity if popularity and popularity > 0 else None,
+    }
+
+
+def _pair_combo(raw: bytes, pos: int, digits: int, ordered: bool) -> str:
+    token = field(raw, pos, digits).decode("ascii", errors="ignore")
+    horses: list[str] = []
+    for offset in range(0, digits, 2):
+        part = token[offset : offset + 2]
+        if not part.isdigit() or int(part) <= 0:
+            return ""
+        horses.append(str(int(part)))
+    return ("→" if ordered else "-").join(horses)
+
+
+def read_hr_tickets(raw: bytes) -> list[dict]:
+    """確定払戻。データ区分 1（速報）と 2（月曜成績）だけ。既存の成績用パーサは使わない。"""
+    raw = strip_newline(raw)
+    if text_of(raw, 3, 1) not in {"1", "2"}:
+        return []
+    tickets: list[dict] = []
+
+    def add(item: dict | None) -> None:
+        if item:
+            tickets.append(item)
+
+    for index in range(3):
+        base = 103 + index * 13
+        number = int_of(raw, base, 2) or 0
+        add(_ticket("単勝", str(number) if number else "", int_of(raw, base + 2, 9), int_of(raw, base + 11, 2)))
+    for index in range(5):
+        base = 142 + index * 13
+        number = int_of(raw, base, 2) or 0
+        add(_ticket("複勝", str(number) if number else "", int_of(raw, base + 2, 9), int_of(raw, base + 11, 2)))
+    for index in range(3):
+        base = 207 + index * 13
+        token = field(raw, base, 2).decode("ascii", errors="ignore")
+        combo = ""
+        if len(token) == 2 and token[0].isdigit() and token[1].isdigit() and token[0] != "0" and token[1] != "0":
+            combo = f"{int(token[0])}-{int(token[1])}"
+        add(_ticket("枠連", combo, int_of(raw, base + 2, 9), int_of(raw, base + 11, 2)))
+    for kind, start, count, ordered in (
+        ("馬連", 246, 3, False),
+        ("ワイド", 294, 7, False),
+        ("馬単", 454, 6, True),
+    ):
+        for index in range(count):
+            base = start + index * 16
+            add(_ticket(kind, _pair_combo(raw, base, 4, ordered), int_of(raw, base + 4, 9), int_of(raw, base + 13, 3)))
+    for index in range(3):
+        base = 550 + index * 18
+        add(_ticket("3連複", _pair_combo(raw, base, 6, False), int_of(raw, base + 6, 9), int_of(raw, base + 15, 3)))
+    for index in range(6):
+        base = 604 + index * 19
+        add(_ticket("3連単", _pair_combo(raw, base, 6, True), int_of(raw, base + 6, 9), int_of(raw, base + 15, 4)))
+    return tickets
+
+
+def hr_race_id(raw: bytes) -> str:
+    raw = strip_newline(raw)
+    year = text_of(raw, 12, 4)
+    mmdd = text_of(raw, 16, 4)
+    venue = VENUES.get(text_of(raw, 20, 2), "")
+    race_no = int_of(raw, 26, 2) or 0
+    if len(year) != 4 or len(mmdd) != 4 or not venue or race_no <= 0:
+        return ""
+    return f"{year}-{mmdd[:2]}-{mmdd[2:]}|{venue}|{race_no}"
+
+
+def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict[str, list[dict]]:
+    """当日の HR だけを別セッションで読む。馬体重の JVOpen が閉じたあとで呼ぶ。"""
+    try:
+        import win32com.client
+    except ImportError as error:
+        raise RuntimeError("JV-Link から払戻を読むには pywin32 が必要です。") from error
+    jv = win32com.client.Dispatch("JVDTLab.JVLink")
+    init_code = jv.JVInit("UNKNOWN")
+    if init_code != 0:
+        raise RuntimeError(f"払戻の JVInit が失敗しました（コード {init_code}）。")
+    found: dict[str, list[dict]] = {}
+    try:
+        res = jv.JVOpen("RACE", f"{open_from}000000", 1, 0, 0, "")
+        if isinstance(res, tuple):
+            opened = res[0]
+        else:
+            opened = res
+        if opened == -1:
+            print("確定払戻の JVOpen(RACE) に該当データはありません。")
+            return found
+        if opened != 0:
+            raise RuntimeError(f"確定払戻の JVOpen(RACE) が失敗しました（コード {opened}）。")
+        while True:
+            r = jv.JVRead("", 110000, "")
+            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+            if code == 0:
+                break
+            if code == -1:
+                jv.JVSkip()
+                continue
+            if code == -3:
+                time.sleep(0.25)
+                continue
+            if code < 0:
+                raise RuntimeError(f"確定払戻の JVRead が失敗しました（コード {code}）。")
+            text = buff if isinstance(buff, str) else str(buff or "")
+            if text[:2] != "HR":
+                continue
+            raw = jv_text_to_bytes(text, code)
+            if len(raw) < 19:
+                continue
+            ymd = text_of(strip_newline(raw), 12, 8)
+            if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
+                continue
+            race_id = hr_race_id(raw)
+            tickets = read_hr_tickets(raw)
+            if race_id and tickets:
+                found[race_id] = tickets
+    finally:
+        jv.JVClose()
+    return found
+
+
+def saved_payout(value: object) -> bool:
+    if not isinstance(value, dict):
+        return False
+    tickets = value.get("tickets")
+    return isinstance(tickets, list) and len(tickets) > 0
+
+
+def pending_payout_races(env: dict[str, str], start: str, end: str) -> set[str]:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。払戻は保存できません。")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/upcoming_races?select=race_id,payouts&race_id=gte.{start}&race_id=lt.{end}&limit=2000",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"払戻の保存済み確認に失敗しました（HTTP {error.code}）。{detail}") from error
+    if not isinstance(payload, list):
+        return set()
+    races: set[str] = set()
+    done: set[str] = set()
+    for row in payload:
+        if not isinstance(row, dict):
+            continue
+        race_id = str(row.get("race_id") or "")
+        if not race_id:
+            continue
+        races.add(race_id)
+        if saved_payout(row.get("payouts")):
+            done.add(race_id)
+    return races - done
+
+
+def patch_payouts(env: dict[str, str], race_id: str, tickets: list[dict]) -> None:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    quoted = urllib.parse.quote(race_id, safe="")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/upcoming_races?race_id=eq.{quoted}&payouts=is.null",
+        data=json.dumps({"payouts": {"tickets": tickets}}, ensure_ascii=False).encode("utf-8"),
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal",
+        },
+        method="PATCH",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            response.read()
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"{race_id} の払戻更新に失敗しました（HTTP {error.code}）。{detail}") from error
+
+
+def save_confirmed_payouts(open_from: str, race_from: str, race_to: str, env: dict[str, str]) -> None:
+    """払戻が未保存の当日レースだけ HR を読み、payouts 列だけを更新する。"""
+    start = iso_from_ymd(race_from)
+    end = iso_from_ymd(next_day(race_to))
+    pending = pending_payout_races(env, start, end)
+    if not pending:
+        print("確定払戻の未保存レースはありません。")
+        return
+    found = read_confirmed_payouts(open_from, race_from, race_to)
+    updated = 0
+    for race_id in sorted(pending):
+        tickets = found.get(race_id) or []
+        if not tickets:
+            continue
+        patch_payouts(env, race_id, tickets)
+        updated += 1
+    print(f"確定払戻を {updated} レース保存しました。")
+
+
 def service_key(env: dict[str, str]) -> str:
     return env.get("SUPABASE_SERVICE_ROLE_KEY") or env.get("SUPABASE_SECRET_KEY") or ""
 
@@ -2074,6 +2283,10 @@ def main() -> int:
             return 0
         dates = apply_live_board(bundle, load_env(ENV_PATH), iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
         freeze_marks(dates)
+        try:
+            save_confirmed_payouts(opened, race_from, race_to, load_env(ENV_PATH))
+        except Exception as error:
+            print(f"確定払戻の取得はスキップしました（{error}）。馬体重と推奨印の更新は完了しています。")
         return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):

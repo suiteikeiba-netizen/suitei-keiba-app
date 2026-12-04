@@ -75,7 +75,44 @@ export type UpcomingRace = {
   cushionValue: number | null
   /** ダートの含水率。速報に無いあいだは null。 */
   moisture: number | null
+  /** 確定払戻。未確定は null。 */
+  payouts: ConfirmedPayout[] | null
   horses: UpcomingHorse[]
+}
+
+export const CONFIRMED_TICKETS = ["単勝", "複勝", "枠連", "馬連", "ワイド", "馬単", "3連複", "3連単"] as const
+export type ConfirmedTicket = (typeof CONFIRMED_TICKETS)[number]
+
+export type ConfirmedPayout = {
+  type: ConfirmedTicket
+  combo: string
+  payout: number
+  popularity: number | null
+}
+
+/** 確定した払戻だけ返す。空や未確定は null。 */
+export function confirmedPayoutsOf(value: unknown): ConfirmedPayout[] | null {
+  if (!value || typeof value !== "object") return null
+  const tickets = (value as { tickets?: unknown }).tickets
+  if (!Array.isArray(tickets)) return null
+  const rows: ConfirmedPayout[] = []
+  for (const item of tickets) {
+    if (!item || typeof item !== "object") continue
+    const row = item as { type?: unknown; combo?: unknown; payout?: unknown; popularity?: unknown }
+    if (typeof row.type !== "string" || !(CONFIRMED_TICKETS as readonly string[]).includes(row.type)) continue
+    if (typeof row.combo !== "string" || !row.combo.trim()) continue
+    const payout = typeof row.payout === "number" ? row.payout : Number(row.payout)
+    if (!Number.isFinite(payout) || payout <= 0) continue
+    const popularity =
+      row.popularity === null || row.popularity === undefined || row.popularity === "" ? null : Number(row.popularity)
+    rows.push({
+      type: row.type as ConfirmedTicket,
+      combo: row.combo.trim(),
+      payout,
+      popularity: popularity !== null && Number.isFinite(popularity) && popularity > 0 ? popularity : null,
+    })
+  }
+  return rows.length > 0 ? rows : null
 }
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"]
@@ -229,12 +266,14 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       goingDirt: goingOf(text(row, "going_dirt")),
       cushionValue: optionalNum(row, "cushion_value"),
       moisture: optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content"),
+      payouts: null,
       horses: [],
     }
     if (!race.goingTurf) race.goingTurf = goingOf(text(row, "going_turf"))
     if (!race.goingDirt) race.goingDirt = goingOf(text(row, "going_dirt"))
     if (race.cushionValue === null) race.cushionValue = optionalNum(row, "cushion_value")
     if (race.moisture === null) race.moisture = optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content")
+    if (!race.payouts) race.payouts = confirmedPayoutsOf(row.payouts)
     race.horses.push({
       gate: num(row, "gate"),
       number: num(row, "horse_number"),

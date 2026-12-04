@@ -48,6 +48,7 @@ const UPCOMING_OPTIONAL = [
   "prev_impost",
   "layoff_starts",
   "layoff_places",
+  "payouts",
 ] as const
 
 const PAGE_SIZE = 1000
