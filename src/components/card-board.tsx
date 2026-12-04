@@ -20,7 +20,7 @@ import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { courseSummary, formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, meetingLabel, type UpcomingRace } from "@/lib/upcoming"
+import { courseSummary, formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, meetingLabel, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -247,6 +247,85 @@ const BADGE_CLASS: Record<ValueBadge, string> = {
   様子見: "bg-muted text-muted-foreground",
 }
 
+function MeetingTabs({
+  days,
+  venues,
+  selectedDate,
+  meetingKey,
+  onSelectDay,
+  onSelectVenue,
+}: {
+  days: MeetingDay[]
+  venues: MeetingGroup[]
+  selectedDate: string
+  meetingKey: string
+  onSelectDay: (day: MeetingDay) => void
+  onSelectVenue: (venue: MeetingGroup) => void
+}) {
+  return (
+    <>
+      <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b">
+        {days.map((day, index) => {
+          const selected = day.date === selectedDate
+          return (
+            <button
+              key={day.date || `day-${index}`}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onSelectDay(day)}
+              className={cn(
+                "flex h-10 min-w-[4.75rem] flex-1 basis-0 items-center justify-center px-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
+                index > 0 && "border-l border-foreground/10",
+                selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
+              )}
+            >
+              {day.label}
+            </button>
+          )
+        })}
+      </div>
+      <div
+        role="tablist"
+        aria-label="競馬場"
+        className={cn("flex min-w-0", venues.length === 1 ? "w-fit max-w-full" : "w-full")}
+      >
+        {venues.map((item, index) => {
+          const selected = item.key === meetingKey
+          return (
+            <button
+              key={item.key}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => onSelectVenue(item)}
+              className={cn(
+                "flex h-10 min-w-0 items-center justify-center overflow-hidden text-center leading-none font-medium whitespace-nowrap",
+                venues.length === 1 ? "min-w-28 px-8 text-xs sm:text-sm" : "flex-1 basis-0 px-1",
+                venues.length >= 3 ? "text-[11px] sm:text-xs" : venues.length === 1 ? "" : "text-xs sm:text-sm",
+                index > 0 && "border-l border-foreground/10",
+                selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
+              )}
+            >
+              {item.key.split("|")[1] || item.label}
+            </button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+function openingRace(races: UpcomingRace[], meetings: MeetingGroup[], boardFocus: string | null) {
+  if (boardFocus !== null) {
+    const target = boardFocus
+      ? races.find((item) => item.id === boardFocus)
+      : races.find((item) => isGradedRace(item.raceName))
+    if (target) return target
+  }
+  return meetings[0]?.races[0] ?? null
+}
+
 export function CardBoard({
   entries,
   payouts,
@@ -267,8 +346,9 @@ export function CardBoard({
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
   const marksRaw = useSyncExternalStore(subscribeMarks, readMarksRaw, () => "")
   const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
-  const [meetingKey, setMeetingKey] = useState(meetings[0]?.key ?? "")
-  const [raceId, setRaceId] = useState<string | null>(null)
+  const opening = openingRace(races, meetings, boardFocus)
+  const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
+  const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
   const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
@@ -283,11 +363,13 @@ export function CardBoard({
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
   const diagnoses = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diagnoseField>>()
+    // レースを開いているあいだは、その1レースだけ後段で評価する。一覧に戻ったときだけ波乱度を付ける。
+    if (race) return map
     for (const item of meeting?.races ?? []) {
       map.set(item.id, diagnoseField(item, evaluateRace(item, recent), recent))
     }
     return map
-  }, [meeting, recent])
+  }, [meeting, race, recent])
   const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
   const rows = useMemo(() => [...evaluated].sort((a, b) => compareRows(a, b, sort)), [evaluated, sort])
   useEffect(() => {
@@ -348,19 +430,17 @@ export function CardBoard({
           raceId: race.id,
         })
       : ""
-  const boardLinkScroll = useRef(false)
-  useEffect(() => {
-    if (boardFocus === null || raceId) return
-    const target = boardFocus
-      ? races.find((item) => item.id === boardFocus)
-      : races.find((item) => isGradedRace(item.raceName))
-    if (!target) return
-    boardLinkScroll.current = true
-    setMeetingKey(`${target.meetingDate}|${target.venue}`)
-    setRaceId(target.id)
-  }, [boardFocus, raceId, races])
+  const boardLinkScroll = useRef(boardFocus !== null && opening?.id === raceId)
+  const scrolledRace = useRef<string | null>(null)
   useEffect(() => {
     if (!raceId) return
+    if (scrolledRace.current === null) {
+      scrolledRace.current = raceId
+      if (!boardLinkScroll.current) return
+    } else if (scrolledRace.current === raceId) {
+      return
+    }
+    scrolledRace.current = raceId
     if (boardLinkScroll.current) {
       boardLinkScroll.current = false
       const board = document.getElementById("race-board")
@@ -433,6 +513,23 @@ export function CardBoard({
           >
             ← レース一覧に戻る
           </button>
+          <div className="mb-3 overflow-hidden rounded-xl ring-1 ring-foreground/8">
+            <MeetingTabs
+              days={days}
+              venues={venues}
+              selectedDate={selectedDate}
+              meetingKey={meeting.key}
+              onSelectDay={(day) => {
+                const nextVenue = day.venues.find((item) => item.key.endsWith(`|${race.venue}`)) ?? day.venues[0]
+                const next = nextVenue?.races.find((item) => item.raceNo === race.raceNo) ?? nextVenue?.races[0]
+                if (next) openRace(next.id)
+              }}
+              onSelectVenue={(item) => {
+                const next = item.races.find((raceItem) => raceItem.raceNo === race.raceNo) ?? item.races[0]
+                if (next) openRace(next.id)
+              }}
+            />
+          </div>
           <RaceQuickNav
             races={meeting.races}
             currentNo={race.raceNo}
@@ -498,64 +595,24 @@ export function CardBoard({
               開催日と競馬場を選ぶと、1Rから12Rの波乱度付き一覧が開きます。
             </p>
           </div>
-          <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b">
-            {days.map((day, index) => {
-              const selected = day.date === selectedDate
-              return (
-                <button
-                  key={day.date || `day-${index}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    const next = day.venues.find((item) => item.key === meeting.key) ?? day.venues[0]
-                    if (!next) return
-                    setMeetingKey(next.key)
-                    setRaceId(null)
-                    setOpenNumber(null)
-                  }}
-                  className={cn(
-                    "flex h-10 min-w-[4.75rem] flex-1 basis-0 items-center justify-center px-2 text-center text-xs leading-none font-medium whitespace-nowrap sm:text-sm",
-                    index > 0 && "border-l border-foreground/10",
-                    selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
-                  )}
-                >
-                  {day.label}
-                </button>
-              )
-            })}
-          </div>
-          <div
-            role="tablist"
-            aria-label="競馬場"
-            className={cn("flex min-w-0", venues.length === 1 ? "w-fit max-w-full" : "w-full")}
-          >
-            {venues.map((item, index) => {
-              const selected = item.key === meeting.key
-              return (
-                <button
-                  key={item.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={selected}
-                  onClick={() => {
-                    setMeetingKey(item.key)
-                    setRaceId(null)
-                    setOpenNumber(null)
-                  }}
-                  className={cn(
-                    "flex h-10 min-w-0 items-center justify-center overflow-hidden text-center leading-none font-medium whitespace-nowrap",
-                    venues.length === 1 ? "min-w-28 px-8 text-xs sm:text-sm" : "flex-1 basis-0 px-1",
-                    venues.length >= 3 ? "text-[11px] sm:text-xs" : venues.length === 1 ? "" : "text-xs sm:text-sm",
-                    index > 0 && "border-l border-foreground/10",
-                    selected ? "bg-primary text-primary-foreground" : "bg-card text-foreground hover:bg-accent"
-                  )}
-                >
-                  {item.key.split("|")[1] || item.label}
-                </button>
-              )
-            })}
-          </div>
+          <MeetingTabs
+            days={days}
+            venues={venues}
+            selectedDate={selectedDate}
+            meetingKey={meeting.key}
+            onSelectDay={(day) => {
+              const next = day.venues.find((item) => item.key === meeting.key) ?? day.venues[0]
+              if (!next) return
+              setMeetingKey(next.key)
+              setRaceId(null)
+              setOpenNumber(null)
+            }}
+            onSelectVenue={(item) => {
+              setMeetingKey(item.key)
+              setRaceId(null)
+              setOpenNumber(null)
+            }}
+          />
           <div className="border-t">
             {meeting.races.map((item) => {
               const chaos = diagnoses.get(item.id)
