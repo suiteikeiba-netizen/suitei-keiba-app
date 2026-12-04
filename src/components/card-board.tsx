@@ -13,7 +13,7 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
-import { isGradedRace } from "@/lib/stakes"
+import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { GateBadge } from "@/components/gate-badge"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
@@ -210,6 +210,16 @@ function scrollToBoardForm() {
   if (!node) return
   const top = node.getBoundingClientRect().top + window.scrollY - 16
   window.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
+}
+
+function GradeBadge({ raceName }: { raceName: string }) {
+  const label = raceGradeLabel(raceName)
+  if (!label) return null
+  return (
+    <span className="shrink-0 rounded-md bg-[#10241C] px-1.5 py-0.5 text-[11px] leading-none font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/40">
+      {label}
+    </span>
+  )
 }
 
 function CourseBadge({ surface, distance }: { surface: Surface; distance: number }) {
@@ -429,9 +439,11 @@ export function CardBoard({
             label="レース番号（上部）"
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div>
-              <p className="overflow-x-auto font-heading text-lg whitespace-nowrap">
-                {race.raceNo}R {race.postTime} {race.raceName}
+            <div className="min-w-0">
+              <p className="flex min-w-0 items-baseline gap-1.5 font-heading text-lg">
+                <span className="shrink-0">{race.raceNo}R {race.postTime}</span>
+                <span className="min-w-0 truncate">{race.raceName}</span>
+                <GradeBadge raceName={race.raceName} />
               </p>
               <p className="text-xs text-muted-foreground">
                 {meetingLabel(race.meetingDate, race.venue)} · {courseSummary(race)} · {formatTrack(race)}
@@ -560,7 +572,10 @@ export function CardBoard({
                     </span>
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium">{item.raceName}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="min-w-0 truncate text-sm font-medium">{item.raceName}</span>
+                      <GradeBadge raceName={item.raceName} />
+                    </span>
                     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
                       <span className="text-[11px] tabular-nums text-muted-foreground">{item.horses.length}頭</span>
@@ -602,8 +617,10 @@ export function CardBoard({
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-5">
           <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-center gap-2 md:flex-[1_1_auto]">
             <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
-            <p className="min-w-0 flex-1 truncate font-heading text-base leading-none sm:text-lg">
-              {race.raceNo}R {race.raceName}
+            <p className="flex min-w-0 flex-1 items-center gap-1.5 font-heading text-base leading-none sm:text-lg">
+              <span className="shrink-0">{race.raceNo}R</span>
+              <span className="min-w-0 truncate">{race.raceName}</span>
+              <GradeBadge raceName={race.raceName} />
             </p>
             <span className={infoBadgeClass}>{race.horses.length}頭</span>
           </div>
