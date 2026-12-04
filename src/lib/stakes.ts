@@ -95,6 +95,34 @@ const GRADED_RACES = [
 
 export const GRADED_RACE_NAMES = GRADED_RACES.map((item) => item[0])
 
+/** 画面の重賞名と、成績テーブルに入っている正式名。先頭が名簿側の名前。 */
+const STAKES_ALIASES = [
+  ["日本ダービー", "東京優駿"],
+  ["オークス", "優駿牝馬"],
+  ["天皇賞", "天皇賞（春）", "天皇賞（秋）"],
+  ["チャンピオンズカップ", "ジャパンカップダート"],
+] as const
+
+/** 成績検索用。選んだ重賞名と、同じレースの正式名、半角・全角の違いを返す。 */
+export function stakesLookupNames(name: string) {
+  const compact = compactRaceName(name)
+  const seeds = new Set<string>([name])
+  for (const group of STAKES_ALIASES) {
+    if (compact === compactRaceName(group[0])) {
+      for (const item of group) seeds.add(item)
+    }
+  }
+  const names = new Set<string>()
+  for (const seed of seeds) {
+    // NFKC は（）を半角にする。成績のレース名は全角括弧なので、検索語は全角に戻す。
+    const normalized = seed.normalize("NFKC").trim().replaceAll("(", "（").replaceAll(")", "）")
+    if (!normalized) continue
+    names.add(normalized)
+    names.add(normalized.replace(/[A-Za-z0-9]/g, (char) => String.fromCharCode(char.charCodeAt(0) + 0xfee0)))
+  }
+  return [...names]
+}
+
 export function compactRaceName(value: string) {
   return value.normalize("NFKC").replace(/\s+/g, "")
 }
@@ -120,7 +148,11 @@ export function stakesRosterName(raceName: string) {
 
 export function raceNameHits(raceName: string, selected: readonly string[]) {
   const compact = compactRaceName(raceName)
-  return selected.some((name) => compact.includes(compactRaceName(name)))
+  const needles = new Set<string>()
+  for (const name of selected) {
+    for (const item of stakesLookupNames(name)) needles.add(compactRaceName(item))
+  }
+  return [...needles].some((name) => name.length > 0 && compact.includes(name))
 }
 
 /** 表示用。レース名に G1 等があればそれを優先し、無ければ重賞リストのグレード。 */

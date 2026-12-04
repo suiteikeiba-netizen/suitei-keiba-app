@@ -1,6 +1,7 @@
 import { connection } from "next/server"
 import { rankStakes } from "@/lib/name-rank"
 import { buildSearchResponse, parseRank } from "@/lib/search-response"
+import { loadStakesProfile } from "@/lib/stakes-profile"
 import { supabaseFailureDetail } from "@/lib/supabase"
 
 const CACHE_CONTROL = "private, max-age=60, must-revalidate"
@@ -12,6 +13,17 @@ export async function GET(request: Request) {
   const url = new URL(request.url)
   const part = url.searchParams.get("part") ?? "summary"
   const rank = parseRank(url.searchParams.get("rank"))
+  if (part === "stakes") {
+    try {
+      const profile = await loadStakesProfile(url.searchParams.get("name") ?? "")
+      return Response.json({ profile }, { headers: { "Cache-Control": CACHE_CONTROL } })
+    } catch (error) {
+      return Response.json(
+        { profile: null, error: supabaseFailureDetail(error) },
+        { headers: { "Cache-Control": CACHE_CONTROL } }
+      )
+    }
+  }
   if (part === "names") {
     try {
       const result = await buildSearchResponse(url.search, part, rank)

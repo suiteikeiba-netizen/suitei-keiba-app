@@ -22,6 +22,7 @@ import { cachedJson } from "@/lib/client-cache"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import type { NameCount } from "@/lib/name-rank"
 import { GRADED_RACE_NAMES } from "@/lib/stakes"
+import { withStakesConditions, type StakesProfile } from "@/lib/stakes-conditions"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
@@ -887,6 +888,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   } | null>(null)
   const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
   const scrollIntent = useRef<"racecard" | "condition" | "top10" | "board" | null>(null)
+  const stakesToken = useRef(0)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
@@ -1137,10 +1139,41 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [filters.distances, filters.exclude.distances])
 
   function patch(partial: Partial<Filters>) {
+    if ("venues" in partial || "surfaces" in partial || "distances" in partial || "classes" in partial) {
+      stakesToken.current += 1
+    }
     setDraft((current) => ({ ...(current ?? filters), ...partial }))
   }
 
+  function pickStakes(name: string) {
+    const token = ++stakesToken.current
+    let selecting = false
+    setDraft((current) => {
+      const base = current ?? filters
+      selecting = pickMode === "include" && !base.stakesNames.includes(name)
+      return toggleChip(base, "stakesNames", name, pickMode)
+    })
+    if (!selecting) return
+    void cachedJson<{ profile: StakesProfile | null }>(`/api/search?part=stakes&name=${encodeURIComponent(name)}`)
+      .then((data) => {
+        if (stakesToken.current !== token || !data.profile) return
+        setDraft((current) => {
+          const live = current ?? filters
+          if (!live.stakesNames.includes(name)) return live
+          return withStakesConditions(live, data.profile as StakesProfile)
+        })
+      })
+      .catch(() => {})
+  }
+
   function pick<K extends keyof ChipFilters>(key: K, value: ChipFilters[K][number]) {
+    if (key === "stakesNames" && typeof value === "string") {
+      pickStakes(value)
+      return
+    }
+    if (key === "venues" || key === "surfaces" || key === "distances" || key === "classes") {
+      stakesToken.current += 1
+    }
     setDraft((current) => toggleChip(current ?? filters, key, value, pickMode))
   }
 
