@@ -213,8 +213,23 @@ function scrollToBoardForm() {
   window.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
 }
 
+/** 出走表ヘッダー用。重賞は現状のグレード、それ以外はレース名の条件表記を短くする。 */
+function headerClassLabel(raceName: string) {
+  const grade = raceGradeLabel(raceName)
+  if (grade) return grade
+  const name = raceName.normalize("NFKC").replace(/\s+/g, "")
+  if (/リステッド|Listed|[（(]L[）)]/i.test(name)) return "(L)"
+  if (/新馬|メイクデビュー/.test(name)) return "(新馬)"
+  if (name.includes("未勝利")) return "(未勝利)"
+  if (/3勝|1600万/.test(name)) return "(3勝クラス)"
+  if (/2勝|1000万/.test(name)) return "(2勝クラス)"
+  if (/1勝|500万/.test(name)) return "(1勝クラス)"
+  if (/オープン|[（(]OP[）)]|(?:^|[^A-Z])OP(?:[^A-Z]|$)/.test(name)) return "(OP)"
+  return ""
+}
+
 function GradeBadge({ raceName }: { raceName: string }) {
-  const label = raceGradeLabel(raceName)
+  const label = headerClassLabel(raceName)
   if (!label) return null
   return (
     <span className="shrink-0 rounded-md bg-[#10241C] px-1.5 py-0.5 text-[11px] leading-none font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/40">
