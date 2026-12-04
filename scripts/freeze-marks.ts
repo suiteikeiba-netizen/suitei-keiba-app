@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { evaluateRace } from "../src/lib/card"
+import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
 import { topExpectancy } from "../src/lib/expectancy"
@@ -187,11 +188,24 @@ async function main() {
   const upcoming = (await rest(
     `upcoming_races?select=*&or=(${filter})&order=race_id.asc,horse_number.asc&limit=2000`
   )) as Record<string, unknown>[] | null
-  const races = racesFromRows(upcoming ?? []).filter((race) => dates.includes(race.meetingDate))
-  if (races.length === 0) {
+  const loadedRaces = racesFromRows(upcoming ?? []).filter((race) => dates.includes(race.meetingDate))
+  if (loadedRaces.length === 0) {
     console.log("対象日の出馬表がないため、推奨印は保存しません。")
     return
   }
+  const targets = loadedRaces.flatMap((race) =>
+    race.horses.map((horse) => ({ date: race.meetingDate, name: horse.name, jockey: horse.jockey }))
+  )
+  const form = await collectPriors(targets, async (from, to, names) => {
+    const list = names.map((name) => encodeURIComponent(name)).join(",")
+    const columns =
+      "date,horse,jockey,finish,distance,venue,surface,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
+    const rows = (await rest(
+      `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&horse=in.(${list})&finish=gt.0&order=date.desc&limit=1000`
+    )) as Record<string, unknown>[] | null
+    return rows ?? []
+  })
+  const races = applyHorseForm(loadedRaces, form.priors, form.complete)
   const entries = await loadEntries(dates.slice().sort()[0])
   const logs = logsFor(races, entries)
   await rest("ai_mark_logs?on_conflict=id", {

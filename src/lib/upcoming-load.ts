@@ -1,3 +1,4 @@
+import { attachHorseForm } from "@/lib/horse-form-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { racesFromRows, type UpcomingRace } from "@/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
@@ -85,7 +86,10 @@ export async function loadUpcomingRace(raceId: string): Promise<UpcomingRace | n
         .eq("race_id", raceId)
         .order("horse_number", { ascending: true })
         .limit(80)
-      if (!result.error) return racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[])[0] ?? null
+      if (!result.error) {
+        const races = await attachHorseForm(racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[]))
+        return races[0] ?? null
+      }
       const missing = missingColumn(result.error.message)
       if (!missing || !columns.includes(missing)) return null
       columns = columns.filter((column) => column !== missing)
@@ -146,7 +150,7 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
       rows.push(...(data as Record<string, unknown>[]))
       if (data.length < PAGE_SIZE) break
     }
-    return { races: racesFromRows(rows), source: "database" }
+    return { races: await attachHorseForm(racesFromRows(rows)), source: "database" }
   } catch {
     return { races: [], source: "database" }
   }

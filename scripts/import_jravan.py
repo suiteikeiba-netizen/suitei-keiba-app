@@ -317,6 +317,18 @@ def lap_type(first_3f: float | None, last_3f: float | None) -> str:
     return "ミドルペース"
 
 
+def ride_streak_label(same_before: int, has_previous: bool) -> str:
+    """今日を含めた同一騎手の連続数。前走が無い、または騎手が違うときはテン乗り。"""
+    if not has_previous or same_before <= 0:
+        return "テン乗り"
+    total = same_before + 1
+    if total == 2:
+        return "継続2戦目"
+    if total <= 4:
+        return "3〜4戦目"
+    return "5戦目以上"
+
+
 def interval_label(days: int | None) -> str:
     if days is None:
         return "休み明け"
@@ -1010,6 +1022,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
         starts.sort(key=lambda item: item["_date_key"])
         previous = None
         for row in starts:
+            same = 0
             if previous:
                 prev_date = previous["date"]
                 cur_date = row["date"]
@@ -1018,8 +1031,14 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
                 row["distance_change"] = distance_change(previous["distance"], row["distance"])
                 row["interval"] = interval_label(days)
                 row["jockey_change"] = "あり" if previous["_jockey_code"] != row["_jockey_code"] else "なし"
+                if previous["_jockey_code"] == row["_jockey_code"]:
+                    same = int(previous.get("_same_jockey") or 0) + 1
+            row["_same_jockey"] = same
+            row["ride_streak"] = ride_streak_label(same, previous is not None)
             if row["_changed_in_race"]:
                 row["jockey_change"] = "あり"
+                row["ride_streak"] = "テン乗り"
+                row["_same_jockey"] = 0
             if row.get("_scratched"):
                 scratched_rows.append(row)
                 continue
@@ -1492,6 +1511,11 @@ def test_rows() -> list[dict]:
     second = next(row for row in rows if row["horse"] == "翠風テスト" and row["date"] == "2026-01-31")
     if second["interval"] != "中2週" or second["distance_change"] != "距離延長" or second["jockey_change"] != "あり":
         raise RuntimeError("前走からの間隔・距離・乗り替わりを組み立てられませんでした。")
+    if second["ride_streak"] != "テン乗り":
+        raise RuntimeError("乗り替わりをテン乗りにできませんでした。")
+    continued = next(row for row in rows if row["horse"] == "翠蹄テスト" and row["date"] == "2026-01-31")
+    if continued["ride_streak"] != "継続2戦目":
+        raise RuntimeError("継続騎乗を継続2戦目にできませんでした。")
     if second["sire_line"] != "キングカメハメハ系" or second["farm"] != "社台F":
         raise RuntimeError("血統または生産牧場の整形に失敗しました。")
     winner = next(row for row in rows if row["date"] == "2026-01-10" and row["finish"] == 1)
@@ -2152,71 +2176,114 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
     return dates
 
 
+def _shift_day(day: str, delta: int) -> str:
+    from datetime import date, timedelta
+
+    return (date.fromisoformat(day) + timedelta(days=delta)).isoformat()
+
+
+def _same_jockeys(jockey: str, starts: list[dict]) -> int:
+    current = jockey.strip()
+    same = 0
+    for item in starts:
+        if str(item.get("jockey") or "").strip() != current:
+            break
+        same += 1
+    return same
+
+
+def _form_page(url: str, key: str, path: str) -> list[dict] | None:
+    request = urllib.request.Request(
+        f"{url}/rest/v1/{path}",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=25) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:180]
+        print(f"前走の取得を飛ばしました（HTTP {error.code}）。{detail}")
+        return None
+    except urllib.error.URLError as error:
+        print(f"前走の取得に接続できませんでした（{error.reason}）。")
+        return None
+    return payload if isinstance(payload, list) else []
+
+
+def form_history(url: str, key: str, day: str, names: list[str]) -> dict[str, list[dict]]:
+    """日付索引で遡る。馬名だけの検索は索引が無く、成績60万行で時間切れになる。"""
+    pending = [name for name in dict.fromkeys(names) if name]
+    found: dict[str, list[dict]] = {name: [] for name in pending}
+    cursor = day
+    select = "date,horse,jockey,finish,distance,surface,running_style,finish_time_sec,speed_index,track_condition,interval"
+    for _step in range(4):
+        if not pending:
+            break
+        start = _shift_day(cursor, -120)
+        failed = False
+        for offset in range(0, len(pending), 25):
+            chunk = pending[offset : offset + 25]
+            quoted = ",".join(urllib.parse.quote(name) for name in chunk)
+            path = (
+                f"race_entries?select={select}&date=gte.{start}&date=lt.{cursor}"
+                f"&horse=in.({quoted})&finish=gt.0&order=date.desc&limit=1000"
+            )
+            page = _form_page(url, key, path)
+            if page is None:
+                failed = True
+                break
+            for item in page:
+                if not isinstance(item, dict):
+                    continue
+                horse = str(item.get("horse") or "")
+                if horse in found:
+                    found[horse].append(item)
+        if failed:
+            break
+        pending = [name for name in pending if len(found[name]) < 6]
+        cursor = start
+    for name, starts in found.items():
+        starts.sort(key=lambda item: str(item.get("date") or ""), reverse=True)
+        found[name] = starts[:8]
+    return found
+
+
 def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
-    """前走斤量と休み明け成績を出馬表に付ける。列が無い、または失敗しても取り込みは続ける。"""
+    """前走日から間隔・継続回数・前走着順を付ける。失敗しても出馬表の登録は続ける。"""
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         return
-    cache: dict[str, dict] = {}
+    grouped: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
         name = str(row.get("horse") or "")
         day = str(row.get("race_id") or "").split("|", 1)[0]
-        if not name or len(day) != 10:
-            continue
-        if name not in cache:
-            cache[name] = prior_for_horse(url, key, name, day)
-        prior = cache[name]
-        row["prev_impost"] = prior.get("impost")
-        row["layoff_starts"] = prior.get("starts")
-        row["layoff_places"] = prior.get("places")
-
-
-def prior_query_failed(error: urllib.error.HTTPError) -> None:
-    """索引の無い馬名検索は全頭分待つと1時間以上かかる。時間切れは一度で打ち切る。"""
-    detail = error.read().decode("utf-8", errors="ignore")
-    if error.code >= 500 or "57014" in detail or "statement timeout" in detail.lower():
-        raise RuntimeError(
-            "race_entries の前走検索が時間内に終わりませんでした。"
-            "前走斤量は付けずに出馬表の登録へ進みます。"
-        )
-
-
-def prior_for_horse(url: str, key: str, name: str, day: str) -> dict:
-    quoted = urllib.parse.quote(name)
-    select = "impost,interval,finish"
-    request = urllib.request.Request(
-        f"{url}/rest/v1/race_entries?select={select}&horse=eq.{quoted}&date=lt.{day}&finish=gt.0&order=date.desc&limit=40",
-        headers={"apikey": key, "Authorization": f"Bearer {key}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=20) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        prior_query_failed(error)
-        request = urllib.request.Request(
-            f"{url}/rest/v1/race_entries?select=interval,finish&horse=eq.{quoted}&date=lt.{day}&finish=gt.0&order=date.desc&limit=40",
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=20) as response:
-                payload = json.loads(response.read().decode("utf-8"))
-        except urllib.error.HTTPError as retry_error:
-            prior_query_failed(retry_error)
-            return {}
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"race_entries の前走検索に接続できませんでした（{error.reason}）。") from error
-    if not isinstance(payload, list) or not payload:
-        return {}
-    first = payload[0] if isinstance(payload[0], dict) else {}
-    impost = first.get("impost")
-    starts = [item for item in payload if isinstance(item, dict) and item.get("interval") == "休み明け"]
-    places = [item for item in starts if int(item.get("finish") or 99) <= 3]
-    return {
-        "impost": float(impost) if isinstance(impost, (int, float)) else None,
-        "starts": len(starts),
-        "places": len(places),
-    }
+        if name and len(day) == 10:
+            grouped[day].append(row)
+    for day, group in grouped.items():
+        history = form_history(url, key, day, [str(row.get("horse") or "") for row in group])
+        for row in group:
+            starts = history.get(str(row.get("horse") or ""), [])
+            if not starts:
+                continue
+            latest = starts[0]
+            row["interval"] = interval_label(_days_between(str(latest.get("date") or "")[:10], day))
+            finish = latest.get("finish")
+            if isinstance(finish, int) and finish > 0:
+                row["prev_finish"] = finish
+            previous_distance = latest.get("distance")
+            if isinstance(previous_distance, int):
+                row["distance_change"] = distance_change(previous_distance, int(row.get("distance") or 0))
+            row["ride_streak"] = ride_streak_label(_same_jockeys(str(row.get("jockey") or ""), starts), True)
+            style = latest.get("running_style")
+            if style in {"逃げ", "先行", "差し", "追込"}:
+                row["running_style"] = style
+            speed = latest.get("speed_index")
+            if isinstance(speed, (int, float)):
+                row["prev_speed_index"] = int(speed)
+            layoff = [item for item in starts if item.get("interval") == "休み明け"]
+            row["layoff_starts"] = len(layoff)
+            row["layoff_places"] = sum(1 for item in layoff if int(item.get("finish") or 99) <= 3)
 
 
 def freeze_marks(dates: list[str]) -> None:

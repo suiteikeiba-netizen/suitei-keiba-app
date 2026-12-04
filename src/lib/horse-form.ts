@@ -1,0 +1,298 @@
+import { speedIndexFromClock } from "@/lib/time"
+import { canonicalGoing, RUNNING_STYLES, type DistanceChange, type Interval, type RideStreak, type RunningStyle, type Surface, type TrackCondition } from "@/lib/types"
+import { addIsoDays } from "@/lib/window"
+import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+
+/** 継続判定に使う直近走数。5戦目以上まで数える。 */
+const STREAK_STARTS = 6
+const WINDOW_DAYS = 120
+/** 約16か月。空の期間が2回続いた馬はそこで打ち切る。 */
+const MAX_WINDOWS = 4
+const NAME_CHUNK = 25
+
+export type PriorStart = {
+  date: string
+  horse: string
+  jockey: string
+  finish: number
+  distance: number
+  venue: string
+  surface: string
+  runningStyle: string
+  finishTimeSec: number | null
+  speedIndex: number | null
+  going: string
+  interval: string
+  pci: number | null
+}
+
+export type FormTarget = {
+  date: string
+  name: string
+  jockey: string
+}
+
+const GOINGS = ["良", "稍重", "重", "不良"] as const
+
+export function formKey(date: string, name: string) {
+  return `${date}|${name}`
+}
+
+function text(row: Record<string, unknown>, key: string) {
+  const value = row[key]
+  return value === null || value === undefined ? "" : String(value).trim()
+}
+
+function optionalNum(row: Record<string, unknown>, key: string) {
+  const value = row[key]
+  if (value === null || value === undefined || value === "") return null
+  const parsed = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+export function priorFromRow(row: Record<string, unknown>): PriorStart | null {
+  const horse = text(row, "horse")
+  const date = text(row, "date").slice(0, 10)
+  const finish = optionalNum(row, "finish")
+  if (!horse || date.length !== 10 || finish === null || finish <= 0) return null
+  return {
+    date,
+    horse,
+    jockey: text(row, "jockey"),
+    finish,
+    distance: optionalNum(row, "distance") ?? 0,
+    venue: text(row, "venue"),
+    surface: text(row, "surface"),
+    runningStyle: text(row, "running_style"),
+    finishTimeSec: optionalNum(row, "finish_time_sec"),
+    speedIndex: optionalNum(row, "speed_index"),
+    going: text(row, "track_condition"),
+    interval: text(row, "interval"),
+    pci: optionalNum(row, "pci"),
+  }
+}
+
+export function daysBetween(earlier: string, later: string) {
+  const start = Date.parse(`${earlier.slice(0, 10)}T00:00:00Z`)
+  const end = Date.parse(`${later.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null
+  return Math.round((end - start) / 86_400_000)
+}
+
+/** 取り込み側の interval_label と同じ区切り。前走が無いときは休み明け。 */
+export function intervalFromDays(days: number | null): Interval {
+  if (days === null || days > 34) return "休み明け"
+  if (days <= 13) return "連闘"
+  if (days <= 20) return "中1週"
+  if (days <= 27) return "中2週"
+  return "中3週"
+}
+
+export function rideStreakFromHistory(jockey: string, pastJockeysNewestFirst: string[]): RideStreak {
+  if (pastJockeysNewestFirst.length === 0) return "テン乗り"
+  let same = 0
+  const current = jockey.trim()
+  for (const name of pastJockeysNewestFirst) {
+    if (name.trim() !== current) break
+    same += 1
+  }
+  if (same === 0) return "テン乗り"
+  const total = same + 1
+  if (total === 2) return "継続2戦目"
+  if (total <= 4) return "3〜4戦目"
+  return "5戦目以上"
+}
+
+export function distanceChangeOf(previous: number | null, current: number): DistanceChange {
+  if (previous === null || !previous || previous === current) return "同距離"
+  return current > previous ? "距離延長" : "距離短縮"
+}
+
+function asSurface(value: string): Surface | null {
+  if (value === "芝" || value === "ダート" || value === "障害") return value
+  return null
+}
+
+function asGoing(value: string): TrackCondition | null {
+  const going = canonicalGoing(value)
+  return (GOINGS as readonly string[]).includes(going) ? (going as TrackCondition) : null
+}
+
+function asStyle(value: string): RunningStyle | null {
+  return (RUNNING_STYLES as readonly string[]).includes(value) ? (value as RunningStyle) : null
+}
+
+export function priorSpeed(start: PriorStart) {
+  if (start.speedIndex !== null) return Math.round(start.speedIndex)
+  const surface = asSurface(start.surface)
+  const going = asGoing(start.going)
+  if (!surface || !going || start.finishTimeSec === null || start.distance <= 0) return null
+  return speedIndexFromClock(start.distance, surface, going, start.finishTimeSec)
+}
+
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = []
+  let cursor = 0
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await task(items[index] as T)
+    }
+  }
+  const workers = Math.min(limit, items.length)
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+function dedupeStarts(list: PriorStart[]) {
+  const seen = new Set<string>()
+  const ordered = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.finish - a.finish)
+  const unique: PriorStart[] = []
+  for (const start of ordered) {
+    const key = `${start.date}|${start.venue}|${start.distance}|${start.finish}|${start.jockey}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(start)
+  }
+  return unique.slice(0, 8)
+}
+
+function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]): UpcomingHorse {
+  const history = dedupeStarts(starts)
+  const latest = history[0]
+  if (!latest) return horse
+  const days = daysBetween(latest.date, race.meetingDate)
+  const interval = intervalFromDays(days)
+  const style = asStyle(latest.runningStyle)
+  const speed = latest.speedIndex !== null ? Math.round(latest.speedIndex) : null
+  const sameCourse = history.filter((start) => {
+    if (start.venue !== race.venue || start.surface !== race.surface || start.distance !== race.distance) return false
+    const indexed = priorSpeed(start)
+    return start.finishTimeSec !== null && indexed !== null && indexed > 1 && indexed < 120
+  })
+  const best = sameCourse.reduce<PriorStart | null>((picked, start) => {
+    if (!picked || (start.finishTimeSec ?? Infinity) < (picked.finishTimeSec ?? Infinity)) return start
+    return picked
+  }, null)
+  const layoff = history.filter((start) => start.interval === "休み明け")
+  return {
+    ...horse,
+    interval,
+    rideStreak: rideStreakFromHistory(horse.jockey, history.map((start) => start.jockey)),
+    prevFinish: latest.finish,
+    distanceChange: distanceChangeOf(latest.distance, race.distance),
+    runningStyle: style ?? horse.runningStyle,
+    prevSpeedIndex: speed ?? horse.prevSpeedIndex,
+    prevPci: latest.pci ?? horse.prevPci,
+    bestCourseTimeSec: best?.finishTimeSec ?? horse.bestCourseTimeSec,
+    bestCourseGoing: best ? (asGoing(best.going) ?? horse.bestCourseGoing) : horse.bestCourseGoing,
+    layoffStarts: interval === "休み明け" ? layoff.length : horse.layoffStarts,
+    layoffPlaces: interval === "休み明け" ? layoff.filter((start) => start.finish <= 3).length : horse.layoffPlaces,
+  }
+}
+
+function asDebut(horse: UpcomingHorse): UpcomingHorse {
+  return {
+    ...horse,
+    interval: "休み明け",
+    rideStreak: "テン乗り",
+    prevFinish: null,
+    prevSpeedIndex: null,
+    prevPci: null,
+    distanceChange: "同距離",
+  }
+}
+
+/**
+ * 日付索引で遡って各馬の直近走を集める。
+ * 馬名だけの検索は索引が無く、全件走査で時間切れになる。
+ */
+export async function collectPriors(
+  targets: FormTarget[],
+  fetchWindow: (from: string, to: string, names: string[]) => Promise<Record<string, unknown>[]>
+) {
+  const priors = new Map<string, PriorStart[]>()
+  const complete = new Set<string>()
+  const groups = new Map<string, FormTarget[]>()
+  for (const target of targets) {
+    if (!target.date || !target.name) continue
+    const list = groups.get(target.date) ?? []
+    if (!list.some((item) => item.name === target.name)) list.push(target)
+    groups.set(target.date, list)
+  }
+
+  for (const [date, group] of groups) {
+    let pending = group.map((item) => item.name)
+    let cursor = date
+    let failed = false
+    const quiet = new Map<string, number>()
+    for (let step = 0; step < MAX_WINDOWS && pending.length > 0; step += 1) {
+      const from = addIsoDays(cursor, -WINDOW_DAYS)
+      const chunks: string[][] = []
+      for (let index = 0; index < pending.length; index += NAME_CHUNK) chunks.push(pending.slice(index, index + NAME_CHUNK))
+      const gained = new Set<string>()
+      try {
+        const pages = await mapPool(chunks, 6, (names) => fetchWindow(from, cursor, names))
+        for (const rows of pages) {
+          for (const row of rows) {
+            const start = priorFromRow(row)
+            if (!start || !pending.includes(start.horse)) continue
+            gained.add(start.horse)
+            const key = formKey(date, start.horse)
+            const list = priors.get(key) ?? []
+            list.push(start)
+            priors.set(key, list)
+          }
+        }
+      } catch {
+        failed = true
+        break
+      }
+      const still: string[] = []
+      for (const name of pending) {
+        const key = formKey(date, name)
+        const list = dedupeStarts(priors.get(key) ?? [])
+        priors.set(key, list)
+        if (list.length >= STREAK_STARTS) {
+          complete.add(key)
+          continue
+        }
+        if (list.length > 0 && !gained.has(name)) {
+          const skips = (quiet.get(name) ?? 0) + 1
+          quiet.set(name, skips)
+          if (skips >= 2) {
+            complete.add(key)
+            continue
+          }
+        } else if (gained.has(name)) {
+          quiet.set(name, 0)
+        }
+        still.push(name)
+      }
+      pending = still
+      cursor = from
+    }
+    if (!failed) {
+      for (const name of pending) complete.add(formKey(date, name))
+    }
+  }
+  return { priors, complete }
+}
+
+export function applyHorseForm(
+  races: UpcomingRace[],
+  priors: Map<string, PriorStart[]>,
+  complete: Set<string>
+): UpcomingRace[] {
+  return races.map((race) => ({
+    ...race,
+    horses: race.horses.map((horse) => {
+      const key = formKey(race.meetingDate, horse.name)
+      const starts = priors.get(key) ?? []
+      if (starts.length > 0) return withForm(race, horse, starts)
+      if (complete.has(key)) return asDebut(horse)
+      return horse
+    }),
+  }))
+}
