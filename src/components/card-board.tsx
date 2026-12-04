@@ -242,12 +242,15 @@ export function CardBoard({
   races,
   source,
   asOf,
+  boardFocus = null,
 }: {
   entries: RaceEntry[]
   payouts: RacePayout[]
   races: UpcomingRace[]
   source: "database" | "sample"
   asOf: string
+  /** 掲示板リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
+  boardFocus?: string | null
 }) {
   const days = useMemo(() => meetingDays(races), [races])
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
@@ -331,10 +334,28 @@ export function CardBoard({
           level: diagnosis.level,
           comment: diagnosis.comment,
           board: graded,
+          raceId: race.id,
         })
       : ""
+  const boardLinkScroll = useRef(false)
+  useEffect(() => {
+    if (boardFocus === null || raceId) return
+    const target = boardFocus
+      ? races.find((item) => item.id === boardFocus)
+      : races.find((item) => isGradedRace(item.raceName))
+    if (!target) return
+    boardLinkScroll.current = true
+    setMeetingKey(`${target.meetingDate}|${target.venue}`)
+    setRaceId(target.id)
+  }, [boardFocus, raceId, races])
   useEffect(() => {
     if (!raceId) return
+    if (boardLinkScroll.current) {
+      boardLinkScroll.current = false
+      const board = document.getElementById("race-board")
+      ;(board ?? document.getElementById("race-eval-top"))?.scrollIntoView({ behavior: "smooth", block: "start" })
+      return
+    }
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [raceId])
 

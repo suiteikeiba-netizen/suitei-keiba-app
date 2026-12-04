@@ -7,8 +7,17 @@ export function cleanEnvValue(value: string) {
   return value.replace(/^\uFEFF/, "").trim().replace(/^["']|["']$/g, "")
 }
 
+// ブラウザへ渡るのは NEXT_PUBLIC_ だけ。process.env[変数] の動的参照は
+// ビルド時に埋め込まれず、掲示板側では URL もキーも空になる。
+const PUBLIC_SUPABASE_ENV = {
+  NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+}
+
 export function supabaseEnv(name: string) {
-  return cleanEnvValue(process.env[name] ?? "")
+  const known = name in PUBLIC_SUPABASE_ENV ? PUBLIC_SUPABASE_ENV[name as keyof typeof PUBLIC_SUPABASE_ENV] : process.env[name]
+  return cleanEnvValue(known ?? "")
 }
 
 function field(error: object, key: string) {
@@ -59,7 +68,7 @@ export function supabaseProjectUrl() {
 export function createSupabase() {
   if (client) return client
   const url = supabaseProjectUrl()
-  const key = supabaseEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY")
+  const key = supabaseEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY") || supabaseEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
   if (!url || !key) {
     throw new Error(`Supabaseの接続情報がありません。${supabaseFailureDetail()}`)
   }

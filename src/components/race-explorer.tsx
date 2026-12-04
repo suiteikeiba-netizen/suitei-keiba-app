@@ -17,6 +17,7 @@ import {
   TableRow,
 } from "@/components/ui/table"
 import { filtersFromSearch, filtersToQuery } from "@/lib/conditions"
+import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
 import { downloadRaceCsv, downloadRankingCsv } from "@/lib/csv"
 import type { NameCount } from "@/lib/name-rank"
@@ -854,6 +855,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [listOpen, setListOpen] = useState(false)
   const [listPage, setListPage] = useState(0)
   const [view, setView] = useState<"condition" | "racecard">("condition")
+  const [boardFocus, setBoardFocus] = useState<string | null>(null)
   const [isTop10Open, setIsTop10Open] = useState(false)
   const [summary, setSummary] = useState<Summary>({
     starts: 0,
@@ -883,7 +885,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     source: "database" | "sample"
   } | null>(null)
   const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
-  const scrollIntent = useRef<"racecard" | "condition" | "top10" | null>(null)
+  const scrollIntent = useRef<"racecard" | "condition" | "top10" | "board" | null>(null)
   if (historyMark !== seenHistory) {
     setSeenHistory(historyMark)
     if (historyMark !== 0) setDraft(null)
@@ -892,6 +894,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   useLayoutEffect(() => {
     const intent = scrollIntent.current
+    if (intent === "board" && view === "racecard") {
+      scrollIntent.current = null
+    }
     if (intent === "racecard" && view === "racecard") {
       scrollIntent.current = null
       document.getElementById("race-card-view")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -927,10 +932,28 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }
 
   useEffect(() => {
+    const target = boardTargetFromLocation(window.location.search, window.location.hash)
+    if (target === null) return
+    setBoardFocus(target)
+    scrollIntent.current = "board"
+    setAsOf((current) => current || todayInTokyo())
+    setIsTop10Open(false)
+    setView("racecard")
+  }, [])
+
+  useEffect(() => {
     if (urlSearch === null || draft === null) return
     const query = filtersToQuery(draft)
-    const next = query ? `${window.location.pathname}?${query}` : window.location.pathname
-    const current = `${window.location.pathname}${window.location.search}`
+    const params = new URLSearchParams(query)
+    const currentParams = new URLSearchParams(window.location.search)
+    const race = currentParams.get("race")
+    if (race) params.set("race", race)
+    if (currentParams.get("view") === "card") params.set("view", "card")
+    if (currentParams.get("tab") === "comments") params.set("tab", "comments")
+    const hash = window.location.hash === "#race-board" || window.location.hash === "#comments" ? window.location.hash : ""
+    const qs = params.toString()
+    const next = `${window.location.pathname}${qs ? `?${qs}` : ""}${hash}`
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
     if (current !== next) window.history.replaceState(null, "", next)
   }, [draft, urlSearch])
 
@@ -1222,6 +1245,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 races={cardBundle.races}
                 source={cardBundle.source}
                 asOf={asOf}
+                boardFocus={boardFocus}
               />
             ) : (
               <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">出走表を読み込んでいます</p>

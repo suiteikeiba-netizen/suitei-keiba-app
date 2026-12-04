@@ -53,7 +53,7 @@ function blocked(text: string) {
 }
 
 function readableError(message: string) {
-  if (/race_comments|schema cache|does not exist|PGRST205/i.test(message)) {
+  if (/schema cache|does not exist|PGRST205/i.test(message)) {
     return "Supabase で supabase/race_comments.sql を実行してください。"
   }
   return message
@@ -171,7 +171,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
         .order("res_number", { ascending: true })
       if (!alive) return
       if (loadError) {
-        setError("掲示板を読めませんでした。Supabase で supabase/race_comments.sql を実行してください。")
+        setError(readableError(loadError.message || "掲示板を読めませんでした。"))
         setLoading(false)
         return
       }
