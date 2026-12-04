@@ -894,6 +894,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [listLoading, setListLoading] = useState(false)
   const [cardBundle, setCardBundle] = useState<{
     entries: RaceEntry[]
+    scoreEntries?: RaceEntry[]
     payouts: RacePayout[]
     races: UpcomingRace[]
     source: "database" | "sample"
@@ -1143,6 +1144,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     let cancel = false
     cachedJson<{
       entries: RaceEntry[]
+      scoreEntries?: RaceEntry[]
       payouts: RacePayout[]
       races: UpcomingRace[]
       source: "database" | "sample"
@@ -1353,6 +1355,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             {cardReady ? (
               <CardBoard
                 entries={cardBundle?.entries ?? []}
+                scoreEntries={cardBundle?.scoreEntries}
                 payouts={cardBundle?.payouts ?? []}
                 races={boardRaces}
                 source={cardBundle?.source ?? "database"}

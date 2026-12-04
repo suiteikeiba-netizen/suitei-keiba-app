@@ -3,7 +3,7 @@ import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
-import { recentMeetingSpan } from "@/lib/window"
+import { addIsoDays, recentMeetingSpan } from "@/lib/window"
 
 type RaceRow = Record<string, unknown>
 
@@ -301,4 +301,74 @@ export async function loadRaceEntries(options?: { payouts?: boolean }): Promise<
   } catch (error) {
     return { entries: [], payouts: [], error: reportedRaceError(error), span: null }
   }
+}
+
+const SAMPLE_WINDOWS = 2
+const SAMPLE_DAYS = 240
+
+function uniqueNames(values: string[]) {
+  return [...new Set(values.map((value) => value.trim()).filter((value) => value && value !== "不明"))]
+}
+
+async function sampleQuery(
+  from: string,
+  to: string,
+  column: "sire" | "jockey" | "venue",
+  values: string[]
+) {
+  const supabase = createSupabase()
+  const found: RaceRow[] = []
+  for (let index = 0; index < values.length; index += 20) {
+    const chunk = values.slice(index, index + 20)
+    for (let page = 0; page < 3; page += 1) {
+      const start = page * PAGE_SIZE
+      const { data, error } = await supabase
+        .from("race_entries")
+        .select(RACE_ENTRY_COLUMNS)
+        .gte("date", from)
+        .lt("date", to)
+        .in(column, chunk)
+        .gt("finish", 0)
+        .order("date", { ascending: false })
+        .range(start, start + PAGE_SIZE - 1)
+      if (error) throw new Error(error.message)
+      const rows = (data ?? []) as unknown as RaceRow[]
+      found.push(...rows)
+      if (rows.length < PAGE_SIZE) break
+    }
+  }
+  return found
+}
+
+/**
+ * 出走馬の種牡馬・騎手・競馬場に絞った直近の成績。
+ * 全件は取らず、総合スコアの血統・騎手・コースが 50 点に張り付かないようにする。
+ */
+export async function loadScoreSamples(
+  races: { meetingDate: string; venue: string; horses: { sire: string; jockey: string }[] }[]
+): Promise<RaceEntry[]> {
+  const day = races.map((race) => race.meetingDate).find((date) => date.length === 10)
+  if (!day) return []
+  const sires = uniqueNames(races.flatMap((race) => race.horses.map((horse) => horse.sire)))
+  const jockeys = uniqueNames(races.flatMap((race) => race.horses.map((horse) => horse.jockey)))
+  const venues = uniqueNames(races.map((race) => race.venue))
+  const seen = new Set<string>()
+  const rows: RaceRow[] = []
+  const take = (list: RaceRow[]) => {
+    for (const row of list) {
+      const id = text(row, "id")
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      rows.push(row)
+    }
+  }
+  let cursor = day
+  for (let step = 0; step < SAMPLE_WINDOWS; step += 1) {
+    const from = addIsoDays(cursor, -SAMPLE_DAYS)
+    if (sires.length > 0) take(await sampleQuery(from, cursor, "sire", sires))
+    if (jockeys.length > 0) take(await sampleQuery(from, cursor, "jockey", jockeys))
+    if (venues.length > 0) take(await sampleQuery(from, cursor, "venue", venues))
+    cursor = from
+  }
+  return rows.map(raceEntryFromRow)
 }

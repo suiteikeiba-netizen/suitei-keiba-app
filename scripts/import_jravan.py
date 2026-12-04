@@ -155,6 +155,7 @@ COLUMNS = [
     "prev_margin_label",
     "distance_change",
     "interval",
+    "speed_index",
     "jockey",
     "jockey_change",
     "trainer",
@@ -344,7 +345,8 @@ def interval_label(days: int | None) -> str:
 
 
 def parse_finish_time(raw: bytes) -> float | None:
-    token = field(raw, 340, 4).decode("ascii", errors="ignore").strip()
+    # 仕様書の走破タイムは位置 339・4バイト。340 から読むと1桁ずれて空になるか、別の数値になる。
+    token = field(raw, 339, 4).decode("ascii", errors="ignore").strip()
     if len(token) != 4 or not token.isdigit() or token in {"0000", "9999"}:
         return None
     minutes = int(token[0])
@@ -432,6 +434,36 @@ def pci_value(finish_time: object, last_3f: object, distance: object) -> float |
     return round(value, 1)
 
 
+GOING_ADD = {"良": 0.0, "稍重": 0.7, "重": 1.5, "不良": 2.4}
+
+
+def plausible_clock(distance: object, seconds: object) -> bool:
+    """秒速 11〜20.5m だけを走破タイムとして使う。1桁ずれたタイムはここから外れる。"""
+    try:
+        metres = int(distance)  # type: ignore[arg-type]
+        clock = float(seconds)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    if metres <= 0 or clock <= 0:
+        return False
+    pace = metres / clock
+    return 14.2 <= pace <= 18.2
+
+
+def speed_index_of(distance: object, surface: object, going: object, seconds: object) -> int | None:
+    """画面の speedIndexFromClock と同じ。基準付近が70前後。"""
+    if not plausible_clock(distance, seconds):
+        return None
+    metres = int(distance)  # type: ignore[arg-type]
+    clock = float(seconds)  # type: ignore[arg-type]
+    ground = GOING_ADD.get(str(going or "良"), 0.0)
+    base = 16.7 if surface == "芝" else 15.8 if surface == "ダート" else 14.0
+    par = metres / base + ground
+    scale = (2000 / metres) * 15
+    raw = 80 - (clock - par) * scale
+    return int(max(1, min(120, round(raw))))
+
+
 def apply_pci(rows: list[dict]) -> None:
     grouped: dict[str, list[dict]] = defaultdict(list)
     for row in rows:
@@ -460,6 +492,10 @@ def apply_pci(rows: list[dict]) -> None:
                 row["pci3"] = pci3
             if row.get("rpci") is None:
                 row["rpci"] = rpci
+            if row.get("speed_index") is None:
+                row["speed_index"] = speed_index_of(
+                    row.get("distance"), row.get("surface"), row.get("track_condition"), row.get("finish_time_sec")
+                )
 
 
 def distance_change(previous: int | None, current: int) -> str:
@@ -653,7 +689,7 @@ class Bundle:
             "finish": finish,
             "scratched": scratched,
             "finish_time_sec": parse_finish_time(raw),
-            "margin_code_sec": margin_code_seconds(text_of(raw, 337, 3)),
+            "margin_code_sec": margin_code_seconds(text_of(raw, 343, 3)),
             "corner4": int_of(raw, 358, 2),
             "win_odds": tenth(raw, 360, 4) or 0.0,
             "popularity": int_of(raw, 364, 2) or umaban,
@@ -695,16 +731,33 @@ class Bundle:
         blood_id = text_of(raw, 12, 10)
         if not blood_id.strip("0"):
             return
-        sire = text_of(raw, 205 + 8, 36)
-        broodmare_sire = text_of(raw, 205 + 4 * 44 + 8, 36)
+        # DIFN は 1609 バイト・繁殖登録番号10桁。DIFF は 1577 バイト・8桁で、血統の位置が違う。
+        legacy = len(raw) < 1600
+        if legacy:
+            sire = text_of(raw, 205 + 8, 36)
+            broodmare_sire = text_of(raw, 205 + 4 * 44 + 8, 36)
+            center = text_of(raw, 821, 1)
+            trainer = text_of(raw, 827, 8)
+            farm_name = text_of(raw, 861, 70)
+            owner_name = text_of(raw, 957, 64)
+        else:
+            sire = text_of(raw, 205 + 10, 36)
+            broodmare_sire = text_of(raw, 205 + 4 * 46 + 10, 36)
+            center = text_of(raw, 849, 1)
+            trainer = text_of(raw, 855, 8)
+            farm_name = text_of(raw, 891, 72)
+            owner_name = text_of(raw, 989, 64)
+        current = self.horses.get(blood_id, {})
+        if current.get("sire") and current.get("sire") != "不明" and (not sire or sire == "不明"):
+            return
         self.horses[blood_id] = {
-            "sire": sire or "不明",
-            "broodmare_sire": broodmare_sire or "不明",
-            "farm_name": text_of(raw, 891, 72),
-            "owner_name": text_of(raw, 989, 64),
-            "sex": SEXES.get(text_of(raw, 201, 1), ""),
-            "trainer": text_of(raw, 855, 8),
-            "center": CENTERS.get(text_of(raw, 849, 1), ""),
+            "sire": sire or current.get("sire") or "不明",
+            "broodmare_sire": broodmare_sire or current.get("broodmare_sire") or "不明",
+            "farm_name": farm_name or current.get("farm_name") or "",
+            "owner_name": owner_name or current.get("owner_name") or "",
+            "sex": SEXES.get(text_of(raw, 201, 1), "") or current.get("sex") or "",
+            "trainer": trainer or current.get("trainer") or "",
+            "center": CENTERS.get(center, "") or current.get("center") or "",
         }
 
     def add_wh(self, raw: bytes) -> None:
@@ -1482,7 +1535,7 @@ def build_test_records() -> list[bytes]:
             clock = ["1338", "1340", "1343", "1350", "1362"][horse_index]
             if race_index == 1:
                 clock = ["1412", "1404", "1420", "1408", "1406"][horse_index]
-            put_text(se, 340, 4, clock)
+            put_text(se, 339, 4, clock)
             put_num(se, 358, 2, horse_index + 1)
             put_num(se, 360, 4, 32 + horse_index * 15)
             put_num(se, 364, 2, horse_index + 1)
@@ -1676,7 +1729,77 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
                 kept += 1
         jv.JVClose()
         print(f"{dataspec}: {kept} レコードを読みました。")
+    if not weights_only:
+        fill_card_masters(jv, bundle, race_from or open_from)
     return bundle
+
+
+def fill_card_masters(jv: object, bundle: Bundle, anchor: str) -> None:
+    """出走馬の父が DIFF の古いマスタに無いとき、DIFN の競走馬マスタから補う。"""
+    needed: set[str] = set()
+    for runner in list(bundle.cards.values()) + list(bundle.runners.values()):
+        blood = str(runner.get("blood_id") or "")
+        if not blood.strip("0"):
+            continue
+        known = str(bundle.horses.get(blood, {}).get("sire") or "")
+        if not known or known == "不明":
+            needed.add(blood)
+    if not needed:
+        return
+    start = anchor if len(anchor) == 8 and anchor.isdigit() else "20230101"
+    try:
+        from datetime import datetime, timedelta
+
+        start = (datetime.strptime(start, "%Y%m%d") - timedelta(days=1500)).strftime("%Y%m%d")
+    except ValueError:
+        start = "20220101"
+    before = len(needed)
+    for dataspec in ("DIFN", "DIFF"):
+        if not needed:
+            break
+        res = jv.JVOpen(dataspec, f"{start}000000", 1, 0, 0, "")  # type: ignore[attr-defined]
+        opened = res[0] if isinstance(res, tuple) else res
+        if opened == -1:
+            print(f"JVOpen({dataspec}) に種牡馬マスタはありません。")
+            jv.JVClose()  # type: ignore[attr-defined]
+            continue
+        if opened != 0:
+            print(f"JVOpen({dataspec}) をスキップしました（コード {opened}）。")
+            jv.JVClose()  # type: ignore[attr-defined]
+            continue
+        seen = 0
+        while needed:
+            r = jv.JVRead("", 110000, "")  # type: ignore[attr-defined]
+            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+            if code == 0:
+                break
+            if code == -1:
+                jv.JVSkip()  # type: ignore[attr-defined]
+                continue
+            if code == -3:
+                time.sleep(0.25)
+                continue
+            if code < 0:
+                print(f"種牡馬マスタの読み込みを中断しました（コード {code}）。")
+                break
+            text = buff if isinstance(buff, str) else str(buff or "")
+            if text[:2] != "UM":
+                continue
+            raw = strip_newline(jv_text_to_bytes(text, code))
+            blood = text_of(raw, 12, 10)
+            if blood not in needed:
+                seen += 1
+                continue
+            bundle.add_bytes(raw)
+            sire = str(bundle.horses.get(blood, {}).get("sire") or "")
+            if sire and sire != "不明":
+                needed.discard(blood)
+            seen += 1
+            if seen % 20000 == 0:
+                print(f"{dataspec} を {seen} 件読み、未確定の父は {len(needed)} 頭です。")
+        jv.JVClose()  # type: ignore[attr-defined]
+        print(f"{dataspec}: 種牡馬マスタを {seen} 件確認しました。")
+    print(f"父馬名を {before - len(needed)} 頭で確定し、{len(needed)} 頭は成績側の父名で補います。")
 
 
 def _ticket(kind: str, combo: str, payout: int | None, popularity: int | None) -> dict | None:
@@ -2094,6 +2217,41 @@ def print_summary(rows: list[dict]) -> None:
         print(f"... ほか {len(rows) - 12} 走")
 
 
+def fetch_saved_card(env: dict[str, str], start: str, end: str) -> list[dict]:
+    """登録済みの出馬表を、父名・指数の付け直しに使う。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        return []
+    rows: list[dict] = []
+    offset = 0
+    while offset < 4000:
+        request = urllib.request.Request(
+            f"{url}/rest/v1/upcoming_races?select=*&race_id=gte.{start}&race_id=lt.{end}&order=id.asc&limit=1000&offset={offset}",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="ignore")[:200]
+            print(f"登録済み出馬表を読めませんでした（HTTP {error.code}）。{detail}")
+            return []
+        if not isinstance(payload, list) or not payload:
+            break
+        rows.extend(item for item in payload if isinstance(item, dict))
+        if len(payload) < 1000:
+            break
+        offset += 1000
+    keys: set[str] = set()
+    for row in rows:
+        keys.update(row)
+    for row in rows:
+        for column in keys:
+            row.setdefault(column, None)
+    return rows
+
+
 def fetch_upcoming_day(env: dict[str, str], start: str, end: str) -> list[dict]:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
@@ -2178,6 +2336,15 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
     return dates
 
 
+def _short_window(start: str, end: str) -> bool:
+    if len(start) != 8 or len(end) != 8 or not start.isdigit() or not end.isdigit():
+        return False
+    from datetime import datetime
+
+    span = (datetime.strptime(end, "%Y%m%d") - datetime.strptime(start, "%Y%m%d")).days
+    return 0 <= span <= 14
+
+
 def _shift_day(day: str, delta: int) -> str:
     from datetime import date, timedelta
 
@@ -2212,12 +2379,146 @@ def _form_page(url: str, key: str, path: str) -> list[dict] | None:
     return payload if isinstance(payload, list) else []
 
 
+def fill_sires_by_name(rows: list[dict]) -> None:
+    """DIFF に父が無い馬は、DIFN の競走馬マスタを馬名で引く。"""
+    needed = {str(row.get("horse") or "") for row in rows if str(row.get("sire") or "") in {"", "不明"}}
+    needed.discard("")
+    if not needed:
+        return
+    try:
+        import win32com.client
+    except ImportError:
+        print("種牡馬の補完は pywin32 が無いため飛ばしました。")
+        return
+    jv = win32com.client.Dispatch("JVDTLab.JVLink")
+    if jv.JVInit("UNKNOWN") != 0:
+        print("種牡馬の補完は JVInit に失敗したため飛ばしました。")
+        return
+    res = jv.JVOpen("DIFN", "20200101000000", 1, 0, 0, "")
+    opened = res[0] if isinstance(res, tuple) else res
+    if opened != 0:
+        jv.JVClose()
+        print(f"種牡馬マスタをスキップしました（コード {opened}）。")
+        return
+    found: dict[str, str] = {}
+    scanned = 0
+    while needed and scanned < 250000:
+        read = jv.JVRead("", 110000, "")
+        code, buff = (read[0], read[1]) if isinstance(read, tuple) else (read, "")
+        if code == 0:
+            break
+        if code == -1:
+            jv.JVSkip()
+            continue
+        if code == -3:
+            time.sleep(0.25)
+            continue
+        if code < 0:
+            break
+        scanned += 1
+        raw = strip_newline(jv_text_to_bytes(buff if isinstance(buff, str) else str(buff or ""), code))
+        if raw[:2] != b"UM":
+            continue
+        name = text_of(raw, 47, 36)
+        if name not in needed:
+            continue
+        legacy = len(raw) < 1600
+        sire = text_of(raw, 205 + (8 if legacy else 10), 36)
+        if sire and sire != "不明":
+            found[name] = sire
+            needed.discard(name)
+    jv.JVClose()
+    for row in rows:
+        sire = found.get(str(row.get("horse") or ""))
+        if sire:
+            row["sire"] = sire
+    print(f"種牡馬マスタから父名を {len(found)} 頭補いました。未確定は {len(needed)} 頭です。")
+
+
+def refresh_card_results(names: set[str], env: dict[str, str], race_from: str) -> None:
+    """出走馬の過去16か月だけ、走破タイムを正しい位置で読み直して指数を付け直す。"""
+    wanted = {name.strip() for name in names if name.strip() and name.strip() != "不明"}
+    if not wanted or len(race_from) != 8:
+        return
+    try:
+        import win32com.client
+    except ImportError:
+        print("過去走タイムの直しは pywin32 が無いため飛ばしました。")
+        return
+    from datetime import datetime, timedelta
+
+    end = datetime.strptime(race_from, "%Y%m%d")
+    start_ymd = (end - timedelta(days=480)).strftime("%Y%m%d")
+    end_ymd = (end - timedelta(days=1)).strftime("%Y%m%d")
+    jv = win32com.client.Dispatch("JVDTLab.JVLink")
+    if jv.JVInit("UNKNOWN") != 0:
+        print("過去走タイムの直しは JVInit に失敗したため飛ばしました。")
+        return
+    bundle = Bundle()
+    # DIFN の SE は競馬場コードの並びが RACE と違うので成績には使わない。
+    res = jv.JVOpen("RACE", f"{start_ymd}000000", 1, 0, 0, "")
+    opened = res[0] if isinstance(res, tuple) else res
+    announced = res[1] if isinstance(res, tuple) and len(res) > 1 else 0
+    if opened != 0:
+        jv.JVClose()
+        print(f"過去走の JVOpen をスキップしました（コード {opened}）。")
+        return
+    print(f"出走馬の過去走を {start_ymd} から {end_ymd} まで読み直します。")
+    scan_limit = max(int(announced or 0) * 5, 3000)
+    seen = 0
+    scanned = 0
+    while True:
+        r = jv.JVRead("", 110000, "")
+        code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+        if code == 0:
+            break
+        if code == -1:
+            jv.JVSkip()
+            continue
+        if code == -3:
+            time.sleep(0.25)
+            continue
+        if code < 0:
+            print(f"過去走の読み込みを中断しました（コード {code}）。")
+            break
+        scanned += 1
+        if scanned >= scan_limit:
+            print("過去走の走査を読み込み件数で打ち切りました。")
+            break
+        if scanned % 20000 == 0:
+            print(f"過去走を {scanned} 件走査し、対象は {seen} 件です。")
+        text = buff if isinstance(buff, str) else str(buff or "")
+        if text[:2] not in {"RA", "SE", "HR"}:
+            continue
+        raw = strip_newline(jv_text_to_bytes(text, code))
+        if len(raw) < 19:
+            continue
+        ymd = text_of(raw, 12, 8)
+        if ymd.isdigit() and (ymd < start_ymd or ymd > end_ymd):
+            continue
+        if text[:2] == "SE" and text_of(raw, 41, 36) not in wanted:
+            continue
+        if text_of(raw, 20, 2) not in VENUES and text[:2] in {"RA", "SE", "HR"}:
+            continue
+        bundle.add_bytes(raw)
+        seen += 1
+        if seen % 5000 == 0:
+            print(f"過去走を {seen} 件保持しています。")
+    jv.JVClose()
+    rows = rows_from_bundle(bundle)
+    if not rows:
+        print("直す過去走はありませんでした。")
+        return
+    print(f"過去走 {len(rows)} 件のタイム・スピード指数・父名を更新します。")
+    upsert(rows, env)
+
+
 def form_history(url: str, key: str, day: str, names: list[str]) -> dict[str, list[dict]]:
     """日付索引で遡る。馬名だけの検索は索引が無く、成績60万行で時間切れになる。"""
     pending = [name for name in dict.fromkeys(names) if name]
     found: dict[str, list[dict]] = {name: [] for name in pending}
     cursor = day
-    select = "date,horse,jockey,finish,distance,surface,running_style,finish_time_sec,speed_index,track_condition,interval"
+    select = "date,horse,sire,jockey,finish,distance,venue,surface,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
     for _step in range(4):
         if not pending:
             break
@@ -2283,9 +2584,36 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             style = latest.get("running_style")
             if style in {"逃げ", "先行", "差し", "追込"}:
                 row["running_style"] = style
-            speed = latest.get("speed_index")
-            if isinstance(speed, (int, float)):
-                row["prev_speed_index"] = int(speed)
+            named = next(
+                (str(item.get("sire") or "").strip() for item in starts if str(item.get("sire") or "").strip() not in {"", "不明"}),
+                "",
+            )
+            if named and str(row.get("sire") or "") in {"", "不明"}:
+                row["sire"] = named
+            stored_speed = latest.get("speed_index")
+            if isinstance(stored_speed, (int, float)) and 1 < int(stored_speed) < 120:
+                row["prev_speed_index"] = int(stored_speed)
+            same = [
+                item
+                for item in starts
+                if item.get("venue") == row.get("venue")
+                and item.get("surface") == row.get("surface")
+                and item.get("distance") == row.get("distance")
+                and 25
+                <= (
+                    speed_index_of(
+                        item.get("distance"), item.get("surface"), item.get("track_condition"), item.get("finish_time_sec")
+                    )
+                    or 0
+                )
+                <= 110
+            ]
+            if same:
+                best = min(same, key=lambda item: float(item["finish_time_sec"]))
+                row["best_course_time_sec"] = float(best["finish_time_sec"])
+                going = str(best.get("track_condition") or "")
+                if going in {"良", "稍重", "重", "不良"}:
+                    row["best_course_going"] = going
             layoff = [item for item in starts if item.get("interval") == "休み明け"]
             row["layoff_starts"] = len(layoff)
             row["layoff_places"] = sum(1 for item in layoff if int(item.get("finish") or 99) <= 3)
@@ -2366,6 +2694,8 @@ def main() -> int:
         return 2
     payouts: list[dict] = []
     upcoming: list[dict] = []
+    card_blood: set[str] = set()
+    card_masters: dict[str, dict] = {}
     if args.test:
         rows = test_rows()
     elif args.jv:
@@ -2381,6 +2711,12 @@ def main() -> int:
             print("--open-from は YYYYMMDD で指定してください。", file=sys.stderr)
             return 2
         bundle = read_jvlink(opened, start, args.to_date or None, args.setup)
+        card_blood = {
+            str(runner.get("blood_id") or "")
+            for runner in list(bundle.cards.values()) + list(bundle.runners.values())
+            if str(runner.get("blood_id") or "").strip("0")
+        }
+        card_masters = {key: dict(value) for key, value in bundle.horses.items()}
         upcoming = upcoming_rows_from_bundle(bundle)
         rows = rows_from_bundle(bundle)
         payouts = bundle.exported_payouts
@@ -2416,6 +2752,20 @@ def main() -> int:
     if payouts and not args.test:
         upsert_payouts(payouts, env)
         print(f"確定払戻 {len(payouts)} レースを登録しました。同じ払戻 id は上書きします。")
+    if not upcoming and not args.test and _short_window(args.from_date, args.to_date):
+        saved = fetch_saved_card(env, iso_from_ymd(args.from_date), iso_from_ymd(next_day(args.to_date)))
+        if saved:
+            upcoming = saved
+            print(f"JV に開催日の出馬表が無かったため、登録済みの {len(saved)} 頭を更新します。")
+    if upcoming and not args.test and _short_window(args.from_date, args.to_date):
+        try:
+            fill_sires_by_name(upcoming)
+        except Exception as error:
+            print(f"種牡馬マスタの補完は飛ばしました（{error}）。")
+        try:
+            refresh_card_results({str(row.get("horse") or "") for row in upcoming}, env, args.from_date)
+        except Exception as error:
+            print(f"過去走タイムの直しは飛ばしました（{error}）。出馬表の登録は続けます。")
     if upcoming and not args.test:
         try:
             enrich_priors(upcoming, env)

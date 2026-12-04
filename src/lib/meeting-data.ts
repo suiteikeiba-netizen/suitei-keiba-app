@@ -1,4 +1,4 @@
-import { loadRaceEntries, loadRacePayouts, type MeetingSpan } from "@/lib/race-entries"
+import { loadRaceEntries, loadRacePayouts, loadScoreSamples, type MeetingSpan } from "@/lib/race-entries"
 import { loadUpcomingRaces } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
@@ -25,6 +25,7 @@ export async function cachedMeetingEntries(): Promise<MeetingCache> {
 
 export async function cachedCardBundle(): Promise<{
   entries: RaceEntry[]
+  scoreEntries: RaceEntry[]
   payouts: RacePayout[]
   races: UpcomingRace[]
   source: "database" | "sample"
@@ -32,8 +33,10 @@ export async function cachedCardBundle(): Promise<{
 }> {
   const [meeting, upcoming] = await Promise.all([cachedMeetingEntries(), loadUpcomingRaces()])
   const payouts = meeting.span ? await loadRacePayouts(meeting.span).catch(() => []) : []
+  const scoreEntries = await loadScoreSamples(upcoming.races).catch(() => meeting.entries)
   return {
     entries: meeting.entries,
+    scoreEntries: scoreEntries.length > 0 ? scoreEntries : meeting.entries,
     payouts,
     races: upcoming.races,
     source: upcoming.source,
@@ -50,5 +53,10 @@ export async function cachedSpotlight(): Promise<{
   const upcoming = await loadUpcomingRaces()
   if (upcoming.races.length === 0) return { entries: [], races: [], source: upcoming.source }
   const meeting = await cachedMeetingEntries()
-  return { entries: meeting.entries, races: upcoming.races, source: upcoming.source }
+  const scoreEntries = await loadScoreSamples(upcoming.races).catch(() => meeting.entries)
+  return {
+    entries: scoreEntries.length > 0 ? scoreEntries : meeting.entries,
+    races: upcoming.races,
+    source: upcoming.source,
+  }
 }

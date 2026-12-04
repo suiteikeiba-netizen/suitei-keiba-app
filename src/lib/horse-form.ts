@@ -122,12 +122,20 @@ function asStyle(value: string): RunningStyle | null {
   return (RUNNING_STYLES as readonly string[]).includes(value) ? (value as RunningStyle) : null
 }
 
+function plausibleClock(distance: number, seconds: number | null) {
+  if (seconds === null || distance <= 0 || seconds <= 0) return false
+  const pace = distance / seconds
+  return pace >= 14.2 && pace <= 18.2
+}
+
 export function priorSpeed(start: PriorStart) {
-  if (start.speedIndex !== null) return Math.round(start.speedIndex)
+  if (start.speedIndex !== null && start.speedIndex > 1 && start.speedIndex < 120) return Math.round(start.speedIndex)
   const surface = asSurface(start.surface)
   const going = asGoing(start.going)
-  if (!surface || !going || start.finishTimeSec === null || start.distance <= 0) return null
-  return speedIndexFromClock(start.distance, surface, going, start.finishTimeSec)
+  if (!surface || !going || start.finishTimeSec === null || !plausibleClock(start.distance, start.finishTimeSec)) return null
+  const index = speedIndexFromClock(start.distance, surface, going, start.finishTimeSec)
+  if (index <= 25 || index >= 110) return null
+  return index
 }
 
 async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
@@ -165,7 +173,7 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
   const days = daysBetween(latest.date, race.meetingDate)
   const interval = intervalFromDays(days)
   const style = asStyle(latest.runningStyle)
-  const speed = latest.speedIndex !== null ? Math.round(latest.speedIndex) : null
+  const speed = priorSpeed(latest)
   const sameCourse = history.filter((start) => {
     if (start.venue !== race.venue || start.surface !== race.surface || start.distance !== race.distance) return false
     const indexed = priorSpeed(start)

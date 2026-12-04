@@ -343,6 +343,7 @@ function openingRace(races: UpcomingRace[], meetings: MeetingGroup[], boardFocus
 
 export function CardBoard({
   entries,
+  scoreEntries,
   payouts,
   races,
   source,
@@ -352,6 +353,8 @@ export function CardBoard({
   instantBoard = false,
 }: {
   entries: RaceEntry[]
+  /** 総合スコア用。回収率グラフは entries のまま。 */
+  scoreEntries?: RaceEntry[]
   payouts: RacePayout[]
   races: UpcomingRace[]
   source: "database" | "sample"
@@ -377,8 +380,8 @@ export function CardBoard({
   const race = raceId ? (races.find((item) => item.id === raceId) ?? null) : null
   const raceMarks = race ? (markMap[race.id] ?? {}) : {}
   const recent = useMemo(
-    () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
-    [asOf, entries]
+    () => (scoreEntries ?? entries).filter((entry) => inDataWindow(entry, "standard", asOf)),
+    [asOf, entries, scoreEntries]
   )
   const selectedDate = meeting?.key.split("|")[0] ?? ""
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []

@@ -97,9 +97,9 @@ function asEntry(row: Record<string, unknown>): RaceEntry {
     first3f: Number(row.first_3f ?? 35),
     last3f: Number(row.last_3f ?? 35),
     lapType: row.lap_type || "ミドルペース",
-    pci: null,
-    pci3: null,
-    rpci: null,
+    pci: row.pci === null || row.pci === undefined ? null : Number(row.pci),
+    pci3: row.pci3 === null || row.pci3 === undefined ? null : Number(row.pci3),
+    rpci: row.rpci === null || row.rpci === undefined ? null : Number(row.rpci),
     finish: Number(row.finish ?? 0),
     winOdds: Number(row.win_odds ?? 0),
     placeOdds: Number(row.place_odds ?? 0),
@@ -108,27 +108,43 @@ function asEntry(row: Record<string, unknown>): RaceEntry {
   } as RaceEntry
 }
 
-async function loadEntries(before: string) {
-  const from = new Date(`${before}T00:00:00Z`)
-  from.setUTCDate(from.getUTCDate() - 21)
-  const start = from.toISOString().slice(0, 10)
+async function loadEntries(before: string, races: UpcomingRace[]) {
+  const sires = [...new Set(races.flatMap((race) => race.horses.map((horse) => horse.sire)).filter((name) => name && name !== "不明"))]
+  const jockeys = [...new Set(races.flatMap((race) => race.horses.map((horse) => horse.jockey)).filter(Boolean))]
+  const venues = [...new Set(races.map((race) => race.venue).filter(Boolean))]
   const columns = [
     "id", "date", "race_name", "horse", "venue", "surface", "distance", "direction", "loop",
     "course_code", "meeting_day", "race_class", "field_size", "sire", "sire_line", "broodmare_sire",
     "broodmare_sire_line", "farm", "sex", "age", "body_weight", "weight_diff", "prev_finish",
     "distance_change", "interval", "speed_index", "jockey", "jockey_change", "ride_streak", "trainer",
     "center", "owner", "gate", "running_style", "popularity", "track_condition", "first_3f", "last_3f",
-    "lap_type", "finish", "win_odds", "place_odds", "win_payout", "place_payout",
+    "lap_type", "pci", "pci3", "rpci", "finish", "win_odds", "place_odds", "win_payout", "place_payout",
   ].join(",")
   const rows: Record<string, unknown>[] = []
-  for (let page = 0; page < 8; page += 1) {
-    const offset = page * 1000
-    const chunk = (await rest(
-      `race_entries?select=${columns}&date=gte.${start}&date=lt.${before}&order=id.asc&limit=1000&offset=${offset}`
-    )) as Record<string, unknown>[] | null
-    if (!chunk?.length) break
-    rows.push(...chunk)
-    if (chunk.length < 1000) break
+  const seen = new Set<string>()
+  const pull = async (column: string, values: string[], from: string, to: string) => {
+    for (let index = 0; index < values.length; index += 20) {
+      const chunk = values.slice(index, index + 20).map((value) => encodeURIComponent(value)).join(",")
+      const page = (await rest(
+        `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&${column}=in.(${chunk})&finish=gt.0&order=date.desc&limit=1000`
+      )) as Record<string, unknown>[] | null
+      for (const row of page ?? []) {
+        const id = String(row.id ?? "")
+        if (!id || seen.has(id)) continue
+        seen.add(id)
+        rows.push(row)
+      }
+    }
+  }
+  let cursor = before
+  for (let step = 0; step < 2; step += 1) {
+    const from = new Date(`${cursor}T00:00:00Z`)
+    from.setUTCDate(from.getUTCDate() - 240)
+    const start = from.toISOString().slice(0, 10)
+    await pull("sire", sires, start, cursor)
+    await pull("jockey", jockeys, start, cursor)
+    await pull("venue", venues, start, cursor)
+    cursor = start
   }
   return rows.map(asEntry)
 }
@@ -206,7 +222,7 @@ async function main() {
     return rows ?? []
   })
   const races = applyHorseForm(loadedRaces, form.priors, form.complete)
-  const entries = await loadEntries(dates.slice().sort()[0])
+  const entries = await loadEntries(dates.slice().sort()[0], races)
   const logs = logsFor(races, entries)
   await rest("ai_mark_logs?on_conflict=id", {
     method: "POST",
