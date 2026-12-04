@@ -888,6 +888,8 @@ def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
                 "interval": "休み明け",
                 "ride_streak": "テン乗り",
                 "prev_speed_index": None,
+                "layoff_starts": 0,
+                "layoff_places": 0,
                 "distance_change": "同距離",
                 "popularity": int(runner["popularity"] or number),
                 "win_odds": runner["win_odds"] or 0,
@@ -2264,6 +2266,9 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
         history = form_history(url, key, day, [str(row.get("horse") or "") for row in group])
         for row in group:
             starts = history.get(str(row.get("horse") or ""), [])
+            # 前走が無い馬だけキーを欠くと、一括登録が PGRST102 で落ちる。
+            row["layoff_starts"] = 0
+            row["layoff_places"] = 0
             if not starts:
                 continue
             latest = starts[0]
