@@ -25,6 +25,7 @@ import { GRADED_RACE_NAMES } from "@/lib/stakes"
 import { withStakesConditions, type StakesProfile } from "@/lib/stakes-conditions"
 import { NameSuggest } from "@/components/name-suggest"
 import { CardBoard } from "@/components/card-board"
+import { fetchRaceComments, type RaceComment } from "@/components/race-board"
 import { ExpectancySpotlight } from "@/components/expectancy-ten"
 import { actionButtonClass } from "@/components/chrome"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
@@ -101,6 +102,13 @@ function subscribeUrl(onChange: () => void) {
 
 function readUrlSearch() {
   return window.location.search
+}
+
+/** `tab=comments` のときだけ race id。それ以外は null。 */
+function readCommentsRaceId() {
+  const params = new URLSearchParams(window.location.search)
+  if (params.get("tab") !== "comments") return null
+  return params.get("race") ?? ""
 }
 
 function readHistoryPop() {
@@ -844,6 +852,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setAsOf(todayInTokyo())
   }, [])
   const urlSearch = useSyncExternalStore(subscribeUrl, readUrlSearch, () => null)
+  const commentsRaceId = useSyncExternalStore(subscribeUrl, readCommentsRaceId, () => null)
   const historyMark = useSyncExternalStore(subscribeUrl, readHistoryPop, () => 0)
   const [draft, setDraft] = useState<Filters | null>(null)
   const [seenHistory, setSeenHistory] = useState(0)
@@ -857,6 +866,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [listPage, setListPage] = useState(0)
   const [view, setView] = useState<"condition" | "racecard">("condition")
   const [boardFocus, setBoardFocus] = useState<string | null>(null)
+  const [commentsFast, setCommentsFast] = useState(false)
+  const [boardShown, setBoardShown] = useState(false)
+  const [fastBoard, setFastBoard] = useState<{ race: UpcomingRace | null; comments: RaceComment[]; error: string } | null>(null)
   const [isTop10Open, setIsTop10Open] = useState(false)
   const [summary, setSummary] = useState<Summary>({
     starts: 0,
@@ -894,6 +906,35 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (historyMark !== 0) setDraft(null)
   }
   const filters = draft ?? (urlSearch === null ? null : filtersFromSearch(urlSearch)) ?? EMPTY_FILTERS
+  if (commentsRaceId && !commentsFast) {
+    setCommentsFast(true)
+    setBoardFocus(commentsRaceId)
+    setView("racecard")
+    setIsTop10Open(false)
+    setAsOf((current) => current || todayInTokyo())
+  }
+  const holdHeavy = commentsFast && !boardShown
+
+  useLayoutEffect(() => {
+    if (view === "racecard") document.getElementById("board-direct")?.remove()
+  }, [view])
+
+  useLayoutEffect(() => {
+    if (!commentsRaceId) return
+    let cancel = false
+    const raceUrl = `/api/card?part=race&race=${encodeURIComponent(commentsRaceId)}`
+    void Promise.all([
+      cachedJson<{ race: UpcomingRace | null }>(raceUrl, "high").catch(() => ({ race: null })),
+      fetchRaceComments(commentsRaceId),
+    ]).then(([raceBody, commentBody]) => {
+      if (cancel) return
+      setFastBoard({ race: raceBody.race, comments: commentBody.comments, error: commentBody.error })
+      setBoardShown(true)
+    })
+    return () => {
+      cancel = true
+    }
+  }, [commentsRaceId])
 
   useLayoutEffect(() => {
     const intent = scrollIntent.current
@@ -973,6 +1014,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const chips = useMemo(() => activeChips(filters), [filters])
 
   useEffect(() => {
+    if (holdHeavy) return
     if (!searching) {
       setSummary({
         starts: 0,
@@ -1014,9 +1056,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [rank, searchQuery, searching])
+  }, [boardShown, commentsFast, holdHeavy, rank, searchQuery, searching])
 
   useEffect(() => {
+    if (holdHeavy) return
     if (!searching || !rankingOpen) return
     let cancel = false
     setRankingLoading(true)
@@ -1040,9 +1083,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [rank, rankingOpen, searchQuery, searching])
+  }, [boardShown, commentsFast, holdHeavy, rank, rankingOpen, searchQuery, searching])
 
   useEffect(() => {
+    if (holdHeavy) return
     if (!searching || !listOpen) return
     let cancel = false
     setListLoading(true)
@@ -1066,9 +1110,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [listOpen, searchQuery, searching])
+  }, [boardShown, commentsFast, holdHeavy, listOpen, searchQuery, searching])
 
   useEffect(() => {
+    if (holdHeavy) return
     if (!filtersOpen) return
     let cancel = false
     setNamesLoading(true)
@@ -1091,10 +1136,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [filtersOpen])
+  }, [boardShown, commentsFast, filtersOpen, holdHeavy])
 
   useEffect(() => {
-    if (view !== "racecard") return
+    if (view !== "racecard" || holdHeavy) return
     let cancel = false
     cachedJson<{
       entries: RaceEntry[]
@@ -1114,10 +1159,25 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [view])
+  }, [holdHeavy, view])
 
   useEffect(() => {
-    if (!isTop10Open) return
+    if (!commentsFast || !cardBundle) return
+    const board = document.getElementById("race-board")
+    if (!board || board.getBoundingClientRect().top < 120) return
+    board.scrollIntoView({ behavior: "auto", block: "start" })
+  }, [cardBundle, commentsFast])
+
+  useEffect(() => {
+    if (!commentsFast || !boardShown) return
+    void cachedJson("/api/search?part=names", "low").catch(() => {})
+    void cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight", "low")
+      .then((data) => setSpotlight(data))
+      .catch(() => {})
+  }, [boardShown, commentsFast])
+
+  useEffect(() => {
+    if (holdHeavy || !isTop10Open) return
     let cancel = false
     cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight")
       .then((data) => {
@@ -1129,7 +1189,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [isTop10Open])
+  }, [holdHeavy, isTop10Open])
 
   const distanceChoices = useMemo(() => {
     const set = new Set<number>(DISTANCE_PRESETS)
@@ -1177,8 +1237,30 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setDraft((current) => toggleChip(current ?? filters, key, value, pickMode))
   }
 
+  const boardRaces = useMemo(() => {
+    const loaded = cardBundle?.races ?? []
+    const preview = commentsFast ? (fastBoard?.race ?? null) : null
+    if (!preview) return loaded
+    if (loaded.length === 0) return [preview]
+    if (loaded.some((item) => item.id === preview.id)) return loaded
+    return [preview, ...loaded]
+  }, [cardBundle, commentsFast, fastBoard])
+  const cardReady = Boolean(cardBundle) || Boolean(fastBoard?.race)
+  const cardStatus =
+    commentsFast && !fastBoard
+      ? "掲示板を読み込んでいます"
+      : commentsFast && fastBoard && !fastBoard.race && !cardBundle
+        ? "このレースの出走表を取得できませんでした"
+        : "出走表を読み込んでいます"
+
   return (
-    <div className="flex min-h-full flex-1 flex-col bg-[#07140F] text-[#F7F4EA]">
+    <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#07140F] text-[#F7F4EA]">
+      <p
+        data-board-pending
+        className="fixed inset-0 z-[80] hidden items-center justify-center bg-[#07140F] px-6 text-center text-sm text-[#F7F4EA]"
+      >
+        掲示板を読み込んでいます
+      </p>
       <header className="relative overflow-hidden border-b border-[#C4A15A]/30 bg-[#07140F] text-[#F7F4EA]">
         <h1 className="sr-only">翠蹄</h1>
         <img
@@ -1268,17 +1350,23 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 条件検索・データベース分析に戻る
               </button>
             </div>
-            {cardBundle ? (
+            {cardReady ? (
               <CardBoard
-                entries={cardBundle.entries}
-                payouts={cardBundle.payouts}
-                races={cardBundle.races}
-                source={cardBundle.source}
+                entries={cardBundle?.entries ?? []}
+                payouts={cardBundle?.payouts ?? []}
+                races={boardRaces}
+                source={cardBundle?.source ?? "database"}
                 asOf={asOf}
                 boardFocus={boardFocus}
+                boardSeed={
+                  fastBoard?.race
+                    ? { raceId: fastBoard.race.id, comments: fastBoard.comments, error: fastBoard.error }
+                    : null
+                }
+                instantBoard={commentsFast}
               />
             ) : (
-              <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">出走表を読み込んでいます</p>
+              <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">{cardStatus}</p>
             )}
           </div>
         ) : (

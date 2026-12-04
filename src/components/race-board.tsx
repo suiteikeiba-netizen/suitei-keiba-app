@@ -9,7 +9,7 @@ import { createSupabase } from "@/lib/supabase"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 
-type RaceComment = {
+export type RaceComment = {
   id: string
   race_id: string
   res_number: number
@@ -133,9 +133,48 @@ function Anchor({ number, target }: { number: number; target: RaceComment | unde
   )
 }
 
-export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: string }) {
+const COMMENT_COLUMNS = "id, race_id, res_number, nickname, honmei_horse, comment, likes, created_at"
+const commentInflight = new Map<string, Promise<{ comments: RaceComment[]; error: string }>>()
+
+export function fetchRaceComments(raceId: string) {
+  const pending = commentInflight.get(raceId)
+  if (pending) return pending
+  const task = readRaceComments(raceId).finally(() => {
+    if (commentInflight.get(raceId) === task) commentInflight.delete(raceId)
+  })
+  commentInflight.set(raceId, task)
+  return task
+}
+
+async function readRaceComments(raceId: string): Promise<{ comments: RaceComment[]; error: string }> {
+  try {
+    const client = createSupabase()
+    const { data, error } = await client
+      .from("race_comments")
+      .select(COMMENT_COLUMNS)
+      .eq("race_id", raceId)
+      .order("res_number", { ascending: true })
+    if (error) return { comments: [], error: readableError(error.message || "掲示板を読めませんでした。") }
+    return { comments: (data ?? []) as RaceComment[], error: "" }
+  } catch (error) {
+    return { comments: [], error: error instanceof Error ? error.message : "掲示板を読めませんでした。" }
+  }
+}
+
+export function RaceBoard({
+  race,
+  shareHref,
+  initialComments,
+  initialError = "",
+}: {
+  race: UpcomingRace
+  shareHref: string
+  initialComments?: RaceComment[]
+  initialError?: string
+}) {
+  const seeded = initialComments !== undefined
   const formRef = useRef<HTMLTextAreaElement>(null)
-  const [comments, setComments] = useState<RaceComment[]>([])
+  const [comments, setComments] = useState<RaceComment[]>(initialComments ?? [])
   const savedNick = useSyncExternalStore(subscribeLocal, () => localStorage.getItem(NICK_KEY) ?? "", () => "")
   const likesRaw = useSyncExternalStore(subscribeLocal, () => localStorage.getItem(LIKE_KEY) ?? "[]", () => "[]")
   const liked = useMemo(() => parseLikes(likesRaw), [likesRaw])
@@ -143,8 +182,8 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
   const [honmei, setHonmei] = useState("")
   const [comment, setComment] = useState("")
   const [notice, setNotice] = useState("")
-  const [error, setError] = useState("")
-  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState(initialError)
+  const [loading, setLoading] = useState(!seeded)
   const [posting, setPosting] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const nameValue = nickname ?? savedNick
@@ -164,23 +203,14 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
     if (!client) return
     let alive = true
     async function load() {
-      const { data, error: loadError } = await client!
-        .from("race_comments")
-        .select("id, race_id, res_number, nickname, honmei_horse, comment, likes, created_at")
-        .eq("race_id", race.id)
-        .order("res_number", { ascending: true })
+      const result = await fetchRaceComments(race.id)
       if (!alive) return
-      if (loadError) {
-        setError(readableError(loadError.message || "掲示板を読めませんでした。"))
-        setLoading(false)
-        return
-      }
-      setComments((data ?? []) as RaceComment[])
-      setError("")
+      setComments(result.comments)
+      setError(result.error)
       setLoading(false)
     }
 
-    void load()
+    if (!seeded || refresh !== 0) void load()
     const channel = client
       .channel(`race-comments-${race.id}`)
       .on(
@@ -195,7 +225,7 @@ export function RaceBoard({ race, shareHref }: { race: UpcomingRace; shareHref: 
       alive = false
       void client.removeChannel(channel)
     }
-  }, [client, race.id, refresh])
+  }, [client, race.id, refresh, seeded])
 
   const support = useMemo(() => {
     const counts = new Map<string, number>()

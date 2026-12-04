@@ -70,6 +70,32 @@ function missingColumn(message: string) {
   )
 }
 
+const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
+
+/** 1レース分だけ読む。掲示板直行では開催週の全件を待たない。 */
+export async function loadUpcomingRace(raceId: string): Promise<UpcomingRace | null> {
+  if (!RACE_ID.test(raceId)) return null
+  try {
+    const supabase = createSupabase()
+    let columns: string[] = [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
+    for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
+      const result = await supabase
+        .from("upcoming_races")
+        .select(columns.join(","))
+        .eq("race_id", raceId)
+        .order("horse_number", { ascending: true })
+        .limit(80)
+      if (!result.error) return racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[])[0] ?? null
+      const missing = missingColumn(result.error.message)
+      if (!missing || !columns.includes(missing)) return null
+      columns = columns.filter((column) => column !== missing)
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
   try {
     const supabase = createSupabase()

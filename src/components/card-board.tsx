@@ -5,7 +5,7 @@ import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
-import { RaceBoard } from "@/components/race-board"
+import { RaceBoard, type RaceComment } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
@@ -333,6 +333,8 @@ export function CardBoard({
   source,
   asOf,
   boardFocus = null,
+  boardSeed = null,
+  instantBoard = false,
 }: {
   entries: RaceEntry[]
   payouts: RacePayout[]
@@ -341,6 +343,10 @@ export function CardBoard({
   asOf: string
   /** 掲示板リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
   boardFocus?: string | null
+  /** 掲示板直行で先に揃えたコメント。同じレースの初回描画だけ使う。 */
+  boardSeed?: { raceId: string; comments: RaceComment[]; error: string } | null
+  /** 掲示板直行の初回だけ、描画と同時に掲示板へ置く。 */
+  instantBoard?: boolean
 }) {
   const days = useMemo(() => meetingDays(races), [races])
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
@@ -444,11 +450,14 @@ export function CardBoard({
     if (boardLinkScroll.current) {
       boardLinkScroll.current = false
       const board = document.getElementById("race-board")
-      ;(board ?? document.getElementById("race-eval-top"))?.scrollIntoView({ behavior: "smooth", block: "start" })
+      ;(board ?? document.getElementById("race-eval-top"))?.scrollIntoView({
+        behavior: instantBoard ? "auto" : "smooth",
+        block: "start",
+      })
       return
     }
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }, [raceId])
+  }, [instantBoard, raceId])
 
   function cycleHorseMark(number: number) {
     if (!race) return
@@ -882,7 +891,13 @@ export function CardBoard({
       ) : null}
       {race ? <ConfirmedPayouts tickets={race.payouts} /> : null}
       {race && diagnosis && graded ? (
-        <RaceBoard key={`board-${race.id}`} race={race} shareHref={shareHref} />
+        <RaceBoard
+          key={`board-${race.id}`}
+          race={race}
+          shareHref={shareHref}
+          initialComments={boardSeed?.raceId === race.id ? boardSeed.comments : undefined}
+          initialError={boardSeed?.raceId === race.id ? boardSeed.error : undefined}
+        />
       ) : null}
       {race ? (
         <div className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8 sm:p-4">
