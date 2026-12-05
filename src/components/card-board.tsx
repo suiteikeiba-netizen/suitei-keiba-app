@@ -12,7 +12,7 @@ import { ShareLink } from "@/components/share-link"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { RacePayout } from "@/lib/expectancy-roi"
-import { buildForecast } from "@/lib/forecast"
+import { buildForecast, selectMarks } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { cachedJson } from "@/lib/client-cache"
@@ -392,6 +392,7 @@ export function CardBoard({
     return map
   })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
+  const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
 
   const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
@@ -413,7 +414,7 @@ export function CardBoard({
 
     let cancel = false
     setLoadingRaceId(raceId)
-    cachedJson<{ race: UpcomingRace | null }>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`, "high")
+    cachedJson<{ race: UpcomingRace | null; scoreEntries?: RaceEntry[] }>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`, "high")
       .then((data) => {
         if (cancel) return
         if (data.race) {
@@ -421,6 +422,13 @@ export function CardBoard({
             const next = new Map(prev)
             next.set(raceId, data.race!)
             return next
+          })
+        }
+        if (data.scoreEntries && data.scoreEntries.length > 0) {
+          setRaceScoreEntries((prev) => {
+            const seen = new Set(prev.map((e) => e.id))
+            const added = data.scoreEntries!.filter((e) => e.id && !seen.has(e.id))
+            return added.length > 0 ? [...prev, ...added] : prev
           })
         }
         setLoadingRaceId(null)
@@ -433,10 +441,16 @@ export function CardBoard({
     }
   }, [raceId, racesCache])
 
-  const recent = useMemo(
-    () => (scoreEntries ?? entries).filter((entry) => inDataWindow(entry, "standard", asOf)),
-    [asOf, entries, scoreEntries]
-  )
+  const recent = useMemo(() => {
+    const seen = new Set<string>()
+    const merged: RaceEntry[] = []
+    for (const entry of [...(scoreEntries ?? entries), ...raceScoreEntries]) {
+      if (!entry.id || seen.has(entry.id)) continue
+      seen.add(entry.id)
+      if (inDataWindow(entry, "standard", asOf)) merged.push(entry)
+    }
+    return merged
+  }, [asOf, entries, raceScoreEntries, scoreEntries])
   const selectedDate = meeting?.key.split("|")[0] ?? ""
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
   const diagnoses = useMemo(() => {
@@ -552,11 +566,10 @@ export function CardBoard({
 
   function applyAiMarks() {
     if (!race) return
-    const ranked = [...evaluated].sort((a, b) => compareRows(a, b, "score"))
     const marks: Record<string, PickedMark> = {}
-    ranked.slice(0, PICK_MARKS.length).forEach((row, index) => {
-      const mark = PICK_MARKS[index]
-      if (mark) marks[String(row.horse.number)] = mark
+    selectMarks(evaluated).forEach((item) => {
+      const mark = asPickedMark(item.mark)
+      if (mark) marks[String(item.number)] = mark
     })
     writeMarks({ ...markMap, [race.id]: marks })
   }

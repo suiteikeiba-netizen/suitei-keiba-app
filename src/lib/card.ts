@@ -19,6 +19,7 @@ export type FactorDetail = {
 
 export type HorseEvaluation = {
   score: number
+  baseScore: number
   rank: CardRank
   badge: ValueBadge
   lowRoi: boolean
@@ -28,6 +29,10 @@ export type HorseEvaluation = {
   course: FactorDetail
   rotation: FactorDetail
 }
+
+const MAX_ODDS_FOR_VALUE = 30.0
+const MIN_CONDITION_BONUS = -12
+const MAX_CONDITION_BONUS = 14
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
@@ -85,8 +90,9 @@ function rankOf(score: number): CardRank {
 }
 
 function badgeOf(score: number, horse: UpcomingHorse, placeLean: number): ValueBadge {
+  const cappedWinOdds = Math.min(MAX_ODDS_FOR_VALUE, Math.max(0, horse.winOdds))
   if (score >= 76) return "軸候補"
-  if (horse.winOdds >= 8 && score >= 64) return "単勝妙味あり"
+  if (cappedWinOdds >= 8 && score >= 64) return "単勝妙味あり"
   if (score >= 60 && placeLean >= 68) return "複勝妙味あり"
   if (horse.popularity <= 3 && score < 58) return "人気ほどの裏付け薄"
   return "様子見"
@@ -100,6 +106,7 @@ export function evaluateHorse(
   if (horse.scratched) {
     return {
       score: 0,
+      baseScore: 0,
       rank: "C",
       badge: "様子見",
       lowRoi: false,
@@ -158,9 +165,19 @@ export function evaluateHorse(
   const layoff = layoffAdjustment(horse)
   const ground = groundAdjustment(horse, race, speed.points, blood.score)
   const base = blood.score * 0.3 + riderScore * 0.25 + courseScore * 0.25 + rotationScore * 0.2
-  const score = Math.round(
-    clamp(base + clock.points + speed.points + margin.points + pace.points + weight.points + impost.points + layoff.points + ground.points, 0, 100)
+  const bonus = clamp(
+    clock.points +
+      speed.points +
+      margin.points +
+      pace.points +
+      weight.points +
+      impost.points +
+      layoff.points +
+      ground.points,
+    MIN_CONDITION_BONUS,
+    MAX_CONDITION_BONUS
   )
+  const score = Math.round(clamp(base + bonus, 0, 100))
   const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
     pace.aptitude ? "得意PCI" : "",
@@ -190,6 +207,7 @@ export function evaluateHorse(
 
   return {
     score,
+    baseScore: Math.round(base * 10) / 10,
     rank: rankOf(score),
     badge: badgeOf(score, horse, (style.score + spacing.score) / 2),
     lowRoi: hasLowRecovery(entries, horse),
@@ -291,7 +309,10 @@ function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse) {
     entries.filter((entry) => entry.jockey === horse.jockey),
     entries.filter((entry) => entry.popularity === horse.popularity),
   ]
-  return groups.some((rows) => isLowRecovery(summarize(rows)))
+  return groups.some((rows) => {
+    const summary = summarize(rows)
+    return summary.starts >= 5 && isLowRecovery(summary)
+  })
 }
 
 function simpleFactor(rows: RaceEntry[], label: string) {
@@ -415,8 +436,31 @@ function previousScore(horse: UpcomingHorse, entries: RaceEntry[]) {
 }
 
 export function evaluateRace(race: UpcomingRace, entries: RaceEntry[]) {
-  return race.horses.map((horse) => ({
+  const rows = race.horses.map((horse) => ({
     horse,
     evaluation: evaluateHorse(horse, race, entries),
   }))
+  const top5Base = new Set(
+    rows
+      .filter((row) => !row.horse.scratched)
+      .sort(
+        (a, b) =>
+          b.evaluation.baseScore - a.evaluation.baseScore ||
+          b.evaluation.score - a.evaluation.score ||
+          a.horse.number - b.horse.number
+      )
+      .slice(0, 5)
+  )
+  return rows.map((row) => {
+    if (row.horse.scratched || top5Base.has(row) || row.evaluation.badge !== "軸候補") return row
+    const cappedWinOdds = Math.min(MAX_ODDS_FOR_VALUE, Math.max(0, row.horse.winOdds))
+    const fallbackBadge: ValueBadge = cappedWinOdds >= 8 ? "単勝妙味あり" : "様子見"
+    return {
+      ...row,
+      evaluation: {
+        ...row.evaluation,
+        badge: fallbackBadge,
+      },
+    }
+  })
 }

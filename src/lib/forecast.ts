@@ -90,16 +90,33 @@ function take(chosen: ScoredHorse[], row: ScoredHorse | undefined) {
   chosen.push(row)
 }
 
-/** 総合スコアが高い順を土台に、根拠バッジで◎と☆を入れ替える。 */
+/** 総合スコアが高い順を土台に、基礎能力上位5位以内を条件に◎○を選出する。 */
 export function selectMarks(rows: ScoredHorse[]): MarkPick[] {
-  const ranked = rows.filter((row) => !row.horse.scratched).sort(
+  const active = rows.filter((row) => !row.horse.scratched)
+  const ranked = [...active].sort(
     (a, b) => b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
   )
+  const top5Base = new Set(
+    [...active]
+      .sort(
+        (a, b) =>
+          b.evaluation.baseScore - a.evaluation.baseScore ||
+          b.evaluation.score - a.evaluation.score ||
+          a.horse.number - b.horse.number
+      )
+      .slice(0, 5)
+  )
   const chosen: ScoredHorse[] = []
-  take(chosen, ranked.find((row) => row.evaluation.badge === "軸候補") ?? ranked[0])
   take(
     chosen,
-    ranked.find((row) => !chosen.includes(row) && POSITIVE.has(row.evaluation.badge))
+    ranked.find((row) => top5Base.has(row) && row.evaluation.badge === "軸候補") ??
+      ranked.find((row) => top5Base.has(row)) ??
+      ranked[0]
+  )
+  take(
+    chosen,
+    ranked.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
+      ranked.find((row) => !chosen.includes(row) && top5Base.has(row))
   )
   for (const row of ranked) {
     if (chosen.length >= 3) break

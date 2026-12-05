@@ -3,6 +3,7 @@ import {
   applyHorseForm,
   dedupeStarts,
   formKey,
+  normalizeHorseName,
   priorFromRow,
   type FormTarget,
   type PriorStart,
@@ -11,7 +12,7 @@ import { addIsoDays } from "@/lib/window"
 import type { UpcomingRace } from "@/lib/upcoming"
 
 const CACHE_MS = 15 * 60 * 1000
-const LOOKBACK_DAYS = 270
+const LOOKBACK_DAYS = 380
 const COLUMNS = [
   "date",
   "horse",
@@ -97,14 +98,15 @@ export async function attachHorseForm(races: UpcomingRace[]) {
         for (const row of rows) {
           const start = priorFromRow(row)
           if (!start) continue
-          const list = priorsByHorse.get(start.horse) ?? []
+          const norm = normalizeHorseName(start.horse)
+          const list = priorsByHorse.get(norm) ?? []
           list.push(start)
-          priorsByHorse.set(start.horse, list)
+          priorsByHorse.set(norm, list)
         }
 
         for (const name of names) {
           const key = formKey(date, name)
-          const starts = dedupeStarts(priorsByHorse.get(name) ?? [])
+          const starts = dedupeStarts(priorsByHorse.get(normalizeHorseName(name)) ?? [])
           cache.set(key, { at: now, starts, known: starts.length > 0 })
         }
       }

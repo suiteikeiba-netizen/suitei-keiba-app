@@ -372,3 +372,133 @@ export async function loadScoreSamples(
   }
   return rows.map(raceEntryFromRow)
 }
+
+const SCORE_CACHE_MS = 15 * 60 * 1000
+const raceScoreCache = new Map<string, { at: number; entries: RaceEntry[] }>()
+const SCORE_COLUMNS = [
+  "id",
+  "date",
+  "race_class",
+  "venue",
+  "surface",
+  "distance",
+  "sire",
+  "jockey",
+  "ride_streak",
+  "gate",
+  "running_style",
+  "prev_finish",
+  "interval",
+  "distance_change",
+  "popularity",
+  "finish",
+  "win_odds",
+  "place_odds",
+  "pci",
+  "rpci",
+].join(",")
+
+function scoreEntryFromRow(row: RaceRow): RaceEntry {
+  return {
+    ...raceEntryFromRow(row),
+    meetingDay: 1,
+    fieldSize: 16,
+    age: 3,
+    bodyWeight: 460,
+    weightDiff: 0,
+    first3f: 0,
+    last3f: 0,
+  }
+}
+
+async function queryScoreSlice(
+  applyFilter: (q: ReturnType<ReturnType<typeof createSupabase>["from"]>) => PromiseLike<{ data: unknown[] | null; error: unknown }>
+) {
+  try {
+    const { data, error } = await applyFilter(createSupabase().from("race_entries"))
+    if (error || !data) return [] as RaceRow[]
+    return data as unknown as RaceRow[]
+  } catch {
+    return [] as RaceRow[]
+  }
+}
+
+/** 1レース分の出走表スコア・波乱度判定に必要な過去成績（コース・種牡馬・騎手）を並列・軽量取得する。 */
+export async function loadRaceScoreEntries(race: {
+  id: string
+  meetingDate: string
+  venue: string
+  surface: string
+  horses: { sire: string; jockey: string }[]
+}): Promise<RaceEntry[]> {
+  const now = Date.now()
+  const hit = raceScoreCache.get(race.id)
+  if (hit && now - hit.at < SCORE_CACHE_MS) return hit.entries
+
+  const day = race.meetingDate.length === 10 ? race.meetingDate : ""
+  if (!day) return []
+  const fromCourse = addIsoDays(day, -730)
+  const fromActor = addIsoDays(day, -480)
+  const sires = uniqueNames(race.horses.map((h) => h.sire))
+  const jockeys = uniqueNames(race.horses.map((h) => h.jockey))
+
+  const tasks: Promise<RaceRow[]>[] = [
+    queryScoreSlice((table) =>
+      table
+        .select(SCORE_COLUMNS)
+        .eq("venue", race.venue)
+        .eq("surface", race.surface)
+        .gte("date", fromCourse)
+        .lt("date", day)
+        .gt("finish", 0)
+        .order("date", { ascending: false })
+        .limit(1500)
+    ),
+  ]
+
+  for (let i = 0; i < sires.length; i += 3) {
+    const chunk = sires.slice(i, i + 3)
+    tasks.push(
+      queryScoreSlice((table) =>
+        table
+          .select(SCORE_COLUMNS)
+          .in("sire", chunk)
+          .gte("date", fromActor)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(1000)
+      )
+    )
+  }
+
+  for (let i = 0; i < jockeys.length; i += 3) {
+    const chunk = jockeys.slice(i, i + 3)
+    tasks.push(
+      queryScoreSlice((table) =>
+        table
+          .select(SCORE_COLUMNS)
+          .in("jockey", chunk)
+          .gte("date", fromActor)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(1000)
+      )
+    )
+  }
+
+  const results = await Promise.all(tasks)
+  const seen = new Set<string>()
+  const entries: RaceEntry[] = []
+  for (const list of results) {
+    for (const row of list) {
+      const id = text(row, "id")
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      entries.push(scoreEntryFromRow(row))
+    }
+  }
+  raceScoreCache.set(race.id, { at: now, entries })
+  return entries
+}

@@ -34,8 +34,12 @@ export type FormTarget = {
 
 const GOINGS = ["良", "稍重", "重", "不良"] as const
 
+export function normalizeHorseName(name: string) {
+  return name.replace(/[\s\u3000]+/g, "").trim()
+}
+
 export function formKey(date: string, name: string) {
-  return `${date}|${name}`
+  return `${date}|${normalizeHorseName(name)}`
 }
 
 function text(row: Record<string, unknown>, key: string) {
@@ -55,6 +59,7 @@ export function priorFromRow(row: Record<string, unknown>): PriorStart | null {
   const date = text(row, "date").slice(0, 10)
   const finish = optionalNum(row, "finish")
   if (!horse || date.length !== 10 || finish === null || finish <= 0) return null
+  const rawPci = optionalNum(row, "pci")
   return {
     date,
     horse,
@@ -68,7 +73,7 @@ export function priorFromRow(row: Record<string, unknown>): PriorStart | null {
     speedIndex: optionalNum(row, "speed_index"),
     going: text(row, "track_condition"),
     interval: text(row, "interval"),
-    pci: optionalNum(row, "pci"),
+    pci: rawPci !== null && rawPci > 5 && rawPci < 100 ? rawPci : null,
   }
 }
 
@@ -129,12 +134,12 @@ function plausibleClock(distance: number, seconds: number | null) {
 }
 
 export function priorSpeed(start: PriorStart) {
-  if (start.speedIndex !== null && start.speedIndex > 1 && start.speedIndex < 120) return Math.round(start.speedIndex)
+  if (start.speedIndex !== null && start.speedIndex > 1 && start.speedIndex <= 120) return Math.round(start.speedIndex)
   const surface = asSurface(start.surface)
   const going = asGoing(start.going)
   if (!surface || !going || start.finishTimeSec === null || !plausibleClock(start.distance, start.finishTimeSec)) return null
   const index = speedIndexFromClock(start.distance, surface, going, start.finishTimeSec)
-  if (index <= 25 || index >= 110) return null
+  if (index <= 25 || index > 120) return null
   return index
 }
 
@@ -177,7 +182,7 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
   const sameCourse = history.filter((start) => {
     if (start.venue !== race.venue || start.surface !== race.surface || start.distance !== race.distance) return false
     const indexed = priorSpeed(start)
-    return start.finishTimeSec !== null && indexed !== null && indexed > 1 && indexed < 120
+    return start.finishTimeSec !== null && indexed !== null && indexed > 1 && indexed <= 120
   })
   const best = sameCourse.reduce<PriorStart | null>((picked, start) => {
     if (!picked || (start.finishTimeSec ?? Infinity) < (picked.finishTimeSec ?? Infinity)) return start
