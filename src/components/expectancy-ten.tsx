@@ -123,7 +123,7 @@ export function ExpectancySpotlight({
   const selected = days.find((day) => day.date === pickedDate) ?? days[0]
   const dayRaces = useMemo(() => selected?.venues.flatMap((item) => item.races) ?? [], [selected])
   const recent = useMemo(
-    () => entries.filter((entry) => inDataWindow(entry, "standard", asOf)),
+    () => (asOf ? entries.filter((entry) => inDataWindow(entry, "standard", asOf)) : entries),
     [asOf, entries]
   )
 

@@ -1,4 +1,5 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
+import { jockeyQueryVariants } from "@/lib/jockey-name"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
@@ -423,6 +424,30 @@ async function queryScoreSlice(
   }
 }
 
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length)
+  let cursor = 0
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await task(items[index] as T)
+    }
+  }
+  const workers = Math.min(limit, items.length)
+  if (workers <= 0) return results
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+function expandJockeyNames(names: string[]) {
+  const set = new Set<string>()
+  for (const name of names) {
+    for (const variant of jockeyQueryVariants(name)) set.add(variant)
+  }
+  return [...set]
+}
+
 /** 1レース分の出走表スコア・波乱度判定に必要な過去成績（コース・種牡馬・騎手）を並列・軽量取得する。 */
 export async function loadRaceScoreEntries(race: {
   id: string
@@ -440,7 +465,7 @@ export async function loadRaceScoreEntries(race: {
   const fromCourse = addIsoDays(day, -730)
   const fromActor = addIsoDays(day, -480)
   const sires = uniqueNames(race.horses.map((h) => h.sire))
-  const jockeys = uniqueNames(race.horses.map((h) => h.jockey))
+  const jockeys = expandJockeyNames(uniqueNames(race.horses.map((h) => h.jockey)))
 
   const tasks: Promise<RaceRow[]>[] = [
     queryScoreSlice((table) =>
@@ -500,5 +525,86 @@ export async function loadRaceScoreEntries(race: {
     }
   }
   raceScoreCache.set(race.id, { at: now, entries })
+  return entries
+}
+
+/** 注目馬10選用：全開催・全レースのスコア計算に必要な過去成績（コース・種牡馬・騎手）を一括並列取得する。 */
+export async function loadSpotlightScoreEntries(
+  races: {
+    meetingDate: string
+    venue: string
+    surface: string
+    horses: { sire: string; jockey: string }[]
+  }[]
+): Promise<RaceEntry[]> {
+  const day = races.map((r) => r.meetingDate).find((d) => d.length === 10) ?? ""
+  if (!day) return []
+  const fromCourse = addIsoDays(day, -730)
+  const fromActor = addIsoDays(day, -480)
+
+  const courseKeys = new Set<string>()
+  for (const race of races) {
+    if (race.venue && race.surface) courseKeys.add(`${race.venue}|${race.surface}`)
+  }
+  const sires = uniqueNames(races.flatMap((r) => r.horses.map((h) => h.sire)))
+  const jockeys = expandJockeyNames(uniqueNames(races.flatMap((r) => r.horses.map((h) => h.jockey))))
+
+  const runners: Array<() => Promise<RaceRow[]>> = []
+  for (const key of courseKeys) {
+    const [venue, surface] = key.split("|")
+    runners.push(() =>
+      queryScoreSlice((table) =>
+        table
+          .select(SCORE_COLUMNS)
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("date", fromCourse)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(1200)
+      )
+    )
+  }
+  for (let i = 0; i < sires.length; i += 6) {
+    const chunk = sires.slice(i, i + 6)
+    runners.push(() =>
+      queryScoreSlice((table) =>
+        table
+          .select(SCORE_COLUMNS)
+          .in("sire", chunk)
+          .gte("date", fromActor)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(1000)
+      )
+    )
+  }
+  for (let i = 0; i < jockeys.length; i += 6) {
+    const chunk = jockeys.slice(i, i + 6)
+    runners.push(() =>
+      queryScoreSlice((table) =>
+        table
+          .select(SCORE_COLUMNS)
+          .in("jockey", chunk)
+          .gte("date", fromActor)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(1000)
+      )
+    )
+  }
+
+  const results = await mapPool(runners, 6, (run) => run())
+  const seen = new Set<string>()
+  const entries: RaceEntry[] = []
+  for (const list of results) {
+    for (const row of list) {
+      const id = text(row, "id")
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      entries.push(scoreEntryFromRow(row))
+    }
+  }
   return entries
 }

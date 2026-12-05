@@ -194,6 +194,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (!trimmed) return
     if (fromRaceCard) setFromCard(true)
     setIsTop10Open(false)
+    setCourseTarget(null)
     setJockeyName(trimmed)
     setJockeyCourse("")
     setLab("jockey")
@@ -205,6 +206,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   function openCourseLab(course: CourseTarget, fromRaceCard: boolean) {
     if (fromRaceCard) setFromCard(true)
     setIsTop10Open(false)
+    setJockeyName("")
+    setJockeyCourse("")
     setCourseTarget(course)
     setLab("course")
     setView("course")
@@ -214,9 +217,22 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function showLab(next: LabView) {
     setIsTop10Open(false)
+    const switching = next !== lab
+    if (switching) {
+      setJockeyName("")
+      setJockeyCourse("")
+      setCourseTarget(null)
+    }
     setLab(next)
     setView(next)
-    writeLab(next === "jockey" ? jockeyLabQuery(jockeyName, jockeyCourse) : courseLabQuery(courseTarget))
+    const query = switching
+      ? next === "jockey"
+        ? jockeyLabQuery("", "")
+        : courseLabQuery(null)
+      : next === "jockey"
+        ? jockeyLabQuery(jockeyName, jockeyCourse)
+        : courseLabQuery(courseTarget)
+    writeLab(query)
     scrollIntent.current = "lab"
   }
 

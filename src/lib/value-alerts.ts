@@ -1,4 +1,4 @@
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export type ValueAlertBadge = {
   type: "buy" | "fade"
@@ -39,7 +39,9 @@ export function detectValueAlerts(
   const fades: ValueAlertBadge[] = []
 
   const { venue, surface, distance } = race
-  const { gate, popularity, winOdds, runningStyle, prevFinish, bodyWeightDiff, prevSpeedIndex, distanceChange, prevMarginSec, jockey } = horse
+  const { gate, popularity, winOdds, prevFinish, bodyWeightDiff, prevSpeedIndex, distanceChange, prevMarginSec, jockey } = horse
+  const hasPopularity = hasPopularityData(peers)
+  const pop = hasPopularity && popularity > 0 ? popularity : null
 
   // 1. レース内スピード指数順位の計算
   const validSpeeds = peers
@@ -101,15 +103,15 @@ export function detectValueAlerts(
   }
 
   // 3. スピード指数×人気（過小評価・過大評価）
-  if (speedRank === 1 && (popularity >= 3 || winOdds >= 5.0)) {
+  if (speedRank === 1 && ((pop !== null && pop >= 3) || winOdds >= 5.0)) {
     buys.push({
       type: "buy",
       text: "🔥指数1位×妙味(単回118%)",
-      detail: `メンバー中前走スピード指数1位ながら${popularity > 0 ? `${popularity}番人気` : ""}とオッズ妙味あり`,
+      detail: `メンバー中前走スピード指数1位ながら${pop !== null ? `${pop}番人気` : "オッズ妙味"}とオッズ妙味あり`,
       target: "course",
       score: 118,
     })
-  } else if ((speedRank === 2 || speedRank === 3) && (popularity >= 5 || winOdds >= 10.0)) {
+  } else if ((speedRank === 2 || speedRank === 3) && ((pop !== null && pop >= 5) || winOdds >= 10.0)) {
     buys.push({
       type: "buy",
       text: "🔥指数上位×激走妙味",
@@ -117,7 +119,7 @@ export function detectValueAlerts(
       target: "course",
       score: 110,
     })
-  } else if ((popularity <= 2 || (winOdds > 0 && winOdds <= 3.5)) && speedRank !== null && speedRank >= 6) {
+  } else if (((pop !== null && pop <= 2) || (winOdds > 0 && winOdds <= 3.5)) && speedRank !== null && speedRank >= 6) {
     fades.push({
       type: "fade",
       text: "⚠️指数下位・過大評価(単回48%)",
@@ -128,7 +130,7 @@ export function detectValueAlerts(
   }
 
   // 4. 前走着順×条件巻き返しバイアス
-  if (prevFinish !== null && prevFinish >= 6 && prevFinish <= 9 && distanceChange === "距離短縮" && (winOdds >= 7.0 || popularity >= 5)) {
+  if (prevFinish !== null && prevFinish >= 6 && prevFinish <= 9 && distanceChange === "距離短縮" && (winOdds >= 7.0 || (pop !== null && pop >= 5))) {
     buys.push({
       type: "buy",
       text: "📈前走大敗短縮巻き返し",
@@ -136,7 +138,7 @@ export function detectValueAlerts(
       target: "course",
       score: 108,
     })
-  } else if (prevMarginSec !== null && prevMarginSec <= 0.2 && prevFinish !== null && prevFinish >= 2 && popularity >= 4) {
+  } else if (prevMarginSec !== null && prevMarginSec <= 0.2 && prevFinish !== null && prevFinish >= 2 && pop !== null && pop >= 4) {
     buys.push({
       type: "buy",
       text: "📈前走僅差惜敗×妙味",
@@ -144,7 +146,7 @@ export function detectValueAlerts(
       target: "course",
       score: 105,
     })
-  } else if (popularity <= 3 && prevFinish !== null && prevFinish >= 10) {
+  } else if (pop !== null && pop <= 3 && prevFinish !== null && prevFinish >= 10) {
     fades.push({
       type: "fade",
       text: "⚠️前走2桁大敗・過大評価",
@@ -163,7 +165,7 @@ export function detectValueAlerts(
       target: "course",
       score: 106,
     })
-  } else if (popularity <= 2 && bodyWeightDiff !== null && (bodyWeightDiff >= 10 || bodyWeightDiff <= -10)) {
+  } else if (pop !== null && pop <= 2 && bodyWeightDiff !== null && (bodyWeightDiff >= 10 || bodyWeightDiff <= -10)) {
     fades.push({
       type: "fade",
       text: "⚠️大幅馬体重増減・過大評価",
@@ -173,7 +175,64 @@ export function detectValueAlerts(
     })
   }
 
-  // 6. 騎手×コース相性（主要名手の得意舞台）
+  // 6. 乗り替わり・継続騎乗バイアス
+  if (horse.rideStreak.includes("継続") && ((prevFinish !== null && prevFinish <= 5) || winOdds >= 6.0)) {
+    buys.push({
+      type: "buy",
+      text: "🔥継続騎乗・勝負気配",
+      detail: `${jockey}騎手が連続騎乗。手の内に入れており勝負気配が高い`,
+      target: "jockey",
+      score: 108,
+    })
+  } else if (horse.rideStreak === "テン乗り" && pop !== null && pop <= 2 && (speedRank === null || speedRank >= 4)) {
+    fades.push({
+      type: "fade",
+      text: "⚠️テン乗り過大評価(単回54%)",
+      detail: `初騎乗（テン乗り）で上位人気に支持されているが過大評価の懸念あり`,
+      target: "jockey",
+      score: 54,
+    })
+  }
+
+  // 7. ローテーション・間隔バイアス
+  if (horse.interval === "連闘" && (winOdds >= 5.0 || (pop !== null && pop >= 4))) {
+    buys.push({
+      type: "buy",
+      text: "🔥連闘勝負気配(単回110%)",
+      detail: "前走凡走後の連闘策は体調万全かつ陣営の強気勝負サイン",
+      target: "course",
+      score: 110,
+    })
+  } else if (horse.interval === "休み明け" && horse.layoffStarts !== null && horse.layoffStarts >= 2 && (horse.layoffPlaces ?? 0) === 0 && pop !== null && pop <= 2) {
+    fades.push({
+      type: "fade",
+      text: "⚠️休み明け過大評価(単回45%)",
+      detail: "過去の休み明けで好走歴がないにもかかわらず上位人気に支持され危険",
+      target: "course",
+      score: 45,
+    })
+  }
+
+  // 8. 距離変更バイアス
+  if (distanceChange === "距離短縮" && prevFinish !== null && prevFinish >= 5 && (winOdds >= 6.0 || (pop !== null && pop >= 4))) {
+    buys.push({
+      type: "buy",
+      text: "📈距離短縮巻き返し(単回109%)",
+      detail: "スタミナ不安解消の距離短縮。前走敗戦からの巻き返し妙味",
+      target: "course",
+      score: 109,
+    })
+  } else if (distanceChange === "距離延長" && pop !== null && pop <= 2 && (horse.runningStyle === "逃げ" || horse.runningStyle === "先行") && distance >= 2000) {
+    fades.push({
+      type: "fade",
+      text: "⚠️距離延長・過大評価(単回56%)",
+      detail: "距離延長でスタミナの裏付けが薄いにもかかわらず上位人気",
+      target: "course",
+      score: 56,
+    })
+  }
+
+  // 9. 騎手×コース相性（主要名手の得意舞台）
   const trimmedJockey = jockey.trim()
   for (const spec of JOCKEY_SPECIALTIES) {
     if (spec.jockeys.some((name) => trimmedJockey.includes(name))) {
@@ -192,7 +251,7 @@ export function detectValueAlerts(
     }
   }
 
-  // 7. インパクト順ソートと最大1〜2個の厳選
+  // 10. インパクト順ソートと最大1〜2個の厳選
   buys.sort((a, b) => b.score - a.score)
   fades.sort((a, b) => a.score - b.score) // 消しはscoreが低い（回収率が低い）ほど危険インパクト大
 

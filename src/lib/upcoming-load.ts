@@ -94,6 +94,7 @@ const SERVER_CACHE_MS = 60 * 1000
 
 const raceServerCache = new Map<string, { at: number; race: UpcomingRace | null }>()
 let summariesServerCache: { at: number; races: UpcomingRace[]; source: "database" | "sample" } | null = null
+let fullRacesServerCache: { at: number; races: UpcomingRace[]; source: "database" | "sample" } | null = null
 
 function meetingDateOf(raceId: string) {
   return /^(\d{4}-\d{2}-\d{2})\|/.exec(raceId)?.[1] ?? ""
@@ -178,8 +179,8 @@ function summariesFromRows(rows: Record<string, unknown>[]): UpcomingRace[] {
         rideStreak: "テン乗り",
         prevSpeedIndex: null,
         distanceChange: "同距離",
-        popularity: 1,
-        winOdds: 1,
+        popularity: 0,
+        winOdds: 0,
         bodyWeight: null,
         bodyWeightDiff: null,
         scratched: false,
@@ -318,6 +319,68 @@ export async function loadUpcomingInitialBundle(targetRaceId?: string | null): P
     initialRace,
     source: summaries.source,
     error: null,
+  }
+}
+
+/** 開催週の全レース・全頭詳細＋最新過去走を取得（注目馬10選用）。 */
+export async function loadUpcomingFullRaces(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
+  const now = Date.now()
+  if (fullRacesServerCache && now - fullRacesServerCache.at < SERVER_CACHE_MS) {
+    return fullRacesServerCache
+  }
+  try {
+    const supabase = createSupabase()
+    const today = todayInTokyo()
+    const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+    const nearest = await supabase
+      .from("upcoming_races")
+      .select("race_id")
+      .gte("race_id", fromDate)
+      .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
+      .order("race_id", { ascending: true })
+      .limit(1)
+      .maybeSingle()
+    if (nearest.error || !nearest.data?.race_id) return { races: [], source: "database" }
+    const meetingDate = meetingDateOf(String(nearest.data.race_id))
+    if (!meetingDate) return { races: [], source: "database" }
+    const weekEnd = addIsoDays(meetingDate, 7)
+
+    let columns: string[] = [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
+    const rows: Record<string, unknown>[] = []
+    for (let page = 0; page < MAX_PAGES; page += 1) {
+      const from = page * PAGE_SIZE
+      let data: unknown[] | null = null
+      let failed = false
+      for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
+        const result = await supabase
+          .from("upcoming_races")
+          .select(columns.join(","))
+          .gte("race_id", meetingDate)
+          .lt("race_id", weekEnd)
+          .order("race_id", { ascending: true })
+          .order("horse_number", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1)
+        if (!result.error) {
+          data = result.data ?? []
+          break
+        }
+        const missing = missingColumn(result.error.message)
+        if (!missing || !columns.includes(missing)) {
+          failed = true
+          break
+        }
+        columns = columns.filter((col) => col !== missing)
+      }
+      if (failed || !data) return { races: [], source: "database" }
+      rows.push(...(data as Record<string, unknown>[]))
+      if (data.length < PAGE_SIZE) break
+    }
+    const races = await attachHorseForm(racesFromRows(rows))
+    const result = { races, source: "database" as const }
+    fullRacesServerCache = { at: now, ...result }
+    return result
+  } catch {
+    return { races: [], source: "database" }
   }
 }
 

@@ -2,7 +2,7 @@ import type { HorseEvaluation } from "@/lib/card"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 export type ForecastMark = (typeof MARKS)[number]
@@ -151,11 +151,15 @@ function commentary(race: UpcomingRace, rows: ScoredHorse[], diagnosis: ChaosDia
   const honmei = top
     ? `本命は${top.number}番${top.name}です。総合スコア${top.score}で、${top.reason}を主な根拠に◎へ回しました。`
     : ""
-  const dangers = rows
-    .filter((row) => row.horse.popularity <= 3 && row.evaluation.lowRoi)
-    .sort((a, b) => a.horse.popularity - b.horse.popularity)
-  const caution =
-    dangers.length > 0
+  const hasPopularity = hasPopularityData(race.horses)
+  const dangers = hasPopularity
+    ? rows
+        .filter((row) => !row.horse.scratched && row.horse.popularity > 0 && row.horse.popularity <= 3 && row.evaluation.lowRoi)
+        .sort((a, b) => a.horse.popularity - b.horse.popularity)
+    : []
+  const caution = !hasPopularity
+    ? "人気順データ取得前（想定人気未確定）のため、人気別の危険馬判定はオッズ確定後に反映されます。"
+    : dangers.length > 0
       ? `${dangers
           .map((row) => `${row.horse.number}番${row.horse.name}（${row.horse.popularity}番人気）`)
           .join("、")}は低回収条件に該当する危険人気馬です。人気だけで軸にすると回収が沈みやすいので、印の外に置くか、相手の一部に留める方が無難です。`

@@ -7,6 +7,13 @@ const CACHE_CONTROL = "private, max-age=120, must-revalidate"
 
 export const maxDuration = 60
 
+function safeJockeyName(value: string | null) {
+  const name = (value ?? "").trim()
+  if (!name || name.length > 40) return ""
+  if (/[\u0000-\u001f%]/.test(name)) return ""
+  return name
+}
+
 function safeName(value: string | null) {
   const name = (value ?? "").normalize("NFKC").trim()
   if (!name || name.length > 40) return ""
@@ -20,7 +27,7 @@ export async function GET(request: Request) {
   const kind = url.searchParams.get("kind")
   try {
     if (kind === "jockey") {
-      const name = safeName(url.searchParams.get("name"))
+      const name = safeJockeyName(url.searchParams.get("name"))
       if (!name) {
         return Response.json({ error: "騎手名を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
       }

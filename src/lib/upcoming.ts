@@ -52,6 +52,23 @@ export type UpcomingHorse = {
   layoffPlaces: number | null
 }
 
+/**
+ * オッズ・人気順データが実際に取得済みかを判定する。
+ * popularity が 0 / 未設定、または単勝オッズが全頭0のまま馬番と同じ値が仮保存されている場合は未取得とみなす。
+ */
+export function hasPopularityData(
+  horses: readonly Pick<UpcomingHorse, "scratched" | "popularity" | "winOdds" | "number">[]
+): boolean {
+  const active = horses.filter((h) => !h.scratched)
+  if (active.length === 0) return false
+  const hasPositivePop = active.some((h) => Number.isFinite(h.popularity) && h.popularity > 0)
+  if (!hasPositivePop) return false
+  const hasPositiveOdds = active.some((h) => Number.isFinite(h.winOdds) && h.winOdds > 0)
+  const allEqualNumber = active.every((h) => h.popularity === h.number)
+  if (!hasPositiveOdds && allEqualNumber) return false
+  return true
+}
+
 export type UpcomingRace = {
   id: string
   /** `HH:MM レース名`。開催日は id（`YYYY-MM-DD|競馬場|レース番号`）側に置く。 */

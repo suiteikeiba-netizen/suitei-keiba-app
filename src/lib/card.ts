@@ -1,7 +1,8 @@
+import { sameJockeyName } from "@/lib/jockey-name"
 import { isLowRecovery, summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export type CardRank = "S" | "A" | "B" | "C"
 export type ValueBadge =
@@ -89,12 +90,12 @@ function rankOf(score: number): CardRank {
   return "C"
 }
 
-function badgeOf(score: number, horse: UpcomingHorse, placeLean: number): ValueBadge {
+function badgeOf(score: number, horse: UpcomingHorse, placeLean: number, hasPopularity: boolean): ValueBadge {
   const cappedWinOdds = Math.min(MAX_ODDS_FOR_VALUE, Math.max(0, horse.winOdds))
   if (score >= 76) return "軸候補"
   if (cappedWinOdds >= 8 && score >= 64) return "単勝妙味あり"
   if (score >= 60 && placeLean >= 68) return "複勝妙味あり"
-  if (horse.popularity <= 3 && score < 58) return "人気ほどの裏付け薄"
+  if (hasPopularity && horse.popularity > 0 && horse.popularity <= 3 && score < 58) return "人気ほどの裏付け薄"
   return "様子見"
 }
 
@@ -126,8 +127,8 @@ export function evaluateHorse(
     "種牡馬全体"
   )
   const rider = blended(
-    trackRows.filter((entry) => entry.jockey === horse.jockey),
-    entries.filter((entry) => entry.jockey === horse.jockey),
+    trackRows.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
+    entries.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
     "同競馬場の騎手",
     "騎手全体"
   )
@@ -205,12 +206,14 @@ export function evaluateHorse(
     ground.points < 0 ? "馬場不向き" : "",
   ].filter(Boolean).slice(0, 4)
 
+  const hasPopularity = hasPopularityData(race.horses)
+
   return {
     score,
     baseScore: Math.round(base * 10) / 10,
     rank: rankOf(score),
-    badge: badgeOf(score, horse, (style.score + spacing.score) / 2),
-    lowRoi: hasLowRecovery(entries, horse),
+    badge: badgeOf(score, horse, (style.score + spacing.score) / 2, hasPopularity),
+    lowRoi: hasLowRecovery(entries, horse, hasPopularity),
     tags: tags.length > 0 ? tags : ["突出材料なし"],
     blood: factor("血統点", blood.score, blood.note),
     jockey: factor(
@@ -303,11 +306,11 @@ function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints:
   return { points, note: ` / 馬場 ${notes.join("・")}（${points > 0 ? "+" : ""}${points}）` }
 }
 
-function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse) {
+function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse, hasPopularity: boolean) {
   const groups = [
     entries.filter((entry) => entry.sire === horse.sire),
-    entries.filter((entry) => entry.jockey === horse.jockey),
-    entries.filter((entry) => entry.popularity === horse.popularity),
+    entries.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
+    ...(hasPopularity && horse.popularity > 0 ? [entries.filter((entry) => entry.popularity === horse.popularity)] : []),
   ]
   return groups.some((rows) => {
     const summary = summarize(rows)

@@ -31,17 +31,33 @@ const COLUMNS = [
 
 const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean }>()
 
-/** 対象馬の直近過去走をインデックス (horse, date) 直撃の1クエリで高速取得する。41,512走の全件スキャンや多重クエリを排除。 */
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length)
+  let cursor = 0
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await task(items[index] as T)
+    }
+  }
+  const workers = Math.min(limit, items.length)
+  if (workers <= 0) return results
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+/** 対象馬の直近過去走をインデックス (horse, date) 直撃の並列クエリで高速取得する。41,512走の全件スキャンや多重クエリを排除。 */
 async function fetchDirectPriors(date: string, names: string[]): Promise<Record<string, unknown>[]> {
   if (names.length === 0) return []
   const supabase = createSupabase()
   const from = addIsoDays(date, -LOOKBACK_DAYS)
-  const rows: Record<string, unknown>[] = []
-
-  // 1レース（最大18頭）なら1回で完了。万が一頭数が多い場合も40頭ずつチャンク化
   const CHUNK_SIZE = 40
+  const chunks: string[][] = []
   for (let i = 0; i < names.length; i += CHUNK_SIZE) {
-    const chunk = names.slice(i, i + CHUNK_SIZE)
+    chunks.push(names.slice(i, i + CHUNK_SIZE))
+  }
+  const pages = await mapPool(chunks, 6, async (chunk) => {
     const { data, error } = await supabase
       .from("race_entries")
       .select(COLUMNS)
@@ -49,13 +65,10 @@ async function fetchDirectPriors(date: string, names: string[]): Promise<Record<
       .gte("date", from)
       .lt("date", date)
       .gt("finish", 0)
-      .order("date", { ascending: false })
-      .limit(chunk.length * 8)
-    if (!error && data) {
-      rows.push(...(data as unknown as Record<string, unknown>[]))
-    }
-  }
-  return rows
+      .limit(1000)
+    return !error && data ? (data as unknown as Record<string, unknown>[]) : []
+  })
+  return pages.flat()
 }
 
 function targetsOf(races: UpcomingRace[]) {

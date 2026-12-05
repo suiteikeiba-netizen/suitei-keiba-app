@@ -22,10 +22,14 @@ export type SlimStart = {
   /** 馬体重の増減（kg）。前走より重いと正。 */
   weightDiff: number
   jockey: string
+  jockeyChange?: string
   sire: string
   venue: string
   surface: string
   distance: number
+  interval: string
+  distanceChange: string
+  rideStreak: string
 }
 
 export type StatLine = {
@@ -52,6 +56,9 @@ export type CourseSlice = {
   speedRanks: StatLine[]
   prevFinishes: StatLine[]
   weightDiffs: StatLine[]
+  rideStreaks: StatLine[]
+  rotations: StatLine[]
+  distanceChanges: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -72,6 +79,9 @@ export type JockeyReport = {
   speedRankReady: boolean
   prevFinishes: StatLine[]
   weightDiffs: StatLine[]
+  rideStreaks: StatLine[]
+  rotations: StatLine[]
+  distanceChanges: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
   courses: CourseSlice[]
@@ -96,6 +106,9 @@ export type CourseReport = {
   speedRankReady: boolean
   prevFinishes: StatLine[]
   weightDiffs: StatLine[]
+  rideStreaks: StatLine[]
+  rotations: StatLine[]
+  distanceChanges: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -104,6 +117,35 @@ const POP_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11+"]
 const GATE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8"]
 const PREV_KEYS = ["1", "2", "4", "6", "10"]
 const WEIGHT_KEYS = ["m10", "m4", "even", "p4", "p10"]
+
+const RIDE_STREAK_KEYS = ["first", "second", "third_plus"] as const
+const ROTATION_KEYS = ["tight", "w1", "w2_3", "w4_8", "layoff"] as const
+const DIST_CHANGE_KEYS = ["longer_400", "longer_200", "same", "shorter_200", "shorter_400"] as const
+
+function rideStreakLabel(key: string) {
+  if (key === "first") return "テン乗り（初騎乗）"
+  if (key === "second") return "継続騎乗（連続2戦目）"
+  if (key === "third_plus") return "継続騎乗（連続3戦目以上）"
+  return key
+}
+
+function rotationLabel(key: string) {
+  if (key === "tight") return "連闘"
+  if (key === "w1") return "中1週"
+  if (key === "w2_3") return "中2〜3週"
+  if (key === "w4_8") return "中4〜8週"
+  if (key === "layoff") return "中9週以上（休み明け）"
+  return key
+}
+
+function distanceChangeLabel(key: string) {
+  if (key === "longer_400") return "距離延長（+400m以上）"
+  if (key === "longer_200") return "距離延長（+200m以上）"
+  if (key === "same") return "同距離"
+  if (key === "shorter_200") return "距離短縮（-200m以下）"
+  if (key === "shorter_400") return "距離短縮（-400m以下）"
+  return key
+}
 
 function sum(rows: SlimStart[]) {
   return summarize(rows as unknown as RaceEntry[])
@@ -119,18 +161,18 @@ function popLabel(key: string) {
   return key === "11+" ? "11番人気以下" : `${key}番人気`
 }
 
-function styleKey(style: string) {
-  const text = style.trim()
-  if ((RUNNING_STYLES as readonly string[]).includes(text)) return text
-  return text ? "その他" : ""
+function styleKey(raw: string) {
+  const normalized = raw.trim()
+  if (RUNNING_STYLES.includes(normalized as (typeof RUNNING_STYLES)[number])) return normalized
+  return "その他"
 }
 
-function linesFrom(
+function linesFrom<T extends string>(
   rows: SlimStart[],
-  order: readonly string[],
+  keys: readonly T[],
   keyOf: (row: SlimStart) => string,
-  labelOf: (key: string) => string,
-  extras = false
+  labelOf: (key: T) => string,
+  appendUnknown = false
 ): StatLine[] {
   const buckets = new Map<string, SlimStart[]>()
   for (const row of rows) {
@@ -140,15 +182,15 @@ function linesFrom(
     if (list) list.push(row)
     else buckets.set(key, [row])
   }
-  const keys = [...order]
-  if (extras) {
+  const ordered: string[] = [...keys]
+  if (appendUnknown) {
     for (const key of buckets.keys()) {
-      if (!keys.includes(key)) keys.push(key)
+      if (!ordered.includes(key)) ordered.push(key)
     }
   }
-  return keys.map((key) => ({
+  return ordered.map((key) => ({
     key,
-    label: labelOf(key),
+    label: labelOf(key as T),
     summary: sum(buckets.get(key) ?? []),
   }))
 }
@@ -261,6 +303,111 @@ function classLines(rows: SlimStart[]) {
   )
 }
 
+type RowFeatures = {
+  ride: (typeof RIDE_STREAK_KEYS)[number]
+  rotation: (typeof ROTATION_KEYS)[number]
+  distChange: (typeof DIST_CHANGE_KEYS)[number]
+}
+
+function daysBetweenIso(earlier: string, later: string): number | null {
+  const start = Date.parse(`${earlier.slice(0, 10)}T00:00:00Z`)
+  const end = Date.parse(`${later.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null
+  return Math.round((end - start) / 86_400_000)
+}
+
+/** 乗り替わり・継続騎乗、ローテーション、距離変更の特徴量分類 */
+function classifyRowFeatures(rows: SlimStart[], scope: "jockey" | "course"): Map<string, RowFeatures> {
+  const sorted = [...rows].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+  const horseHistory = new Map<string, { date: string; distance: number; jockey: string; count: number }>()
+  const result = new Map<string, RowFeatures>()
+
+  for (const row of sorted) {
+    const prev = row.horse ? horseHistory.get(row.horse) : undefined
+    const sameJockeyPrev = Boolean(prev && (scope === "jockey" || prev.jockey === row.jockey))
+    const jc = (row.jockeyChange ?? "").trim()
+    const rs = row.rideStreak.trim()
+
+    // 1. 乗り替わり・継続騎乗別
+    let ride: (typeof RIDE_STREAK_KEYS)[number]
+    let nextCount = 1
+    if (rs === "テン乗り") {
+      ride = "first"
+      nextCount = 1
+    } else if (rs === "継続2戦目") {
+      ride = "second"
+      nextCount = 2
+    } else if (rs === "3〜4戦目" || rs === "5戦目以上") {
+      ride = "third_plus"
+      nextCount = Math.max(3, (sameJockeyPrev && prev ? prev.count : 2) + 1)
+    } else if (jc === "あり") {
+      ride = "first"
+      nextCount = 1
+    } else if (jc === "なし") {
+      if (sameJockeyPrev && prev) {
+        nextCount = prev.count + 1
+        ride = nextCount >= 3 ? "third_plus" : "second"
+      } else {
+        ride = "second"
+        nextCount = 2
+      }
+    } else {
+      ride = "first"
+      nextCount = 1
+    }
+
+    // 2. ローテーション別（連闘、中1週、中2〜3週、中4〜8週、中9週以上）
+    const isExactImmediatePrev = scope === "jockey" && jc === "なし" && Boolean(prev)
+    let rotation: (typeof ROTATION_KEYS)[number]
+    if (row.interval === "連闘") {
+      rotation = "tight"
+    } else if (row.interval === "中1週") {
+      rotation = "w1"
+    } else if (row.interval === "中2週" || row.interval === "中3週") {
+      rotation = "w2_3"
+    } else if (row.interval === "休み明け") {
+      const days = isExactImmediatePrev && prev ? daysBetweenIso(prev.date, row.date) : null
+      if (days !== null && days >= 35 && days <= 69) {
+        rotation = "w4_8"
+      } else {
+        rotation = "layoff"
+      }
+    } else {
+      rotation = "w2_3"
+    }
+
+    // 3. 距離変更別（+400m以上 / +200m以上 / 同距離 / -200m以下 / -400m以下）
+    let distChange: (typeof DIST_CHANGE_KEYS)[number]
+    const distDiff = isExactImmediatePrev && prev && prev.distance > 0 && row.distance > 0 ? row.distance - prev.distance : null
+    if (row.distanceChange === "距離延長") {
+      distChange = distDiff !== null && distDiff >= 400 ? "longer_400" : "longer_200"
+    } else if (row.distanceChange === "距離短縮") {
+      distChange = distDiff !== null && distDiff <= -400 ? "shorter_400" : "shorter_200"
+    } else {
+      distChange = "same"
+    }
+
+    result.set(row.id, { ride, rotation, distChange })
+    if (row.horse) {
+      horseHistory.set(row.horse, { date: row.date, distance: row.distance, jockey: row.jockey, count: nextCount })
+    }
+  }
+
+  return result
+}
+
+function rideStreakLines(rows: SlimStart[], features: Map<string, RowFeatures>) {
+  return linesFrom(rows, RIDE_STREAK_KEYS, (row) => features.get(row.id)?.ride ?? "first", rideStreakLabel)
+}
+
+function rotationLines(rows: SlimStart[], features: Map<string, RowFeatures>) {
+  return linesFrom(rows, ROTATION_KEYS, (row) => features.get(row.id)?.rotation ?? "w2_3", rotationLabel)
+}
+
+function distanceChangeLines(rows: SlimStart[], features: Map<string, RowFeatures>) {
+  return linesFrom(rows, DIST_CHANGE_KEYS, (row) => features.get(row.id)?.distChange ?? "same", distanceChangeLabel)
+}
+
 function hotScore(summary: Summary) {
   return Math.max(summary.winRoi, summary.placeRoi)
 }
@@ -283,15 +430,21 @@ export function biasLists(axes: { axis: string; lines: StatLine[] }[], minStarts
   return { buys, fades }
 }
 
-function courseSlice(rows: SlimStart[], minStarts: number): CourseSlice {
+function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string, RowFeatures>): CourseSlice {
   const first = rows[0]
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
   const prevFinishes = prevFinishLines(rows)
   const weightDiffs = weightDiffLines(rows)
+  const rideStreaks = rideStreakLines(rows, features)
+  const rotations = rotationLines(rows, features)
+  const distanceChanges = distanceChangeLines(rows, features)
   const { buys, fades } = biasLists(
     [
+      { axis: "乗り替わり", lines: rideStreaks },
+      { axis: "ローテーション", lines: rotations },
+      { axis: "距離変更", lines: distanceChanges },
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
@@ -312,6 +465,9 @@ function courseSlice(rows: SlimStart[], minStarts: number): CourseSlice {
     speedRanks: speedRankLines(rows),
     prevFinishes,
     weightDiffs,
+    rideStreaks,
+    rotations,
+    distanceChanges,
     buys,
     fades,
   }
@@ -325,11 +481,15 @@ export function buildJockeyReport(
   truncated: boolean,
   speedRankReady = true
 ): JockeyReport {
+  const features = classifyRowFeatures(rows, "jockey")
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
   const prevFinishes = prevFinishLines(rows)
   const weightDiffs = weightDiffLines(rows)
+  const rideStreaks = rideStreakLines(rows, features)
+  const rotations = rotationLines(rows, features)
+  const distanceChanges = distanceChangeLines(rows, features)
   const venues = linesFrom(
     rows,
     VENUES,
@@ -340,6 +500,9 @@ export function buildJockeyReport(
   const distances = distanceLines(rows)
   const { buys, fades } = biasLists(
     [
+      { axis: "乗り替わり", lines: rideStreaks },
+      { axis: "ローテーション", lines: rotations },
+      { axis: "距離変更", lines: distanceChanges },
       { axis: "競馬場", lines: venues },
       { axis: "距離", lines: distances },
       { axis: "枠順", lines: gates },
@@ -359,7 +522,7 @@ export function buildJockeyReport(
     else grouped.set(key, [row])
   }
   const courses = [...grouped.values()]
-    .map((list) => courseSlice(list, 8))
+    .map((list) => courseSlice(list, 8, features))
     .sort((a, b) => b.summary.starts - a.summary.starts || a.key.localeCompare(b.key, "ja"))
   return {
     name,
@@ -377,6 +540,9 @@ export function buildJockeyReport(
     speedRankReady,
     prevFinishes,
     weightDiffs,
+    rideStreaks,
+    rotations,
+    distanceChanges,
     buys,
     fades,
     courses,
@@ -393,16 +559,23 @@ export function buildCourseReport(
   truncated: boolean,
   speedRankReady = true
 ): CourseReport {
+  const features = classifyRowFeatures(rows, "course")
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
   const prevFinishes = prevFinishLines(rows)
   const weightDiffs = weightDiffLines(rows)
+  const rideStreaks = rideStreakLines(rows, features)
+  const rotations = rotationLines(rows, features)
+  const distanceChanges = distanceChangeLines(rows, features)
   const classes = classLines(rows).filter((line) => line.summary.starts > 0)
   const jockeyAll = nameLines(rows, "jockey")
   const sireAll = nameLines(rows, "sire")
   const { buys, fades } = biasLists(
     [
+      { axis: "乗り替わり", lines: rideStreaks },
+      { axis: "ローテーション", lines: rotations },
+      { axis: "距離変更", lines: distanceChanges },
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
@@ -433,6 +606,9 @@ export function buildCourseReport(
     speedRankReady,
     prevFinishes,
     weightDiffs,
+    rideStreaks,
+    rotations,
+    distanceChanges,
     buys,
     fades,
   }

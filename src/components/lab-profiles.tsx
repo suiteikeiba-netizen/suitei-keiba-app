@@ -364,6 +364,9 @@ function sliceView(slice: {
   speedRankReady: boolean
   prevFinishes: StatLine[]
   weightDiffs: StatLine[]
+  rideStreaks?: StatLine[]
+  rotations?: StatLine[]
+  distanceChanges?: StatLine[]
   years?: StatLine[]
   venues?: StatLine[]
   distances?: StatLine[]
@@ -379,6 +382,9 @@ function sliceView(slice: {
       <BiasBoard buys={slice.buys} fades={slice.fades} minStarts={slice.minStarts} />
       <SpeedRankBlock lines={slice.speedRanks} ready={slice.speedRankReady} />
       <FormTables prevFinishes={slice.prevFinishes} weightDiffs={slice.weightDiffs} />
+      {slice.rideStreaks ? <StatTable title="乗り替わり・継続騎乗別" head="騎乗区分" lines={slice.rideStreaks} /> : null}
+      {slice.rotations ? <StatTable title="ローテーション別" head="ローテ" lines={slice.rotations} /> : null}
+      {slice.distanceChanges ? <StatTable title="距離変更別" head="距離変更" lines={slice.distanceChanges} /> : null}
       {slice.years ? <StatTable title="年別成績" head="年" lines={slice.years} /> : null}
       {slice.years ? <StatTable title="人気別" head="人気" lines={slice.popularities} /> : <StatTable title="枠順別" head="枠" lines={slice.gates} />}
       {slice.years ? <StatTable title="枠順別" head="枠" lines={slice.gates} /> : <StatTable title="脚質別" head="脚質" lines={slice.styles} />}
@@ -450,8 +456,11 @@ export function JockeyLab({
 }) {
   const [names, setNames] = useState<NameCount[]>([])
   const [namesError, setNamesError] = useState("")
-  const [report, setReport] = useState<JockeyReport | null>(null)
-  const [failure, setFailure] = useState<{ name: string; message: string } | null>(null)
+  const [state, setState] = useState<{
+    key: string
+    report: JockeyReport | null
+    error: string
+  }>({ key: "", report: null, error: "" })
 
   useEffect(() => {
     let cancel = false
@@ -477,23 +486,29 @@ export function JockeyLab({
       .then((data) => {
         if (cancel) return
         if (!data.report) {
-          setFailure({ name: requested, message: data.error || "騎手成績を取得できませんでした。" })
+          setState({ key: requested, report: null, error: data.error || "騎手成績を取得できませんでした。" })
           return
         }
-        setFailure(null)
-        setReport(data.report)
+        setState({ key: requested, report: data.report, error: "" })
       })
       .catch((reason: unknown) => {
-        if (!cancel) setFailure({ name: requested, message: reason instanceof Error ? reason.message : "騎手成績を取得できませんでした。" })
+        if (!cancel) {
+          setState({
+            key: requested,
+            report: null,
+            error: reason instanceof Error ? reason.message : "騎手成績を取得できませんでした。",
+          })
+        }
       })
     return () => {
       cancel = true
     }
   }, [name])
 
-  const ready = report?.name === name ? report : null
-  const error = failure?.name === name ? failure.message : ""
-  const loading = Boolean(name) && !ready && !error
+  const settled = Boolean(name) && state.key === name
+  const loading = Boolean(name) && !settled
+  const ready = settled ? state.report : null
+  const error = settled ? state.error : ""
 
   const selected = ready?.courses.find((course) => course.key === courseKey && listedCourse(course)) ?? null
 
@@ -522,30 +537,39 @@ export function JockeyLab({
       {loading ? <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">過去5年の騎乗成績を集計しています。</p> : null}
       {error ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">{error}</p> : null}
       {ready && !loading ? (
-        <>
-          <PeriodNote from={ready.from} to={ready.to} truncated={ready.truncated} />
-          <CourseChips courses={ready.courses.filter(listedCourse)} selected={selected && listedCourse(selected) ? selected.key : ""} onSelect={onCourse} />
-          {selected ? (
-            <div className="space-y-3">
-              <h3 className="text-lg font-bold text-foreground">{courseLabel(selected.venue, selected.surface, selected.distance)} に限定</h3>
-              {sliceView({ ...selected, speedRankReady: ready.speedRankReady, minStarts: 8 })}
-            </div>
-          ) : (
-            sliceView({
-              ...ready,
-              venues: ready.venues.filter((line) => isKnownVenue(line.key)),
-              distances: ready.distances.filter((line) => {
-                const [surface, distanceText] = line.key.split("|")
-                const distance = Number(distanceText)
-                return (surface === "芝" || surface === "ダート" || surface === "障害") && distance >= 1000 && distance <= 3600
-              }),
-              minStarts: 20,
-            })
-          )}
-          {ready.summary.starts === 0 ? (
-            <p className="text-sm text-muted-foreground">この期間の騎乗データはありません。</p>
-          ) : null}
-        </>
+        ready.summary.starts === 0 ? (
+          <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">この期間の騎乗データはありません。</p>
+        ) : (
+          <>
+            <PeriodNote from={ready.from} to={ready.to} truncated={ready.truncated} />
+            <CourseChips courses={ready.courses.filter(listedCourse)} selected={selected && listedCourse(selected) ? selected.key : ""} onSelect={onCourse} />
+            {selected ? (
+              <div className="space-y-3">
+                <h3 className="text-lg font-bold text-foreground">{courseLabel(selected.venue, selected.surface, selected.distance)} に限定</h3>
+                {sliceView({
+                  ...selected,
+                  buys: selected.buys.filter((item) => item.axis !== "騎手"),
+                  fades: selected.fades.filter((item) => item.axis !== "騎手"),
+                  speedRankReady: ready.speedRankReady,
+                  minStarts: 8,
+                })}
+              </div>
+            ) : (
+              sliceView({
+                ...ready,
+                buys: ready.buys.filter((item) => item.axis !== "騎手"),
+                fades: ready.fades.filter((item) => item.axis !== "騎手"),
+                venues: ready.venues.filter((line) => isKnownVenue(line.key)),
+                distances: ready.distances.filter((line) => {
+                  const [surface, distanceText] = line.key.split("|")
+                  const distance = Number(distanceText)
+                  return (surface === "芝" || surface === "ダート" || surface === "障害") && distance >= 1000 && distance <= 3600
+                }),
+                minStarts: 20,
+              })
+            )}
+          </>
+        )
       ) : null}
     </section>
   )
@@ -584,14 +608,17 @@ export function CourseLab({
   onCourse: (course: CourseTarget | null) => void
   onBackToCard?: () => void
 }) {
-  const [report, setReport] = useState<CourseReport | null>(null)
-  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null)
+  const [state, setState] = useState<{
+    key: string
+    report: CourseReport | null
+    error: string
+  }>({ key: "", report: null, error: "" })
   const requestKey = course ? `${course.venue}|${course.surface}|${course.distance}` : ""
 
   useEffect(() => {
     if (!requestKey) return
     const [venue, surface, distanceText] = requestKey.split("|")
-    const key = requestKey
+    const requested = requestKey
     let cancel = false
     const params = new URLSearchParams({
       kind: "course",
@@ -603,26 +630,29 @@ export function CourseLab({
       .then((data) => {
         if (cancel) return
         if (!data.report) {
-          setFailure({ key, message: data.error || "コース成績を取得できませんでした。" })
+          setState({ key: requested, report: null, error: data.error || "コース成績を取得できませんでした。" })
           return
         }
-        setFailure(null)
-        setReport(data.report)
+        setState({ key: requested, report: data.report, error: "" })
       })
       .catch((reason: unknown) => {
-        if (!cancel) setFailure({ key, message: reason instanceof Error ? reason.message : "コース成績を取得できませんでした。" })
+        if (!cancel) {
+          setState({
+            key: requested,
+            report: null,
+            error: reason instanceof Error ? reason.message : "コース成績を取得できませんでした。",
+          })
+        }
       })
     return () => {
       cancel = true
     }
   }, [requestKey])
 
-  const ready =
-    report && course && report.venue === course.venue && report.surface === course.surface && report.distance === course.distance
-      ? report
-      : null
-  const error = failure?.key === requestKey ? failure.message : ""
-  const loading = Boolean(course) && !ready && !error
+  const settled = Boolean(requestKey) && state.key === requestKey
+  const loading = Boolean(requestKey) && !settled
+  const ready = settled ? state.report : null
+  const error = settled ? state.error : ""
 
   if (!course) {
     return (
@@ -711,6 +741,9 @@ export function CourseLab({
             <BiasBoard buys={ready.buys} fades={ready.fades} minStarts={30} />
             <SpeedRankBlock lines={ready.speedRanks} ready={ready.speedRankReady} />
             <FormTables prevFinishes={ready.prevFinishes} weightDiffs={ready.weightDiffs} />
+            <StatTable title="乗り替わり・継続騎乗別" head="騎乗区分" lines={ready.rideStreaks} />
+            <StatTable title="ローテーション別" head="ローテ" lines={ready.rotations} />
+            <StatTable title="距離変更別" head="距離変更" lines={ready.distanceChanges} />
             <StatTable title="年別成績" head="年" lines={ready.years} />
             <StatTable title="枠順別" head="枠" lines={ready.gates} />
             <StatTable title="脚質別" head="脚質" lines={ready.styles} />

@@ -2,7 +2,7 @@ import type { HorseEvaluation } from "@/lib/card"
 import courseChaosStats from "@/lib/course-chaos-stats.json"
 import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export type ChaosLevel = "本命戦" | "中波乱" | "波乱含み" | "大警戒"
 
@@ -86,8 +86,11 @@ export function diagnoseField(
     reasons.push(`S/A評価が${contenders}頭に集中`)
   }
 
-  const favorite = active.find((row) => row.horse.popularity === 1)
-  if (favorite) {
+  const hasPopularity = hasPopularityData(race.horses)
+  const favorite = hasPopularity ? active.find((row) => row.horse.popularity === 1) : undefined
+  if (!hasPopularity) {
+    reasons.push("人気順データ取得前（想定人気未確定）")
+  } else if (favorite) {
     const favoriteGap = top - favorite.evaluation.score
     if (favoriteGap >= 10) {
       points += 2.0
@@ -143,7 +146,9 @@ export function diagnoseField(
     points -= 0.5
   }
 
-  const riskyFavorites = active.filter((row) => row.horse.popularity <= 3 && row.evaluation.lowRoi).length
+  const riskyFavorites = hasPopularity
+    ? active.filter((row) => row.horse.popularity > 0 && row.horse.popularity <= 3 && row.evaluation.lowRoi).length
+    : 0
   if (riskyFavorites >= 2) {
     points += 1.0
     reasons.push("人気馬に回収率が低い傾向の条件あり")

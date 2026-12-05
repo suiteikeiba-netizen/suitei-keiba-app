@@ -1,15 +1,14 @@
 import "server-only"
 import { canonicalSurface } from "@/lib/courses"
+import { jockeyCanonicalKey, jockeyCoreName, jockeyQueryVariants } from "@/lib/jockey-name"
 import { buildCourseReport, buildJockeyReport, type CourseReport, type JockeyReport, type SlimStart } from "@/lib/profile-agg"
 import { raceKeyFromId } from "@/lib/speed-rank"
-import { fillSpeedRanks } from "@/lib/speed-book"
 import { createServerSupabase } from "@/lib/supabase-server"
-import { todayInTokyo, yearsAgo } from "@/lib/window"
+import { todayInTokyo, yearsAgo, addIsoDays } from "@/lib/window"
 
 const PAGE_SIZE = 1000
-const PAGE_LIMIT = 20
 const TTL_MS = 10 * 60 * 1000
-const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, prev_finish, weight_diff, jockey, sire, venue, surface, distance"
+const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, prev_finish, weight_diff, jockey, jockey_change, sire, venue, surface, distance, interval, distance_change, ride_streak"
 
 type CacheEntry<T> = { at: number; body: T }
 
@@ -47,31 +46,107 @@ function slim(row: Record<string, unknown>): SlimStart | null {
     prevFinish: optionalFinite(row.prev_finish),
     weightDiff: finite(row.weight_diff),
     jockey: String(row.jockey ?? ""),
+    jockeyChange: String(row.jockey_change ?? "").trim(),
     sire: String(row.sire ?? ""),
     venue: String(row.venue ?? ""),
     surface: canonicalSurface(String(row.surface ?? "")) || String(row.surface ?? ""),
     distance: finite(row.distance),
+    interval: String(row.interval ?? "").trim(),
+    distanceChange: String(row.distance_change ?? "").trim(),
+    rideStreak: String(row.ride_streak ?? "").trim(),
   }
 }
 
-async function readPages(apply: (from: number, to: number) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>) {
-  const rows: SlimStart[] = []
-  let truncated = false
-  for (let page = 0; page < PAGE_LIMIT; page += 1) {
-    const start = page * PAGE_SIZE
-    let result = await apply(start, start + PAGE_SIZE - 1)
-    if (result.error) result = await apply(start, start + PAGE_SIZE - 1)
-    if (result.error) throw new Error(result.error.message)
-    const chunk = result.data ?? []
-    for (const row of chunk) {
-      if (!row || typeof row !== "object") continue
-      const parsed = slim(row as Record<string, unknown>)
-      if (parsed) rows.push(parsed)
+function halfYearSpans(from: string, to: string) {
+  const spans: { from: string; to: string }[] = []
+  let year = Number(from.slice(0, 4))
+  let half = Number(from.slice(5, 7)) <= 6 ? 0 : 1
+  const end = to.slice(0, 10)
+  while (true) {
+    const spanStart = half === 0 ? `${year}-01-01` : `${year}-07-01`
+    const spanEnd = half === 0 ? `${year}-06-30` : `${year}-12-31`
+    if (spanStart > end) break
+    const actualFrom = spanStart < from ? from : spanStart
+    const actualTo = spanEnd > end ? end : spanEnd
+    if (actualFrom <= actualTo) spans.push({ from: actualFrom, to: actualTo })
+    if (half === 0) {
+      half = 1
+    } else {
+      half = 0
+      year += 1
     }
-    if (chunk.length < PAGE_SIZE) return { rows, truncated }
-    if (page === PAGE_LIMIT - 1) truncated = true
   }
-  return { rows, truncated }
+  return spans
+}
+
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length)
+  let cursor = 0
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await task(items[index] as T)
+    }
+  }
+  const workers = Math.min(limit, items.length)
+  if (workers <= 0) return results
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+async function readWindow(
+  apply: (
+    fromDate: string,
+    toDate: string,
+    ordered: boolean,
+    start: number,
+    end: number
+  ) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+  from: string,
+  to: string
+) {
+  const spans = halfYearSpans(from, to)
+  let truncated = false
+  const parts = await mapPool(spans, 5, async (s) => {
+    let first = await apply(s.from, s.to, false, 0, PAGE_SIZE - 1)
+    if (first.error) {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      first = await apply(s.from, s.to, false, 0, PAGE_SIZE - 1)
+    }
+    if (first.error) throw new Error(first.error.message)
+    const initialChunk = first.data ?? []
+    if (initialChunk.length < PAGE_SIZE) {
+      const out: SlimStart[] = []
+      for (const row of initialChunk) {
+        if (!row || typeof row !== "object") continue
+        const parsed = slim(row as Record<string, unknown>)
+        if (parsed) out.push(parsed)
+      }
+      return out
+    }
+    // 半年で1000件以上ある場合のみ id 順でページネーション取得
+    const out: SlimStart[] = []
+    for (let page = 0; page < 4; page += 1) {
+      const start = page * PAGE_SIZE
+      let res = await apply(s.from, s.to, true, start, start + PAGE_SIZE - 1)
+      if (res.error) {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+        res = await apply(s.from, s.to, true, start, start + PAGE_SIZE - 1)
+      }
+      if (res.error) throw new Error(res.error.message)
+      const chunk = res.data ?? []
+      for (const row of chunk) {
+        if (!row || typeof row !== "object") continue
+        const parsed = slim(row as Record<string, unknown>)
+        if (parsed) out.push(parsed)
+      }
+      if (chunk.length < PAGE_SIZE) break
+      if (page === 3) truncated = true
+    }
+    return out
+  })
+  return { rows: parts.flat(), truncated }
 }
 
 function span() {
@@ -81,21 +156,89 @@ function span() {
 
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
-  const key = `${name}|${from}|v5`
+  const canonical = jockeyCanonicalKey(name) || name
+  const key = `${canonical}|${from}|v6`
   const cached = jockeyCache.get(key)
-  if (cached && Date.now() - cached.at < TTL_MS) return cached.body
+  if (cached && Date.now() - cached.at < TTL_MS) return { ...cached.body, name }
+
   const supabase = createServerSupabase()
-  const loaded = await readPages((start, end) =>
-    supabase
-      .from("race_entries")
-      .select(COLUMNS)
-      .eq("jockey", name)
-      .gte("date", from)
-      .lte("date", to)
-      .gt("finish", 0)
-      .order("id", { ascending: true })
-      .range(start, end)
-  )
+  const variants = jockeyQueryVariants(name)
+  let loaded =
+    variants.length > 0
+      ? await readWindow(
+          (fromDate, toDate, ordered, start, end) => {
+            let query = supabase
+              .from("race_entries")
+              .select(COLUMNS)
+              .in("jockey", variants)
+              .gte("date", fromDate)
+              .lte("date", toDate)
+              .gt("finish", 0)
+            if (ordered) query = query.order("id", { ascending: true })
+            return query.range(start, end)
+          },
+          from,
+          to
+        )
+      : { rows: [], truncated: false }
+
+  const core = jockeyCoreName(name)
+  if (loaded.rows.length === 0 && core.length >= 2) {
+    // 1) 前方一致（B-tree 索引使用）で試す
+    const prefixMatch = await readWindow(
+      (fromDate, toDate, ordered, start, end) => {
+        let query = supabase
+          .from("race_entries")
+          .select(COLUMNS)
+          .ilike("jockey", `${core}%`)
+          .gte("date", fromDate)
+          .lte("date", toDate)
+          .gt("finish", 0)
+        if (ordered) query = query.order("id", { ascending: true })
+        return query.range(start, end)
+      },
+      from,
+      to
+    ).catch(() => ({ rows: [] as SlimStart[], truncated: false }))
+    if (prefixMatch.rows.length > 0) {
+      loaded = prefixMatch
+    } else {
+      // 2) 直近90日から部分一致で正確なDB表記を特定し、見つかった実名で5年分を引く（41万行の全表スキャン回避）
+      const recentFrom = addIsoDays(to, -90)
+      const probe = await supabase
+        .from("race_entries")
+        .select("jockey")
+        .ilike("jockey", `%${core}%`)
+        .gte("date", recentFrom)
+        .lte("date", to)
+        .limit(50)
+      const matchedNames = [
+        ...new Set(
+          (probe.data ?? [])
+            .map((r) => String((r as { jockey?: unknown }).jockey ?? "").trim())
+            .filter(Boolean)
+        ),
+      ]
+      if (matchedNames.length > 0) {
+        loaded = await readWindow(
+          (fromDate, toDate, ordered, start, end) => {
+            let query = supabase
+              .from("race_entries")
+              .select(COLUMNS)
+              .in("jockey", matchedNames)
+              .gte("date", fromDate)
+              .lte("date", toDate)
+              .gt("finish", 0)
+            if (ordered) query = query.order("id", { ascending: true })
+            return query.range(start, end)
+          },
+          from,
+          to
+        )
+      }
+    }
+  }
+
   const body = buildJockeyReport(name, loaded.rows, from, to, loaded.truncated, false)
   jockeyCache.set(key, { at: Date.now(), body })
   return body
@@ -103,22 +246,26 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
 
 export async function loadCourseReport(venue: string, surface: string, distance: number): Promise<CourseReport> {
   const { from, to } = span()
-  const key = `${venue}|${surface}|${distance}|${from}|v5`
+  const key = `${venue}|${surface}|${distance}|${from}|v6`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
-  const loaded = await readPages((start, end) =>
-    supabase
-      .from("race_entries")
-      .select(COLUMNS)
-      .eq("venue", venue)
-      .eq("surface", surface)
-      .eq("distance", distance)
-      .gte("date", from)
-      .lte("date", to)
-      .gt("finish", 0)
-      .order("id", { ascending: true })
-      .range(start, end)
+  const loaded = await readWindow(
+    (fromDate, toDate, ordered, start, end) => {
+      let query = supabase
+        .from("race_entries")
+        .select(COLUMNS)
+        .eq("venue", venue)
+        .eq("surface", surface)
+        .eq("distance", distance)
+        .gte("date", fromDate)
+        .lte("date", toDate)
+        .gt("finish", 0)
+      if (ordered) query = query.order("id", { ascending: true })
+      return query.range(start, end)
+    },
+    from,
+    to
   )
   const body = buildCourseReport(venue, surface, distance, loaded.rows, from, to, loaded.truncated, false)
   courseCache.set(key, { at: Date.now(), body })
