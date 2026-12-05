@@ -1,0 +1,5435 @@
+{
+  "updatedAt": "2026-12-05",
+  "nationwide": {
+    "overall": {
+      "totalRaces": 17312,
+      "favWinRate": 33.8,
+      "favPlaceRate": 65.7,
+      "avgWinPayout": 974,
+      "highPayoutRate": 14.1
+    },
+    "small": {
+      "totalRaces": 2875,
+      "favWinRate": 40.9,
+      "favPlaceRate": 76.5,
+      "avgWinPayout": 609,
+      "highPayoutRate": 7.3
+    },
+    "medium": {
+      "totalRaces": 5829,
+      "favWinRate": 34.2,
+      "favPlaceRate": 65.6,
+      "avgWinPayout": 887,
+      "highPayoutRate": 13.4
+    },
+    "large": {
+      "totalRaces": 8608,
+      "favWinRate": 31.1,
+      "favPlaceRate": 62.1,
+      "avgWinPayout": 1155,
+      "highPayoutRate": 16.8
+    },
+    "turf": {
+      "totalRaces": 8360,
+      "favWinRate": 33.1,
+      "favPlaceRate": 65.0,
+      "avgWinPayout": 959,
+      "highPayoutRate": 13.9
+    },
+    "dirt": {
+      "totalRaces": 8345,
+      "favWinRate": 34.6,
+      "favPlaceRate": 66.0,
+      "avgWinPayout": 1000,
+      "highPayoutRate": 14.3
+    },
+    "jump": {
+      "totalRaces": 607,
+      "favWinRate": 33.6,
+      "favPlaceRate": 70.3,
+      "avgWinPayout": 835,
+      "highPayoutRate": 13.7
+    }
+  },
+  "courses": {
+    "中京_ダート_1200": {
+      "overall": {
+        "totalRaces": 207,
+        "favWinRate": 31.4,
+        "favPlaceRate": 60.9,
+        "avgWinPayout": 1268,
+        "highPayoutRate": 15.0
+      },
+      "small": {
+        "totalRaces": 11,
+        "favWinRate": 27.3,
+        "favPlaceRate": 36.4,
+        "avgWinPayout": 652,
+        "highPayoutRate": 9.1
+      },
+      "medium": {
+        "totalRaces": 38,
+        "favWinRate": 42.1,
+        "favPlaceRate": 68.4,
+        "avgWinPayout": 812,
+        "highPayoutRate": 10.5
+      },
+      "large": {
+        "totalRaces": 158,
+        "favWinRate": 29.1,
+        "favPlaceRate": 60.8,
+        "avgWinPayout": 1420,
+        "highPayoutRate": 16.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 26,
+        "favWinRate": 34.6,
+        "favPlaceRate": 53.8,
+        "avgWinPayout": 1114,
+        "highPayoutRate": 15.4
+      },
+      "open": {
+        "totalRaces": 181,
+        "favWinRate": 30.9,
+        "favPlaceRate": 61.9,
+        "avgWinPayout": 1290,
+        "highPayoutRate": 14.9
+      }
+    },
+    "中京_ダート_1400": {
+      "overall": {
+        "totalRaces": 292,
+        "favWinRate": 30.8,
+        "favPlaceRate": 63.4,
+        "avgWinPayout": 1092,
+        "highPayoutRate": 18.5
+      },
+      "small": {
+        "totalRaces": 17,
+        "favWinRate": 41.2,
+        "favPlaceRate": 70.6,
+        "avgWinPayout": 511,
+        "highPayoutRate": 5.9
+      },
+      "medium": {
+        "totalRaces": 46,
+        "favWinRate": 28.3,
+        "favPlaceRate": 60.9,
+        "avgWinPayout": 1172,
+        "highPayoutRate": 23.9
+      },
+      "large": {
+        "totalRaces": 229,
+        "favWinRate": 30.6,
+        "favPlaceRate": 63.3,
+        "avgWinPayout": 1120,
+        "highPayoutRate": 18.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 45,
+        "favWinRate": 28.9,
+        "favPlaceRate": 62.2,
+        "avgWinPayout": 1098,
+        "highPayoutRate": 20.0
+      },
+      "open": {
+        "totalRaces": 247,
+        "favWinRate": 31.2,
+        "favPlaceRate": 63.6,
+        "avgWinPayout": 1091,
+        "highPayoutRate": 18.2
+      }
+    },
+    "中京_ダート_1800": {
+      "overall": {
+        "totalRaces": 419,
+        "favWinRate": 35.8,
+        "favPlaceRate": 69.2,
+        "avgWinPayout": 910,
+        "highPayoutRate": 15.8
+      },
+      "small": {
+        "totalRaces": 81,
+        "favWinRate": 38.3,
+        "favPlaceRate": 76.5,
+        "avgWinPayout": 698,
+        "highPayoutRate": 12.3
+      },
+      "medium": {
+        "totalRaces": 182,
+        "favWinRate": 36.8,
+        "favPlaceRate": 69.8,
+        "avgWinPayout": 849,
+        "highPayoutRate": 13.7
+      },
+      "large": {
+        "totalRaces": 156,
+        "favWinRate": 33.3,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 1091,
+        "highPayoutRate": 19.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 62,
+        "favWinRate": 46.8,
+        "favPlaceRate": 75.8,
+        "avgWinPayout": 626,
+        "highPayoutRate": 8.1
+      },
+      "open": {
+        "totalRaces": 357,
+        "favWinRate": 33.9,
+        "favPlaceRate": 68.1,
+        "avgWinPayout": 959,
+        "highPayoutRate": 17.1
+      }
+    },
+    "中京_ダート_1900": {
+      "overall": {
+        "totalRaces": 127,
+        "favWinRate": 38.6,
+        "favPlaceRate": 68.5,
+        "avgWinPayout": 944,
+        "highPayoutRate": 15.7
+      },
+      "small": {
+        "totalRaces": 19,
+        "favWinRate": 52.6,
+        "favPlaceRate": 78.9,
+        "avgWinPayout": 851,
+        "highPayoutRate": 21.1
+      },
+      "medium": {
+        "totalRaces": 56,
+        "favWinRate": 41.1,
+        "favPlaceRate": 71.4,
+        "avgWinPayout": 791,
+        "highPayoutRate": 12.5
+      },
+      "large": {
+        "totalRaces": 52,
+        "favWinRate": 30.8,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 1144,
+        "highPayoutRate": 17.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 25,
+        "favWinRate": 44.0,
+        "favPlaceRate": 64.0,
+        "avgWinPayout": 796,
+        "highPayoutRate": 16.0
+      },
+      "open": {
+        "totalRaces": 102,
+        "favWinRate": 37.3,
+        "favPlaceRate": 69.6,
+        "avgWinPayout": 981,
+        "highPayoutRate": 15.7
+      }
+    },
+    "中京_芝_1200": {
+      "overall": {
+        "totalRaces": 106,
+        "favWinRate": 32.1,
+        "favPlaceRate": 69.8,
+        "avgWinPayout": 1159,
+        "highPayoutRate": 21.7
+      },
+      "small": {
+        "totalRaces": 25,
+        "favWinRate": 52.0,
+        "favPlaceRate": 88.0,
+        "avgWinPayout": 398,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 18,
+        "favWinRate": 33.3,
+        "favPlaceRate": 94.4,
+        "avgWinPayout": 1378,
+        "highPayoutRate": 33.3
+      },
+      "large": {
+        "totalRaces": 63,
+        "favWinRate": 23.8,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 1398,
+        "highPayoutRate": 27.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 23,
+        "favWinRate": 30.4,
+        "favPlaceRate": 69.6,
+        "avgWinPayout": 1203,
+        "highPayoutRate": 17.4
+      },
+      "open": {
+        "totalRaces": 83,
+        "favWinRate": 32.5,
+        "favPlaceRate": 69.9,
+        "avgWinPayout": 1147,
+        "highPayoutRate": 22.9
+      }
+    },
+    "中京_芝_1400": {
+      "overall": {
+        "totalRaces": 169,
+        "favWinRate": 32.0,
+        "favPlaceRate": 59.8,
+        "avgWinPayout": 969,
+        "highPayoutRate": 16.0
+      },
+      "small": {
+        "totalRaces": 30,
+        "favWinRate": 50.0,
+        "favPlaceRate": 73.3,
+        "avgWinPayout": 664,
+        "highPayoutRate": 13.3
+      },
+      "medium": {
+        "totalRaces": 45,
+        "favWinRate": 35.6,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 964,
+        "highPayoutRate": 13.3
+      },
+      "large": {
+        "totalRaces": 94,
+        "favWinRate": 24.5,
+        "favPlaceRate": 52.1,
+        "avgWinPayout": 1068,
+        "highPayoutRate": 18.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 40,
+        "favWinRate": 35.0,
+        "favPlaceRate": 57.5,
+        "avgWinPayout": 1105,
+        "highPayoutRate": 17.5
+      },
+      "open": {
+        "totalRaces": 129,
+        "favWinRate": 31.0,
+        "favPlaceRate": 60.5,
+        "avgWinPayout": 927,
+        "highPayoutRate": 15.5
+      }
+    },
+    "中京_芝_1600": {
+      "overall": {
+        "totalRaces": 227,
+        "favWinRate": 29.5,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 971,
+        "highPayoutRate": 11.9
+      },
+      "small": {
+        "totalRaces": 58,
+        "favWinRate": 36.2,
+        "favPlaceRate": 77.6,
+        "avgWinPayout": 827,
+        "highPayoutRate": 6.9
+      },
+      "medium": {
+        "totalRaces": 56,
+        "favWinRate": 33.9,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 823,
+        "highPayoutRate": 8.9
+      },
+      "large": {
+        "totalRaces": 113,
+        "favWinRate": 23.9,
+        "favPlaceRate": 61.1,
+        "avgWinPayout": 1119,
+        "highPayoutRate": 15.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 46,
+        "favWinRate": 34.8,
+        "favPlaceRate": 65.2,
+        "avgWinPayout": 801,
+        "highPayoutRate": 13.0
+      },
+      "open": {
+        "totalRaces": 181,
+        "favWinRate": 28.2,
+        "favPlaceRate": 65.7,
+        "avgWinPayout": 1015,
+        "highPayoutRate": 11.6
+      }
+    },
+    "中京_芝_2000": {
+      "overall": {
+        "totalRaces": 274,
+        "favWinRate": 34.7,
+        "favPlaceRate": 66.1,
+        "avgWinPayout": 702,
+        "highPayoutRate": 9.1
+      },
+      "small": {
+        "totalRaces": 106,
+        "favWinRate": 37.7,
+        "favPlaceRate": 71.7,
+        "avgWinPayout": 522,
+        "highPayoutRate": 3.8
+      },
+      "medium": {
+        "totalRaces": 78,
+        "favWinRate": 33.3,
+        "favPlaceRate": 62.8,
+        "avgWinPayout": 811,
+        "highPayoutRate": 14.1
+      },
+      "large": {
+        "totalRaces": 90,
+        "favWinRate": 32.2,
+        "favPlaceRate": 62.2,
+        "avgWinPayout": 821,
+        "highPayoutRate": 11.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 66,
+        "favWinRate": 30.3,
+        "favPlaceRate": 63.6,
+        "avgWinPayout": 904,
+        "highPayoutRate": 10.6
+      },
+      "open": {
+        "totalRaces": 208,
+        "favWinRate": 36.1,
+        "favPlaceRate": 66.8,
+        "avgWinPayout": 638,
+        "highPayoutRate": 8.7
+      }
+    },
+    "中京_芝_2200": {
+      "overall": {
+        "totalRaces": 108,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 617,
+        "highPayoutRate": 8.3
+      },
+      "small": {
+        "totalRaces": 41,
+        "favWinRate": 41.5,
+        "favPlaceRate": 75.6,
+        "avgWinPayout": 470,
+        "highPayoutRate": 4.9
+      },
+      "medium": {
+        "totalRaces": 35,
+        "favWinRate": 28.6,
+        "favPlaceRate": 62.9,
+        "avgWinPayout": 654,
+        "highPayoutRate": 11.4
+      },
+      "large": {
+        "totalRaces": 32,
+        "favWinRate": 28.1,
+        "favPlaceRate": 59.4,
+        "avgWinPayout": 763,
+        "highPayoutRate": 9.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 46,
+        "favWinRate": 34.8,
+        "favPlaceRate": 71.7,
+        "avgWinPayout": 544,
+        "highPayoutRate": 6.5
+      },
+      "open": {
+        "totalRaces": 62,
+        "favWinRate": 32.3,
+        "favPlaceRate": 62.9,
+        "avgWinPayout": 671,
+        "highPayoutRate": 9.7
+      }
+    },
+    "中京_芝_3000": {
+      "overall": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 283,
+        "highPayoutRate": 0.0
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 210,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 2,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 320,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 283,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中京_障害_3000": {
+      "overall": {
+        "totalRaces": 21,
+        "favWinRate": 38.1,
+        "favPlaceRate": 71.4,
+        "avgWinPayout": 665,
+        "highPayoutRate": 14.3
+      },
+      "small": {
+        "totalRaces": 10,
+        "favWinRate": 50.0,
+        "favPlaceRate": 90.0,
+        "avgWinPayout": 436,
+        "highPayoutRate": 10.0
+      },
+      "medium": {
+        "totalRaces": 11,
+        "favWinRate": 27.3,
+        "favPlaceRate": 54.5,
+        "avgWinPayout": 873,
+        "highPayoutRate": 18.2
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 21,
+        "favWinRate": 38.1,
+        "favPlaceRate": 71.4,
+        "avgWinPayout": 665,
+        "highPayoutRate": 14.3
+      }
+    },
+    "中京_障害_3300": {
+      "overall": {
+        "totalRaces": 7,
+        "favWinRate": 57.1,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 287,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 330,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 180,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 7,
+        "favWinRate": 57.1,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 287,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中京_障害_3330": {
+      "overall": {
+        "totalRaces": 4,
+        "favWinRate": 25.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 405,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 393,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 440,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 4,
+        "favWinRate": 25.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 405,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中京_障害_3900": {
+      "overall": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 230,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 230,
+        "highPayoutRate": 0.0
+      },
+      "medium": null,
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 230,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中山_ダート_1200": {
+      "overall": {
+        "totalRaces": 622,
+        "favWinRate": 35.2,
+        "favPlaceRate": 67.0,
+        "avgWinPayout": 1085,
+        "highPayoutRate": 13.2
+      },
+      "small": {
+        "totalRaces": 10,
+        "favWinRate": 20.0,
+        "favPlaceRate": 90.0,
+        "avgWinPayout": 366,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 59,
+        "favWinRate": 35.6,
+        "favPlaceRate": 71.2,
+        "avgWinPayout": 754,
+        "highPayoutRate": 15.3
+      },
+      "large": {
+        "totalRaces": 553,
+        "favWinRate": 35.4,
+        "favPlaceRate": 66.2,
+        "avgWinPayout": 1133,
+        "highPayoutRate": 13.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 66,
+        "favWinRate": 27.3,
+        "favPlaceRate": 60.6,
+        "avgWinPayout": 1046,
+        "highPayoutRate": 24.2
+      },
+      "open": {
+        "totalRaces": 556,
+        "favWinRate": 36.2,
+        "favPlaceRate": 67.8,
+        "avgWinPayout": 1089,
+        "highPayoutRate": 11.9
+      }
+    },
+    "中山_ダート_1800": {
+      "overall": {
+        "totalRaces": 702,
+        "favWinRate": 34.5,
+        "favPlaceRate": 67.0,
+        "avgWinPayout": 1076,
+        "highPayoutRate": 16.0
+      },
+      "small": {
+        "totalRaces": 34,
+        "favWinRate": 50.0,
+        "favPlaceRate": 76.5,
+        "avgWinPayout": 364,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 216,
+        "favWinRate": 39.4,
+        "favPlaceRate": 70.8,
+        "avgWinPayout": 778,
+        "highPayoutRate": 10.6
+      },
+      "large": {
+        "totalRaces": 452,
+        "favWinRate": 31.0,
+        "favPlaceRate": 64.4,
+        "avgWinPayout": 1272,
+        "highPayoutRate": 19.7
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 85,
+        "favWinRate": 36.5,
+        "favPlaceRate": 65.9,
+        "avgWinPayout": 696,
+        "highPayoutRate": 12.9
+      },
+      "open": {
+        "totalRaces": 617,
+        "favWinRate": 34.2,
+        "favPlaceRate": 67.1,
+        "avgWinPayout": 1128,
+        "highPayoutRate": 16.4
+      }
+    },
+    "中山_ダート_2400": {
+      "overall": {
+        "totalRaces": 45,
+        "favWinRate": 42.2,
+        "favPlaceRate": 62.2,
+        "avgWinPayout": 762,
+        "highPayoutRate": 15.6
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 293,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 17,
+        "favWinRate": 52.9,
+        "favPlaceRate": 70.6,
+        "avgWinPayout": 646,
+        "highPayoutRate": 11.8
+      },
+      "large": {
+        "totalRaces": 25,
+        "favWinRate": 32.0,
+        "favPlaceRate": 52.0,
+        "avgWinPayout": 896,
+        "highPayoutRate": 20.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 21,
+        "favWinRate": 28.6,
+        "favPlaceRate": 52.4,
+        "avgWinPayout": 808,
+        "highPayoutRate": 19.0
+      },
+      "open": {
+        "totalRaces": 24,
+        "favWinRate": 54.2,
+        "favPlaceRate": 70.8,
+        "avgWinPayout": 721,
+        "highPayoutRate": 12.5
+      }
+    },
+    "中山_ダート_2500": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 516,
+        "highPayoutRate": 0.0
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 4,
+        "favWinRate": 25.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 572,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 290,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 516,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中山_芝_1200": {
+      "overall": {
+        "totalRaces": 169,
+        "favWinRate": 29.0,
+        "favPlaceRate": 59.2,
+        "avgWinPayout": 971,
+        "highPayoutRate": 19.5
+      },
+      "small": {
+        "totalRaces": 16,
+        "favWinRate": 25.0,
+        "favPlaceRate": 68.8,
+        "avgWinPayout": 733,
+        "highPayoutRate": 6.2
+      },
+      "medium": {
+        "totalRaces": 50,
+        "favWinRate": 30.0,
+        "favPlaceRate": 66.0,
+        "avgWinPayout": 952,
+        "highPayoutRate": 20.0
+      },
+      "large": {
+        "totalRaces": 103,
+        "favWinRate": 29.1,
+        "favPlaceRate": 54.4,
+        "avgWinPayout": 1017,
+        "highPayoutRate": 21.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 51,
+        "favWinRate": 29.4,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 798,
+        "highPayoutRate": 11.8
+      },
+      "open": {
+        "totalRaces": 118,
+        "favWinRate": 28.8,
+        "favPlaceRate": 56.8,
+        "avgWinPayout": 1046,
+        "highPayoutRate": 22.9
+      }
+    },
+    "中山_芝_1600": {
+      "overall": {
+        "totalRaces": 321,
+        "favWinRate": 34.0,
+        "favPlaceRate": 64.5,
+        "avgWinPayout": 786,
+        "highPayoutRate": 11.5
+      },
+      "small": {
+        "totalRaces": 39,
+        "favWinRate": 38.5,
+        "favPlaceRate": 69.2,
+        "avgWinPayout": 516,
+        "highPayoutRate": 10.3
+      },
+      "medium": {
+        "totalRaces": 86,
+        "favWinRate": 31.4,
+        "favPlaceRate": 59.3,
+        "avgWinPayout": 698,
+        "highPayoutRate": 11.6
+      },
+      "large": {
+        "totalRaces": 196,
+        "favWinRate": 34.2,
+        "favPlaceRate": 65.8,
+        "avgWinPayout": 878,
+        "highPayoutRate": 11.7
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 64,
+        "favWinRate": 31.2,
+        "favPlaceRate": 54.7,
+        "avgWinPayout": 918,
+        "highPayoutRate": 15.6
+      },
+      "open": {
+        "totalRaces": 257,
+        "favWinRate": 34.6,
+        "favPlaceRate": 66.9,
+        "avgWinPayout": 753,
+        "highPayoutRate": 10.5
+      }
+    },
+    "中山_芝_1800": {
+      "overall": {
+        "totalRaces": 170,
+        "favWinRate": 26.5,
+        "favPlaceRate": 62.4,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 17.6
+      },
+      "small": {
+        "totalRaces": 32,
+        "favWinRate": 50.0,
+        "favPlaceRate": 81.2,
+        "avgWinPayout": 475,
+        "highPayoutRate": 6.2
+      },
+      "medium": {
+        "totalRaces": 60,
+        "favWinRate": 18.3,
+        "favPlaceRate": 63.3,
+        "avgWinPayout": 926,
+        "highPayoutRate": 13.3
+      },
+      "large": {
+        "totalRaces": 78,
+        "favWinRate": 23.1,
+        "favPlaceRate": 53.8,
+        "avgWinPayout": 1404,
+        "highPayoutRate": 25.6
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 46,
+        "favWinRate": 23.9,
+        "favPlaceRate": 63.0,
+        "avgWinPayout": 1419,
+        "highPayoutRate": 21.7
+      },
+      "open": {
+        "totalRaces": 124,
+        "favWinRate": 27.4,
+        "favPlaceRate": 62.1,
+        "avgWinPayout": 927,
+        "highPayoutRate": 16.1
+      }
+    },
+    "中山_芝_2000": {
+      "overall": {
+        "totalRaces": 258,
+        "favWinRate": 32.2,
+        "favPlaceRate": 66.3,
+        "avgWinPayout": 1017,
+        "highPayoutRate": 12.0
+      },
+      "small": {
+        "totalRaces": 56,
+        "favWinRate": 30.4,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 505,
+        "highPayoutRate": 1.8
+      },
+      "medium": {
+        "totalRaces": 64,
+        "favWinRate": 31.2,
+        "favPlaceRate": 57.8,
+        "avgWinPayout": 1015,
+        "highPayoutRate": 17.2
+      },
+      "large": {
+        "totalRaces": 138,
+        "favWinRate": 33.3,
+        "favPlaceRate": 62.3,
+        "avgWinPayout": 1225,
+        "highPayoutRate": 13.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 57,
+        "favWinRate": 31.6,
+        "favPlaceRate": 64.9,
+        "avgWinPayout": 819,
+        "highPayoutRate": 12.3
+      },
+      "open": {
+        "totalRaces": 201,
+        "favWinRate": 32.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1073,
+        "highPayoutRate": 11.9
+      }
+    },
+    "中山_芝_2200": {
+      "overall": {
+        "totalRaces": 85,
+        "favWinRate": 28.2,
+        "favPlaceRate": 63.5,
+        "avgWinPayout": 959,
+        "highPayoutRate": 15.3
+      },
+      "small": {
+        "totalRaces": 9,
+        "favWinRate": 44.4,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 490,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 30,
+        "favWinRate": 6.7,
+        "favPlaceRate": 63.3,
+        "avgWinPayout": 1346,
+        "highPayoutRate": 23.3
+      },
+      "large": {
+        "totalRaces": 46,
+        "favWinRate": 39.1,
+        "favPlaceRate": 63.0,
+        "avgWinPayout": 798,
+        "highPayoutRate": 13.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 22,
+        "favWinRate": 27.3,
+        "favPlaceRate": 68.2,
+        "avgWinPayout": 1224,
+        "highPayoutRate": 18.2
+      },
+      "open": {
+        "totalRaces": 63,
+        "favWinRate": 28.6,
+        "favPlaceRate": 61.9,
+        "avgWinPayout": 867,
+        "highPayoutRate": 14.3
+      }
+    },
+    "中山_芝_2500": {
+      "overall": {
+        "totalRaces": 54,
+        "favWinRate": 42.6,
+        "favPlaceRate": 68.5,
+        "avgWinPayout": 672,
+        "highPayoutRate": 13.0
+      },
+      "small": {
+        "totalRaces": 13,
+        "favWinRate": 61.5,
+        "favPlaceRate": 84.6,
+        "avgWinPayout": 328,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 25,
+        "favWinRate": 36.0,
+        "favPlaceRate": 64.0,
+        "avgWinPayout": 703,
+        "highPayoutRate": 16.0
+      },
+      "large": {
+        "totalRaces": 16,
+        "favWinRate": 37.5,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 902,
+        "highPayoutRate": 18.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 30,
+        "favWinRate": 43.3,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 866,
+        "highPayoutRate": 23.3
+      },
+      "open": {
+        "totalRaces": 24,
+        "favWinRate": 41.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 429,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中山_芝_3600": {
+      "overall": {
+        "totalRaces": 6,
+        "favWinRate": 0.0,
+        "favPlaceRate": 16.7,
+        "avgWinPayout": 763,
+        "highPayoutRate": 16.7
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 4,
+        "favWinRate": 0.0,
+        "favPlaceRate": 25.0,
+        "avgWinPayout": 528,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 1235,
+        "highPayoutRate": 50.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 6,
+        "favWinRate": 0.0,
+        "favPlaceRate": 16.7,
+        "avgWinPayout": 763,
+        "highPayoutRate": 16.7
+      }
+    },
+    "中山_障害_2880": {
+      "overall": {
+        "totalRaces": 56,
+        "favWinRate": 42.9,
+        "favPlaceRate": 69.6,
+        "avgWinPayout": 872,
+        "highPayoutRate": 10.7
+      },
+      "small": {
+        "totalRaces": 16,
+        "favWinRate": 43.8,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 1004,
+        "highPayoutRate": 6.2
+      },
+      "medium": {
+        "totalRaces": 40,
+        "favWinRate": 42.5,
+        "favPlaceRate": 72.5,
+        "avgWinPayout": 818,
+        "highPayoutRate": 12.5
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 56,
+        "favWinRate": 42.9,
+        "favPlaceRate": 69.6,
+        "avgWinPayout": 872,
+        "highPayoutRate": 10.7
+      }
+    },
+    "中山_障害_3200": {
+      "overall": {
+        "totalRaces": 9,
+        "favWinRate": 33.3,
+        "favPlaceRate": 88.9,
+        "avgWinPayout": 716,
+        "highPayoutRate": 11.1
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 1220,
+        "highPayoutRate": 50.0
+      },
+      "medium": {
+        "totalRaces": 7,
+        "favWinRate": 28.6,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 571,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 9,
+        "favWinRate": 33.3,
+        "favPlaceRate": 88.9,
+        "avgWinPayout": 716,
+        "highPayoutRate": 11.1
+      }
+    },
+    "中山_障害_3210": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 766,
+        "highPayoutRate": 20.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 420,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 4,
+        "favWinRate": 25.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 852,
+        "highPayoutRate": 25.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 766,
+        "highPayoutRate": 20.0
+      }
+    },
+    "中山_障害_3350": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 490,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 655,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 380,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 490,
+        "highPayoutRate": 0.0
+      }
+    },
+    "中山_障害_3570": {
+      "overall": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 842,
+        "highPayoutRate": 16.7
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 842,
+        "highPayoutRate": 16.7
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 842,
+        "highPayoutRate": 16.7
+      }
+    },
+    "中山_障害_4100": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 40.0,
+        "avgWinPayout": 564,
+        "highPayoutRate": 20.0
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 375,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 33.3,
+        "avgWinPayout": 690,
+        "highPayoutRate": 33.3
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 40.0,
+        "avgWinPayout": 564,
+        "highPayoutRate": 20.0
+      }
+    },
+    "中山_障害_4250": {
+      "overall": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 33.3,
+        "avgWinPayout": 1047,
+        "highPayoutRate": 33.3
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 960,
+        "highPayoutRate": 50.0
+      },
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 1220,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 33.3,
+        "avgWinPayout": 1047,
+        "highPayoutRate": 33.3
+      }
+    },
+    "中山_障害_4260": {
+      "overall": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 385,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 150,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 620,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 385,
+        "highPayoutRate": 0.0
+      }
+    },
+    "京都_ダート_1200": {
+      "overall": {
+        "totalRaces": 220,
+        "favWinRate": 32.3,
+        "favPlaceRate": 67.7,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 15.5
+      },
+      "small": {
+        "totalRaces": 9,
+        "favWinRate": 77.8,
+        "favPlaceRate": 88.9,
+        "avgWinPayout": 239,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 63,
+        "favWinRate": 31.7,
+        "favPlaceRate": 65.1,
+        "avgWinPayout": 1395,
+        "highPayoutRate": 15.9
+      },
+      "large": {
+        "totalRaces": 148,
+        "favWinRate": 29.7,
+        "favPlaceRate": 67.6,
+        "avgWinPayout": 967,
+        "highPayoutRate": 16.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 25,
+        "favWinRate": 44.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 738,
+        "highPayoutRate": 12.0
+      },
+      "open": {
+        "totalRaces": 195,
+        "favWinRate": 30.8,
+        "favPlaceRate": 66.2,
+        "avgWinPayout": 1101,
+        "highPayoutRate": 15.9
+      }
+    },
+    "京都_ダート_1400": {
+      "overall": {
+        "totalRaces": 291,
+        "favWinRate": 32.3,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 941,
+        "highPayoutRate": 12.7
+      },
+      "small": {
+        "totalRaces": 17,
+        "favWinRate": 41.2,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 416,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 87,
+        "favWinRate": 40.2,
+        "favPlaceRate": 64.4,
+        "avgWinPayout": 746,
+        "highPayoutRate": 12.6
+      },
+      "large": {
+        "totalRaces": 187,
+        "favWinRate": 27.8,
+        "favPlaceRate": 66.3,
+        "avgWinPayout": 1080,
+        "highPayoutRate": 13.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 35,
+        "favWinRate": 28.6,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 1172,
+        "highPayoutRate": 14.3
+      },
+      "open": {
+        "totalRaces": 256,
+        "favWinRate": 32.8,
+        "favPlaceRate": 66.4,
+        "avgWinPayout": 910,
+        "highPayoutRate": 12.5
+      }
+    },
+    "京都_ダート_1800": {
+      "overall": {
+        "totalRaces": 459,
+        "favWinRate": 36.6,
+        "favPlaceRate": 65.1,
+        "avgWinPayout": 995,
+        "highPayoutRate": 13.3
+      },
+      "small": {
+        "totalRaces": 96,
+        "favWinRate": 46.9,
+        "favPlaceRate": 71.9,
+        "avgWinPayout": 514,
+        "highPayoutRate": 4.2
+      },
+      "medium": {
+        "totalRaces": 198,
+        "favWinRate": 34.8,
+        "favPlaceRate": 66.2,
+        "avgWinPayout": 867,
+        "highPayoutRate": 10.1
+      },
+      "large": {
+        "totalRaces": 165,
+        "favWinRate": 32.7,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 1427,
+        "highPayoutRate": 22.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 64,
+        "favWinRate": 39.1,
+        "favPlaceRate": 60.9,
+        "avgWinPayout": 1161,
+        "highPayoutRate": 14.1
+      },
+      "open": {
+        "totalRaces": 395,
+        "favWinRate": 36.2,
+        "favPlaceRate": 65.8,
+        "avgWinPayout": 968,
+        "highPayoutRate": 13.2
+      }
+    },
+    "京都_ダート_1900": {
+      "overall": {
+        "totalRaces": 112,
+        "favWinRate": 34.8,
+        "favPlaceRate": 68.8,
+        "avgWinPayout": 837,
+        "highPayoutRate": 13.4
+      },
+      "small": {
+        "totalRaces": 27,
+        "favWinRate": 40.7,
+        "favPlaceRate": 70.4,
+        "avgWinPayout": 597,
+        "highPayoutRate": 7.4
+      },
+      "medium": {
+        "totalRaces": 41,
+        "favWinRate": 29.3,
+        "favPlaceRate": 68.3,
+        "avgWinPayout": 988,
+        "highPayoutRate": 14.6
+      },
+      "large": {
+        "totalRaces": 44,
+        "favWinRate": 36.4,
+        "favPlaceRate": 68.2,
+        "avgWinPayout": 843,
+        "highPayoutRate": 15.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 25,
+        "favWinRate": 36.0,
+        "favPlaceRate": 64.0,
+        "avgWinPayout": 576,
+        "highPayoutRate": 8.0
+      },
+      "open": {
+        "totalRaces": 87,
+        "favWinRate": 34.5,
+        "favPlaceRate": 70.1,
+        "avgWinPayout": 911,
+        "highPayoutRate": 14.9
+      }
+    },
+    "京都_芝_1200": {
+      "overall": {
+        "totalRaces": 93,
+        "favWinRate": 32.3,
+        "favPlaceRate": 55.9,
+        "avgWinPayout": 945,
+        "highPayoutRate": 11.8
+      },
+      "small": {
+        "totalRaces": 8,
+        "favWinRate": 37.5,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 469,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 30,
+        "favWinRate": 43.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 687,
+        "highPayoutRate": 10.0
+      },
+      "large": {
+        "totalRaces": 55,
+        "favWinRate": 25.5,
+        "favPlaceRate": 49.1,
+        "avgWinPayout": 1156,
+        "highPayoutRate": 14.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 17,
+        "favWinRate": 47.1,
+        "favPlaceRate": 70.6,
+        "avgWinPayout": 769,
+        "highPayoutRate": 5.9
+      },
+      "open": {
+        "totalRaces": 76,
+        "favWinRate": 28.9,
+        "favPlaceRate": 52.6,
+        "avgWinPayout": 985,
+        "highPayoutRate": 13.2
+      }
+    },
+    "京都_芝_1400": {
+      "overall": {
+        "totalRaces": 147,
+        "favWinRate": 23.1,
+        "favPlaceRate": 54.4,
+        "avgWinPayout": 1132,
+        "highPayoutRate": 22.4
+      },
+      "small": {
+        "totalRaces": 24,
+        "favWinRate": 29.2,
+        "favPlaceRate": 70.8,
+        "avgWinPayout": 467,
+        "highPayoutRate": 8.3
+      },
+      "medium": {
+        "totalRaces": 44,
+        "favWinRate": 20.5,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 1052,
+        "highPayoutRate": 22.7
+      },
+      "large": {
+        "totalRaces": 79,
+        "favWinRate": 22.8,
+        "favPlaceRate": 51.9,
+        "avgWinPayout": 1378,
+        "highPayoutRate": 26.6
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 33,
+        "favWinRate": 21.2,
+        "favPlaceRate": 54.5,
+        "avgWinPayout": 777,
+        "highPayoutRate": 18.2
+      },
+      "open": {
+        "totalRaces": 114,
+        "favWinRate": 23.7,
+        "favPlaceRate": 54.4,
+        "avgWinPayout": 1234,
+        "highPayoutRate": 23.7
+      }
+    },
+    "京都_芝_1600": {
+      "overall": {
+        "totalRaces": 229,
+        "favWinRate": 31.9,
+        "favPlaceRate": 64.2,
+        "avgWinPayout": 1006,
+        "highPayoutRate": 16.2
+      },
+      "small": {
+        "totalRaces": 57,
+        "favWinRate": 38.6,
+        "favPlaceRate": 84.2,
+        "avgWinPayout": 503,
+        "highPayoutRate": 3.5
+      },
+      "medium": {
+        "totalRaces": 75,
+        "favWinRate": 30.7,
+        "favPlaceRate": 62.7,
+        "avgWinPayout": 1139,
+        "highPayoutRate": 20.0
+      },
+      "large": {
+        "totalRaces": 97,
+        "favWinRate": 28.9,
+        "favPlaceRate": 53.6,
+        "avgWinPayout": 1198,
+        "highPayoutRate": 20.6
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 42,
+        "favWinRate": 35.7,
+        "favPlaceRate": 73.8,
+        "avgWinPayout": 765,
+        "highPayoutRate": 9.5
+      },
+      "open": {
+        "totalRaces": 187,
+        "favWinRate": 31.0,
+        "favPlaceRate": 62.0,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 17.6
+      }
+    },
+    "京都_芝_1800": {
+      "overall": {
+        "totalRaces": 167,
+        "favWinRate": 33.5,
+        "favPlaceRate": 71.9,
+        "avgWinPayout": 784,
+        "highPayoutRate": 8.4
+      },
+      "small": {
+        "totalRaces": 77,
+        "favWinRate": 37.7,
+        "favPlaceRate": 79.2,
+        "avgWinPayout": 451,
+        "highPayoutRate": 1.3
+      },
+      "medium": {
+        "totalRaces": 49,
+        "favWinRate": 32.7,
+        "favPlaceRate": 69.4,
+        "avgWinPayout": 642,
+        "highPayoutRate": 6.1
+      },
+      "large": {
+        "totalRaces": 41,
+        "favWinRate": 26.8,
+        "favPlaceRate": 61.0,
+        "avgWinPayout": 1577,
+        "highPayoutRate": 24.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 32,
+        "favWinRate": 46.9,
+        "favPlaceRate": 71.9,
+        "avgWinPayout": 714,
+        "highPayoutRate": 9.4
+      },
+      "open": {
+        "totalRaces": 135,
+        "favWinRate": 30.4,
+        "favPlaceRate": 71.9,
+        "avgWinPayout": 800,
+        "highPayoutRate": 8.1
+      }
+    },
+    "京都_芝_2000": {
+      "overall": {
+        "totalRaces": 186,
+        "favWinRate": 36.6,
+        "favPlaceRate": 66.1,
+        "avgWinPayout": 757,
+        "highPayoutRate": 11.3
+      },
+      "small": {
+        "totalRaces": 84,
+        "favWinRate": 44.0,
+        "favPlaceRate": 77.4,
+        "avgWinPayout": 618,
+        "highPayoutRate": 8.3
+      },
+      "medium": {
+        "totalRaces": 64,
+        "favWinRate": 29.7,
+        "favPlaceRate": 59.4,
+        "avgWinPayout": 942,
+        "highPayoutRate": 12.5
+      },
+      "large": {
+        "totalRaces": 38,
+        "favWinRate": 31.6,
+        "favPlaceRate": 52.6,
+        "avgWinPayout": 753,
+        "highPayoutRate": 15.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 44,
+        "favWinRate": 31.8,
+        "favPlaceRate": 59.1,
+        "avgWinPayout": 761,
+        "highPayoutRate": 15.9
+      },
+      "open": {
+        "totalRaces": 142,
+        "favWinRate": 38.0,
+        "favPlaceRate": 68.3,
+        "avgWinPayout": 756,
+        "highPayoutRate": 9.9
+      }
+    },
+    "京都_芝_2200": {
+      "overall": {
+        "totalRaces": 60,
+        "favWinRate": 38.3,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 774,
+        "highPayoutRate": 13.3
+      },
+      "small": {
+        "totalRaces": 22,
+        "favWinRate": 40.9,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 899,
+        "highPayoutRate": 18.2
+      },
+      "medium": {
+        "totalRaces": 22,
+        "favWinRate": 40.9,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 694,
+        "highPayoutRate": 13.6
+      },
+      "large": {
+        "totalRaces": 16,
+        "favWinRate": 31.2,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 711,
+        "highPayoutRate": 6.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 20,
+        "favWinRate": 40.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 647,
+        "highPayoutRate": 5.0
+      },
+      "open": {
+        "totalRaces": 40,
+        "favWinRate": 37.5,
+        "favPlaceRate": 67.5,
+        "avgWinPayout": 837,
+        "highPayoutRate": 17.5
+      }
+    },
+    "京都_芝_2400": {
+      "overall": {
+        "totalRaces": 59,
+        "favWinRate": 42.4,
+        "favPlaceRate": 81.4,
+        "avgWinPayout": 771,
+        "highPayoutRate": 10.2
+      },
+      "small": {
+        "totalRaces": 21,
+        "favWinRate": 28.6,
+        "favPlaceRate": 81.0,
+        "avgWinPayout": 995,
+        "highPayoutRate": 9.5
+      },
+      "medium": {
+        "totalRaces": 24,
+        "favWinRate": 45.8,
+        "favPlaceRate": 79.2,
+        "avgWinPayout": 654,
+        "highPayoutRate": 12.5
+      },
+      "large": {
+        "totalRaces": 14,
+        "favWinRate": 57.1,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 636,
+        "highPayoutRate": 7.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 18,
+        "favWinRate": 55.6,
+        "favPlaceRate": 94.4,
+        "avgWinPayout": 372,
+        "highPayoutRate": 0.0
+      },
+      "open": {
+        "totalRaces": 41,
+        "favWinRate": 36.6,
+        "favPlaceRate": 75.6,
+        "avgWinPayout": 946,
+        "highPayoutRate": 14.6
+      }
+    },
+    "京都_芝_3000": {
+      "overall": {
+        "totalRaces": 10,
+        "favWinRate": 30.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 623,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 443,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 780,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 668,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 4,
+        "favWinRate": 25.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 675,
+        "highPayoutRate": 0.0
+      },
+      "open": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 588,
+        "highPayoutRate": 0.0
+      }
+    },
+    "京都_芝_3200": {
+      "overall": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 257,
+        "highPayoutRate": 0.0
+      },
+      "small": null,
+      "medium": null,
+      "large": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 257,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 257,
+        "highPayoutRate": 0.0
+      }
+    },
+    "京都_障害_2910": {
+      "overall": {
+        "totalRaces": 22,
+        "favWinRate": 36.4,
+        "favPlaceRate": 86.4,
+        "avgWinPayout": 598,
+        "highPayoutRate": 9.1
+      },
+      "small": {
+        "totalRaces": 12,
+        "favWinRate": 58.3,
+        "favPlaceRate": 91.7,
+        "avgWinPayout": 383,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 10,
+        "favWinRate": 10.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 855,
+        "highPayoutRate": 20.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 22,
+        "favWinRate": 36.4,
+        "favPlaceRate": 86.4,
+        "avgWinPayout": 598,
+        "highPayoutRate": 9.1
+      }
+    },
+    "京都_障害_3170": {
+      "overall": {
+        "totalRaces": 18,
+        "favWinRate": 27.8,
+        "favPlaceRate": 72.2,
+        "avgWinPayout": 646,
+        "highPayoutRate": 16.7
+      },
+      "small": {
+        "totalRaces": 9,
+        "favWinRate": 22.2,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 670,
+        "highPayoutRate": 22.2
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 33.3,
+        "favPlaceRate": 88.9,
+        "avgWinPayout": 622,
+        "highPayoutRate": 11.1
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 18,
+        "favWinRate": 27.8,
+        "favPlaceRate": 72.2,
+        "avgWinPayout": 646,
+        "highPayoutRate": 16.7
+      }
+    },
+    "京都_障害_3930": {
+      "overall": {
+        "totalRaces": 4,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 462,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 33.3,
+        "avgWinPayout": 550,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 200,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 4,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 462,
+        "highPayoutRate": 0.0
+      }
+    },
+    "函館_ダート_1000": {
+      "overall": {
+        "totalRaces": 100,
+        "favWinRate": 39.0,
+        "favPlaceRate": 73.0,
+        "avgWinPayout": 614,
+        "highPayoutRate": 8.0
+      },
+      "small": {
+        "totalRaces": 17,
+        "favWinRate": 52.9,
+        "favPlaceRate": 76.5,
+        "avgWinPayout": 356,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 83,
+        "favWinRate": 36.1,
+        "favPlaceRate": 72.3,
+        "avgWinPayout": 667,
+        "highPayoutRate": 9.6
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 4,
+        "favWinRate": 0.0,
+        "favPlaceRate": 25.0,
+        "avgWinPayout": 985,
+        "highPayoutRate": 25.0
+      },
+      "open": {
+        "totalRaces": 96,
+        "favWinRate": 40.6,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 599,
+        "highPayoutRate": 7.3
+      }
+    },
+    "函館_ダート_1700": {
+      "overall": {
+        "totalRaces": 181,
+        "favWinRate": 37.6,
+        "favPlaceRate": 65.2,
+        "avgWinPayout": 864,
+        "highPayoutRate": 14.9
+      },
+      "small": {
+        "totalRaces": 33,
+        "favWinRate": 45.5,
+        "favPlaceRate": 81.8,
+        "avgWinPayout": 503,
+        "highPayoutRate": 3.0
+      },
+      "medium": {
+        "totalRaces": 148,
+        "favWinRate": 35.8,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 944,
+        "highPayoutRate": 17.6
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 28,
+        "favWinRate": 50.0,
+        "favPlaceRate": 67.9,
+        "avgWinPayout": 735,
+        "highPayoutRate": 10.7
+      },
+      "open": {
+        "totalRaces": 153,
+        "favWinRate": 35.3,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 887,
+        "highPayoutRate": 15.7
+      }
+    },
+    "函館_ダート_2400": {
+      "overall": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 579,
+        "highPayoutRate": 7.7
+      },
+      "small": {
+        "totalRaces": 4,
+        "favWinRate": 50.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 355,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 11.1,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 679,
+        "highPayoutRate": 11.1
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 579,
+        "highPayoutRate": 7.7
+      }
+    },
+    "函館_芝_1000": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 60.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 668,
+        "highPayoutRate": 20.0
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 1345,
+        "highPayoutRate": 50.0
+      },
+      "medium": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 217,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 60.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 668,
+        "highPayoutRate": 20.0
+      }
+    },
+    "函館_芝_1200": {
+      "overall": {
+        "totalRaces": 218,
+        "favWinRate": 29.4,
+        "favPlaceRate": 56.9,
+        "avgWinPayout": 827,
+        "highPayoutRate": 15.6
+      },
+      "small": {
+        "totalRaces": 59,
+        "favWinRate": 42.4,
+        "favPlaceRate": 78.0,
+        "avgWinPayout": 445,
+        "highPayoutRate": 3.4
+      },
+      "medium": {
+        "totalRaces": 72,
+        "favWinRate": 23.6,
+        "favPlaceRate": 45.8,
+        "avgWinPayout": 978,
+        "highPayoutRate": 19.4
+      },
+      "large": {
+        "totalRaces": 87,
+        "favWinRate": 25.3,
+        "favPlaceRate": 51.7,
+        "avgWinPayout": 962,
+        "highPayoutRate": 20.7
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 52,
+        "favWinRate": 25.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 896,
+        "highPayoutRate": 17.3
+      },
+      "open": {
+        "totalRaces": 166,
+        "favWinRate": 30.7,
+        "favPlaceRate": 59.0,
+        "avgWinPayout": 806,
+        "highPayoutRate": 15.1
+      }
+    },
+    "函館_芝_1800": {
+      "overall": {
+        "totalRaces": 102,
+        "favWinRate": 39.2,
+        "favPlaceRate": 73.5,
+        "avgWinPayout": 835,
+        "highPayoutRate": 12.7
+      },
+      "small": {
+        "totalRaces": 28,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 462,
+        "highPayoutRate": 3.6
+      },
+      "medium": {
+        "totalRaces": 47,
+        "favWinRate": 38.3,
+        "favPlaceRate": 66.0,
+        "avgWinPayout": 979,
+        "highPayoutRate": 14.9
+      },
+      "large": {
+        "totalRaces": 27,
+        "favWinRate": 29.6,
+        "favPlaceRate": 59.3,
+        "avgWinPayout": 971,
+        "highPayoutRate": 18.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 37,
+        "favWinRate": 45.9,
+        "favPlaceRate": 75.7,
+        "avgWinPayout": 724,
+        "highPayoutRate": 10.8
+      },
+      "open": {
+        "totalRaces": 65,
+        "favWinRate": 35.4,
+        "favPlaceRate": 72.3,
+        "avgWinPayout": 898,
+        "highPayoutRate": 13.8
+      }
+    },
+    "函館_芝_2000": {
+      "overall": {
+        "totalRaces": 68,
+        "favWinRate": 25.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 1449,
+        "highPayoutRate": 17.6
+      },
+      "small": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 38.5,
+        "avgWinPayout": 1033,
+        "highPayoutRate": 15.4
+      },
+      "medium": {
+        "totalRaces": 35,
+        "favWinRate": 22.9,
+        "favPlaceRate": 45.7,
+        "avgWinPayout": 1676,
+        "highPayoutRate": 17.1
+      },
+      "large": {
+        "totalRaces": 20,
+        "favWinRate": 30.0,
+        "favPlaceRate": 65.0,
+        "avgWinPayout": 1324,
+        "highPayoutRate": 20.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 19,
+        "favWinRate": 21.1,
+        "favPlaceRate": 42.1,
+        "avgWinPayout": 1213,
+        "highPayoutRate": 26.3
+      },
+      "open": {
+        "totalRaces": 49,
+        "favWinRate": 26.5,
+        "favPlaceRate": 53.1,
+        "avgWinPayout": 1541,
+        "highPayoutRate": 14.3
+      }
+    },
+    "函館_芝_2600": {
+      "overall": {
+        "totalRaces": 31,
+        "favWinRate": 22.6,
+        "favPlaceRate": 48.4,
+        "avgWinPayout": 883,
+        "highPayoutRate": 9.7
+      },
+      "small": {
+        "totalRaces": 13,
+        "favWinRate": 30.8,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 965,
+        "highPayoutRate": 7.7
+      },
+      "medium": {
+        "totalRaces": 12,
+        "favWinRate": 25.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 867,
+        "highPayoutRate": 16.7
+      },
+      "large": {
+        "totalRaces": 6,
+        "favWinRate": 0.0,
+        "favPlaceRate": 16.7,
+        "avgWinPayout": 735,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 10,
+        "favWinRate": 20.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 781,
+        "highPayoutRate": 10.0
+      },
+      "open": {
+        "totalRaces": 21,
+        "favWinRate": 23.8,
+        "favPlaceRate": 47.6,
+        "avgWinPayout": 931,
+        "highPayoutRate": 9.5
+      }
+    },
+    "小倉_ダート_1000": {
+      "overall": {
+        "totalRaces": 142,
+        "favWinRate": 28.2,
+        "favPlaceRate": 62.0,
+        "avgWinPayout": 1204,
+        "highPayoutRate": 18.3
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 14.3,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 633,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 135,
+        "favWinRate": 28.9,
+        "favPlaceRate": 62.2,
+        "avgWinPayout": 1233,
+        "highPayoutRate": 18.5
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 21,
+        "favWinRate": 19.0,
+        "favPlaceRate": 38.1,
+        "avgWinPayout": 1436,
+        "highPayoutRate": 19.0
+      },
+      "open": {
+        "totalRaces": 121,
+        "favWinRate": 29.8,
+        "favPlaceRate": 66.1,
+        "avgWinPayout": 1164,
+        "highPayoutRate": 18.2
+      }
+    },
+    "小倉_ダート_1700": {
+      "overall": {
+        "totalRaces": 319,
+        "favWinRate": 32.3,
+        "favPlaceRate": 59.2,
+        "avgWinPayout": 1048,
+        "highPayoutRate": 14.7
+      },
+      "small": {
+        "totalRaces": 14,
+        "favWinRate": 50.0,
+        "favPlaceRate": 78.6,
+        "avgWinPayout": 562,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 84,
+        "favWinRate": 38.1,
+        "favPlaceRate": 63.1,
+        "avgWinPayout": 620,
+        "highPayoutRate": 7.1
+      },
+      "large": {
+        "totalRaces": 221,
+        "favWinRate": 29.0,
+        "favPlaceRate": 56.6,
+        "avgWinPayout": 1241,
+        "highPayoutRate": 17.6
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 77,
+        "favWinRate": 32.5,
+        "favPlaceRate": 59.7,
+        "avgWinPayout": 1152,
+        "highPayoutRate": 15.6
+      },
+      "open": {
+        "totalRaces": 242,
+        "favWinRate": 32.2,
+        "favPlaceRate": 59.1,
+        "avgWinPayout": 1015,
+        "highPayoutRate": 14.5
+      }
+    },
+    "小倉_ダート_2400": {
+      "overall": {
+        "totalRaces": 10,
+        "favWinRate": 50.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 796,
+        "highPayoutRate": 10.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 140,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 8,
+        "favWinRate": 50.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 891,
+        "highPayoutRate": 12.5
+      },
+      "large": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 690,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 10,
+        "favWinRate": 50.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 796,
+        "highPayoutRate": 10.0
+      }
+    },
+    "小倉_芝_1200": {
+      "overall": {
+        "totalRaces": 347,
+        "favWinRate": 28.8,
+        "favPlaceRate": 57.6,
+        "avgWinPayout": 1168,
+        "highPayoutRate": 16.4
+      },
+      "small": {
+        "totalRaces": 47,
+        "favWinRate": 46.8,
+        "favPlaceRate": 70.2,
+        "avgWinPayout": 606,
+        "highPayoutRate": 8.5
+      },
+      "medium": {
+        "totalRaces": 59,
+        "favWinRate": 35.6,
+        "favPlaceRate": 71.2,
+        "avgWinPayout": 977,
+        "highPayoutRate": 15.3
+      },
+      "large": {
+        "totalRaces": 241,
+        "favWinRate": 23.7,
+        "favPlaceRate": 51.9,
+        "avgWinPayout": 1325,
+        "highPayoutRate": 18.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 81,
+        "favWinRate": 23.5,
+        "favPlaceRate": 44.4,
+        "avgWinPayout": 1214,
+        "highPayoutRate": 23.5
+      },
+      "open": {
+        "totalRaces": 266,
+        "favWinRate": 30.5,
+        "favPlaceRate": 61.7,
+        "avgWinPayout": 1155,
+        "highPayoutRate": 14.3
+      }
+    },
+    "小倉_芝_1800": {
+      "overall": {
+        "totalRaces": 203,
+        "favWinRate": 33.5,
+        "favPlaceRate": 67.5,
+        "avgWinPayout": 994,
+        "highPayoutRate": 12.8
+      },
+      "small": {
+        "totalRaces": 43,
+        "favWinRate": 23.3,
+        "favPlaceRate": 76.7,
+        "avgWinPayout": 565,
+        "highPayoutRate": 4.7
+      },
+      "medium": {
+        "totalRaces": 65,
+        "favWinRate": 43.1,
+        "favPlaceRate": 67.7,
+        "avgWinPayout": 1083,
+        "highPayoutRate": 10.8
+      },
+      "large": {
+        "totalRaces": 95,
+        "favWinRate": 31.6,
+        "favPlaceRate": 63.2,
+        "avgWinPayout": 1128,
+        "highPayoutRate": 17.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 48,
+        "favWinRate": 27.1,
+        "favPlaceRate": 60.4,
+        "avgWinPayout": 1144,
+        "highPayoutRate": 22.9
+      },
+      "open": {
+        "totalRaces": 155,
+        "favWinRate": 35.5,
+        "favPlaceRate": 69.7,
+        "avgWinPayout": 948,
+        "highPayoutRate": 9.7
+      }
+    },
+    "小倉_芝_2000": {
+      "overall": {
+        "totalRaces": 187,
+        "favWinRate": 32.1,
+        "favPlaceRate": 60.4,
+        "avgWinPayout": 940,
+        "highPayoutRate": 15.0
+      },
+      "small": {
+        "totalRaces": 40,
+        "favWinRate": 42.5,
+        "favPlaceRate": 72.5,
+        "avgWinPayout": 602,
+        "highPayoutRate": 7.5
+      },
+      "medium": {
+        "totalRaces": 67,
+        "favWinRate": 29.9,
+        "favPlaceRate": 47.8,
+        "avgWinPayout": 716,
+        "highPayoutRate": 10.4
+      },
+      "large": {
+        "totalRaces": 80,
+        "favWinRate": 28.7,
+        "favPlaceRate": 65.0,
+        "avgWinPayout": 1296,
+        "highPayoutRate": 22.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 44,
+        "favWinRate": 31.8,
+        "favPlaceRate": 61.4,
+        "avgWinPayout": 908,
+        "highPayoutRate": 13.6
+      },
+      "open": {
+        "totalRaces": 143,
+        "favWinRate": 32.2,
+        "favPlaceRate": 60.1,
+        "avgWinPayout": 950,
+        "highPayoutRate": 15.4
+      }
+    },
+    "小倉_芝_2600": {
+      "overall": {
+        "totalRaces": 51,
+        "favWinRate": 31.4,
+        "favPlaceRate": 58.8,
+        "avgWinPayout": 798,
+        "highPayoutRate": 11.8
+      },
+      "small": {
+        "totalRaces": 12,
+        "favWinRate": 41.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 746,
+        "highPayoutRate": 16.7
+      },
+      "medium": {
+        "totalRaces": 20,
+        "favWinRate": 30.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 879,
+        "highPayoutRate": 15.0
+      },
+      "large": {
+        "totalRaces": 19,
+        "favWinRate": 26.3,
+        "favPlaceRate": 52.6,
+        "avgWinPayout": 747,
+        "highPayoutRate": 5.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 31,
+        "favWinRate": 32.3,
+        "favPlaceRate": 61.3,
+        "avgWinPayout": 774,
+        "highPayoutRate": 12.9
+      },
+      "open": {
+        "totalRaces": 20,
+        "favWinRate": 30.0,
+        "favPlaceRate": 55.0,
+        "avgWinPayout": 836,
+        "highPayoutRate": 10.0
+      }
+    },
+    "小倉_障害_2860": {
+      "overall": {
+        "totalRaces": 108,
+        "favWinRate": 35.2,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 885,
+        "highPayoutRate": 14.8
+      },
+      "small": {
+        "totalRaces": 27,
+        "favWinRate": 51.9,
+        "favPlaceRate": 81.5,
+        "avgWinPayout": 396,
+        "highPayoutRate": 3.7
+      },
+      "medium": {
+        "totalRaces": 81,
+        "favWinRate": 29.6,
+        "favPlaceRate": 61.7,
+        "avgWinPayout": 1047,
+        "highPayoutRate": 18.5
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 108,
+        "favWinRate": 35.2,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 885,
+        "highPayoutRate": 14.8
+      }
+    },
+    "小倉_障害_3390": {
+      "overall": {
+        "totalRaces": 23,
+        "favWinRate": 47.8,
+        "favPlaceRate": 73.9,
+        "avgWinPayout": 832,
+        "highPayoutRate": 8.7
+      },
+      "small": {
+        "totalRaces": 8,
+        "favWinRate": 37.5,
+        "favPlaceRate": 87.5,
+        "avgWinPayout": 1375,
+        "highPayoutRate": 12.5
+      },
+      "medium": {
+        "totalRaces": 15,
+        "favWinRate": 53.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 543,
+        "highPayoutRate": 6.7
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 23,
+        "favWinRate": 47.8,
+        "favPlaceRate": 73.9,
+        "avgWinPayout": 832,
+        "highPayoutRate": 8.7
+      }
+    },
+    "新潟_ダート_1200": {
+      "overall": {
+        "totalRaces": 277,
+        "favWinRate": 32.5,
+        "favPlaceRate": 61.0,
+        "avgWinPayout": 947,
+        "highPayoutRate": 15.5
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 42.9,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 547,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 79,
+        "favWinRate": 30.4,
+        "favPlaceRate": 51.9,
+        "avgWinPayout": 847,
+        "highPayoutRate": 12.7
+      },
+      "large": {
+        "totalRaces": 191,
+        "favWinRate": 33.0,
+        "favPlaceRate": 63.4,
+        "avgWinPayout": 1003,
+        "highPayoutRate": 16.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 28,
+        "favWinRate": 32.1,
+        "favPlaceRate": 53.6,
+        "avgWinPayout": 1152,
+        "highPayoutRate": 25.0
+      },
+      "open": {
+        "totalRaces": 249,
+        "favWinRate": 32.5,
+        "favPlaceRate": 61.8,
+        "avgWinPayout": 924,
+        "highPayoutRate": 14.5
+      }
+    },
+    "新潟_ダート_1800": {
+      "overall": {
+        "totalRaces": 348,
+        "favWinRate": 35.6,
+        "favPlaceRate": 67.0,
+        "avgWinPayout": 1077,
+        "highPayoutRate": 14.4
+      },
+      "small": {
+        "totalRaces": 38,
+        "favWinRate": 47.4,
+        "favPlaceRate": 78.9,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 10.5
+      },
+      "medium": {
+        "totalRaces": 124,
+        "favWinRate": 33.9,
+        "favPlaceRate": 70.2,
+        "avgWinPayout": 1174,
+        "highPayoutRate": 14.5
+      },
+      "large": {
+        "totalRaces": 186,
+        "favWinRate": 34.4,
+        "favPlaceRate": 62.4,
+        "avgWinPayout": 1017,
+        "highPayoutRate": 15.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 65,
+        "favWinRate": 36.9,
+        "favPlaceRate": 58.5,
+        "avgWinPayout": 1122,
+        "highPayoutRate": 16.9
+      },
+      "open": {
+        "totalRaces": 283,
+        "favWinRate": 35.3,
+        "favPlaceRate": 68.9,
+        "avgWinPayout": 1067,
+        "highPayoutRate": 13.8
+      }
+    },
+    "新潟_ダート_2500": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 1162,
+        "highPayoutRate": 20.0
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 2280,
+        "highPayoutRate": 50.0
+      },
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 460,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 330,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 1162,
+        "highPayoutRate": 20.0
+      }
+    },
+    "新潟_芝_1000": {
+      "overall": {
+        "totalRaces": 111,
+        "favWinRate": 30.6,
+        "favPlaceRate": 64.0,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 16.2
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 12,
+        "favWinRate": 41.7,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 608,
+        "highPayoutRate": 8.3
+      },
+      "large": {
+        "totalRaces": 99,
+        "favWinRate": 29.3,
+        "favPlaceRate": 62.6,
+        "avgWinPayout": 1115,
+        "highPayoutRate": 17.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 47,
+        "favWinRate": 34.0,
+        "favPlaceRate": 66.0,
+        "avgWinPayout": 921,
+        "highPayoutRate": 10.6
+      },
+      "open": {
+        "totalRaces": 64,
+        "favWinRate": 28.1,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 1162,
+        "highPayoutRate": 20.3
+      }
+    },
+    "新潟_芝_1200": {
+      "overall": {
+        "totalRaces": 74,
+        "favWinRate": 33.8,
+        "favPlaceRate": 67.6,
+        "avgWinPayout": 1125,
+        "highPayoutRate": 14.9
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 305,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 14,
+        "favWinRate": 21.4,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 773,
+        "highPayoutRate": 14.3
+      },
+      "large": {
+        "totalRaces": 58,
+        "favWinRate": 36.2,
+        "favPlaceRate": 69.0,
+        "avgWinPayout": 1238,
+        "highPayoutRate": 15.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 23,
+        "favWinRate": 34.8,
+        "favPlaceRate": 65.2,
+        "avgWinPayout": 1335,
+        "highPayoutRate": 13.0
+      },
+      "open": {
+        "totalRaces": 51,
+        "favWinRate": 33.3,
+        "favPlaceRate": 68.6,
+        "avgWinPayout": 1030,
+        "highPayoutRate": 15.7
+      }
+    },
+    "新潟_芝_1400": {
+      "overall": {
+        "totalRaces": 115,
+        "favWinRate": 24.3,
+        "favPlaceRate": 58.3,
+        "avgWinPayout": 1167,
+        "highPayoutRate": 18.3
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 71.4,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 261,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 23,
+        "favWinRate": 21.7,
+        "favPlaceRate": 47.8,
+        "avgWinPayout": 705,
+        "highPayoutRate": 13.0
+      },
+      "large": {
+        "totalRaces": 85,
+        "favWinRate": 21.2,
+        "favPlaceRate": 57.6,
+        "avgWinPayout": 1367,
+        "highPayoutRate": 21.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 15,
+        "favWinRate": 20.0,
+        "favPlaceRate": 53.3,
+        "avgWinPayout": 1501,
+        "highPayoutRate": 33.3
+      },
+      "open": {
+        "totalRaces": 100,
+        "favWinRate": 25.0,
+        "favPlaceRate": 59.0,
+        "avgWinPayout": 1117,
+        "highPayoutRate": 16.0
+      }
+    },
+    "新潟_芝_1600": {
+      "overall": {
+        "totalRaces": 134,
+        "favWinRate": 32.8,
+        "favPlaceRate": 61.2,
+        "avgWinPayout": 1084,
+        "highPayoutRate": 15.7
+      },
+      "small": {
+        "totalRaces": 21,
+        "favWinRate": 33.3,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 781,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 55,
+        "favWinRate": 36.4,
+        "favPlaceRate": 63.6,
+        "avgWinPayout": 983,
+        "highPayoutRate": 14.5
+      },
+      "large": {
+        "totalRaces": 58,
+        "favWinRate": 29.3,
+        "favPlaceRate": 60.3,
+        "avgWinPayout": 1290,
+        "highPayoutRate": 17.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 25,
+        "favWinRate": 32.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 816,
+        "highPayoutRate": 16.0
+      },
+      "open": {
+        "totalRaces": 109,
+        "favWinRate": 33.0,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 1145,
+        "highPayoutRate": 15.6
+      }
+    },
+    "新潟_芝_1800": {
+      "overall": {
+        "totalRaces": 159,
+        "favWinRate": 34.6,
+        "favPlaceRate": 61.6,
+        "avgWinPayout": 804,
+        "highPayoutRate": 13.2
+      },
+      "small": {
+        "totalRaces": 33,
+        "favWinRate": 45.5,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 576,
+        "highPayoutRate": 12.1
+      },
+      "medium": {
+        "totalRaces": 60,
+        "favWinRate": 38.3,
+        "favPlaceRate": 55.0,
+        "avgWinPayout": 697,
+        "highPayoutRate": 11.7
+      },
+      "large": {
+        "totalRaces": 66,
+        "favWinRate": 25.8,
+        "favPlaceRate": 62.1,
+        "avgWinPayout": 1015,
+        "highPayoutRate": 15.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 40,
+        "favWinRate": 35.0,
+        "favPlaceRate": 55.0,
+        "avgWinPayout": 996,
+        "highPayoutRate": 22.5
+      },
+      "open": {
+        "totalRaces": 119,
+        "favWinRate": 34.5,
+        "favPlaceRate": 63.9,
+        "avgWinPayout": 739,
+        "highPayoutRate": 10.1
+      }
+    },
+    "新潟_芝_2000": {
+      "overall": {
+        "totalRaces": 127,
+        "favWinRate": 29.9,
+        "favPlaceRate": 59.1,
+        "avgWinPayout": 1177,
+        "highPayoutRate": 22.0
+      },
+      "small": {
+        "totalRaces": 23,
+        "favWinRate": 34.8,
+        "favPlaceRate": 73.9,
+        "avgWinPayout": 766,
+        "highPayoutRate": 13.0
+      },
+      "medium": {
+        "totalRaces": 45,
+        "favWinRate": 33.3,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 901,
+        "highPayoutRate": 17.8
+      },
+      "large": {
+        "totalRaces": 59,
+        "favWinRate": 25.4,
+        "favPlaceRate": 52.5,
+        "avgWinPayout": 1547,
+        "highPayoutRate": 28.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 39,
+        "favWinRate": 38.5,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 973,
+        "highPayoutRate": 17.9
+      },
+      "open": {
+        "totalRaces": 88,
+        "favWinRate": 26.1,
+        "favPlaceRate": 58.0,
+        "avgWinPayout": 1267,
+        "highPayoutRate": 23.9
+      }
+    },
+    "新潟_芝_2200": {
+      "overall": {
+        "totalRaces": 49,
+        "favWinRate": 44.9,
+        "favPlaceRate": 77.6,
+        "avgWinPayout": 1486,
+        "highPayoutRate": 12.2
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 71.4,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 314,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 25,
+        "favWinRate": 48.0,
+        "favPlaceRate": 84.0,
+        "avgWinPayout": 459,
+        "highPayoutRate": 4.0
+      },
+      "large": {
+        "totalRaces": 17,
+        "favWinRate": 29.4,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 3479,
+        "highPayoutRate": 29.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 24,
+        "favWinRate": 41.7,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 548,
+        "highPayoutRate": 4.2
+      },
+      "open": {
+        "totalRaces": 25,
+        "favWinRate": 48.0,
+        "favPlaceRate": 72.0,
+        "avgWinPayout": 2388,
+        "highPayoutRate": 20.0
+      }
+    },
+    "新潟_芝_2400": {
+      "overall": {
+        "totalRaces": 20,
+        "favWinRate": 30.0,
+        "favPlaceRate": 55.0,
+        "avgWinPayout": 887,
+        "highPayoutRate": 15.0
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 2115,
+        "highPayoutRate": 100.0
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 33.3,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 933,
+        "highPayoutRate": 11.1
+      },
+      "large": {
+        "totalRaces": 9,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 568,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 1128,
+        "highPayoutRate": 20.0
+      },
+      "open": {
+        "totalRaces": 15,
+        "favWinRate": 33.3,
+        "favPlaceRate": 46.7,
+        "avgWinPayout": 807,
+        "highPayoutRate": 13.3
+      }
+    },
+    "新潟_障害_2850": {
+      "overall": {
+        "totalRaces": 47,
+        "favWinRate": 25.5,
+        "favPlaceRate": 63.8,
+        "avgWinPayout": 732,
+        "highPayoutRate": 17.0
+      },
+      "small": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 76.9,
+        "avgWinPayout": 959,
+        "highPayoutRate": 23.1
+      },
+      "medium": {
+        "totalRaces": 34,
+        "favWinRate": 26.5,
+        "favPlaceRate": 58.8,
+        "avgWinPayout": 645,
+        "highPayoutRate": 14.7
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 47,
+        "favWinRate": 25.5,
+        "favPlaceRate": 63.8,
+        "avgWinPayout": 732,
+        "highPayoutRate": 17.0
+      }
+    },
+    "新潟_障害_2890": {
+      "overall": {
+        "totalRaces": 49,
+        "favWinRate": 28.6,
+        "favPlaceRate": 75.5,
+        "avgWinPayout": 980,
+        "highPayoutRate": 12.2
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 42.9,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 651,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 42,
+        "favWinRate": 26.2,
+        "favPlaceRate": 78.6,
+        "avgWinPayout": 1034,
+        "highPayoutRate": 11.9
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 49,
+        "favWinRate": 28.6,
+        "favPlaceRate": 75.5,
+        "avgWinPayout": 980,
+        "highPayoutRate": 12.2
+      }
+    },
+    "新潟_障害_3250": {
+      "overall": {
+        "totalRaces": 12,
+        "favWinRate": 16.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1238,
+        "highPayoutRate": 25.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1023,
+        "highPayoutRate": 33.3
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 11.1,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1309,
+        "highPayoutRate": 22.2
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 12,
+        "favWinRate": 16.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1238,
+        "highPayoutRate": 25.0
+      }
+    },
+    "新潟_障害_3290": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 730,
+        "highPayoutRate": 20.0
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 730,
+        "highPayoutRate": 20.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 730,
+        "highPayoutRate": 20.0
+      }
+    },
+    "札幌_ダート_1000": {
+      "overall": {
+        "totalRaces": 85,
+        "favWinRate": 32.9,
+        "favPlaceRate": 62.4,
+        "avgWinPayout": 812,
+        "highPayoutRate": 12.9
+      },
+      "small": {
+        "totalRaces": 11,
+        "favWinRate": 27.3,
+        "favPlaceRate": 63.6,
+        "avgWinPayout": 473,
+        "highPayoutRate": 9.1
+      },
+      "medium": {
+        "totalRaces": 74,
+        "favWinRate": 33.8,
+        "favPlaceRate": 62.2,
+        "avgWinPayout": 862,
+        "highPayoutRate": 13.5
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 40.0,
+        "avgWinPayout": 866,
+        "highPayoutRate": 20.0
+      },
+      "open": {
+        "totalRaces": 80,
+        "favWinRate": 33.8,
+        "favPlaceRate": 63.7,
+        "avgWinPayout": 808,
+        "highPayoutRate": 12.5
+      }
+    },
+    "札幌_ダート_1700": {
+      "overall": {
+        "totalRaces": 250,
+        "favWinRate": 37.2,
+        "favPlaceRate": 69.2,
+        "avgWinPayout": 885,
+        "highPayoutRate": 14.0
+      },
+      "small": {
+        "totalRaces": 26,
+        "favWinRate": 46.2,
+        "favPlaceRate": 80.8,
+        "avgWinPayout": 459,
+        "highPayoutRate": 3.8
+      },
+      "medium": {
+        "totalRaces": 224,
+        "favWinRate": 36.2,
+        "favPlaceRate": 67.9,
+        "avgWinPayout": 935,
+        "highPayoutRate": 15.2
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 41,
+        "favWinRate": 41.5,
+        "favPlaceRate": 70.7,
+        "avgWinPayout": 1082,
+        "highPayoutRate": 19.5
+      },
+      "open": {
+        "totalRaces": 209,
+        "favWinRate": 36.4,
+        "favPlaceRate": 68.9,
+        "avgWinPayout": 847,
+        "highPayoutRate": 12.9
+      }
+    },
+    "札幌_ダート_2400": {
+      "overall": {
+        "totalRaces": 10,
+        "favWinRate": 10.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 903,
+        "highPayoutRate": 20.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 2170,
+        "highPayoutRate": 100.0
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 11.1,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 762,
+        "highPayoutRate": 11.1
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 10,
+        "favWinRate": 10.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 903,
+        "highPayoutRate": 20.0
+      }
+    },
+    "札幌_芝_1200": {
+      "overall": {
+        "totalRaces": 123,
+        "favWinRate": 32.5,
+        "favPlaceRate": 63.4,
+        "avgWinPayout": 829,
+        "highPayoutRate": 9.8
+      },
+      "small": {
+        "totalRaces": 20,
+        "favWinRate": 45.0,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 476,
+        "highPayoutRate": 5.0
+      },
+      "medium": {
+        "totalRaces": 34,
+        "favWinRate": 29.4,
+        "favPlaceRate": 64.7,
+        "avgWinPayout": 648,
+        "highPayoutRate": 5.9
+      },
+      "large": {
+        "totalRaces": 69,
+        "favWinRate": 30.4,
+        "favPlaceRate": 59.4,
+        "avgWinPayout": 1020,
+        "highPayoutRate": 13.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 35,
+        "favWinRate": 40.0,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 790,
+        "highPayoutRate": 8.6
+      },
+      "open": {
+        "totalRaces": 88,
+        "favWinRate": 29.5,
+        "favPlaceRate": 65.9,
+        "avgWinPayout": 844,
+        "highPayoutRate": 10.2
+      }
+    },
+    "札幌_芝_1500": {
+      "overall": {
+        "totalRaces": 105,
+        "favWinRate": 41.9,
+        "favPlaceRate": 65.7,
+        "avgWinPayout": 869,
+        "highPayoutRate": 12.4
+      },
+      "small": {
+        "totalRaces": 20,
+        "favWinRate": 45.0,
+        "favPlaceRate": 65.0,
+        "avgWinPayout": 496,
+        "highPayoutRate": 5.0
+      },
+      "medium": {
+        "totalRaces": 85,
+        "favWinRate": 41.2,
+        "favPlaceRate": 65.9,
+        "avgWinPayout": 956,
+        "highPayoutRate": 14.1
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 20,
+        "favWinRate": 20.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 682,
+        "highPayoutRate": 5.0
+      },
+      "open": {
+        "totalRaces": 85,
+        "favWinRate": 47.1,
+        "favPlaceRate": 69.4,
+        "avgWinPayout": 912,
+        "highPayoutRate": 14.1
+      }
+    },
+    "札幌_芝_1800": {
+      "overall": {
+        "totalRaces": 111,
+        "favWinRate": 37.8,
+        "favPlaceRate": 73.0,
+        "avgWinPayout": 748,
+        "highPayoutRate": 9.9
+      },
+      "small": {
+        "totalRaces": 54,
+        "favWinRate": 40.7,
+        "favPlaceRate": 75.9,
+        "avgWinPayout": 507,
+        "highPayoutRate": 7.4
+      },
+      "medium": {
+        "totalRaces": 57,
+        "favWinRate": 35.1,
+        "favPlaceRate": 70.2,
+        "avgWinPayout": 975,
+        "highPayoutRate": 12.3
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 21,
+        "favWinRate": 23.8,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1307,
+        "highPayoutRate": 14.3
+      },
+      "open": {
+        "totalRaces": 90,
+        "favWinRate": 41.1,
+        "favPlaceRate": 74.4,
+        "avgWinPayout": 617,
+        "highPayoutRate": 8.9
+      }
+    },
+    "札幌_芝_2000": {
+      "overall": {
+        "totalRaces": 112,
+        "favWinRate": 30.4,
+        "favPlaceRate": 61.6,
+        "avgWinPayout": 1347,
+        "highPayoutRate": 22.3
+      },
+      "small": {
+        "totalRaces": 22,
+        "favWinRate": 36.4,
+        "favPlaceRate": 81.8,
+        "avgWinPayout": 581,
+        "highPayoutRate": 4.5
+      },
+      "medium": {
+        "totalRaces": 31,
+        "favWinRate": 25.8,
+        "favPlaceRate": 58.1,
+        "avgWinPayout": 2067,
+        "highPayoutRate": 32.3
+      },
+      "large": {
+        "totalRaces": 59,
+        "favWinRate": 30.5,
+        "favPlaceRate": 55.9,
+        "avgWinPayout": 1254,
+        "highPayoutRate": 23.7
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 32,
+        "favWinRate": 31.2,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 1449,
+        "highPayoutRate": 28.1
+      },
+      "open": {
+        "totalRaces": 80,
+        "favWinRate": 30.0,
+        "favPlaceRate": 61.3,
+        "avgWinPayout": 1306,
+        "highPayoutRate": 20.0
+      }
+    },
+    "札幌_芝_2600": {
+      "overall": {
+        "totalRaces": 45,
+        "favWinRate": 28.9,
+        "favPlaceRate": 57.8,
+        "avgWinPayout": 897,
+        "highPayoutRate": 17.8
+      },
+      "small": {
+        "totalRaces": 6,
+        "favWinRate": 66.7,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 877,
+        "highPayoutRate": 16.7
+      },
+      "medium": {
+        "totalRaces": 39,
+        "favWinRate": 23.1,
+        "favPlaceRate": 53.8,
+        "avgWinPayout": 900,
+        "highPayoutRate": 17.9
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 20,
+        "favWinRate": 40.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 574,
+        "highPayoutRate": 10.0
+      },
+      "open": {
+        "totalRaces": 25,
+        "favWinRate": 20.0,
+        "favPlaceRate": 48.0,
+        "avgWinPayout": 1155,
+        "highPayoutRate": 24.0
+      }
+    },
+    "東京_ダート_1300": {
+      "overall": {
+        "totalRaces": 115,
+        "favWinRate": 34.8,
+        "favPlaceRate": 69.6,
+        "avgWinPayout": 1503,
+        "highPayoutRate": 21.7
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 230,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 13,
+        "favWinRate": 38.5,
+        "favPlaceRate": 84.6,
+        "avgWinPayout": 468,
+        "highPayoutRate": 7.7
+      },
+      "large": {
+        "totalRaces": 101,
+        "favWinRate": 33.7,
+        "favPlaceRate": 67.3,
+        "avgWinPayout": 1649,
+        "highPayoutRate": 23.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 7,
+        "favWinRate": 0.0,
+        "favPlaceRate": 28.6,
+        "avgWinPayout": 1384,
+        "highPayoutRate": 42.9
+      },
+      "open": {
+        "totalRaces": 108,
+        "favWinRate": 37.0,
+        "favPlaceRate": 72.2,
+        "avgWinPayout": 1511,
+        "highPayoutRate": 20.4
+      }
+    },
+    "東京_ダート_1400": {
+      "overall": {
+        "totalRaces": 472,
+        "favWinRate": 37.5,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 846,
+        "highPayoutRate": 12.5
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 387,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 64,
+        "favWinRate": 48.4,
+        "favPlaceRate": 68.8,
+        "avgWinPayout": 645,
+        "highPayoutRate": 9.4
+      },
+      "large": {
+        "totalRaces": 405,
+        "favWinRate": 35.8,
+        "favPlaceRate": 66.2,
+        "avgWinPayout": 881,
+        "highPayoutRate": 13.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 68,
+        "favWinRate": 32.4,
+        "favPlaceRate": 57.4,
+        "avgWinPayout": 1305,
+        "highPayoutRate": 19.1
+      },
+      "open": {
+        "totalRaces": 404,
+        "favWinRate": 38.4,
+        "favPlaceRate": 68.3,
+        "avgWinPayout": 768,
+        "highPayoutRate": 11.4
+      }
+    },
+    "東京_ダート_1600": {
+      "overall": {
+        "totalRaces": 573,
+        "favWinRate": 34.2,
+        "favPlaceRate": 67.7,
+        "avgWinPayout": 1119,
+        "highPayoutRate": 13.6
+      },
+      "small": {
+        "totalRaces": 22,
+        "favWinRate": 40.9,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 534,
+        "highPayoutRate": 9.1
+      },
+      "medium": {
+        "totalRaces": 141,
+        "favWinRate": 34.0,
+        "favPlaceRate": 73.0,
+        "avgWinPayout": 735,
+        "highPayoutRate": 9.2
+      },
+      "large": {
+        "totalRaces": 410,
+        "favWinRate": 33.9,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 1282,
+        "highPayoutRate": 15.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 74,
+        "favWinRate": 37.8,
+        "favPlaceRate": 70.3,
+        "avgWinPayout": 1062,
+        "highPayoutRate": 17.6
+      },
+      "open": {
+        "totalRaces": 499,
+        "favWinRate": 33.7,
+        "favPlaceRate": 67.3,
+        "avgWinPayout": 1127,
+        "highPayoutRate": 13.0
+      }
+    },
+    "東京_ダート_2100": {
+      "overall": {
+        "totalRaces": 186,
+        "favWinRate": 34.4,
+        "favPlaceRate": 68.8,
+        "avgWinPayout": 984,
+        "highPayoutRate": 13.4
+      },
+      "small": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 40.0,
+        "avgWinPayout": 798,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 61,
+        "favWinRate": 26.2,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 776,
+        "highPayoutRate": 13.1
+      },
+      "large": {
+        "totalRaces": 120,
+        "favWinRate": 39.2,
+        "favPlaceRate": 71.7,
+        "avgWinPayout": 1097,
+        "highPayoutRate": 14.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 44,
+        "favWinRate": 47.7,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 595,
+        "highPayoutRate": 6.8
+      },
+      "open": {
+        "totalRaces": 142,
+        "favWinRate": 30.3,
+        "favPlaceRate": 66.9,
+        "avgWinPayout": 1104,
+        "highPayoutRate": 15.5
+      }
+    },
+    "東京_芝_1400": {
+      "overall": {
+        "totalRaces": 264,
+        "favWinRate": 37.9,
+        "favPlaceRate": 70.8,
+        "avgWinPayout": 1467,
+        "highPayoutRate": 16.3
+      },
+      "small": {
+        "totalRaces": 38,
+        "favWinRate": 47.4,
+        "favPlaceRate": 92.1,
+        "avgWinPayout": 775,
+        "highPayoutRate": 10.5
+      },
+      "medium": {
+        "totalRaces": 75,
+        "favWinRate": 37.3,
+        "favPlaceRate": 68.0,
+        "avgWinPayout": 1121,
+        "highPayoutRate": 16.0
+      },
+      "large": {
+        "totalRaces": 151,
+        "favWinRate": 35.8,
+        "favPlaceRate": 66.9,
+        "avgWinPayout": 1812,
+        "highPayoutRate": 17.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 59,
+        "favWinRate": 20.3,
+        "favPlaceRate": 55.9,
+        "avgWinPayout": 1987,
+        "highPayoutRate": 27.1
+      },
+      "open": {
+        "totalRaces": 205,
+        "favWinRate": 42.9,
+        "favPlaceRate": 75.1,
+        "avgWinPayout": 1317,
+        "highPayoutRate": 13.2
+      }
+    },
+    "東京_芝_1600": {
+      "overall": {
+        "totalRaces": 355,
+        "favWinRate": 37.2,
+        "favPlaceRate": 70.1,
+        "avgWinPayout": 983,
+        "highPayoutRate": 11.5
+      },
+      "small": {
+        "totalRaces": 76,
+        "favWinRate": 39.5,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 746,
+        "highPayoutRate": 7.9
+      },
+      "medium": {
+        "totalRaces": 121,
+        "favWinRate": 39.7,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 637,
+        "highPayoutRate": 7.4
+      },
+      "large": {
+        "totalRaces": 158,
+        "favWinRate": 34.2,
+        "favPlaceRate": 65.8,
+        "avgWinPayout": 1363,
+        "highPayoutRate": 16.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 52,
+        "favWinRate": 32.7,
+        "favPlaceRate": 67.3,
+        "avgWinPayout": 667,
+        "highPayoutRate": 9.6
+      },
+      "open": {
+        "totalRaces": 303,
+        "favWinRate": 38.0,
+        "favPlaceRate": 70.6,
+        "avgWinPayout": 1038,
+        "highPayoutRate": 11.9
+      }
+    },
+    "東京_芝_1800": {
+      "overall": {
+        "totalRaces": 297,
+        "favWinRate": 39.1,
+        "favPlaceRate": 74.1,
+        "avgWinPayout": 839,
+        "highPayoutRate": 11.8
+      },
+      "small": {
+        "totalRaces": 77,
+        "favWinRate": 57.1,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 537,
+        "highPayoutRate": 5.2
+      },
+      "medium": {
+        "totalRaces": 105,
+        "favWinRate": 30.5,
+        "favPlaceRate": 62.9,
+        "avgWinPayout": 1054,
+        "highPayoutRate": 16.2
+      },
+      "large": {
+        "totalRaces": 115,
+        "favWinRate": 34.8,
+        "favPlaceRate": 76.5,
+        "avgWinPayout": 844,
+        "highPayoutRate": 12.2
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 55,
+        "favWinRate": 38.2,
+        "favPlaceRate": 69.1,
+        "avgWinPayout": 998,
+        "highPayoutRate": 12.7
+      },
+      "open": {
+        "totalRaces": 242,
+        "favWinRate": 39.3,
+        "favPlaceRate": 75.2,
+        "avgWinPayout": 802,
+        "highPayoutRate": 11.6
+      }
+    },
+    "東京_芝_2000": {
+      "overall": {
+        "totalRaces": 215,
+        "favWinRate": 40.0,
+        "favPlaceRate": 74.9,
+        "avgWinPayout": 597,
+        "highPayoutRate": 7.0
+      },
+      "small": {
+        "totalRaces": 89,
+        "favWinRate": 37.1,
+        "favPlaceRate": 82.0,
+        "avgWinPayout": 469,
+        "highPayoutRate": 3.4
+      },
+      "medium": {
+        "totalRaces": 81,
+        "favWinRate": 45.7,
+        "favPlaceRate": 70.4,
+        "avgWinPayout": 639,
+        "highPayoutRate": 7.4
+      },
+      "large": {
+        "totalRaces": 45,
+        "favWinRate": 35.6,
+        "favPlaceRate": 68.9,
+        "avgWinPayout": 778,
+        "highPayoutRate": 13.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 49,
+        "favWinRate": 38.8,
+        "favPlaceRate": 69.4,
+        "avgWinPayout": 713,
+        "highPayoutRate": 8.2
+      },
+      "open": {
+        "totalRaces": 166,
+        "favWinRate": 40.4,
+        "favPlaceRate": 76.5,
+        "avgWinPayout": 563,
+        "highPayoutRate": 6.6
+      }
+    },
+    "東京_芝_2300": {
+      "overall": {
+        "totalRaces": 6,
+        "favWinRate": 50.0,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 333,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 273,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 393,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 33.3,
+        "avgWinPayout": 420,
+        "highPayoutRate": 0.0
+      },
+      "open": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 247,
+        "highPayoutRate": 0.0
+      }
+    },
+    "東京_芝_2400": {
+      "overall": {
+        "totalRaces": 148,
+        "favWinRate": 40.5,
+        "favPlaceRate": 70.3,
+        "avgWinPayout": 682,
+        "highPayoutRate": 8.1
+      },
+      "small": {
+        "totalRaces": 55,
+        "favWinRate": 45.5,
+        "favPlaceRate": 78.2,
+        "avgWinPayout": 410,
+        "highPayoutRate": 1.8
+      },
+      "medium": {
+        "totalRaces": 48,
+        "favWinRate": 35.4,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 791,
+        "highPayoutRate": 10.4
+      },
+      "large": {
+        "totalRaces": 45,
+        "favWinRate": 40.0,
+        "favPlaceRate": 64.4,
+        "avgWinPayout": 896,
+        "highPayoutRate": 13.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 59,
+        "favWinRate": 32.2,
+        "favPlaceRate": 62.7,
+        "avgWinPayout": 610,
+        "highPayoutRate": 5.1
+      },
+      "open": {
+        "totalRaces": 89,
+        "favWinRate": 46.1,
+        "favPlaceRate": 75.3,
+        "avgWinPayout": 729,
+        "highPayoutRate": 10.1
+      }
+    },
+    "東京_芝_2500": {
+      "overall": {
+        "totalRaces": 12,
+        "favWinRate": 33.3,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 1581,
+        "highPayoutRate": 33.3
+      },
+      "small": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 415,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 50.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 405,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 8,
+        "favWinRate": 25.0,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 2166,
+        "highPayoutRate": 50.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 12,
+        "favWinRate": 33.3,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 1581,
+        "highPayoutRate": 33.3
+      }
+    },
+    "東京_芝_3400": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 314,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 310,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 400,
+        "highPayoutRate": 0.0
+      },
+      "large": {
+        "totalRaces": 3,
+        "favWinRate": 66.7,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 287,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 314,
+        "highPayoutRate": 0.0
+      }
+    },
+    "東京_障害_3000": {
+      "overall": {
+        "totalRaces": 27,
+        "favWinRate": 48.1,
+        "favPlaceRate": 85.2,
+        "avgWinPayout": 549,
+        "highPayoutRate": 7.4
+      },
+      "small": {
+        "totalRaces": 8,
+        "favWinRate": 62.5,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 289,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 19,
+        "favWinRate": 42.1,
+        "favPlaceRate": 78.9,
+        "avgWinPayout": 659,
+        "highPayoutRate": 10.5
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 27,
+        "favWinRate": 48.1,
+        "favPlaceRate": 85.2,
+        "avgWinPayout": 549,
+        "highPayoutRate": 7.4
+      }
+    },
+    "東京_障害_3100": {
+      "overall": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 575,
+        "highPayoutRate": 0.0
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 575,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 575,
+        "highPayoutRate": 0.0
+      }
+    },
+    "東京_障害_3110": {
+      "overall": {
+        "totalRaces": 14,
+        "favWinRate": 21.4,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 1161,
+        "highPayoutRate": 28.6
+      },
+      "small": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 452,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 9,
+        "favWinRate": 11.1,
+        "favPlaceRate": 44.4,
+        "avgWinPayout": 1554,
+        "highPayoutRate": 44.4
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 14,
+        "favWinRate": 21.4,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 1161,
+        "highPayoutRate": 28.6
+      }
+    },
+    "福島_ダート_1150": {
+      "overall": {
+        "totalRaces": 182,
+        "favWinRate": 32.4,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 909,
+        "highPayoutRate": 12.1
+      },
+      "small": {
+        "totalRaces": 9,
+        "favWinRate": 55.6,
+        "favPlaceRate": 77.8,
+        "avgWinPayout": 519,
+        "highPayoutRate": 11.1
+      },
+      "medium": {
+        "totalRaces": 26,
+        "favWinRate": 26.9,
+        "favPlaceRate": 69.2,
+        "avgWinPayout": 746,
+        "highPayoutRate": 7.7
+      },
+      "large": {
+        "totalRaces": 147,
+        "favWinRate": 32.0,
+        "favPlaceRate": 59.2,
+        "avgWinPayout": 961,
+        "highPayoutRate": 12.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 35,
+        "favWinRate": 22.9,
+        "favPlaceRate": 54.3,
+        "avgWinPayout": 1233,
+        "highPayoutRate": 11.4
+      },
+      "open": {
+        "totalRaces": 147,
+        "favWinRate": 34.7,
+        "favPlaceRate": 63.3,
+        "avgWinPayout": 832,
+        "highPayoutRate": 12.2
+      }
+    },
+    "福島_ダート_1700": {
+      "overall": {
+        "totalRaces": 287,
+        "favWinRate": 31.4,
+        "favPlaceRate": 60.3,
+        "avgWinPayout": 1450,
+        "highPayoutRate": 18.8
+      },
+      "small": {
+        "totalRaces": 9,
+        "favWinRate": 55.6,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 1033,
+        "highPayoutRate": 11.1
+      },
+      "medium": {
+        "totalRaces": 49,
+        "favWinRate": 28.6,
+        "favPlaceRate": 53.1,
+        "avgWinPayout": 1056,
+        "highPayoutRate": 14.3
+      },
+      "large": {
+        "totalRaces": 229,
+        "favWinRate": 31.0,
+        "favPlaceRate": 60.3,
+        "avgWinPayout": 1551,
+        "highPayoutRate": 20.1
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 47,
+        "favWinRate": 27.7,
+        "favPlaceRate": 44.7,
+        "avgWinPayout": 1597,
+        "highPayoutRate": 23.4
+      },
+      "open": {
+        "totalRaces": 240,
+        "favWinRate": 32.1,
+        "favPlaceRate": 63.3,
+        "avgWinPayout": 1421,
+        "highPayoutRate": 17.9
+      }
+    },
+    "福島_ダート_2400": {
+      "overall": {
+        "totalRaces": 8,
+        "favWinRate": 12.5,
+        "favPlaceRate": 25.0,
+        "avgWinPayout": 1372,
+        "highPayoutRate": 37.5
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 820,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 4,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 1782,
+        "highPayoutRate": 50.0
+      },
+      "large": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1010,
+        "highPayoutRate": 33.3
+      },
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 8,
+        "favWinRate": 12.5,
+        "favPlaceRate": 25.0,
+        "avgWinPayout": 1372,
+        "highPayoutRate": 37.5
+      }
+    },
+    "福島_芝_1200": {
+      "overall": {
+        "totalRaces": 274,
+        "favWinRate": 30.7,
+        "favPlaceRate": 62.0,
+        "avgWinPayout": 817,
+        "highPayoutRate": 12.4
+      },
+      "small": {
+        "totalRaces": 28,
+        "favWinRate": 28.6,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 548,
+        "highPayoutRate": 7.1
+      },
+      "medium": {
+        "totalRaces": 53,
+        "favWinRate": 35.8,
+        "favPlaceRate": 67.9,
+        "avgWinPayout": 692,
+        "highPayoutRate": 9.4
+      },
+      "large": {
+        "totalRaces": 193,
+        "favWinRate": 29.5,
+        "favPlaceRate": 58.5,
+        "avgWinPayout": 890,
+        "highPayoutRate": 14.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 54,
+        "favWinRate": 29.6,
+        "favPlaceRate": 53.7,
+        "avgWinPayout": 715,
+        "highPayoutRate": 11.1
+      },
+      "open": {
+        "totalRaces": 220,
+        "favWinRate": 30.9,
+        "favPlaceRate": 64.1,
+        "avgWinPayout": 842,
+        "highPayoutRate": 12.7
+      }
+    },
+    "福島_芝_1800": {
+      "overall": {
+        "totalRaces": 162,
+        "favWinRate": 27.8,
+        "favPlaceRate": 60.5,
+        "avgWinPayout": 1230,
+        "highPayoutRate": 20.4
+      },
+      "small": {
+        "totalRaces": 18,
+        "favWinRate": 33.3,
+        "favPlaceRate": 61.1,
+        "avgWinPayout": 1156,
+        "highPayoutRate": 16.7
+      },
+      "medium": {
+        "totalRaces": 44,
+        "favWinRate": 31.8,
+        "favPlaceRate": 68.2,
+        "avgWinPayout": 768,
+        "highPayoutRate": 9.1
+      },
+      "large": {
+        "totalRaces": 100,
+        "favWinRate": 25.0,
+        "favPlaceRate": 57.0,
+        "avgWinPayout": 1447,
+        "highPayoutRate": 26.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 37,
+        "favWinRate": 27.0,
+        "favPlaceRate": 59.5,
+        "avgWinPayout": 1093,
+        "highPayoutRate": 24.3
+      },
+      "open": {
+        "totalRaces": 125,
+        "favWinRate": 28.0,
+        "favPlaceRate": 60.8,
+        "avgWinPayout": 1271,
+        "highPayoutRate": 19.2
+      }
+    },
+    "福島_芝_2000": {
+      "overall": {
+        "totalRaces": 137,
+        "favWinRate": 26.3,
+        "favPlaceRate": 60.6,
+        "avgWinPayout": 1126,
+        "highPayoutRate": 13.9
+      },
+      "small": {
+        "totalRaces": 21,
+        "favWinRate": 52.4,
+        "favPlaceRate": 81.0,
+        "avgWinPayout": 678,
+        "highPayoutRate": 14.3
+      },
+      "medium": {
+        "totalRaces": 26,
+        "favWinRate": 26.9,
+        "favPlaceRate": 61.5,
+        "avgWinPayout": 622,
+        "highPayoutRate": 11.5
+      },
+      "large": {
+        "totalRaces": 90,
+        "favWinRate": 20.0,
+        "favPlaceRate": 55.6,
+        "avgWinPayout": 1376,
+        "highPayoutRate": 14.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 39,
+        "favWinRate": 28.2,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 952,
+        "highPayoutRate": 15.4
+      },
+      "open": {
+        "totalRaces": 98,
+        "favWinRate": 25.5,
+        "favPlaceRate": 58.2,
+        "avgWinPayout": 1195,
+        "highPayoutRate": 13.3
+      }
+    },
+    "福島_芝_2600": {
+      "overall": {
+        "totalRaces": 62,
+        "favWinRate": 30.6,
+        "favPlaceRate": 61.3,
+        "avgWinPayout": 1147,
+        "highPayoutRate": 22.6
+      },
+      "small": {
+        "totalRaces": 7,
+        "favWinRate": 57.1,
+        "favPlaceRate": 85.7,
+        "avgWinPayout": 446,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 18,
+        "favWinRate": 38.9,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1045,
+        "highPayoutRate": 22.2
+      },
+      "large": {
+        "totalRaces": 37,
+        "favWinRate": 21.6,
+        "favPlaceRate": 54.1,
+        "avgWinPayout": 1329,
+        "highPayoutRate": 27.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 30,
+        "favWinRate": 30.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 1121,
+        "highPayoutRate": 20.0
+      },
+      "open": {
+        "totalRaces": 32,
+        "favWinRate": 31.2,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 1171,
+        "highPayoutRate": 25.0
+      }
+    },
+    "福島_障害_2750": {
+      "overall": {
+        "totalRaces": 48,
+        "favWinRate": 29.2,
+        "favPlaceRate": 77.1,
+        "avgWinPayout": 638,
+        "highPayoutRate": 10.4
+      },
+      "small": {
+        "totalRaces": 20,
+        "favWinRate": 30.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 588,
+        "highPayoutRate": 10.0
+      },
+      "medium": {
+        "totalRaces": 28,
+        "favWinRate": 28.6,
+        "favPlaceRate": 82.1,
+        "avgWinPayout": 674,
+        "highPayoutRate": 10.7
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 48,
+        "favWinRate": 29.2,
+        "favPlaceRate": 77.1,
+        "avgWinPayout": 638,
+        "highPayoutRate": 10.4
+      }
+    },
+    "福島_障害_2770": {
+      "overall": {
+        "totalRaces": 23,
+        "favWinRate": 21.7,
+        "favPlaceRate": 65.2,
+        "avgWinPayout": 1476,
+        "highPayoutRate": 17.4
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 290,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 22,
+        "favWinRate": 22.7,
+        "favPlaceRate": 68.2,
+        "avgWinPayout": 1530,
+        "highPayoutRate": 18.2
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 23,
+        "favWinRate": 21.7,
+        "favPlaceRate": 65.2,
+        "avgWinPayout": 1476,
+        "highPayoutRate": 17.4
+      }
+    },
+    "福島_障害_3350": {
+      "overall": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 2210,
+        "highPayoutRate": 100.0
+      },
+      "small": null,
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 2210,
+        "highPayoutRate": 100.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 2210,
+        "highPayoutRate": 100.0
+      }
+    },
+    "福島_障害_3380": {
+      "overall": {
+        "totalRaces": 11,
+        "favWinRate": 36.4,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 542,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 360,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 8,
+        "favWinRate": 37.5,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 610,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 11,
+        "favWinRate": 36.4,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 542,
+        "highPayoutRate": 0.0
+      }
+    },
+    "阪神_ダート_1200": {
+      "overall": {
+        "totalRaces": 281,
+        "favWinRate": 30.2,
+        "favPlaceRate": 62.3,
+        "avgWinPayout": 810,
+        "highPayoutRate": 12.1
+      },
+      "small": {
+        "totalRaces": 16,
+        "favWinRate": 50.0,
+        "favPlaceRate": 87.5,
+        "avgWinPayout": 562,
+        "highPayoutRate": 6.2
+      },
+      "medium": {
+        "totalRaces": 63,
+        "favWinRate": 30.2,
+        "favPlaceRate": 63.5,
+        "avgWinPayout": 762,
+        "highPayoutRate": 11.1
+      },
+      "large": {
+        "totalRaces": 202,
+        "favWinRate": 28.7,
+        "favPlaceRate": 59.9,
+        "avgWinPayout": 844,
+        "highPayoutRate": 12.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 34,
+        "favWinRate": 29.4,
+        "favPlaceRate": 58.8,
+        "avgWinPayout": 667,
+        "highPayoutRate": 8.8
+      },
+      "open": {
+        "totalRaces": 247,
+        "favWinRate": 30.4,
+        "favPlaceRate": 62.8,
+        "avgWinPayout": 829,
+        "highPayoutRate": 12.6
+      }
+    },
+    "阪神_ダート_1400": {
+      "overall": {
+        "totalRaces": 352,
+        "favWinRate": 38.1,
+        "favPlaceRate": 67.9,
+        "avgWinPayout": 872,
+        "highPayoutRate": 11.6
+      },
+      "small": {
+        "totalRaces": 12,
+        "favWinRate": 8.3,
+        "favPlaceRate": 58.3,
+        "avgWinPayout": 795,
+        "highPayoutRate": 8.3
+      },
+      "medium": {
+        "totalRaces": 92,
+        "favWinRate": 42.4,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 886,
+        "highPayoutRate": 13.0
+      },
+      "large": {
+        "totalRaces": 248,
+        "favWinRate": 37.9,
+        "favPlaceRate": 65.7,
+        "avgWinPayout": 871,
+        "highPayoutRate": 11.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 37,
+        "favWinRate": 18.9,
+        "favPlaceRate": 59.5,
+        "avgWinPayout": 967,
+        "highPayoutRate": 10.8
+      },
+      "open": {
+        "totalRaces": 315,
+        "favWinRate": 40.3,
+        "favPlaceRate": 68.9,
+        "avgWinPayout": 861,
+        "highPayoutRate": 11.7
+      }
+    },
+    "阪神_ダート_1800": {
+      "overall": {
+        "totalRaces": 559,
+        "favWinRate": 36.5,
+        "favPlaceRate": 70.1,
+        "avgWinPayout": 815,
+        "highPayoutRate": 11.6
+      },
+      "small": {
+        "totalRaces": 131,
+        "favWinRate": 38.9,
+        "favPlaceRate": 77.1,
+        "avgWinPayout": 725,
+        "highPayoutRate": 12.2
+      },
+      "medium": {
+        "totalRaces": 256,
+        "favWinRate": 39.1,
+        "favPlaceRate": 70.3,
+        "avgWinPayout": 762,
+        "highPayoutRate": 9.8
+      },
+      "large": {
+        "totalRaces": 172,
+        "favWinRate": 30.8,
+        "favPlaceRate": 64.5,
+        "avgWinPayout": 963,
+        "highPayoutRate": 14.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 61,
+        "favWinRate": 36.1,
+        "favPlaceRate": 60.7,
+        "avgWinPayout": 1002,
+        "highPayoutRate": 8.2
+      },
+      "open": {
+        "totalRaces": 498,
+        "favWinRate": 36.5,
+        "favPlaceRate": 71.3,
+        "avgWinPayout": 792,
+        "highPayoutRate": 12.0
+      }
+    },
+    "阪神_ダート_2000": {
+      "overall": {
+        "totalRaces": 89,
+        "favWinRate": 36.0,
+        "favPlaceRate": 66.3,
+        "avgWinPayout": 886,
+        "highPayoutRate": 15.7
+      },
+      "small": {
+        "totalRaces": 23,
+        "favWinRate": 30.4,
+        "favPlaceRate": 82.6,
+        "avgWinPayout": 575,
+        "highPayoutRate": 4.3
+      },
+      "medium": {
+        "totalRaces": 38,
+        "favWinRate": 42.1,
+        "favPlaceRate": 63.2,
+        "avgWinPayout": 994,
+        "highPayoutRate": 18.4
+      },
+      "large": {
+        "totalRaces": 28,
+        "favWinRate": 32.1,
+        "favPlaceRate": 57.1,
+        "avgWinPayout": 995,
+        "highPayoutRate": 21.4
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 16,
+        "favWinRate": 31.2,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 986,
+        "highPayoutRate": 18.8
+      },
+      "open": {
+        "totalRaces": 73,
+        "favWinRate": 37.0,
+        "favPlaceRate": 67.1,
+        "avgWinPayout": 864,
+        "highPayoutRate": 15.1
+      }
+    },
+    "阪神_芝_1200": {
+      "overall": {
+        "totalRaces": 101,
+        "favWinRate": 28.7,
+        "favPlaceRate": 63.4,
+        "avgWinPayout": 1528,
+        "highPayoutRate": 21.8
+      },
+      "small": {
+        "totalRaces": 26,
+        "favWinRate": 34.6,
+        "favPlaceRate": 80.8,
+        "avgWinPayout": 633,
+        "highPayoutRate": 11.5
+      },
+      "medium": {
+        "totalRaces": 32,
+        "favWinRate": 31.2,
+        "favPlaceRate": 62.5,
+        "avgWinPayout": 1399,
+        "highPayoutRate": 12.5
+      },
+      "large": {
+        "totalRaces": 43,
+        "favWinRate": 23.3,
+        "favPlaceRate": 53.5,
+        "avgWinPayout": 2164,
+        "highPayoutRate": 34.9
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 32,
+        "favWinRate": 12.5,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 2536,
+        "highPayoutRate": 25.0
+      },
+      "open": {
+        "totalRaces": 69,
+        "favWinRate": 36.2,
+        "favPlaceRate": 62.3,
+        "avgWinPayout": 1060,
+        "highPayoutRate": 20.3
+      }
+    },
+    "阪神_芝_1400": {
+      "overall": {
+        "totalRaces": 148,
+        "favWinRate": 29.1,
+        "favPlaceRate": 63.5,
+        "avgWinPayout": 937,
+        "highPayoutRate": 13.5
+      },
+      "small": {
+        "totalRaces": 26,
+        "favWinRate": 38.5,
+        "favPlaceRate": 69.2,
+        "avgWinPayout": 933,
+        "highPayoutRate": 7.7
+      },
+      "medium": {
+        "totalRaces": 50,
+        "favWinRate": 30.0,
+        "favPlaceRate": 70.0,
+        "avgWinPayout": 884,
+        "highPayoutRate": 14.0
+      },
+      "large": {
+        "totalRaces": 72,
+        "favWinRate": 25.0,
+        "favPlaceRate": 56.9,
+        "avgWinPayout": 975,
+        "highPayoutRate": 15.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 41,
+        "favWinRate": 17.1,
+        "favPlaceRate": 63.4,
+        "avgWinPayout": 880,
+        "highPayoutRate": 17.1
+      },
+      "open": {
+        "totalRaces": 107,
+        "favWinRate": 33.6,
+        "favPlaceRate": 63.6,
+        "avgWinPayout": 959,
+        "highPayoutRate": 12.1
+      }
+    },
+    "阪神_芝_1600": {
+      "overall": {
+        "totalRaces": 253,
+        "favWinRate": 32.8,
+        "favPlaceRate": 66.8,
+        "avgWinPayout": 981,
+        "highPayoutRate": 15.0
+      },
+      "small": {
+        "totalRaces": 67,
+        "favWinRate": 35.8,
+        "favPlaceRate": 70.1,
+        "avgWinPayout": 645,
+        "highPayoutRate": 9.0
+      },
+      "medium": {
+        "totalRaces": 77,
+        "favWinRate": 35.1,
+        "favPlaceRate": 70.1,
+        "avgWinPayout": 992,
+        "highPayoutRate": 15.6
+      },
+      "large": {
+        "totalRaces": 109,
+        "favWinRate": 29.4,
+        "favPlaceRate": 62.4,
+        "avgWinPayout": 1179,
+        "highPayoutRate": 18.3
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 41,
+        "favWinRate": 36.6,
+        "favPlaceRate": 68.3,
+        "avgWinPayout": 477,
+        "highPayoutRate": 2.4
+      },
+      "open": {
+        "totalRaces": 212,
+        "favWinRate": 32.1,
+        "favPlaceRate": 66.5,
+        "avgWinPayout": 1078,
+        "highPayoutRate": 17.5
+      }
+    },
+    "阪神_芝_1800": {
+      "overall": {
+        "totalRaces": 173,
+        "favWinRate": 35.3,
+        "favPlaceRate": 72.8,
+        "avgWinPayout": 879,
+        "highPayoutRate": 14.5
+      },
+      "small": {
+        "totalRaces": 73,
+        "favWinRate": 28.8,
+        "favPlaceRate": 75.3,
+        "avgWinPayout": 849,
+        "highPayoutRate": 12.3
+      },
+      "medium": {
+        "totalRaces": 51,
+        "favWinRate": 43.1,
+        "favPlaceRate": 74.5,
+        "avgWinPayout": 662,
+        "highPayoutRate": 7.8
+      },
+      "large": {
+        "totalRaces": 49,
+        "favWinRate": 36.7,
+        "favPlaceRate": 67.3,
+        "avgWinPayout": 1150,
+        "highPayoutRate": 24.5
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 48,
+        "favWinRate": 35.4,
+        "favPlaceRate": 75.0,
+        "avgWinPayout": 806,
+        "highPayoutRate": 12.5
+      },
+      "open": {
+        "totalRaces": 125,
+        "favWinRate": 35.2,
+        "favPlaceRate": 72.0,
+        "avgWinPayout": 907,
+        "highPayoutRate": 15.2
+      }
+    },
+    "阪神_芝_2000": {
+      "overall": {
+        "totalRaces": 197,
+        "favWinRate": 33.5,
+        "favPlaceRate": 63.5,
+        "avgWinPayout": 945,
+        "highPayoutRate": 10.7
+      },
+      "small": {
+        "totalRaces": 92,
+        "favWinRate": 42.4,
+        "favPlaceRate": 73.9,
+        "avgWinPayout": 560,
+        "highPayoutRate": 6.5
+      },
+      "medium": {
+        "totalRaces": 60,
+        "favWinRate": 31.7,
+        "favPlaceRate": 61.7,
+        "avgWinPayout": 1006,
+        "highPayoutRate": 11.7
+      },
+      "large": {
+        "totalRaces": 45,
+        "favWinRate": 17.8,
+        "favPlaceRate": 44.4,
+        "avgWinPayout": 1653,
+        "highPayoutRate": 17.8
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 50,
+        "favWinRate": 30.0,
+        "favPlaceRate": 66.0,
+        "avgWinPayout": 1206,
+        "highPayoutRate": 18.0
+      },
+      "open": {
+        "totalRaces": 147,
+        "favWinRate": 34.7,
+        "favPlaceRate": 62.6,
+        "avgWinPayout": 857,
+        "highPayoutRate": 8.2
+      }
+    },
+    "阪神_芝_2200": {
+      "overall": {
+        "totalRaces": 47,
+        "favWinRate": 31.9,
+        "favPlaceRate": 66.0,
+        "avgWinPayout": 863,
+        "highPayoutRate": 12.8
+      },
+      "small": {
+        "totalRaces": 15,
+        "favWinRate": 26.7,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 804,
+        "highPayoutRate": 6.7
+      },
+      "medium": {
+        "totalRaces": 12,
+        "favWinRate": 50.0,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 1382,
+        "highPayoutRate": 33.3
+      },
+      "large": {
+        "totalRaces": 20,
+        "favWinRate": 25.0,
+        "favPlaceRate": 45.0,
+        "avgWinPayout": 594,
+        "highPayoutRate": 5.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 14,
+        "favWinRate": 21.4,
+        "favPlaceRate": 64.3,
+        "avgWinPayout": 523,
+        "highPayoutRate": 7.1
+      },
+      "open": {
+        "totalRaces": 33,
+        "favWinRate": 36.4,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1007,
+        "highPayoutRate": 15.2
+      }
+    },
+    "阪神_芝_2400": {
+      "overall": {
+        "totalRaces": 78,
+        "favWinRate": 38.5,
+        "favPlaceRate": 73.1,
+        "avgWinPayout": 719,
+        "highPayoutRate": 10.3
+      },
+      "small": {
+        "totalRaces": 41,
+        "favWinRate": 48.8,
+        "favPlaceRate": 82.9,
+        "avgWinPayout": 641,
+        "highPayoutRate": 7.3
+      },
+      "medium": {
+        "totalRaces": 25,
+        "favWinRate": 20.0,
+        "favPlaceRate": 52.0,
+        "avgWinPayout": 548,
+        "highPayoutRate": 12.0
+      },
+      "large": {
+        "totalRaces": 12,
+        "favWinRate": 41.7,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 1341,
+        "highPayoutRate": 16.7
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 32,
+        "favWinRate": 37.5,
+        "favPlaceRate": 65.6,
+        "avgWinPayout": 719,
+        "highPayoutRate": 12.5
+      },
+      "open": {
+        "totalRaces": 46,
+        "favWinRate": 39.1,
+        "favPlaceRate": 78.3,
+        "avgWinPayout": 719,
+        "highPayoutRate": 8.7
+      }
+    },
+    "阪神_芝_2600": {
+      "overall": {
+        "totalRaces": 12,
+        "favWinRate": 66.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 371,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 6,
+        "favWinRate": 50.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 473,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 6,
+        "favWinRate": 83.3,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 268,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": {
+        "totalRaces": 5,
+        "favWinRate": 60.0,
+        "favPlaceRate": 60.0,
+        "avgWinPayout": 454,
+        "highPayoutRate": 0.0
+      },
+      "open": {
+        "totalRaces": 7,
+        "favWinRate": 71.4,
+        "favPlaceRate": 71.4,
+        "avgWinPayout": 311,
+        "highPayoutRate": 0.0
+      }
+    },
+    "阪神_芝_3000": {
+      "overall": {
+        "totalRaces": 11,
+        "favWinRate": 36.4,
+        "favPlaceRate": 72.7,
+        "avgWinPayout": 901,
+        "highPayoutRate": 9.1
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 100.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 263,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 6,
+        "favWinRate": 16.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 1397,
+        "highPayoutRate": 16.7
+      },
+      "large": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 370,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 5,
+        "favWinRate": 40.0,
+        "favPlaceRate": 80.0,
+        "avgWinPayout": 1572,
+        "highPayoutRate": 20.0
+      },
+      "open": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 342,
+        "highPayoutRate": 0.0
+      }
+    },
+    "阪神_芝_3200": {
+      "overall": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 50.0,
+        "avgWinPayout": 615,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 740,
+        "highPayoutRate": 0.0
+      },
+      "medium": null,
+      "large": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 490,
+        "highPayoutRate": 0.0
+      },
+      "maiden": null,
+      "condition": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 0.0,
+        "avgWinPayout": 740,
+        "highPayoutRate": 0.0
+      },
+      "open": {
+        "totalRaces": 1,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 490,
+        "highPayoutRate": 0.0
+      }
+    },
+    "阪神_障害_2970": {
+      "overall": {
+        "totalRaces": 41,
+        "favWinRate": 29.3,
+        "favPlaceRate": 65.9,
+        "avgWinPayout": 779,
+        "highPayoutRate": 14.6
+      },
+      "small": {
+        "totalRaces": 22,
+        "favWinRate": 40.9,
+        "favPlaceRate": 77.3,
+        "avgWinPayout": 590,
+        "highPayoutRate": 4.5
+      },
+      "medium": {
+        "totalRaces": 19,
+        "favWinRate": 15.8,
+        "favPlaceRate": 52.6,
+        "avgWinPayout": 999,
+        "highPayoutRate": 26.3
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 41,
+        "favWinRate": 29.3,
+        "favPlaceRate": 65.9,
+        "avgWinPayout": 779,
+        "highPayoutRate": 14.6
+      }
+    },
+    "阪神_障害_3110": {
+      "overall": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 53.8,
+        "avgWinPayout": 1358,
+        "highPayoutRate": 23.1
+      },
+      "small": {
+        "totalRaces": 6,
+        "favWinRate": 33.3,
+        "favPlaceRate": 83.3,
+        "avgWinPayout": 1993,
+        "highPayoutRate": 16.7
+      },
+      "medium": {
+        "totalRaces": 7,
+        "favWinRate": 14.3,
+        "favPlaceRate": 28.6,
+        "avgWinPayout": 813,
+        "highPayoutRate": 28.6
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 13,
+        "favWinRate": 23.1,
+        "favPlaceRate": 53.8,
+        "avgWinPayout": 1358,
+        "highPayoutRate": 23.1
+      }
+    },
+    "阪神_障害_3140": {
+      "overall": {
+        "totalRaces": 9,
+        "favWinRate": 55.6,
+        "favPlaceRate": 77.8,
+        "avgWinPayout": 424,
+        "highPayoutRate": 0.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 353,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 6,
+        "favWinRate": 66.7,
+        "favPlaceRate": 66.7,
+        "avgWinPayout": 460,
+        "highPayoutRate": 0.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 9,
+        "favWinRate": 55.6,
+        "favPlaceRate": 77.8,
+        "avgWinPayout": 424,
+        "highPayoutRate": 0.0
+      }
+    },
+    "阪神_障害_3900": {
+      "overall": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 2598,
+        "highPayoutRate": 40.0
+      },
+      "small": {
+        "totalRaces": 3,
+        "favWinRate": 33.3,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 690,
+        "highPayoutRate": 0.0
+      },
+      "medium": {
+        "totalRaces": 2,
+        "favWinRate": 0.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 5460,
+        "highPayoutRate": 100.0
+      },
+      "large": null,
+      "maiden": null,
+      "condition": null,
+      "open": {
+        "totalRaces": 5,
+        "favWinRate": 20.0,
+        "favPlaceRate": 100.0,
+        "avgWinPayout": 2598,
+        "highPayoutRate": 40.0
+      }
+    }
+  }
+}
