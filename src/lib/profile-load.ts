@@ -81,7 +81,7 @@ function span() {
 
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
-  const key = `${name}|${from}|v4`
+  const key = `${name}|${from}|v5`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
@@ -96,15 +96,14 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
       .order("id", { ascending: true })
       .range(start, end)
   )
-  const speedRankReady = await fillSpeedRanks(loaded.rows, "jockey")
-  const body = buildJockeyReport(name, loaded.rows, from, to, loaded.truncated, speedRankReady)
+  const body = buildJockeyReport(name, loaded.rows, from, to, loaded.truncated, false)
   jockeyCache.set(key, { at: Date.now(), body })
   return body
 }
 
 export async function loadCourseReport(venue: string, surface: string, distance: number): Promise<CourseReport> {
   const { from, to } = span()
-  const key = `${venue}|${surface}|${distance}|${from}|v4`
+  const key = `${venue}|${surface}|${distance}|${from}|v5`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
@@ -121,8 +120,7 @@ export async function loadCourseReport(venue: string, surface: string, distance:
       .order("id", { ascending: true })
       .range(start, end)
   )
-  const speedRankReady = await fillSpeedRanks(loaded.rows, "course")
-  const body = buildCourseReport(venue, surface, distance, loaded.rows, from, to, loaded.truncated, speedRankReady)
+  const body = buildCourseReport(venue, surface, distance, loaded.rows, from, to, loaded.truncated, false)
   courseCache.set(key, { at: Date.now(), body })
   return body
 }

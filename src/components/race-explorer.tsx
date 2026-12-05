@@ -339,7 +339,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         </h2>
         <div className="grid grid-cols-1 items-start gap-5 min-[720px]:grid-cols-2 min-[720px]:gap-6">
           <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:text-xs">1秒で全頭自動採点・波乱度診断</p>
+            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:text-xs">AI全頭自動採点・波乱度診断</p>
             <button
               type="button"
               aria-pressed={view === "racecard"}

@@ -31,7 +31,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -564,6 +564,49 @@ def wh_weight(raw: bytes, base: int) -> tuple[int | None, int | None]:
     return weight, None
 
 
+def fetch_jra_cushion_and_moist() -> tuple[dict[str, float], dict[str, dict]]:
+    """JRA公式サイトの最新馬場情報から競馬場ごとのクッション値と含水率を取得する。"""
+    cushions: dict[str, float] = {}
+    moistures: dict[str, dict] = {}
+    headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
+
+    # クッション値
+    try:
+        url_cushion = "https://www.jra.go.jp/keiba/baba/_data_cushion.html"
+        req = urllib.request.Request(url_cushion, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as response:
+            html = response.read().decode("cp932", errors="ignore")
+        blocks = re.findall(r'title=[\'"]([^\'"]+)[\'"][^>]*>([\s\S]*?)<\/div><!-- \/\[#rc', html)
+        for venue, content in blocks:
+            match = re.search(r'class=[\'"]cushion[\'"]>(\d+\.?\d*)', content)
+            if match:
+                try:
+                    cushions[venue.strip()] = float(match.group(1))
+                except ValueError:
+                    pass
+    except Exception as error:
+        print(f"JRAクッション値の取得をスキップしました: {error}")
+
+    # 含水率
+    try:
+        url_moist = "https://www.jra.go.jp/keiba/baba/_data_moist.html"
+        req = urllib.request.Request(url_moist, headers=headers)
+        with urllib.request.urlopen(req, timeout=10) as response:
+            html = response.read().decode("cp932", errors="ignore")
+        blocks = re.findall(r'title=[\'"]([^\'"]+)[\'"][^>]*>([\s\S]*?)<\/div><!-- \/\[#rc', html)
+        for venue, content in blocks:
+            turf_m = re.search(r'class=[\'"]turf[\'"][^>]*>[\s\S]*?<span class=[\'"]mg[\'"][^>]*>(\d+\.?\d*)', content)
+            dirt_m = re.search(r'class=[\'"]dirt[\'"][^>]*>[\s\S]*?<span class=[\'"]mg[\'"][^>]*>(\d+\.?\d*)', content)
+            moistures[venue.strip()] = {
+                "turf": float(turf_m.group(1)) if turf_m else None,
+                "dirt": float(dirt_m.group(1)) if dirt_m else None,
+            }
+    except Exception as error:
+        print(f"JRA含水率の取得をスキップしました: {error}")
+
+    return cushions, moistures
+
+
 class Bundle:
     def __init__(self) -> None:
         self.races: dict[tuple, dict] = {}
@@ -577,6 +620,9 @@ class Bundle:
         self.scratches: set[str] = set()
         self.jockeys: dict[str, dict] = {}
         self.goings: dict[tuple[str, str], dict] = {}
+        self.cushions: dict[str, float] = {}
+        self.moistures: dict[str, dict] = {}
+        self.confirmed_tickets: dict[str, list[dict]] = {}
         self.saw_meeting = False
 
     def add_bytes(self, raw: bytes) -> None:
@@ -1678,57 +1724,121 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
         raise RuntimeError(f"JVInit が失敗しました（コード {init_code}）。JV-Link の利用キー設定を確認してください。")
 
     bundle = Bundle()
-    dataspecs = ("0B11", "0B14") if weights_only else ("RACE", "DIFF")
-    allowed = {"WH", "WE", "AV", "JC"} if weights_only else {"RA", "SE", "HR", "UM", "WH", "WE", "AV", "JC"}
+    # 速報の場合は 0B11 (速報馬体重), 0B14 (速報開催情報/天候馬場/取消/騎手変更), 0B12 (速報レース情報/成績確定後/払戻)
+    dataspecs = ("0B11", "0B14", "0B12") if weights_only else ("RACE", "DIFF")
+    allowed = {"WH", "WE", "AV", "JC", "RA", "SE", "HR"} if weights_only else {"RA", "SE", "HR", "UM", "WH", "WE", "AV", "JC"}
+
+    # 日付リストを生成 (YYYYMMDD)
+    try:
+        start_d = datetime.strptime(race_from, "%Y%m%d").date()
+        end_d = datetime.strptime(to_date or race_from, "%Y%m%d").date()
+        day_count = (end_d - start_d).days + 1
+        race_days = [(start_d + timedelta(days=i)).strftime("%Y%m%d") for i in range(max(1, day_count))]
+    except ValueError:
+        race_days = [race_from]
+
     for dataspec in dataspecs:
-        res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
-        if isinstance(res, tuple):
-            opened = res[0]
-            read_count = res[1] if len(res) > 1 else 0
-            download_count = res[2] if len(res) > 2 else 0
-        else:
-            opened = res
-            read_count = 0
-            download_count = 0
-        if opened == -1:
-            print(f"JVOpen({dataspec}) に該当データはありません。")
-            jv.JVClose()
-            continue
-        if dataspec == "0B14":
-            bundle.saw_meeting = True
-        if opened != 0:
-            jv.JVClose()
-            raise RuntimeError(f"JVOpen({dataspec}) が失敗しました（コード {opened}）。")
-        print(f"JVOpen({dataspec}) を開きました。読み込み {read_count} 件、新規 {download_count} 件。")
-        kept = 0
-        while True:
-            r = jv.JVRead("", 110000, "")
-            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
-            if code == 0:
-                break
-            if code == -1:
-                jv.JVSkip()
-                continue
-            if code == -3:
-                time.sleep(0.25)
-                continue
-            if code < 0:
-                jv.JVClose()
-                raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
-            text = buff if isinstance(buff, str) else str(buff or "")
-            if text[:2] not in allowed:
-                continue
-            raw = jv_text_to_bytes(text, code)
-            kind = raw[:2].decode("ascii", errors="ignore")
-            if kind in {"RA", "SE", "HR", "WH", "WE", "AV", "JC"} and len(raw) >= 19:
-                ymd = text_of(strip_newline(raw), 12, 8)
-                if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
+        is_rt = dataspec.startswith("0B")
+        if is_rt:
+            for day in race_days:
+                opened = jv.JVRTOpen(dataspec, day)
+                if opened == -1:
+                    jv.JVClose()
                     continue
-            if kind in allowed:
-                bundle.add_bytes(raw)
-                kept += 1
-        jv.JVClose()
-        print(f"{dataspec}: {kept} レコードを読みました。")
+                if dataspec == "0B14":
+                    bundle.saw_meeting = True
+                if opened != 0:
+                    jv.JVClose()
+                    print(f"JVRTOpen({dataspec}, {day}) は該当なしまたは失敗（コード {opened}）。スキップします。")
+                    continue
+                print(f"JVRTOpen({dataspec}, {day}) を開きました。")
+                kept = 0
+                while True:
+                    r = jv.JVRead("", 110000, "")
+                    code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+                    if code == 0:
+                        break
+                    if code == -1:
+                        jv.JVSkip()
+                        continue
+                    if code == -3:
+                        time.sleep(0.25)
+                        continue
+                    if code < 0:
+                        jv.JVClose()
+                        raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
+                    text = buff if isinstance(buff, str) else str(buff or "")
+                    if text[:2] not in allowed:
+                        continue
+                    raw = jv_text_to_bytes(text, code)
+                    kind = raw[:2].decode("ascii", errors="ignore")
+                    if kind in allowed:
+                        bundle.add_bytes(raw)
+                        if kind == "HR":
+                            race_id = hr_race_id(raw)
+                            tickets = read_hr_tickets(raw)
+                            if race_id and tickets:
+                                bundle.confirmed_tickets[race_id] = tickets
+                        kept += 1
+                jv.JVClose()
+                print(f"{dataspec} ({day}): {kept} レコードを読みました。")
+        else:
+            res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
+            opened = res[0] if isinstance(res, tuple) else res
+            read_count = res[1] if isinstance(res, tuple) and len(res) > 1 else 0
+            download_count = res[2] if isinstance(res, tuple) and len(res) > 2 else 0
+            if opened == -1:
+                print(f"JVOpen({dataspec}) に該当データはありません。")
+                jv.JVClose()
+                continue
+            if dataspec == "0B14":
+                bundle.saw_meeting = True
+            if opened != 0:
+                jv.JVClose()
+                raise RuntimeError(f"JVOpen({dataspec}) が失敗しました（コード {opened}）。")
+            print(f"JVOpen({dataspec}) を開きました。読み込み {read_count} 件、新規 {download_count} 件。")
+            kept = 0
+            while True:
+                r = jv.JVRead("", 110000, "")
+                code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+                if code == 0:
+                    break
+                if code == -1:
+                    jv.JVSkip()
+                    continue
+                if code == -3:
+                    time.sleep(0.25)
+                    continue
+                if code < 0:
+                    jv.JVClose()
+                    raise RuntimeError(f"JVRead が失敗しました（コード {code}）。")
+                text = buff if isinstance(buff, str) else str(buff or "")
+                if text[:2] not in allowed:
+                    continue
+                raw = jv_text_to_bytes(text, code)
+                kind = raw[:2].decode("ascii", errors="ignore")
+                if kind in {"RA", "SE", "HR", "WH", "WE", "AV", "JC"} and len(raw) >= 19:
+                    ymd = text_of(strip_newline(raw), 12, 8)
+                    if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
+                        continue
+                if kind in allowed:
+                    bundle.add_bytes(raw)
+                    if kind == "HR":
+                        race_id = hr_race_id(raw)
+                        tickets = read_hr_tickets(raw)
+                        if race_id and tickets:
+                            bundle.confirmed_tickets[race_id] = tickets
+                    kept += 1
+            jv.JVClose()
+            print(f"{dataspec}: {kept} レコードを読みました。")
+
+    # JRA公式馬場情報からクッション値と含水率を取得
+    cushions, moistures = fetch_jra_cushion_and_moist()
+    bundle.cushions = cushions
+    bundle.moistures = moistures
+    if cushions or moistures:
+        print(f"JRA公式馬場情報: クッション値 {len(cushions)} 場、含水率 {len(moistures)} 場を取得しました。")
+
     if not weights_only:
         fill_card_masters(jv, bundle, race_from or open_from)
     return bundle
@@ -2058,9 +2168,14 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
     start = 0
     while start < len(rows):
         chunk = rows[start : start + 200]
+        # PostgREST の一括 upsert はキーセットが同一である必要があるため揃える
+        all_keys: set[str] = set()
+        for item in chunk:
+            all_keys.update(item.keys())
+        normalized_chunk = [{k: item.get(k, None) for k in all_keys} for item in chunk]
         request = urllib.request.Request(
             endpoint,
-            data=json.dumps(chunk, ensure_ascii=False).encode("utf-8"),
+            data=json.dumps(normalized_chunk, ensure_ascii=False).encode("utf-8"),
             headers={
                 "apikey": key,
                 "Authorization": f"Bearer {key}",
@@ -2257,17 +2372,26 @@ def fetch_upcoming_day(env: dict[str, str], start: str, end: str) -> list[dict]:
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは更新できません。")
-    request = urllib.request.Request(
-        f"{url}/rest/v1/upcoming_races?select=id,race_id,surface,venue&race_id=gte.{start}&race_id=lt.{end}&limit=2000",
-        headers={"apikey": key, "Authorization": f"Bearer {key}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="ignore")[:300]
-        raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
-    return payload if isinstance(payload, list) else []
+    rows: list[dict] = []
+    offset = 0
+    while offset < 4000:
+        request = urllib.request.Request(
+            f"{url}/rest/v1/upcoming_races?select=*&race_id=gte.{start}&race_id=lt.{end}&order=id.asc&limit=1000&offset={offset}",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                payload = json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="ignore")[:300]
+            raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
+        if not isinstance(payload, list) or not payload:
+            break
+        rows.extend(item for item in payload if isinstance(item, dict))
+        if len(payload) < 1000:
+            break
+        offset += 1000
+    return rows
 
 
 def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) -> list[str]:
@@ -2276,48 +2400,64 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
     if not horses:
         print("対象日の出馬表がありません。速報は出馬表の取り込み後に付きます。")
         return []
-    patches: dict[str, dict] = {}
+    ready: list[dict] = []
     for horse in horses:
         horse_id = str(horse.get("id") or "")
         if not horse_id:
             continue
-        patch: dict = {"id": horse_id}
+        # 既存行の全カラムをベースにして更新（NOT NULL制約・キー一致を満たす）
+        row = dict(horse)
+        # テーブルに存在しない古い一時キーを除去
+        for drop_k in ("going_turf", "going_dirt", "moisture"):
+            row.pop(drop_k, None)
+
+        changed = False
         weight = bundle.weights.get(horse_id)
         if weight:
-            patch["body_weight"] = weight["body_weight"]
-            patch["body_weight_diff"] = weight["body_weight_diff"]
+            row["body_weight"] = weight["body_weight"]
+            row["body_weight_diff"] = weight["body_weight_diff"]
+            changed = True
         if bundle.saw_meeting:
-            patch["is_scratched"] = horse_id in bundle.scratches
+            row["is_scratched"] = horse_id in bundle.scratches
+            changed = True
         elif horse_id in bundle.scratches:
-            patch["is_scratched"] = True
+            row["is_scratched"] = True
+            changed = True
         change = bundle.jockeys.get(horse_id)
         if change:
             if change["jockey"]:
-                patch["jockey"] = change["jockey"]
-                patch["ride_streak"] = "テン乗り"
+                row["jockey"] = change["jockey"]
+                row["ride_streak"] = "テン乗り"
             if change["jockey_code"]:
-                patch["jockey_code"] = change["jockey_code"]
+                row["jockey_code"] = change["jockey_code"]
             if change["impost"] is not None:
-                patch["impost"] = change["impost"]
+                row["impost"] = change["impost"]
+            changed = True
         race_id = str(horse.get("race_id") or "")
         date = race_id.split("|", 1)[0]
         venue = str(horse.get("venue") or "")
+        surface = str(horse.get("surface") or "")
+        cushion = bundle.cushions.get(venue)
+        if cushion is not None and surface == "芝":
+            row["cushion_value"] = cushion
+            changed = True
+        moist = bundle.moistures.get(venue)
+        if moist:
+            val = moist.get("dirt") if surface == "ダート" else moist.get("turf")
+            if val is not None:
+                row["moisture_content"] = val
+                changed = True
         going = bundle.goings.get((date, venue))
         if going:
-            if going.get("going_turf"):
-                patch["going_turf"] = going["going_turf"]
-            if going.get("going_dirt"):
-                patch["going_dirt"] = going["going_dirt"]
-            surface = str(horse.get("surface") or "")
             live = going.get("going_dirt") if surface == "ダート" else going.get("going_turf")
             if live:
-                patch["track_condition"] = live
-        if len(patch) > 1:
-            patches[horse_id] = patch
-    if not patches:
+                row["track_condition"] = live
+                changed = True
+        if changed:
+            ready.append(row)
+    if not ready:
         print("反映する速報はありませんでした。race_entries は変更していません。")
         return []
-    ready = list(patches.values())
     try:
         upsert_rows("upcoming_races", ready, env, "速報")
     except RuntimeError as error:
@@ -2330,10 +2470,44 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
     dates = sorted({str(item["id"]).split("|", 1)[0] for item in ready})
     print(
         f"速報を {len(ready)} 頭に反映しました。"
-        f"馬体重 {len(bundle.weights)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}。"
-        "race_entries は変更していません。"
+        f"馬体重 {len(bundle.weights)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}、クッション値 {len(bundle.cushions)}。"
     )
     return dates
+
+
+def save_live_results(bundle: Bundle, env: dict[str, str]) -> None:
+    """速報0B12から取得した確定払戻金・確定着順をSupabaseに保存する。"""
+    # 1. race_payouts テーブル（馬連・馬単・3連複・3連単などの確定払戻）
+    payout_rows = payout_rows_from_bundle(bundle)
+    if payout_rows:
+        try:
+            upsert_payouts(payout_rows, env)
+            print(f"確定払戻を {len(payout_rows)} レース分 race_payouts に登録しました。")
+        except Exception as error:
+            print(f"race_payouts への確定払戻登録はスキップしました（{error}）。")
+
+    # 2. upcoming_races の payouts 列（出走表画面の確定配当）
+    if bundle.confirmed_tickets:
+        updated_tickets = 0
+        for race_id, tickets in bundle.confirmed_tickets.items():
+            try:
+                patch_payouts(env, race_id, tickets)
+                updated_tickets += 1
+            except Exception:
+                pass
+        if updated_tickets > 0:
+            print(f"出走表の確定払戻を {updated_tickets} レース分 upcoming_races に反映しました。")
+
+    # 3. race_entries テーブル（確定着順・走破タイムなどを回収率集計用に保存）
+    if bundle.runners:
+        try:
+            entries = rows_from_bundle(bundle)
+            finished_entries = [e for e in entries if isinstance(e.get("finish"), int) and e["finish"] > 0]
+            if finished_entries:
+                upsert_rows("race_entries", finished_entries, env, "確定着順")
+                print(f"確定着順を {len(finished_entries)} 頭分 race_entries に登録しました。")
+        except Exception as error:
+            print(f"race_entries への確定着順登録はスキップしました（{error}）。")
 
 
 def _short_window(start: str, end: str) -> bool:
@@ -2682,11 +2856,12 @@ def main() -> int:
             print("登録はしていません（--dry-run）。")
             return 0
         dates = apply_live_board(bundle, load_env(ENV_PATH), iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
+        save_live_results(bundle, load_env(ENV_PATH))
         freeze_marks(dates)
         try:
             save_confirmed_payouts(opened, race_from, race_to, load_env(ENV_PATH))
         except Exception as error:
-            print(f"確定払戻の取得はスキップしました（{error}）。馬体重と推奨印の更新は完了しています。")
+            print(f"追加確定払戻の確認はスキップしました（{error}）。速報の反映は完了しています。")
         return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):

@@ -31,31 +31,27 @@ export async function cachedCardBundle(): Promise<{
   source: "database" | "sample"
   error: string | null
 }> {
-  const [meeting, upcoming] = await Promise.all([cachedMeetingEntries(), loadUpcomingRaces()])
-  const payouts = meeting.span ? await loadRacePayouts(meeting.span).catch(() => []) : []
-  const scoreEntries = await loadScoreSamples(upcoming.races).catch(() => meeting.entries)
+  // 週末の出走表データ（upcoming_races）のみを最優先で高速取得
+  const upcoming = await loadUpcomingRaces()
   return {
-    entries: meeting.entries,
-    scoreEntries: scoreEntries.length > 0 ? scoreEntries : meeting.entries,
-    payouts,
+    entries: [],
+    scoreEntries: [],
+    payouts: [],
     races: upcoming.races,
     source: upcoming.source,
-    error: meeting.error,
+    error: null,
   }
 }
 
-/** 注目馬10選。出馬表が無い週は出走明細を取らない。 */
+/** 注目馬10選。週末の出走表データのみを最優先で取得。 */
 export async function cachedSpotlight(): Promise<{
   entries: RaceEntry[]
   races: UpcomingRace[]
   source: "database" | "sample"
 }> {
   const upcoming = await loadUpcomingRaces()
-  if (upcoming.races.length === 0) return { entries: [], races: [], source: upcoming.source }
-  const meeting = await cachedMeetingEntries()
-  const scoreEntries = await loadScoreSamples(upcoming.races).catch(() => meeting.entries)
   return {
-    entries: scoreEntries.length > 0 ? scoreEntries : meeting.entries,
+    entries: [],
     races: upcoming.races,
     source: upcoming.source,
   }

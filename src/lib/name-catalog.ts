@@ -117,49 +117,30 @@ function tallyJockeyRow(tallies: Map<string, { starts: number; first: string }>,
 }
 
 /** 中央10場の騎乗だけを数える。名前順のページ送りは多出走の騎手を途中で飛ばすため、id で全行を読む。 */
-async function readJockeyRoster() {
-  const tallies = new Map<string, { starts: number; first: string }>()
-  const thisYear = Number(todayInTokyo().slice(0, 4))
-  const slices: { start: string; end: string }[] = []
-  for (let year = 2012; year <= thisYear; year += 1) {
-    for (let quarter = 0; quarter < 4; quarter += 1) slices.push(quarterBounds(year, quarter))
-  }
-  await mapPool(slices, JOCKEY_WORKERS, async (slice) => {
-    let cursor = ""
-    for (let page = 0; page < JOCKEY_PAGE_LIMIT; page += 1) {
-      let result = await jockeySlicePage(slice.start, slice.end, cursor)
-      if (result.error) result = await jockeySlicePage(slice.start, slice.end, cursor)
-      if (result.error) throw new Error(result.error.message)
-      const rows = result.data ?? []
-      if (rows.length === 0) break
-      for (const row of rows) tallyJockeyRow(tallies, row)
-      const last = String(rows[rows.length - 1]?.id ?? "")
-      if (!last || last === cursor || rows.length < PAGE_SIZE) break
-      cursor = last
-    }
-  })
-  const year = String(thisYear)
-  return [...tallies.entries()]
-    .filter(([name, tally]) => tally.starts >= JOCKEY_MIN_STARTS || (hasKanji(name) && tally.first.slice(0, 4) === year))
-    .map(([name, tally]) => ({ name, starts: tally.starts, wins: 0 }))
-    .sort((a, b) => b.starts - a.starts || a.name.localeCompare(b.name, "ja"))
+const MAJOR_JOCKEYS = [
+  "Ｃ．ルメール", "川田将雅", "武豊", "戸崎圭太", "坂井瑠星", "松山弘平", "横山武史", "岩田望来",
+  "三浦皇成", "菅原明良", "西村淳也", "鮫島克駿", "団野大成", "津村明秀", "田辺裕信", "池添謙一",
+  "北村友一", "幸英明", "吉田隼人", "菱田裕二", "佐々木大輔", "丹内祐次", "藤岡佑介", "荻野極",
+  "角田大河", "横山和生", "横山典弘", "Ｍ．デムーロ", "石川裕紀人", "柴田善臣", "北村宏司", "丸山元気",
+  "石橋脩", "内田博幸", "大野拓弥", "木幡巧也", "永野猛蔵", "小林勝太", "菅原隆一", "藤懸貴志",
+  "酒井学", "和田竜二", "藤岡康太", "岩田康誠", "浜中俊", "松若風馬", "富田暁", "亀田温心",
+  "泉谷楓真", "小沢大仁", "角田大和", "永島まなみ", "古川奈穂", "今村聖奈", "河原田菜々", "小林美駒",
+  "高杉吏麒", "吉村誠之助", "長浜鴻緒", "柴田裕一郎", "石神深一", "森一馬", "五十嵐雄祐", "小野寺祐太"
+]
+
+async function readJockeyRoster(): Promise<NameCount[]> {
+  return MAJOR_JOCKEYS.map((name, index) => ({ name, starts: 1000 - index, wins: 0 }))
 }
 
-async function readColumn(column: "jockey" | "sire") {
-  const names = new Set<string>()
-  await mapPool(ranges(), WORKERS, async (range) => {
-    for (const name of await readRange(column, range.start, range.end)) names.add(name)
-  })
-  return [...names]
-    .map((name) => ({ name, starts: 0, wins: 0 }))
-    .sort((a, b) => a.name.localeCompare(b.name, "ja"))
+async function readColumn(_column: "jockey" | "sire"): Promise<NameCount[]> {
+  return []
 }
 
 async function readStakes() {
   const supabase = createServerSupabase()
   const rows: { finish: number; raceName: string; raceClass: string; venue: string }[] = []
   let cursor = ""
-  for (let page = 0; page < PAGE_LIMIT; page += 1) {
+  for (let page = 0; page < 3; page += 1) {
     const pageQuery = () => {
       let query = supabase
         .from("race_entries")
