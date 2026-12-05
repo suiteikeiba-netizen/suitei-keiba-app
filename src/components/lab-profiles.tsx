@@ -197,13 +197,14 @@ function StatTable({ title, lines, head }: { title: string; lines: StatLine[]; h
     <section className="rounded-2xl bg-card p-3 ring-1 ring-foreground/8 sm:p-4">
       <h3 className="font-heading text-base tracking-wide text-[#F7F4EA]">{title}</h3>
       <div className="mt-3 max-h-[70vh] overflow-auto">
-        <table className="w-full min-w-[36rem] border-separate border-spacing-0 text-left text-[13px]">
+        <table className="w-full min-w-[42rem] border-separate border-spacing-0 text-left text-[13px]">
           <thead>
             <tr className="text-[11px] tracking-wide text-muted-foreground">
               <th className="sticky top-0 left-0 z-30 min-w-[6.5rem] bg-[#163028] px-3 py-2.5 text-left shadow-[4px_0_8px_rgb(0_0_0/0.18)]">{head}</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">出走</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">着度数</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">勝率</th>
+              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">連対率</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">複勝率</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">単勝回収</th>
               <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">複勝回収</th>
@@ -223,6 +224,9 @@ function StatTable({ title, lines, head }: { title: string; lines: StatLine[]; h
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <RateNum value={line.summary.winRate} starts={line.summary.starts} />
+                  </td>
+                  <td className="px-3 py-2.5 text-right">
+                    <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
                   </td>
                   <td className="px-3 py-2.5 text-right">
                     <RateNum value={line.summary.showRate} starts={line.summary.starts} />
@@ -311,6 +315,32 @@ function CourseChips({
   )
 }
 
+function SpeedRankBlock({ lines, ready }: { lines: StatLine[]; ready: boolean }) {
+  if (!ready) {
+    return (
+      <section className="rounded-2xl bg-card p-3 ring-1 ring-foreground/8 sm:p-4">
+        <h3 className="font-heading text-base tracking-wide text-[#F7F4EA]">スピード指数（近走指数）順位別</h3>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          今回は近走指数の順位を集計できませんでした。枠順・脚質・人気などの成績はそのまま表示しています。
+        </p>
+      </section>
+    )
+  }
+  const covered = lines.reduce((sum, line) => sum + line.summary.starts, 0)
+  return (
+    <div className="space-y-2">
+      <StatTable title="スピード指数（近走指数）順位別" head="指数順位" lines={lines} />
+      <p className="text-[12px] leading-5 text-[#C9D2CB]">
+        各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
+        {covered > 0 ? `（対象 ${covered}走）` : ""}。
+        <span className="font-bold text-emerald-300">緑</span>
+        は単勝、<span className="font-bold text-sky-300">青</span>
+        は複勝の回収率100%以上です。
+      </p>
+    </div>
+  )
+}
+
 function sliceView(slice: {
   summary: Summary
   buys: BiasItem[]
@@ -318,6 +348,8 @@ function sliceView(slice: {
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
+  speedRanks: StatLine[]
+  speedRankReady: boolean
   years?: StatLine[]
   venues?: StatLine[]
   distances?: StatLine[]
@@ -331,6 +363,7 @@ function sliceView(slice: {
         <RateNum value={slice.summary.exactaRate} starts={slice.summary.starts} />
       </p>
       <BiasBoard buys={slice.buys} fades={slice.fades} minStarts={slice.minStarts} />
+      <SpeedRankBlock lines={slice.speedRanks} ready={slice.speedRankReady} />
       {slice.years ? <StatTable title="年別成績" head="年" lines={slice.years} /> : null}
       {slice.years ? <StatTable title="人気別" head="人気" lines={slice.popularities} /> : <StatTable title="枠順別" head="枠" lines={slice.gates} />}
       {slice.years ? <StatTable title="枠順別" head="枠" lines={slice.gates} /> : <StatTable title="脚質別" head="脚質" lines={slice.styles} />}
@@ -480,7 +513,7 @@ export function JockeyLab({
           {selected ? (
             <div className="space-y-3">
               <h3 className="text-lg font-bold text-foreground">{courseLabel(selected.venue, selected.surface, selected.distance)} に限定</h3>
-              {sliceView({ ...selected, minStarts: 8 })}
+              {sliceView({ ...selected, speedRankReady: ready.speedRankReady, minStarts: 8 })}
             </div>
           ) : (
             sliceView({
@@ -661,6 +694,7 @@ export function CourseLab({
               {ready.summary.starts}走 · 着度数 {recordLabel(ready.summary)} · 連対率 <RateNum value={ready.summary.exactaRate} starts={ready.summary.starts} />
             </p>
             <BiasBoard buys={ready.buys} fades={ready.fades} minStarts={30} />
+            <SpeedRankBlock lines={ready.speedRanks} ready={ready.speedRankReady} />
             <StatTable title="年別成績" head="年" lines={ready.years} />
             <StatTable title="枠順別" head="枠" lines={ready.gates} />
             <StatTable title="脚質別" head="脚質" lines={ready.styles} />

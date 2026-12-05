@@ -1,9 +1,15 @@
 import { summarize, type Summary } from "@/lib/stats"
 import { RACE_CLASSES, RUNNING_STYLES, VENUES, type RaceEntry } from "@/lib/types"
 import { courseKey } from "@/lib/courses"
+import { SPEED_RANK_KEYS, speedRankLabel } from "@/lib/speed-rank"
 
 export type SlimStart = {
+  id: string
   date: string
+  horse: string
+  raceKey: string
+  /** そのレース内の前走スピード指数順位。1 / 2 / 3 / 4（4〜5位）/ 6（6位以下）。不明は空。 */
+  speedRank: string
   finish: number
   winOdds: number
   placeOdds: number
@@ -39,6 +45,7 @@ export type CourseSlice = {
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
+  speedRanks: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -55,6 +62,8 @@ export type JockeyReport = {
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
+  speedRanks: StatLine[]
+  speedRankReady: boolean
   buys: BiasItem[]
   fades: BiasItem[]
   courses: CourseSlice[]
@@ -75,6 +84,8 @@ export type CourseReport = {
   classes: StatLine[]
   jockeys: StatLine[]
   sires: StatLine[]
+  speedRanks: StatLine[]
+  speedRankReady: boolean
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -186,6 +197,10 @@ function popularityLines(rows: SlimStart[]) {
   return linesFrom(rows, POP_KEYS, (row) => popKey(row.popularity), popLabel)
 }
 
+function speedRankLines(rows: SlimStart[]) {
+  return linesFrom(rows, SPEED_RANK_KEYS, (row) => row.speedRank, speedRankLabel)
+}
+
 function classLines(rows: SlimStart[]) {
   return linesFrom(rows, RACE_CLASSES, (row) => row.raceClass.trim(), (key) => key, true).filter(
     (line) => line.summary.starts > 0 || (RACE_CLASSES as readonly string[]).includes(line.key)
@@ -236,12 +251,20 @@ function courseSlice(rows: SlimStart[], minStarts: number): CourseSlice {
     gates,
     styles,
     popularities,
+    speedRanks: speedRankLines(rows),
     buys,
     fades,
   }
 }
 
-export function buildJockeyReport(name: string, rows: SlimStart[], from: string, to: string, truncated: boolean): JockeyReport {
+export function buildJockeyReport(
+  name: string,
+  rows: SlimStart[],
+  from: string,
+  to: string,
+  truncated: boolean,
+  speedRankReady = true
+): JockeyReport {
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
@@ -286,6 +309,8 @@ export function buildJockeyReport(name: string, rows: SlimStart[], from: string,
     gates,
     styles,
     popularities,
+    speedRanks: speedRankLines(rows),
+    speedRankReady,
     buys,
     fades,
     courses,
@@ -299,7 +324,8 @@ export function buildCourseReport(
   rows: SlimStart[],
   from: string,
   to: string,
-  truncated: boolean
+  truncated: boolean,
+  speedRankReady = true
 ): CourseReport {
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
@@ -333,6 +359,8 @@ export function buildCourseReport(
     classes,
     jockeys: jockeyAll.slice(0, 15),
     sires: sireAll.slice(0, 15),
+    speedRanks: speedRankLines(rows),
+    speedRankReady,
     buys,
     fades,
   }

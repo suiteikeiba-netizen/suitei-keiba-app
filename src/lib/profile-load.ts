@@ -1,13 +1,15 @@
 import "server-only"
 import { canonicalSurface } from "@/lib/courses"
 import { buildCourseReport, buildJockeyReport, type CourseReport, type JockeyReport, type SlimStart } from "@/lib/profile-agg"
+import { raceKeyFromId } from "@/lib/speed-rank"
+import { fillSpeedRanks } from "@/lib/speed-book"
 import { createServerSupabase } from "@/lib/supabase-server"
 import { todayInTokyo, yearsAgo } from "@/lib/window"
 
 const PAGE_SIZE = 1000
 const PAGE_LIMIT = 20
 const TTL_MS = 10 * 60 * 1000
-const COLUMNS = "date, finish, win_odds, place_odds, gate, running_style, popularity, race_class, jockey, sire, venue, surface, distance"
+const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, jockey, sire, venue, surface, distance"
 
 type CacheEntry<T> = { at: number; body: T }
 
@@ -22,8 +24,13 @@ function finite(value: unknown) {
 function slim(row: Record<string, unknown>): SlimStart | null {
   const finish = finite(row.finish)
   if (finish <= 0) return null
+  const id = String(row.id ?? "")
   return {
+    id,
     date: String(row.date ?? "").slice(0, 10),
+    horse: String(row.horse ?? "").trim(),
+    raceKey: raceKeyFromId(id),
+    speedRank: "",
     finish,
     winOdds: finite(row.win_odds),
     placeOdds: finite(row.place_odds),
@@ -66,7 +73,7 @@ function span() {
 
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
-  const key = `${name}|${from}|v2`
+  const key = `${name}|${from}|v3`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
@@ -81,14 +88,15 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
       .order("id", { ascending: true })
       .range(start, end)
   )
-  const body = buildJockeyReport(name, loaded.rows, from, to, loaded.truncated)
+  const speedRankReady = await fillSpeedRanks(loaded.rows, "jockey")
+  const body = buildJockeyReport(name, loaded.rows, from, to, loaded.truncated, speedRankReady)
   jockeyCache.set(key, { at: Date.now(), body })
   return body
 }
 
 export async function loadCourseReport(venue: string, surface: string, distance: number): Promise<CourseReport> {
   const { from, to } = span()
-  const key = `${venue}|${surface}|${distance}|${from}|v2`
+  const key = `${venue}|${surface}|${distance}|${from}|v3`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
@@ -105,7 +113,8 @@ export async function loadCourseReport(venue: string, surface: string, distance:
       .order("id", { ascending: true })
       .range(start, end)
   )
-  const body = buildCourseReport(venue, surface, distance, loaded.rows, from, to, loaded.truncated)
+  const speedRankReady = await fillSpeedRanks(loaded.rows, "course")
+  const body = buildCourseReport(venue, surface, distance, loaded.rows, from, to, loaded.truncated, speedRankReady)
   courseCache.set(key, { at: Date.now(), body })
   return body
 }
