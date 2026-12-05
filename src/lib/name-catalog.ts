@@ -59,7 +59,7 @@ async function readRange(column: "jockey" | "sire", start: string, end: string) 
     if (rows.length === 0) break
     let last = ""
     for (const row of rows) {
-      const name = String(row[column] ?? "").trim()
+      const name = String((row as Record<string, unknown>)[column] ?? "").trim()
       if (name) names.add(name)
       last = name || last
     }

@@ -40,7 +40,17 @@ function readCommentsRaceId() {
   return params.get("race") ?? ""
 }
 
-function readLabSearch(search: string) {
+type LabView = "jockey" | "course"
+
+function readLabSearch(search: string): {
+  key: string
+  lab: LabView
+  jockey: string
+  jcourse: string
+  venue: string
+  surface: string
+  distance: number
+} | null {
   const params = new URLSearchParams(search)
   if (params.get("tab") === "comments" || params.get("view") === "card") return null
   const lab = params.get("lab")
@@ -56,8 +66,6 @@ function readLabSearch(search: string) {
     distance,
   }
 }
-
-type LabView = "jockey" | "course"
 
 export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [asOf, setAsOf] = useState("")
