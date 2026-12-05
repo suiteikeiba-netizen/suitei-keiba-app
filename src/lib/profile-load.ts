@@ -9,7 +9,7 @@ import { todayInTokyo, yearsAgo } from "@/lib/window"
 const PAGE_SIZE = 1000
 const PAGE_LIMIT = 20
 const TTL_MS = 10 * 60 * 1000
-const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, jockey, sire, venue, surface, distance"
+const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, prev_finish, weight_diff, jockey, sire, venue, surface, distance"
 
 type CacheEntry<T> = { at: number; body: T }
 
@@ -19,6 +19,12 @@ const courseCache = new Map<string, CacheEntry<CourseReport>>()
 function finite(value: unknown) {
   const number = typeof value === "number" ? value : Number(value)
   return Number.isFinite(number) ? number : 0
+}
+
+function optionalFinite(value: unknown) {
+  if (value === null || value === undefined || value === "") return null
+  const number = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(number) ? number : null
 }
 
 function slim(row: Record<string, unknown>): SlimStart | null {
@@ -38,6 +44,8 @@ function slim(row: Record<string, unknown>): SlimStart | null {
     runningStyle: String(row.running_style ?? ""),
     popularity: finite(row.popularity),
     raceClass: String(row.race_class ?? ""),
+    prevFinish: optionalFinite(row.prev_finish),
+    weightDiff: finite(row.weight_diff),
     jockey: String(row.jockey ?? ""),
     sire: String(row.sire ?? ""),
     venue: String(row.venue ?? ""),
@@ -73,7 +81,7 @@ function span() {
 
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
-  const key = `${name}|${from}|v3`
+  const key = `${name}|${from}|v4`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
@@ -96,7 +104,7 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
 
 export async function loadCourseReport(venue: string, surface: string, distance: number): Promise<CourseReport> {
   const { from, to } = span()
-  const key = `${venue}|${surface}|${distance}|${from}|v3`
+  const key = `${venue}|${surface}|${distance}|${from}|v4`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()

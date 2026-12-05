@@ -341,6 +341,18 @@ function SpeedRankBlock({ lines, ready }: { lines: StatLine[]; ready: boolean })
   )
 }
 
+function FormTables({ prevFinishes, weightDiffs }: { prevFinishes: StatLine[]; weightDiffs: StatLine[] }) {
+  return (
+    <div className="space-y-2">
+      <StatTable title="前走着順別" head="前走着順" lines={prevFinishes} />
+      <StatTable title="馬体重増減別" head="馬体重" lines={weightDiffs} />
+      <p className="text-[12px] leading-5 text-muted-foreground">
+        前走が無い馬は前走着順に含みません。馬体重の -9kg、-3kg、+3kg、+9kg は5区分のあいだなので、この表には入れていません。
+      </p>
+    </div>
+  )
+}
+
 function sliceView(slice: {
   summary: Summary
   buys: BiasItem[]
@@ -350,6 +362,8 @@ function sliceView(slice: {
   popularities: StatLine[]
   speedRanks: StatLine[]
   speedRankReady: boolean
+  prevFinishes: StatLine[]
+  weightDiffs: StatLine[]
   years?: StatLine[]
   venues?: StatLine[]
   distances?: StatLine[]
@@ -364,6 +378,7 @@ function sliceView(slice: {
       </p>
       <BiasBoard buys={slice.buys} fades={slice.fades} minStarts={slice.minStarts} />
       <SpeedRankBlock lines={slice.speedRanks} ready={slice.speedRankReady} />
+      <FormTables prevFinishes={slice.prevFinishes} weightDiffs={slice.weightDiffs} />
       {slice.years ? <StatTable title="年別成績" head="年" lines={slice.years} /> : null}
       {slice.years ? <StatTable title="人気別" head="人気" lines={slice.popularities} /> : <StatTable title="枠順別" head="枠" lines={slice.gates} />}
       {slice.years ? <StatTable title="枠順別" head="枠" lines={slice.gates} /> : <StatTable title="脚質別" head="脚質" lines={slice.styles} />}
@@ -695,6 +710,7 @@ export function CourseLab({
             </p>
             <BiasBoard buys={ready.buys} fades={ready.fades} minStarts={30} />
             <SpeedRankBlock lines={ready.speedRanks} ready={ready.speedRankReady} />
+            <FormTables prevFinishes={ready.prevFinishes} weightDiffs={ready.weightDiffs} />
             <StatTable title="年別成績" head="年" lines={ready.years} />
             <StatTable title="枠順別" head="枠" lines={ready.gates} />
             <StatTable title="脚質別" head="脚質" lines={ready.styles} />

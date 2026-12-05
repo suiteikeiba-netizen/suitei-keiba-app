@@ -17,6 +17,10 @@ export type SlimStart = {
   runningStyle: string
   popularity: number
   raceClass: string
+  /** 前走着順。前走が無いときは null。 */
+  prevFinish: number | null
+  /** 馬体重の増減（kg）。前走より重いと正。 */
+  weightDiff: number
   jockey: string
   sire: string
   venue: string
@@ -46,6 +50,8 @@ export type CourseSlice = {
   styles: StatLine[]
   popularities: StatLine[]
   speedRanks: StatLine[]
+  prevFinishes: StatLine[]
+  weightDiffs: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -64,6 +70,8 @@ export type JockeyReport = {
   popularities: StatLine[]
   speedRanks: StatLine[]
   speedRankReady: boolean
+  prevFinishes: StatLine[]
+  weightDiffs: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
   courses: CourseSlice[]
@@ -86,12 +94,16 @@ export type CourseReport = {
   sires: StatLine[]
   speedRanks: StatLine[]
   speedRankReady: boolean
+  prevFinishes: StatLine[]
+  weightDiffs: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
 
 const POP_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11+"]
 const GATE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8"]
+const PREV_KEYS = ["1", "2", "4", "6", "10"]
+const WEIGHT_KEYS = ["m10", "m4", "even", "p4", "p10"]
 
 function sum(rows: SlimStart[]) {
   return summarize(rows as unknown as RaceEntry[])
@@ -201,6 +213,48 @@ function speedRankLines(rows: SlimStart[]) {
   return linesFrom(rows, SPEED_RANK_KEYS, (row) => row.speedRank, speedRankLabel)
 }
 
+function prevFinishKey(finish: number | null) {
+  if (finish === null || finish <= 0) return ""
+  if (finish === 1) return "1"
+  if (finish <= 3) return "2"
+  if (finish <= 5) return "4"
+  if (finish <= 9) return "6"
+  return "10"
+}
+
+function prevFinishBucketLabel(key: string) {
+  if (key === "1") return "前走 1着"
+  if (key === "2") return "前走 2〜3着"
+  if (key === "4") return "前走 4〜5着"
+  if (key === "6") return "前走 6〜9着"
+  return "前走 10着以下"
+}
+
+function weightDiffKey(diff: number) {
+  if (diff <= -10) return "m10"
+  if (diff >= -8 && diff <= -4) return "m4"
+  if (diff >= -2 && diff <= 2) return "even"
+  if (diff >= 4 && diff <= 8) return "p4"
+  if (diff >= 10) return "p10"
+  return ""
+}
+
+function weightDiffLabel(key: string) {
+  if (key === "m10") return "大幅減（-10kg以下）"
+  if (key === "m4") return "減（-4kg〜-8kg）"
+  if (key === "even") return "増減なし（-2kg〜+2kg）"
+  if (key === "p4") return "増（+4kg〜+8kg）"
+  return "大幅増（+10kg以上）"
+}
+
+function prevFinishLines(rows: SlimStart[]) {
+  return linesFrom(rows, PREV_KEYS, (row) => prevFinishKey(row.prevFinish), prevFinishBucketLabel)
+}
+
+function weightDiffLines(rows: SlimStart[]) {
+  return linesFrom(rows, WEIGHT_KEYS, (row) => weightDiffKey(row.weightDiff), weightDiffLabel)
+}
+
 function classLines(rows: SlimStart[]) {
   return linesFrom(rows, RACE_CLASSES, (row) => row.raceClass.trim(), (key) => key, true).filter(
     (line) => line.summary.starts > 0 || (RACE_CLASSES as readonly string[]).includes(line.key)
@@ -234,11 +288,15 @@ function courseSlice(rows: SlimStart[], minStarts: number): CourseSlice {
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
+  const prevFinishes = prevFinishLines(rows)
+  const weightDiffs = weightDiffLines(rows)
   const { buys, fades } = biasLists(
     [
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
+      { axis: "前走着順", lines: prevFinishes },
+      { axis: "馬体重", lines: weightDiffs },
     ],
     minStarts
   )
@@ -252,6 +310,8 @@ function courseSlice(rows: SlimStart[], minStarts: number): CourseSlice {
     styles,
     popularities,
     speedRanks: speedRankLines(rows),
+    prevFinishes,
+    weightDiffs,
     buys,
     fades,
   }
@@ -268,6 +328,8 @@ export function buildJockeyReport(
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
+  const prevFinishes = prevFinishLines(rows)
+  const weightDiffs = weightDiffLines(rows)
   const venues = linesFrom(
     rows,
     VENUES,
@@ -283,6 +345,8 @@ export function buildJockeyReport(
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
+      { axis: "前走着順", lines: prevFinishes },
+      { axis: "馬体重", lines: weightDiffs },
     ],
     20
   )
@@ -311,6 +375,8 @@ export function buildJockeyReport(
     popularities,
     speedRanks: speedRankLines(rows),
     speedRankReady,
+    prevFinishes,
+    weightDiffs,
     buys,
     fades,
     courses,
@@ -330,6 +396,8 @@ export function buildCourseReport(
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
+  const prevFinishes = prevFinishLines(rows)
+  const weightDiffs = weightDiffLines(rows)
   const classes = classLines(rows).filter((line) => line.summary.starts > 0)
   const jockeyAll = nameLines(rows, "jockey")
   const sireAll = nameLines(rows, "sire")
@@ -341,6 +409,8 @@ export function buildCourseReport(
       { axis: "クラス", lines: classes },
       { axis: "騎手", lines: jockeyAll },
       { axis: "種牡馬", lines: sireAll },
+      { axis: "前走着順", lines: prevFinishes },
+      { axis: "馬体重", lines: weightDiffs },
     ],
     30
   )
@@ -361,6 +431,8 @@ export function buildCourseReport(
     sires: sireAll.slice(0, 15),
     speedRanks: speedRankLines(rows),
     speedRankReady,
+    prevFinishes,
+    weightDiffs,
     buys,
     fades,
   }
