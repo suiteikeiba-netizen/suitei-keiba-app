@@ -107,6 +107,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     scoreEntries?: RaceEntry[]
     payouts: RacePayout[]
     races: UpcomingRace[]
+    initialRace?: UpcomingRace | null
     source: "database" | "sample"
   } | null>(null)
   const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
@@ -240,14 +241,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (view !== "racecard" || holdHeavy) return
     let cancel = false
+    const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
     cachedJson<{
       entries: RaceEntry[]
       scoreEntries?: RaceEntry[]
       payouts: RacePayout[]
       races: UpcomingRace[]
+      initialRace?: UpcomingRace | null
       source: "database" | "sample"
       error: string | null
-    }>("/api/card?part=board")
+    }>(`/api/card?part=board${targetQuery}`)
       .then((data) => {
         if (cancel) return
         setCardBundle(data)
@@ -259,7 +262,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     return () => {
       cancel = true
     }
-  }, [holdHeavy, view])
+  }, [boardFocus, holdHeavy, view])
 
   useEffect(() => {
     if (!commentsFast || !cardBundle) return
@@ -411,6 +414,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               scoreEntries={cardBundle?.scoreEntries}
               payouts={cardBundle?.payouts ?? []}
               races={boardRaces}
+              initialRace={cardBundle?.initialRace ?? fastBoard?.race ?? null}
               source={cardBundle?.source ?? "database"}
               asOf={asOf}
               boardFocus={boardFocus}

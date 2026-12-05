@@ -15,6 +15,8 @@ import type { RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast } from "@/lib/forecast"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
+import { cachedJson } from "@/lib/client-cache"
+import { detectValueAlerts } from "@/lib/value-alerts"
 import { GateBadge } from "@/components/gate-badge"
 import { AccentTitle, ScrollHint } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
@@ -346,6 +348,7 @@ export function CardBoard({
   scoreEntries,
   payouts,
   races,
+  initialRace = null,
   source,
   asOf,
   boardFocus = null,
@@ -359,6 +362,7 @@ export function CardBoard({
   scoreEntries?: RaceEntry[]
   payouts: RacePayout[]
   races: UpcomingRace[]
+  initialRace?: UpcomingRace | null
   source: "database" | "sample"
   asOf: string
   /** 掲示板リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
@@ -374,15 +378,61 @@ export function CardBoard({
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
   const marksRaw = useSyncExternalStore(subscribeMarks, readMarksRaw, () => "")
   const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
-  const opening = openingRace(races, meetings, boardFocus)
+
+  const [racesCache, setRacesCache] = useState<Map<string, UpcomingRace>>(() => {
+    const map = new Map<string, UpcomingRace>()
+    if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
+      map.set(initialRace.id, initialRace)
+    }
+    for (const r of races) {
+      if (r.horses.some((h) => h.name !== "")) {
+        map.set(r.id, r)
+      }
+    }
+    return map
+  })
+  const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
+
+  const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
   const [sort, setSort] = useState<CardSort>("score")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
-  const race = raceId ? (races.find((item) => item.id === raceId) ?? null) : null
+
+  const targetRace = raceId ? (racesCache.get(raceId) ?? races.find((item) => item.id === raceId) ?? null) : null
+  const isFullData = Boolean(targetRace && targetRace.horses.some((h) => h.name !== ""))
+  const race = isFullData ? targetRace : null
   const raceMarks = race ? (markMap[race.id] ?? {}) : {}
+
+  useEffect(() => {
+    if (!raceId) return
+    const existing = racesCache.get(raceId)
+    if (existing && existing.horses.some((h) => h.name !== "")) return
+
+    let cancel = false
+    setLoadingRaceId(raceId)
+    cachedJson<{ race: UpcomingRace | null }>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`, "high")
+      .then((data) => {
+        if (cancel) return
+        if (data.race) {
+          setRacesCache((prev) => {
+            const next = new Map(prev)
+            next.set(raceId, data.race!)
+            return next
+          })
+        }
+        setLoadingRaceId(null)
+      })
+      .catch(() => {
+        if (!cancel) setLoadingRaceId(null)
+      })
+    return () => {
+      cancel = true
+    }
+  }, [raceId, racesCache])
+
   const recent = useMemo(
     () => (scoreEntries ?? entries).filter((entry) => inDataWindow(entry, "standard", asOf)),
     [asOf, entries, scoreEntries]
@@ -391,13 +441,15 @@ export function CardBoard({
   const venues = days.find((day) => day.date === selectedDate)?.venues ?? []
   const diagnoses = useMemo(() => {
     const map = new Map<string, ReturnType<typeof diagnoseField>>()
-    // レースを開いているあいだは、その1レースだけ後段で評価する。一覧に戻ったときだけ波乱度を付ける。
     if (race) return map
     for (const item of meeting?.races ?? []) {
-      map.set(item.id, diagnoseField(item, evaluateRace(item, recent), recent))
+      const full = racesCache.get(item.id)
+      if (full && full.horses.some((h) => h.name !== "")) {
+        map.set(item.id, diagnoseField(full, evaluateRace(full, recent), recent))
+      }
     }
     return map
-  }, [meeting, race, recent])
+  }, [meeting, race, racesCache, recent])
   const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
   const rows = useMemo(() => [...evaluated].sort((a, b) => compareRows(a, b, sort)), [evaluated, sort])
   useEffect(() => {
@@ -510,7 +562,7 @@ export function CardBoard({
   }
 
   function openRace(id: string) {
-    const next = races.find((item) => item.id === id)
+    const next = racesCache.get(id) ?? races.find((item) => item.id === id)
     if (!next) return
     setMeetingKey(`${next.meetingDate}|${next.venue}`)
     setRaceId(next.id)
@@ -529,7 +581,7 @@ export function CardBoard({
   return (
     <section id="race-sheet" className="scroll-mt-4 space-y-4">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。
+        ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。馬名下の<span className="font-bold text-emerald-300">🔥買い条件</span>／<span className="font-bold text-amber-300">⚠️消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
       </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
@@ -551,12 +603,17 @@ export function CardBoard({
               selectedDate={selectedDate}
               meetingKey={meeting.key}
               onSelectDay={(day) => {
-                const nextVenue = day.venues.find((item) => item.key.endsWith(`|${race.venue}`)) ?? day.venues[0]
-                const next = nextVenue?.races.find((item) => item.raceNo === race.raceNo) ?? nextVenue?.races[0]
+                const current = race ?? (raceId ? races.find((r) => r.id === raceId) : null)
+                const venueName = current ? current.venue : (meeting?.key.split("|")[1] ?? "")
+                const currentNo = current ? current.raceNo : 1
+                const nextVenue = day.venues.find((item) => item.key.endsWith(`|${venueName}`)) ?? day.venues[0]
+                const next = nextVenue?.races.find((item) => item.raceNo === currentNo) ?? nextVenue?.races[0]
                 if (next) openRace(next.id)
               }}
               onSelectVenue={(item) => {
-                const next = item.races.find((raceItem) => raceItem.raceNo === race.raceNo) ?? item.races[0]
+                const current = race ?? (raceId ? races.find((r) => r.id === raceId) : null)
+                const currentNo = current ? current.raceNo : 1
+                const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
                 if (next) openRace(next.id)
               }}
             />
@@ -625,6 +682,52 @@ export function CardBoard({
                 )
               })}
             </div>
+          </div>
+        </div>
+      ) : raceId && loadingRaceId === raceId ? (
+        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+          <button
+            type="button"
+            onClick={() => {
+              setRaceId(null)
+              setOpenNumber(null)
+            }}
+            className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+          >
+            ← レース一覧に戻る
+          </button>
+          <div className="mb-3 overflow-hidden rounded-xl ring-1 ring-foreground/8">
+            <MeetingTabs
+              days={days}
+              venues={venues}
+              selectedDate={selectedDate}
+              meetingKey={meeting.key}
+              onSelectDay={(day) => {
+                const current = raceId ? races.find((r) => r.id === raceId) : null
+                const venueName = current ? current.venue : (meeting?.key.split("|")[1] ?? "")
+                const currentNo = current ? current.raceNo : 1
+                const nextVenue = day.venues.find((item) => item.key.endsWith(`|${venueName}`)) ?? day.venues[0]
+                const next = nextVenue?.races.find((item) => item.raceNo === currentNo) ?? nextVenue?.races[0]
+                if (next) openRace(next.id)
+              }}
+              onSelectVenue={(item) => {
+                const current = raceId ? races.find((r) => r.id === raceId) : null
+                const currentNo = current ? current.raceNo : 1
+                const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
+                if (next) openRace(next.id)
+              }}
+            />
+          </div>
+          <RaceQuickNav
+            races={meeting.races}
+            currentNo={races.find((r) => r.id === raceId)?.raceNo ?? 1}
+            onSelect={openRace}
+            label="レース番号（上部）"
+          />
+          <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="size-6 animate-spin rounded-full border-2 border-[#C4A15A] border-t-transparent" />
+            <p className="text-sm font-medium text-[#F7F4EA]">出走表・全頭評価を読み込んでいます...</p>
+            <p className="text-xs text-muted-foreground">出走馬の過去成績・AIスコアを即時集計中</p>
           </div>
         </div>
       ) : (
@@ -785,6 +888,7 @@ export function CardBoard({
             <tbody>
               {rows.map(({ horse, evaluation }) => {
                 const open = openNumber === horse.number
+                const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
                 return (
                   <Fragment key={horse.number}>
                     <tr
@@ -804,17 +908,47 @@ export function CardBoard({
                         />
                       </td>
                       <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
-                        <button
-                          type="button"
-                          className="font-medium underline-offset-2 hover:underline"
-                          aria-expanded={open}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            setOpenNumber(open ? null : horse.number)
-                          }}
-                        >
-                          {horse.name}
-                        </button>
+                        <div className="flex flex-col items-start gap-1 py-0.5">
+                          <button
+                            type="button"
+                            className="font-medium underline-offset-2 hover:underline text-left"
+                            aria-expanded={open}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              setOpenNumber(open ? null : horse.number)
+                            }}
+                          >
+                            {horse.name}
+                          </button>
+                          {alerts.length > 0 ? (
+                            <div className="flex flex-wrap items-center gap-1">
+                              {alerts.map((badge, idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  title={badge.detail}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    if (badge.target === "jockey" && horse.jockey) {
+                                      onOpenJockey?.(horse.jockey)
+                                    } else if (badge.target === "course" && race) {
+                                      onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })
+                                    }
+                                  }}
+                                  className={cn(
+                                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold transition-transform active:scale-95 shadow-sm cursor-pointer",
+                                    badge.type === "buy"
+                                      ? "bg-emerald-950/90 text-emerald-300 ring-1 ring-emerald-400/50 hover:bg-emerald-900"
+                                      : "bg-amber-950/90 text-amber-300 ring-1 ring-amber-400/50 hover:bg-amber-900"
+                                  )}
+                                >
+                                  <span>{badge.text}</span>
+                                  <span className="text-[8px] opacity-70">›</span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
+                        </div>
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sex}{horse.age}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
@@ -868,6 +1002,38 @@ export function CardBoard({
                     {open ? (
                       <tr className="border-t bg-muted/30">
                         <td colSpan={18} className="px-3 py-3">
+                          {alerts.length > 0 ? (
+                            <div className="mb-2.5 flex flex-wrap items-center gap-2">
+                              <span className="text-[11px] font-bold text-muted-foreground">データアラート:</span>
+                              {alerts.map((badge, idx) => (
+                                <button
+                                  key={idx}
+                                  type="button"
+                                  title={badge.detail}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    if (badge.target === "jockey" && horse.jockey) {
+                                      onOpenJockey?.(horse.jockey)
+                                    } else if (badge.target === "course" && race) {
+                                      onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })
+                                    }
+                                  }}
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ring-1 transition-all hover:scale-105 cursor-pointer",
+                                    badge.type === "buy"
+                                      ? "bg-emerald-950/80 text-emerald-200 ring-emerald-400/60 hover:bg-emerald-900"
+                                      : "bg-amber-950/80 text-amber-200 ring-amber-400/60 hover:bg-amber-900"
+                                  )}
+                                >
+                                  <span>{badge.text}</span>
+                                  <span className="text-[11px] font-normal text-muted-foreground">({badge.detail})</span>
+                                  <span className="underline decoration-1 underline-offset-2">
+                                    {badge.target === "jockey" ? "騎手別データ →" : "コース別データ →"}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               継続 {horse.rideStreak}

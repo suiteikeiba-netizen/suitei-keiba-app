@@ -153,7 +153,7 @@ async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promi
   return results
 }
 
-function dedupeStarts(list: PriorStart[]) {
+export function dedupeStarts(list: PriorStart[]) {
   const seen = new Set<string>()
   const ordered = [...list].sort((a, b) => b.date.localeCompare(a.date) || b.finish - a.finish)
   const unique: PriorStart[] = []

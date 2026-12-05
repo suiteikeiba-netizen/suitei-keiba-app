@@ -1,14 +1,17 @@
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
   applyHorseForm,
-  collectPriors,
+  dedupeStarts,
   formKey,
+  priorFromRow,
   type FormTarget,
   type PriorStart,
 } from "@/lib/horse-form"
+import { addIsoDays } from "@/lib/window"
 import type { UpcomingRace } from "@/lib/upcoming"
 
-const CACHE_MS = 10 * 60 * 1000
+const CACHE_MS = 15 * 60 * 1000
+const LOOKBACK_DAYS = 270
 const COLUMNS = [
   "date",
   "horse",
@@ -27,24 +30,29 @@ const COLUMNS = [
 
 const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean }>()
 
-async function fetchWindow(from: string, to: string, names: string[]) {
+/** 対象馬の直近過去走をインデックス (horse, date) 直撃の1クエリで高速取得する。41,512走の全件スキャンや多重クエリを排除。 */
+async function fetchDirectPriors(date: string, names: string[]): Promise<Record<string, unknown>[]> {
+  if (names.length === 0) return []
   const supabase = createSupabase()
+  const from = addIsoDays(date, -LOOKBACK_DAYS)
   const rows: Record<string, unknown>[] = []
-  for (let page = 0; page < 4; page += 1) {
-    const start = page * 1000
+
+  // 1レース（最大18頭）なら1回で完了。万が一頭数が多い場合も40頭ずつチャンク化
+  const CHUNK_SIZE = 40
+  for (let i = 0; i < names.length; i += CHUNK_SIZE) {
+    const chunk = names.slice(i, i + CHUNK_SIZE)
     const { data, error } = await supabase
       .from("race_entries")
       .select(COLUMNS)
+      .in("horse", chunk)
       .gte("date", from)
-      .lt("date", to)
-      .in("horse", names)
+      .lt("date", date)
       .gt("finish", 0)
       .order("date", { ascending: false })
-      .range(start, start + 999)
-    if (error) throw new Error(error.message)
-    const chunk = (data ?? []) as unknown as Record<string, unknown>[]
-    rows.push(...chunk)
-    if (chunk.length < 1000) break
+      .limit(chunk.length * 8)
+    if (!error && data) {
+      rows.push(...(data as unknown as Record<string, unknown>[]))
+    }
   }
   return rows
 }
@@ -73,20 +81,38 @@ export async function attachHorseForm(races: UpcomingRace[]) {
     const hit = cache.get(formKey(target.date, target.name))
     return !hit || now - hit.at >= CACHE_MS
   })
+
   if (missing.length > 0) {
+    const groups = new Map<string, string[]>()
+    for (const t of missing) {
+      const list = groups.get(t.date) ?? []
+      if (!list.includes(t.name)) list.push(t.name)
+      groups.set(t.date, list)
+    }
+
     try {
-      const loaded = await collectPriors(missing, fetchWindow)
-      for (const target of missing) {
-        const key = formKey(target.date, target.name)
-        const starts = loaded.priors.get(key) ?? []
-        const known = loaded.complete.has(key) || starts.length > 0
-        if (!known) continue
-        cache.set(key, { at: now, starts, known: loaded.complete.has(key) || starts.length > 0 })
+      for (const [date, names] of groups) {
+        const rows = await fetchDirectPriors(date, names)
+        const priorsByHorse = new Map<string, PriorStart[]>()
+        for (const row of rows) {
+          const start = priorFromRow(row)
+          if (!start) continue
+          const list = priorsByHorse.get(start.horse) ?? []
+          list.push(start)
+          priorsByHorse.set(start.horse, list)
+        }
+
+        for (const name of names) {
+          const key = formKey(date, name)
+          const starts = dedupeStarts(priorsByHorse.get(name) ?? [])
+          cache.set(key, { at: now, starts, known: starts.length > 0 })
+        }
       }
     } catch {
       // 過去走が取れないときも出馬表自体は出す。継続・間隔は保存値のまま。
     }
   }
+
   const priors = new Map<string, PriorStart[]>()
   const complete = new Set<string>()
   for (const target of targets) {
