@@ -43,10 +43,11 @@ export function NameSuggest({
     () => stats.map((item) => ({ item, ...classifyName(item.name) })),
     [stats]
   )
-  const matches = useMemo(
-    () => indexed.filter((entry) => (row === "all" || entry.row === row) && matchesQuery(entry.hay, query)),
-    [indexed, query, row]
-  )
+  const matches = useMemo(() => {
+    const found = indexed.filter((entry) => (row === "all" || entry.row === row) && matchesQuery(entry.hay, query))
+    if (field !== "jockeys") return found
+    return found.sort((a, b) => b.item.starts - a.item.starts || a.item.name.localeCompare(b.item.name, "ja"))
+  }, [field, indexed, query, row])
   const shown = matches.slice(0, limit)
 
   useLayoutEffect(() => {
@@ -201,6 +202,9 @@ export function NameSuggest({
                               >
                                 {item.name}
                               </span>
+                              {field === "jockeys" && item.starts > 0 ? (
+                                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">{item.starts}走</span>
+                              ) : null}
                             </button>
                           </li>
                         )
