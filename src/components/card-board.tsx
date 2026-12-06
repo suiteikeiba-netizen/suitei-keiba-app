@@ -4,11 +4,13 @@ import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } 
 import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { HorseDetailModal, formatMobileBodyWeight } from "@/components/horse-detail-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceBoard, type RaceComment } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { RacePayout } from "@/lib/expectancy-roi"
@@ -18,11 +20,11 @@ import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { cachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { GateBadge } from "@/components/gate-badge"
-import { AccentTitle, ScrollHint } from "@/components/section-mark"
+import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { formatBodyWeight, formatTrack, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
+import { formatBodyWeight, formatTrack, hasPopularityData, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -133,21 +135,43 @@ function nextMark(current: string): (typeof MARK_CYCLE)[number] {
 type CardSort = "score" | "number" | "speed" | "time"
 
 const SORTS: { id: CardSort; label: string }[] = [
-  { id: "score", label: "総合スコア順" },
   { id: "number", label: "馬番順" },
+  { id: "score", label: "AI評価・印順" },
   { id: "speed", label: "スピード指数順" },
   { id: "time", label: "持ちタイム順" },
 ]
 
+const MARK_SORT_ORDER: Record<string, number> = {
+  "◎": 0,
+  "〇": 1,
+  "▲": 2,
+  "☆": 3,
+  "△": 4,
+  "×": 5,
+  "": 6,
+  消: 7,
+}
+
 function compareRows(
-  a: { horse: { number: number; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
-  b: { horse: { number: number; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
-  sort: CardSort
+  a: { horse: { number: number; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  b: { horse: { number: number; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  sort: CardSort,
+  raceMarks: Record<string, PickedMark>,
+  aiByNumber: Map<number, AiHorsePredictionRecord>
 ) {
   if (sort === "number") return a.horse.number - b.horse.number
   if (sort === "speed") return compareHigh(a.horse.prevSpeedIndex, b.horse.prevSpeedIndex, a.horse.number, b.horse.number)
   if (sort === "time") return compareLow(a.horse.bestCourseTimeSec, b.horse.bestCourseTimeSec, a.horse.number, b.horse.number)
-  return b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number
+  if (a.horse.scratched !== b.horse.scratched) return a.horse.scratched ? 1 : -1
+  const markA = MARK_SORT_ORDER[raceMarks[String(a.horse.number)] ?? ""] ?? 6
+  const markB = MARK_SORT_ORDER[raceMarks[String(b.horse.number)] ?? ""] ?? 6
+  if (markA !== markB) return markA - markB
+  const scoreDiff = b.evaluation.score - a.evaluation.score
+  if (scoreDiff !== 0) return scoreDiff
+  const probA = aiByNumber.get(a.horse.number)?.aiWinProb ?? 0
+  const probB = aiByNumber.get(b.horse.number)?.aiWinProb ?? 0
+  if (probB !== probA) return probB - probA
+  return a.horse.number - b.horse.number
 }
 
 function compareHigh(a: number | null, b: number | null, aNumber: number, bNumber: number) {
@@ -349,6 +373,7 @@ export function CardBoard({
   payouts,
   races,
   initialRace = null,
+  initialAiPrediction = null,
   source,
   asOf,
   boardFocus = null,
@@ -363,6 +388,7 @@ export function CardBoard({
   payouts: RacePayout[]
   races: UpcomingRace[]
   initialRace?: UpcomingRace | null
+  initialAiPrediction?: RaceAiPredictionBundle | null
   source: "database" | "sample"
   asOf: string
   /** 掲示板リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
@@ -391,36 +417,81 @@ export function CardBoard({
     }
     return map
   })
+  const [aiPredictionsCache, setAiPredictionsCache] = useState<Map<string, RaceAiPredictionBundle>>(() => {
+    const map = new Map<string, RaceAiPredictionBundle>()
+    if (initialRace && initialAiPrediction) {
+      map.set(initialRace.id, initialAiPrediction)
+    }
+    return map
+  })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
 
   const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
-  const [sort, setSort] = useState<CardSort>("score")
+  const [sort, setSort] = useState<CardSort>("number")
   const [openNumber, setOpenNumber] = useState<number | null>(null)
+  const [detailNumber, setDetailNumber] = useState<number | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
 
   const targetRace = raceId ? (racesCache.get(raceId) ?? races.find((item) => item.id === raceId) ?? null) : null
   const isFullData = Boolean(targetRace && targetRace.horses.some((h) => h.name !== ""))
   const race = isFullData ? targetRace : null
-  const raceMarks = race ? (markMap[race.id] ?? {}) : {}
+  const raceMarks = useMemo(() => (race ? (markMap[race.id] ?? {}) : {}), [markMap, race])
+  const currentAiBundle = race ? (aiPredictionsCache.get(race.id) ?? null) : null
+  const aiByNumber = useMemo(() => {
+    const map = new Map<number, AiHorsePredictionRecord>()
+    for (const h of currentAiBundle?.horses ?? []) {
+      map.set(h.horseNumber, h)
+    }
+    return map
+  }, [currentAiBundle])
+  const hasPopularity = useMemo(() => (race ? hasPopularityData(race.horses) : false), [race])
 
   useEffect(() => {
     if (!raceId) return
     const existing = racesCache.get(raceId)
-    if (existing && existing.horses.some((h) => h.name !== "")) return
+    const hasAi = aiPredictionsCache.has(raceId)
+    if (existing && existing.horses.some((h) => h.name !== "")) {
+      if (hasAi) return
+      let cancelAi = false
+      cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
+        .then((bundle) => {
+          if (cancelAi) return
+          setAiPredictionsCache((prev) => {
+            if (prev.has(raceId)) return prev
+            const next = new Map(prev)
+            next.set(raceId, bundle)
+            return next
+          })
+        })
+        .catch(() => {})
+      return () => {
+        cancelAi = true
+      }
+    }
 
     let cancel = false
     setLoadingRaceId(raceId)
-    cachedJson<{ race: UpcomingRace | null; scoreEntries?: RaceEntry[] }>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`, "high")
+    cachedJson<{ race: UpcomingRace | null; scoreEntries?: RaceEntry[]; aiPrediction?: RaceAiPredictionBundle | null }>(
+      `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
+      "high"
+    )
       .then((data) => {
         if (cancel) return
         if (data.race) {
           setRacesCache((prev) => {
             const next = new Map(prev)
             next.set(raceId, data.race!)
+            return next
+          })
+        }
+        if (data.aiPrediction) {
+          setAiPredictionsCache((prev) => {
+            const next = new Map(prev)
+            next.set(raceId, data.aiPrediction!)
             return next
           })
         }
@@ -439,7 +510,7 @@ export function CardBoard({
     return () => {
       cancel = true
     }
-  }, [raceId, racesCache])
+  }, [aiPredictionsCache, raceId, racesCache])
 
   const recent = useMemo(() => {
     const seen = new Set<string>()
@@ -465,7 +536,10 @@ export function CardBoard({
     return map
   }, [meeting, race, racesCache, recent])
   const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
-  const rows = useMemo(() => [...evaluated].sort((a, b) => compareRows(a, b, sort)), [evaluated, sort])
+  const rows = useMemo(
+    () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiByNumber)),
+    [aiByNumber, evaluated, raceMarks, sort]
+  )
   useEffect(() => {
     const scroller = tableScrollRef.current
     if (!scroller) return
@@ -580,7 +654,10 @@ export function CardBoard({
     setMeetingKey(`${next.meetingDate}|${next.venue}`)
     setRaceId(next.id)
     setOpenNumber(null)
+    setDetailNumber(null)
   }
+  const detailRow = race && detailNumber !== null ? (rows.find((item) => item.horse.number === detailNumber) ?? null) : null
+  const activeSortLabel = SORTS.find((s) => s.id === sort)?.label ?? "馬番順"
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
     if (time === null || !Number.isFinite(time)) return best
@@ -604,6 +681,7 @@ export function CardBoard({
               setMeetingKey(`${race.meetingDate}|${race.venue}`)
               setRaceId(null)
               setOpenNumber(null)
+              setDetailNumber(null)
             }}
             className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
           >
@@ -840,10 +918,42 @@ export function CardBoard({
             <span className={infoBadgeClass}>{race.horses.length}頭</span>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
-            <ScrollHint />
             <p className="max-w-full text-[11px] leading-5 whitespace-normal text-[#E6E2D8] md:whitespace-nowrap">
-              ※印欄をクリックで予想印を変更できます
+              ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label="出馬表並び替え"
+                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[#C4A15A]/40 bg-[#10241C] p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={sort === "number"}
+                  onClick={() => setSort("number")}
+                  className={cn(
+                    "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                    sort === "number" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#E8E4D8] hover:bg-[#163028]"
+                  )}
+                >
+                  馬番順
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={sort === "score"}
+                  onClick={() => setSort("score")}
+                  className={cn(
+                    "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
+                    sort === "score" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#E8E4D8] hover:bg-[#163028]"
+                  )}
+                >
+                  AI評価・印順
+                </button>
+              </div>
+              <span className="rounded-md bg-[#10241C]/80 px-2 py-1 text-[10px] font-medium text-[#C4A15A] ring-1 ring-[#C4A15A]/25">
+                現在: {activeSortLabel}
+              </span>
+            </div>
             <div className="grid w-full grid-cols-2 gap-1.5 md:flex md:w-auto">
               <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "w-full min-w-0 shrink md:w-auto")} onClick={applyAiMarks}>
                 AI印反映
@@ -854,7 +964,157 @@ export function CardBoard({
             </div>
           </div>
         </div>
-        <div ref={tableScrollRef} className="max-md:overflow-x-auto md:overflow-x-hidden">
+        {/* スマホ表示: JRA公式スマホサイト風の縦並びカードレイアウト（横スクロールなし） */}
+        <div className="divide-y divide-border overflow-x-hidden md:hidden">
+          {rows.map(({ horse, evaluation }) => {
+            const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
+            const aiHorse = aiByNumber.get(horse.number) ?? null
+            const mark = raceMarks[String(horse.number)] ?? ""
+            const hasValidOdds = hasPopularity && horse.winOdds > 0 && horse.popularity > 0
+            return (
+              <div
+                key={horse.number}
+                onClick={() => setDetailNumber(horse.number)}
+                className={cn(
+                  "flex cursor-pointer items-stretch gap-2.5 px-3 py-2.5 transition-colors active:bg-accent/40",
+                  horse.scratched && "opacity-45"
+                )}
+              >
+                {/* 左側: 枠・馬番・印 */}
+                <div className="flex w-[3.85rem] shrink-0 flex-col items-center justify-between gap-1.5 border-r border-border/70 pr-2">
+                  <div className="flex items-center gap-1">
+                    <GateBadge gate={horse.gate} />
+                    <span className="text-sm font-bold tabular-nums text-[#F7F4EA]">{horse.number}</span>
+                  </div>
+                  <MarkButton
+                    name={horse.name}
+                    number={horse.number}
+                    mark={mark}
+                    onCycle={() => cycleHorseMark(horse.number)}
+                  />
+                </div>
+
+                {/* 中央〜右側: 3行縦整理 */}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {/* 1行目: 馬名 ＋ 右端にオッズ/人気・AI勝率/期待値 */}
+                  <div className="flex items-start justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setDetailNumber(horse.number)
+                      }}
+                      className="min-w-0 text-left text-[15px] leading-snug font-bold text-[#F7F4EA] underline decoration-[#C4A15A]/45 underline-offset-2"
+                    >
+                      <span className="break-words">{horse.name}</span>
+                      {horse.scratched ? <span className="ml-1.5 text-xs font-normal text-rose-300">(取消)</span> : null}
+                    </button>
+                    <div className="shrink-0 text-right leading-tight">
+                      <p className="text-[11px] font-semibold tabular-nums text-[#F3E2A8]">
+                        {horse.scratched
+                          ? "取消"
+                          : hasValidOdds
+                            ? `${horse.winOdds.toFixed(1)}倍 (${horse.popularity}人気)`
+                            : "オッズ未確定"}
+                      </p>
+                      <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1">
+                        {aiHorse && !horse.scratched ? (
+                          <span className="rounded bg-[#10241C] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300 ring-1 ring-emerald-400/35">
+                            勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
+                          </span>
+                        ) : null}
+                        {aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? (
+                          <span
+                            className={cn(
+                              "rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ring-1",
+                              aiHorse.expectedRoi >= 100
+                                ? "bg-[#2A200C] text-[#F3E2A8] ring-[#C4A15A]/50"
+                                : "bg-muted text-muted-foreground ring-white/10"
+                            )}
+                          >
+                            期待{aiHorse.expectedRoi.toFixed(0)}%
+                          </span>
+                        ) : (
+                          <Badge className={cn("h-4 px-1.5 text-[10px]", RANK_CLASS[evaluation.rank])}>
+                            {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#C9C2B0]">
+                    <span>{horse.sex}{horse.age}</span>
+                    <span aria-hidden className="text-white/25">/</span>
+                    <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
+                    <span aria-hidden className="text-white/25">/</span>
+                    <span className="inline-flex items-center gap-0.5">
+                      <button
+                        type="button"
+                        className="font-bold text-sky-200 underline decoration-sky-300/70 underline-offset-2"
+                        aria-label={`${horse.jockey}の騎手別データ`}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          onOpenJockey?.(horse.jockey)
+                        }}
+                      >
+                        {horse.jockey}
+                      </button>
+                      <span className="tabular-nums">({horse.impost}kg)</span>
+                    </span>
+                  </p>
+
+                  {/* 3行目: AI分析タグ・詳細誘導 */}
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <div className="flex min-w-0 flex-wrap items-center gap-1">
+                      {alerts.map((badge, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            if (badge.target === "jockey" && horse.jockey) {
+                              onOpenJockey?.(horse.jockey)
+                            } else if (badge.target === "course" && race) {
+                              onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })
+                            }
+                          }}
+                          className={cn(
+                            "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
+                            badge.type === "buy"
+                              ? "bg-emerald-950/90 text-emerald-300 ring-emerald-400/50"
+                              : "bg-amber-950/90 text-amber-300 ring-amber-400/50"
+                          )}
+                        >
+                          <span>{badge.text}</span>
+                        </button>
+                      ))}
+                      {horse.prevSpeedIndex !== null ? (
+                        <span className="rounded-full bg-[#10241C] px-1.5 py-0.5 text-[10px] leading-tight tabular-nums text-[#E8E4D8] ring-1 ring-[#C4A15A]/30">
+                          スピ指{horse.prevSpeedIndex}
+                        </span>
+                      ) : null}
+                      {evaluation.lowRoi ? (
+                        <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-tight font-bold text-rose-700 ring-1 ring-rose-200">
+                          低回収条件
+                        </span>
+                      ) : null}
+                      {evaluation.tags.slice(0, 3).map((tag) => (
+                        <span key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-tight text-secondary-foreground">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                    <span className="shrink-0 text-[10px] font-medium text-[#C4A15A]">詳細 ›</span>
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+        {/* デスクトップ表示: 既存フルテーブルを維持 */}
+        <div ref={tableScrollRef} className="hidden md:block md:overflow-x-hidden">
           <table className="w-full text-left text-[11px] leading-tight max-md:w-max max-md:table-auto max-md:border-separate max-md:border-spacing-0 md:table-fixed md:text-xs">
             <colgroup className="max-md:hidden">
               <col className="md:w-[3.2%]" />
@@ -925,10 +1185,10 @@ export function CardBoard({
                           <button
                             type="button"
                             className="font-medium underline-offset-2 hover:underline text-left"
-                            aria-expanded={open}
+                            aria-label={`${horse.name}の詳細データを開く`}
                             onClick={(event) => {
                               event.stopPropagation()
-                              setOpenNumber(open ? null : horse.number)
+                              setDetailNumber(horse.number)
                             }}
                           >
                             {horse.name}
@@ -1131,6 +1391,22 @@ export function CardBoard({
             label="レース番号（下部）"
           />
         </div>
+      ) : null}
+      {race && detailRow ? (
+        <HorseDetailModal
+          race={race}
+          horse={detailRow.horse}
+          evaluation={detailRow.evaluation}
+          aiHorse={aiByNumber.get(detailRow.horse.number) ?? null}
+          alerts={detectValueAlerts(detailRow.horse, race, race.horses)}
+          hasPopularity={hasPopularity}
+          fastestTime={fastestTime}
+          mark={raceMarks[String(detailRow.horse.number)] ?? ""}
+          onCycleMark={() => cycleHorseMark(detailRow.horse.number)}
+          onClose={() => setDetailNumber(null)}
+          onOpenJockey={onOpenJockey}
+          onOpenCourse={onOpenCourse}
+        />
       ) : null}
     </section>
   )

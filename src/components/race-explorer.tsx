@@ -11,6 +11,7 @@ import { RoiChart } from "@/components/roi-chart"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
+import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
@@ -99,7 +100,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [boardFocus, setBoardFocus] = useState<string | null>(null)
   const [commentsFast, setCommentsFast] = useState(false)
   const [boardShown, setBoardShown] = useState(false)
-  const [fastBoard, setFastBoard] = useState<{ race: UpcomingRace | null; comments: RaceComment[]; error: string } | null>(null)
+  const [fastBoard, setFastBoard] = useState<{
+    race: UpcomingRace | null
+    aiPrediction?: RaceAiPredictionBundle | null
+    comments: RaceComment[]
+    error: string
+  } | null>(null)
   const [isTop10Open, setIsTop10Open] = useState(false)
   const [pageError, setPageError] = useState<string | null>(null)
   const [cardBundle, setCardBundle] = useState<{
@@ -108,6 +114,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     payouts: RacePayout[]
     races: UpcomingRace[]
     initialRace?: UpcomingRace | null
+    initialAiPrediction?: RaceAiPredictionBundle | null
     source: "database" | "sample"
   } | null>(null)
   const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
@@ -130,11 +137,19 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     let cancel = false
     const raceUrl = `/api/card?part=race&race=${encodeURIComponent(commentsRaceId)}`
     void Promise.all([
-      cachedJson<{ race: UpcomingRace | null }>(raceUrl, "high").catch(() => ({ race: null })),
+      cachedJson<{ race: UpcomingRace | null; aiPrediction?: RaceAiPredictionBundle | null }>(raceUrl, "high").catch(() => ({
+        race: null,
+        aiPrediction: null,
+      })),
       fetchRaceComments(commentsRaceId),
     ]).then(([raceBody, commentBody]) => {
       if (cancel) return
-      setFastBoard({ race: raceBody.race, comments: commentBody.comments, error: commentBody.error })
+      setFastBoard({
+        race: raceBody.race,
+        aiPrediction: raceBody.aiPrediction ?? null,
+        comments: commentBody.comments,
+        error: commentBody.error,
+      })
       setBoardShown(true)
     })
     return () => {
@@ -264,6 +279,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       payouts: RacePayout[]
       races: UpcomingRace[]
       initialRace?: UpcomingRace | null
+      initialAiPrediction?: RaceAiPredictionBundle | null
       source: "database" | "sample"
       error: string | null
     }>(`/api/card?part=board${targetQuery}`)
@@ -431,6 +447,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               payouts={cardBundle?.payouts ?? []}
               races={boardRaces}
               initialRace={cardBundle?.initialRace ?? fastBoard?.race ?? null}
+              initialAiPrediction={cardBundle?.initialAiPrediction ?? fastBoard?.aiPrediction ?? null}
               source={cardBundle?.source ?? "database"}
               asOf={asOf}
               boardFocus={boardFocus}
