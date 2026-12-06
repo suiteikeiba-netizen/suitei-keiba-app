@@ -86,7 +86,7 @@ function RoiNum({
   size?: "table" | "hero" | "card"
 }) {
   const tone = roiTone(value, starts)
-  const hot = kind === "win" ? "font-bold text-[#4ADE80]" : "font-bold text-[#38BDF8]"
+  const hot = kind === "win" ? "font-bold text-[#6EE7B7]" : "font-bold text-[#7DD3FC]"
   return (
     <span
       className={cn(
@@ -96,7 +96,7 @@ function RoiNum({
         size === "table" && "text-[11px] leading-none sm:text-sm",
         tone === "empty" && "text-[#94A89F]",
         tone === "flat" && "text-[#F3F5F4]",
-        tone === "cold" && "font-semibold text-[#F59E0B]",
+        tone === "cold" && "font-bold text-[#FCD34D]",
         tone === "hot" && hot
       )}
       title={tone === "hot" ? "回収率100%以上" : tone === "cold" ? "回収率60%未満" : undefined}
@@ -122,13 +122,17 @@ function rowTone(summary: Summary) {
 
 function Legend() {
   return (
-    <p className="text-[12px] leading-5 text-[#94A89F]">
-      <span className="font-bold text-[#4ADE80]">緑</span>
-      は単勝、<span className="font-bold text-[#38BDF8]">青</span>
-      は複勝の回収率100%以上（狙い目）。
-      <span className="font-semibold text-[#F59E0B]">琥珀色</span>
-      は単勝回収率60%未満です。
-    </p>
+    <div className="flex flex-wrap items-center gap-1.5 text-[11px] leading-none sm:gap-2 sm:text-xs">
+      <span className="inline-flex items-center rounded-full bg-[#4ADE80] px-2.5 py-1 font-bold text-[#052E16]">
+        緑：単勝100%超（狙い目）
+      </span>
+      <span className="inline-flex items-center rounded-full bg-[#38BDF8] px-2.5 py-1 font-bold text-[#082F49]">
+        青：複勝100%超（狙い目）
+      </span>
+      <span className="inline-flex items-center rounded-full bg-[#FBBF24] px-2.5 py-1 font-bold text-[#451A03]">
+        琥珀：単勝60%未満
+      </span>
+    </div>
   )
 }
 
@@ -411,15 +415,15 @@ function BiasCard({
                 className={cn(
                   "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5",
                   buy
-                    ? "border-[#4ADE80]/30 bg-[rgba(74,222,128,0.12)]"
-                    : "border-[#F59E0B]/30 bg-[rgba(245,158,11,0.12)]"
+                    ? "border-[#6EE7B7]/35 bg-[rgba(74,222,128,0.12)]"
+                    : "border-[#FCD34D]/35 bg-[rgba(251,191,36,0.12)]"
                 )}
               >
                 <div className="min-w-0">
                   <span
                     className={cn(
-                      "inline-block rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide",
-                      buy ? "bg-[#0D1F18]/70 text-[#4ADE80]" : "bg-[#0D1F18]/70 text-[#F59E0B]"
+                      "inline-block rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide",
+                      buy ? "bg-[#4ADE80] text-[#052E16]" : "bg-[#FBBF24] text-[#451A03]"
                     )}
                   >
                     {item.axis}
@@ -554,13 +558,20 @@ function SpeedRankContent({ lines, ready }: { lines: StatLine[]; ready: boolean 
   return (
     <div className="space-y-2.5">
       <StatTableBody head="指数順位" lines={lines} />
-      <p className="text-[11px] leading-5 text-[#94A89F] sm:text-[12px]">
-        各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
-        {covered > 0 ? `（対象 ${covered}走）` : ""}。
-        <span className="font-bold text-[#4ADE80]">緑</span>
-        は単勝、<span className="font-bold text-[#38BDF8]">青</span>
-        は複勝の回収率100%以上です。
-      </p>
+      <div className="space-y-2">
+        <p className="text-[11px] leading-5 text-[#94A89F] sm:text-[12px]">
+          各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
+          {covered > 0 ? `（対象 ${covered}走）` : ""}。
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] leading-none sm:text-[11px]">
+          <span className="inline-flex items-center rounded-full bg-[#4ADE80] px-2 py-1 font-bold text-[#052E16]">
+            緑：単勝100%超
+          </span>
+          <span className="inline-flex items-center rounded-full bg-[#38BDF8] px-2 py-1 font-bold text-[#082F49]">
+            青：複勝100%超
+          </span>
+        </div>
+      </div>
     </div>
   )
 }
@@ -929,11 +940,17 @@ function DashboardShell({
 
         <div className="border-t border-[#2A4A3D]/80 px-4 py-3 text-[11px] leading-5 text-[#94A89F]">
           <p className="font-semibold text-[#F3F5F4]">回収率カラー目安</p>
-          <p className="mt-1">
-            <span className="font-bold text-[#4ADE80]">単勝100%+</span> /{" "}
-            <span className="font-bold text-[#38BDF8]">複勝100%+</span> /{" "}
-            <span className="font-semibold text-[#F59E0B]">60%未満</span>
-          </p>
+          <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] leading-none">
+            <span className="inline-flex items-center rounded-full bg-[#4ADE80] px-2 py-1 font-bold text-[#052E16]">
+              緑：単勝100%超
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[#38BDF8] px-2 py-1 font-bold text-[#082F49]">
+              青：複勝100%超
+            </span>
+            <span className="inline-flex items-center rounded-full bg-[#FBBF24] px-2 py-1 font-bold text-[#451A03]">
+              琥珀：60%未満
+            </span>
+          </div>
         </div>
       </div>
     )
