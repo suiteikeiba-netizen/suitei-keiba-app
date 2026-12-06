@@ -263,8 +263,10 @@ export function HorseDetailModal({
             <div className="flex flex-wrap gap-1.5">
               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
               {evaluation.lowRoi ? (
-                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200">
-                  低回収条件あり
+                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 whitespace-normal">
+                  {evaluation.lowRoiReasons && evaluation.lowRoiReasons.length > 0
+                    ? `低回収条件あり（${evaluation.lowRoiCount ?? evaluation.lowRoiReasons.length}/7項目該当：${evaluation.lowRoiReasons.join("・")}）`
+                    : "低回収条件あり"}
                 </span>
               ) : null}
               {evaluation.tags.map((tag) => (

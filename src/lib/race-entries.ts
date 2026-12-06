@@ -415,6 +415,8 @@ function scoreEntryFromRow(row: RaceRow): RaceEntry {
   }
 }
 
+const COURSE_SLICE_MAX_PAGES = 10
+
 async function queryScoreSlice(
   applyFilter: (q: ReturnType<ReturnType<typeof createSupabase>["from"]>) => PromiseLike<{ data: unknown[] | null; error: unknown }>
 ) {
@@ -425,6 +427,27 @@ async function queryScoreSlice(
   } catch {
     return [] as RaceRow[]
   }
+}
+
+/** 同競馬場・芝/ダートの直近2年全件をページングで取得（件数上限による集計偏りを防ぐ）。 */
+async function queryCourseSlice(venue: string, surface: string, fromCourse: string, day: string): Promise<RaceRow[]> {
+  const rows: RaceRow[] = []
+  for (let page = 0; page < COURSE_SLICE_MAX_PAGES; page += 1) {
+    const start = page * PAGE_SIZE
+    const chunk = await queryScoreSlice((table) =>
+      table
+        .select(SCORE_COLUMNS)
+        .eq("venue", venue)
+        .eq("surface", surface)
+        .gte("date", fromCourse)
+        .lt("date", day)
+        .gt("finish", 0)
+        .range(start, start + PAGE_SIZE - 1)
+    )
+    rows.push(...chunk)
+    if (chunk.length < PAGE_SIZE) break
+  }
+  return rows
 }
 
 async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
@@ -546,23 +569,12 @@ export async function loadScoreEntriesForRaces(
 
   const tasks: Array<() => Promise<void>> = []
 
-  // 1. コース別スライス（未キャッシュのみ）
+  // 1. コース別スライス（未キャッシュのみ・直近2年全件）
   for (const key of courseKeys) {
     const [, day, venue, surface] = key.split("|")
     const fromCourse = addIsoDays(day, -730)
     tasks.push(async () => {
-      await cachedSlice(key, () =>
-        queryScoreSlice((table) =>
-          table
-            .select(SCORE_COLUMNS)
-            .eq("venue", venue)
-            .eq("surface", surface)
-            .gte("date", fromCourse)
-            .lt("date", day)
-            .gt("finish", 0)
-            .limit(1500)
-        )
-      )
+      await cachedSlice(key, () => queryCourseSlice(venue, surface, fromCourse, day))
     })
   }
 
@@ -735,11 +747,7 @@ export async function loadSpotlightScoreMap(
     const [venue, surface] = key.split("|")
     const cacheKey = `c|${day}|${venue}|${surface}`
     tasks.push(async () => {
-      const list = await cachedSlice(cacheKey, () =>
-        queryScoreSlice((table) =>
-          table.select(SCORE_COLUMNS).eq("venue", venue).eq("surface", surface).gte("date", fromCourse).lt("date", day).gt("finish", 0).limit(1200)
-        )
-      )
+      const list = await cachedSlice(cacheKey, () => queryCourseSlice(venue, surface, fromCourse, day))
       byCourse.set(key, list)
     })
   }

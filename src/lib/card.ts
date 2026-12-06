@@ -1,6 +1,6 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { sameJockeyName } from "@/lib/jockey-name"
-import { isLowRecovery, summarize, type Summary } from "@/lib/stats"
+import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
@@ -27,6 +27,8 @@ export type HorseEvaluation = {
   rank: CardRank
   badge: ValueBadge
   lowRoi: boolean
+  lowRoiCount?: number
+  lowRoiReasons?: string[]
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -114,6 +116,8 @@ export function evaluateHorse(
       rank: "C",
       badge: "様子見",
       lowRoi: false,
+      lowRoiCount: 0,
+      lowRoiReasons: [],
       tags: ["取消"],
       blood: factor("血統点", 0, "出走取消・競走除外"),
       jockey: factor("騎手点", 0, "出走取消・競走除外"),
@@ -210,13 +214,16 @@ export function evaluateHorse(
   ].filter(Boolean).slice(0, 4)
 
   const hasPopularity = hasPopularityData(race.horses)
+  const lowRecovery = evaluateLowRecovery(trackRows, horse, hasPopularity)
 
   return {
     score,
     baseScore: Math.round(base * 10) / 10,
     rank: rankOf(score),
     badge: badgeOf(score, horse, (style.score + spacing.score) / 2, hasPopularity),
-    lowRoi: hasLowRecovery(entries, horse, hasPopularity),
+    lowRoi: lowRecovery.lowRoi,
+    lowRoiCount: lowRecovery.count,
+    lowRoiReasons: lowRecovery.reasons,
     tags: tags.length > 0 ? tags : ["突出材料なし"],
     blood: factor("血統点", blood.score, blood.note),
     jockey: factor(
@@ -309,16 +316,83 @@ function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints:
   return { points, note: ` / 馬場 ${notes.join("・")}（${points > 0 ? "+" : ""}${points}）` }
 }
 
-function hasLowRecovery(entries: RaceEntry[], horse: UpcomingHorse, hasPopularity: boolean) {
-  const groups = [
-    entries.filter((entry) => entry.sire === horse.sire),
-    entries.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
-    ...(hasPopularity && horse.popularity > 0 ? [entries.filter((entry) => entry.popularity === horse.popularity)] : []),
-  ]
-  return groups.some((rows) => {
-    const summary = summarize(rows)
-    return summary.starts >= 5 && isLowRecovery(summary)
-  })
+const LOW_ROI_MIN_STARTS = 5
+const LOW_ROI_MAX_AVG = 50
+const LOW_ROI_MIN_HITS = 3
+
+function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
+  if (gate <= 2) return "内枠"
+  if (gate <= 5) return "中枠"
+  return "外枠"
+}
+
+function isLowAvgRecovery(summary: Pick<Summary, "starts" | "winRoi" | "placeRoi">) {
+  return summary.starts >= LOW_ROI_MIN_STARTS && (summary.winRoi + summary.placeRoi) / 2 <= LOW_ROI_MAX_AVG
+}
+
+/**
+ * 同競馬場・芝/ダートの直近2年データから全7項目を集計し、
+ * 単勝・複勝の平均回収率が50%以下（サンプル5走以上）の項目が3つ以上該当した場合に点灯する。
+ */
+function evaluateLowRecovery(trackRows: RaceEntry[], horse: UpcomingHorse, hasPopularity: boolean) {
+  const checks: Array<{ label: string; rows: RaceEntry[] }> = []
+
+  if (horse.sire && horse.sire !== "不明") {
+    checks.push({
+      label: `種牡馬(${horse.sire})`,
+      rows: trackRows.filter((entry) => entry.sire === horse.sire),
+    })
+  }
+  if (horse.jockey) {
+    checks.push({
+      label: `騎手(${horse.jockey})`,
+      rows: trackRows.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
+    })
+  }
+  if (hasPopularity && horse.popularity > 0) {
+    checks.push({
+      label: `人気(${horse.popularity}番人気)`,
+      rows: trackRows.filter((entry) => entry.popularity === horse.popularity),
+    })
+  }
+  if (horse.runningStyle) {
+    checks.push({
+      label: `脚質(${horse.runningStyle})`,
+      rows: trackRows.filter((entry) => entry.runningStyle === horse.runningStyle),
+    })
+  }
+  if (horse.gate >= 1 && horse.gate <= 8) {
+    const zone = gateZone(horse.gate)
+    checks.push({
+      label: `枠順(${zone})`,
+      rows: trackRows.filter((entry) => gateZone(entry.gate) === zone),
+    })
+  }
+  if (horse.interval) {
+    checks.push({
+      label: `間隔(${horse.interval})`,
+      rows: trackRows.filter((entry) => entry.interval === horse.interval),
+    })
+  }
+  if (horse.distanceChange) {
+    checks.push({
+      label: `距離(${horse.distanceChange})`,
+      rows: trackRows.filter((entry) => entry.distanceChange === horse.distanceChange),
+    })
+  }
+
+  const reasons: string[] = []
+  for (const check of checks) {
+    if (isLowAvgRecovery(summarize(check.rows))) {
+      reasons.push(check.label)
+    }
+  }
+
+  return {
+    lowRoi: reasons.length >= LOW_ROI_MIN_HITS,
+    count: reasons.length,
+    reasons,
+  }
 }
 
 function simpleFactor(rows: RaceEntry[], label: string) {
