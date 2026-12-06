@@ -23,8 +23,19 @@ function reasonLine(tags: string[], rideStreak: string) {
 
 /** 選択中の開催日の全場・全レースから、総合スコア上位10頭を選ぶ。同名馬は高スコアの1頭だけ残す。 */
 export function topExpectancy(races: UpcomingRace[], entries: RaceEntry[]): ExpectancyPick[] {
+  const byRace = new Map<string, RaceEntry[]>()
+  for (const race of races) byRace.set(race.id, entries)
+  return topExpectancyByRace(races, byRace)
+}
+
+/** レースごとの専用過去データマップを使い、重複走査を避けながら上位10頭を高速選出する。 */
+export function topExpectancyByRace(
+  races: UpcomingRace[],
+  entriesByRaceId: Map<string, RaceEntry[]>
+): ExpectancyPick[] {
   const seen = new Map<string, ExpectancyPick>()
   for (const race of races) {
+    const entries = entriesByRaceId.get(race.id) ?? []
     for (const row of evaluateRace(race, entries)) {
       if (row.horse.scratched) continue
       const candidate: ExpectancyPick = {

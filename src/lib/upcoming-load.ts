@@ -2,15 +2,6 @@ import { attachHorseForm } from "@/lib/horse-form-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
-  canonicalGoing,
-  type Direction,
-  type Surface,
-  type TrackCondition,
-  type Venue,
-} from "@/lib/types"
-import {
-  confirmedPayoutsOf,
-  raceMeta,
   racesFromRows,
   type UpcomingRace,
 } from "@/lib/upcoming"
@@ -49,39 +40,12 @@ const UPCOMING_BASE = [
   "prev_margin_label",
 ] as const
 
+/** 実テーブルに存在するオプショナル列のみ（未存在列への無駄なリトライ往復を防ぐ） */
 const UPCOMING_OPTIONAL = [
   "body_weight",
   "body_weight_diff",
   "cushion_value",
   "is_scratched",
-  "moisture_content",
-  "going_turf",
-  "going_dirt",
-  "moisture",
-  "prev_impost",
-  "layoff_starts",
-  "layoff_places",
-  "payouts",
-] as const
-
-const SUMMARY_BASE = [
-  "race_id",
-  "race_label",
-  "venue",
-  "race_no",
-  "surface",
-  "distance",
-  "direction",
-  "track_condition",
-  "gate",
-  "horse_number",
-] as const
-
-const SUMMARY_OPTIONAL = [
-  "cushion_value",
-  "going_turf",
-  "going_dirt",
-  "moisture",
   "moisture_content",
   "payouts",
 ] as const
@@ -92,10 +56,23 @@ const LIVE_CARD_FROM = "2026-12-01"
 const LOOKAHEAD_DAYS = 14
 const SERVER_CACHE_MS = 60 * 1000
 
+let resolvedUpcomingColumns: string[] | null = null
+
 const raceServerCache = new Map<string, { at: number; race: UpcomingRace | null }>()
 const raceServerPending = new Map<string, Promise<UpcomingRace | null>>()
-let summariesServerCache: { at: number; races: UpcomingRace[]; source: "database" | "sample" } | null = null
-let summariesServerPending: Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> | null = null
+const venueRacesCache = new Map<string, { at: number; races: UpcomingRace[] }>()
+const venueRacesPending = new Map<string, Promise<UpcomingRace[]>>()
+
+type WeekRawCache = {
+  at: number
+  racesById: Map<string, UpcomingRace>
+  summaries: UpcomingRace[]
+  rawRaces: UpcomingRace[]
+  source: "database" | "sample"
+}
+let weekRawCache: WeekRawCache | null = null
+let weekRawPending: Promise<WeekRawCache> | null = null
+
 let fullRacesServerCache: { at: number; races: UpcomingRace[]; source: "database" | "sample" } | null = null
 let fullRacesServerPending: Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> | null = null
 
@@ -113,144 +90,51 @@ function missingColumn(message: string) {
 
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 
-function optionalNum(row: Record<string, unknown>, key: string) {
-  const value = row[key]
-  if (value === null || value === undefined || value === "") return null
-  const parsed = typeof value === "number" ? value : Number(value)
-  return Number.isFinite(parsed) ? parsed : null
-}
-
-function goingOf(value: string): TrackCondition | null {
-  if (!value) return null
-  const going = canonicalGoing(value)
-  return going === "良" || going === "稍重" || going === "重" || going === "不良" ? going : null
-}
-
-function summariesFromRows(rows: Record<string, unknown>[]): UpcomingRace[] {
-  const groups = new Map<string, UpcomingRace>()
-  for (const row of rows) {
-    const id = String(row.race_id ?? "")
-    if (!id) continue
-    const label = String(row.race_label ?? "")
-    const meta = raceMeta(id, label)
-    const race = groups.get(id) ?? {
-      id,
-      label,
-      meetingDate: meta.meetingDate,
-      postTime: meta.postTime,
-      raceName: meta.raceName,
-      venue: String(row.venue ?? "") as Venue,
-      raceNo: Number(row.race_no ?? 0),
-      surface: String(row.surface ?? "") as Surface,
-      distance: Number(row.distance ?? 0),
-      direction: String(row.direction ?? "") as Direction,
-      trackCondition: canonicalGoing(String(row.track_condition ?? "")),
-      goingTurf: goingOf(String(row.going_turf ?? "")),
-      goingDirt: goingOf(String(row.going_dirt ?? "")),
-      cushionValue: optionalNum(row, "cushion_value"),
-      moisture: optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content"),
-      payouts: null,
-      horses: [],
-    }
-    if (!race.goingTurf) race.goingTurf = goingOf(String(row.going_turf ?? ""))
-    if (!race.goingDirt) race.goingDirt = goingOf(String(row.going_dirt ?? ""))
-    if (race.cushionValue === null) race.cushionValue = optionalNum(row, "cushion_value")
-    if (race.moisture === null) race.moisture = optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content")
-    if (!race.payouts) race.payouts = confirmedPayoutsOf(row.payouts)
-
-    const num = Number(row.horse_number ?? 0)
-    const gate = Number(row.gate ?? 1)
-    if (num > 0) {
-      race.horses.push({
-        gate,
-        number: num,
-        name: "",
-        sex: "牡",
-        age: 3,
-        impost: 56,
-        jockey: "",
-        trainer: "",
-        sire: "",
-        prevFinish: null,
-        bestCourseTimeSec: null,
-        bestCourseGoing: null,
-        prevMarginSec: null,
-        prevMarginLabel: null,
-        prevPci: null,
-        runningStyle: "先行",
-        interval: "中2週",
-        rideStreak: "テン乗り",
-        prevSpeedIndex: null,
-        distanceChange: "同距離",
-        popularity: 0,
-        winOdds: 0,
-        bodyWeight: null,
-        bodyWeightDiff: null,
-        scratched: false,
-        prevImpost: null,
-        layoffStarts: null,
-        layoffPlaces: null,
-      })
-    }
-    groups.set(id, race)
-  }
-  return [...groups.values()].map((race) => ({
+/**
+ * レース一覧・タブ表示用の超軽量サマリーを生成する。
+ * ダミーの空馬配列は入れず horseCount のみを持たせることで転送量を大幅に削減する。
+ */
+function summariesFromFullRaces(fullRaces: UpcomingRace[]): UpcomingRace[] {
+  return fullRaces.map((race) => ({
     ...race,
-    horses: [...race.horses].sort((a, b) => a.number - b.number),
+    horseCount: race.horses.length,
+    horses: [],
   }))
 }
 
-/** 1レース分だけ読む。対象16頭前後の過去走のみをインデックスで高速取得する。 */
-export async function loadUpcomingRace(raceId: string): Promise<UpcomingRace | null> {
-  if (!RACE_ID.test(raceId)) return null
-  const now = Date.now()
-  const hit = raceServerCache.get(raceId)
-  if (hit && now - hit.at < SERVER_CACHE_MS) return hit.race
-  const inflight = raceServerPending.get(raceId)
-  if (inflight) return inflight
-
-  const task = (async (): Promise<UpcomingRace | null> => {
-    try {
-      const supabase = createSupabase()
-      let columns: string[] = [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
-      for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
-        const result = await supabase
-          .from("upcoming_races")
-          .select(columns.join(","))
-          .eq("race_id", raceId)
-          .order("horse_number", { ascending: true })
-          .limit(80)
-        if (!result.error) {
-          const races = await attachHorseForm(racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[]))
-          const race = races[0] ?? null
-          raceServerCache.set(raceId, { at: Date.now(), race })
-          return race
-        }
-        const missing = missingColumn(result.error.message)
-        if (!missing || !columns.includes(missing)) break
-        columns = columns.filter((column) => column !== missing)
-      }
-      return null
-    } catch {
-      return null
+async function queryUpcomingRows(
+  buildQuery: (columns: string) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
+): Promise<Record<string, unknown>[] | null> {
+  let columns = resolvedUpcomingColumns ? [...resolvedUpcomingColumns] : [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
+  for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
+    const result = await buildQuery(columns.join(","))
+    if (!result.error) {
+      resolvedUpcomingColumns = columns
+      return (result.data ?? []) as Record<string, unknown>[]
     }
-  })().finally(() => {
-    raceServerPending.delete(raceId)
-  })
-
-  raceServerPending.set(raceId, task)
-  return task
+    const missing = missingColumn(result.error.message)
+    if (!missing || !columns.includes(missing)) return null
+    columns = columns.filter((col) => col !== missing)
+  }
+  return null
 }
 
-/** 開催週の全レースのタブ・ナビ用軽量メタデータを取得。過去成績集計を一切行わないため高速。 */
-export async function loadUpcomingRaceSummaries(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
+/** 開催週の upcoming_races を1回（最大数ページ）のクエリで一括取得し、サマリーと各レース取得の両方で共有キャッシュする。 */
+async function loadWeekRaw(): Promise<WeekRawCache> {
   const now = Date.now()
-  if (summariesServerCache && now - summariesServerCache.at < SERVER_CACHE_MS) {
-    return summariesServerCache
+  if (weekRawCache && now - weekRawCache.at < SERVER_CACHE_MS) {
+    return weekRawCache
   }
-  if (summariesServerPending) return summariesServerPending
+  if (weekRawPending) return weekRawPending
 
-  summariesServerPending = (async () => {
+  weekRawPending = (async (): Promise<WeekRawCache> => {
+    const empty: WeekRawCache = {
+      at: Date.now(),
+      racesById: new Map(),
+      summaries: [],
+      rawRaces: [],
+      source: "database",
+    }
     try {
       const supabase = createSupabase()
       const today = todayInTokyo()
@@ -263,81 +147,246 @@ export async function loadUpcomingRaceSummaries(): Promise<{ races: UpcomingRace
         .order("race_id", { ascending: true })
         .limit(1)
         .maybeSingle()
-      if (nearest.error || !nearest.data?.race_id) return { races: [], source: "database" as const }
+      if (nearest.error || !nearest.data?.race_id) return empty
       const meetingDate = meetingDateOf(String(nearest.data.race_id))
-      if (!meetingDate) return { races: [], source: "database" as const }
+      if (!meetingDate) return empty
       const weekEnd = addIsoDays(meetingDate, 7)
 
-      let columns: string[] = [...SUMMARY_BASE, ...SUMMARY_OPTIONAL]
       const rows: Record<string, unknown>[] = []
       for (let page = 0; page < MAX_PAGES; page += 1) {
         const from = page * PAGE_SIZE
-        let data: unknown[] | null = null
-        let failed = false
-        for (let attempt = 0; attempt < SUMMARY_OPTIONAL.length + 1; attempt += 1) {
-          const result = await supabase
+        const chunk = await queryUpcomingRows((cols) =>
+          supabase
             .from("upcoming_races")
-            .select(columns.join(","))
+            .select(cols)
             .gte("race_id", meetingDate)
             .lt("race_id", weekEnd)
             .order("race_id", { ascending: true })
             .order("horse_number", { ascending: true })
             .range(from, from + PAGE_SIZE - 1)
-          if (!result.error) {
-            data = result.data ?? []
-            break
-          }
-          const missing = missingColumn(result.error.message)
-          if (!missing || !columns.includes(missing)) {
-            failed = true
-            break
-          }
-          columns = columns.filter((col) => col !== missing)
-        }
-        if (failed || !data) return { races: [], source: "database" as const }
-        rows.push(...(data as Record<string, unknown>[]))
-        if (data.length < PAGE_SIZE) break
+        )
+        if (!chunk) return empty
+        rows.push(...chunk)
+        if (chunk.length < PAGE_SIZE) break
       }
-      const result = { races: summariesFromRows(rows), source: "database" as const }
-      summariesServerCache = { at: Date.now(), ...result }
-      return result
+
+      const rawRaces = racesFromRows(rows).map((race) => ({
+        ...race,
+        horseCount: race.horses.length,
+      }))
+      const racesById = new Map<string, UpcomingRace>()
+      for (const r of rawRaces) racesById.set(r.id, r)
+      const built: WeekRawCache = {
+        at: Date.now(),
+        racesById,
+        summaries: summariesFromFullRaces(rawRaces),
+        rawRaces,
+        source: "database",
+      }
+      weekRawCache = built
+      return built
     } catch {
-      return { races: [], source: "database" as const }
+      return empty
     }
   })().finally(() => {
-    summariesServerPending = null
+    weekRawPending = null
   })
 
-  return summariesServerPending
+  return weekRawPending
 }
 
-/** 初回アクセス用：全レースのメタデータと、最初に開く1レース（対象16頭前後）の詳細をまとめて返す。 */
+/** 1レース分の生データを取得（過去走補完は呼び出し元でスコア取得と並列実行できるように分離）。 */
+export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace | null> {
+  if (!RACE_ID.test(raceId)) return null
+  if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS) {
+    const cached = weekRawCache.racesById.get(raceId)
+    if (cached) return cached
+  }
+  try {
+    const supabase = createSupabase()
+    const rows = await queryUpcomingRows((cols) =>
+      supabase
+        .from("upcoming_races")
+        .select(cols)
+        .eq("race_id", raceId)
+        .order("horse_number", { ascending: true })
+        .limit(80)
+    )
+    if (!rows) return null
+    const race = racesFromRows(rows)[0] ?? null
+    return race ? { ...race, horseCount: race.horses.length } : null
+  } catch {
+    return null
+  }
+}
+
+/** 指定した開催日・競馬場の全レース生データを取得（過去走補完とスコア取得を並列実行するため）。 */
+export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: string): Promise<UpcomingRace[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(meetingDate) || !venue) return []
+  try {
+    const week = await loadWeekRaw()
+    let targets = week.rawRaces.filter((r) => r.meetingDate === meetingDate && r.venue === venue)
+    if (targets.length === 0) {
+      const supabase = createSupabase()
+      const rows = await queryUpcomingRows((cols) =>
+        supabase
+          .from("upcoming_races")
+          .select(cols)
+          .like("race_id", `${meetingDate}|${venue}|%`)
+          .order("race_id", { ascending: true })
+          .order("horse_number", { ascending: true })
+          .limit(500)
+      )
+      targets = rows ? racesFromRows(rows) : []
+    }
+    return targets
+      .map((race) => ({ ...race, horseCount: race.horses.length }))
+      .sort((a, b) => a.raceNo - b.raceNo)
+  } catch {
+    return []
+  }
+}
+
+/** 開催週の全レース生データを取得（注目馬10選で過去走補完とスコア取得を並列実行するため）。 */
+export async function loadUpcomingWeekRaw(): Promise<{
+  summaries: UpcomingRace[]
+  rawRaces: UpcomingRace[]
+  racesById: Map<string, UpcomingRace>
+  source: "database" | "sample"
+}> {
+  const week = await loadWeekRaw()
+  return {
+    summaries: week.summaries,
+    rawRaces: week.rawRaces,
+    racesById: week.racesById,
+    source: week.source,
+  }
+}
+
+/** 1レース分だけ読む。週次キャッシュにあれば upcoming_races へのDB問い合わせを省略し、対象馬の過去走のみを補完する。 */
+export async function loadUpcomingRace(raceId: string): Promise<UpcomingRace | null> {
+  if (!RACE_ID.test(raceId)) return null
+  const now = Date.now()
+  const hit = raceServerCache.get(raceId)
+  if (hit && now - hit.at < SERVER_CACHE_MS) return hit.race
+  const inflight = raceServerPending.get(raceId)
+  if (inflight) return inflight
+
+  const task = (async (): Promise<UpcomingRace | null> => {
+    try {
+      let baseRace: UpcomingRace | null = null
+      if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS) {
+        baseRace = weekRawCache.racesById.get(raceId) ?? null
+      }
+      if (!baseRace) {
+        const supabase = createSupabase()
+        const rows = await queryUpcomingRows((cols) =>
+          supabase
+            .from("upcoming_races")
+            .select(cols)
+            .eq("race_id", raceId)
+            .order("horse_number", { ascending: true })
+            .limit(80)
+        )
+        if (!rows) return null
+        baseRace = racesFromRows(rows)[0] ?? null
+      }
+      if (!baseRace) return null
+      const races = await attachHorseForm([baseRace])
+      const race = races[0] ? { ...races[0], horseCount: races[0].horses.length } : null
+      raceServerCache.set(raceId, { at: Date.now(), race })
+      return race
+    } catch {
+      return null
+    }
+  })().finally(() => {
+    raceServerPending.delete(raceId)
+  })
+
+  raceServerPending.set(raceId, task)
+  return task
+}
+
+/** 指定した開催日・競馬場の全レース（1R〜12R）を一括で取得し、過去走をまとめて補完・キャッシュする。 */
+export async function loadUpcomingVenueRaces(meetingDate: string, venue: string): Promise<UpcomingRace[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(meetingDate) || !venue) return []
+  const cacheKey = `${meetingDate}|${venue}`
+  const now = Date.now()
+  const hit = venueRacesCache.get(cacheKey)
+  if (hit && now - hit.at < SERVER_CACHE_MS) return hit.races
+  const inflight = venueRacesPending.get(cacheKey)
+  if (inflight) return inflight
+
+  const task = (async (): Promise<UpcomingRace[]> => {
+    try {
+      const week = await loadWeekRaw()
+      let targets = week.rawRaces.filter((r) => r.meetingDate === meetingDate && r.venue === venue)
+      if (targets.length === 0) {
+        const supabase = createSupabase()
+        const rows = await queryUpcomingRows((cols) =>
+          supabase
+            .from("upcoming_races")
+            .select(cols)
+            .like("race_id", `${meetingDate}|${venue}|%`)
+            .order("race_id", { ascending: true })
+            .order("horse_number", { ascending: true })
+            .limit(500)
+        )
+        targets = rows ? racesFromRows(rows) : []
+      }
+      if (targets.length === 0) return []
+      const enriched = (await attachHorseForm(targets))
+        .map((race) => ({ ...race, horseCount: race.horses.length }))
+        .sort((a, b) => a.raceNo - b.raceNo)
+      const stamped = Date.now()
+      for (const r of enriched) {
+        raceServerCache.set(r.id, { at: stamped, race: r })
+      }
+      venueRacesCache.set(cacheKey, { at: stamped, races: enriched })
+      return enriched
+    } catch {
+      return []
+    }
+  })().finally(() => {
+    venueRacesPending.delete(cacheKey)
+  })
+
+  venueRacesPending.set(cacheKey, task)
+  return task
+}
+
+/** 開催週の全レースのタブ・ナビ用軽量メタデータを取得。 */
+export async function loadUpcomingRaceSummaries(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
+  const week = await loadWeekRaw()
+  return { races: week.summaries, source: week.source }
+}
+
+/** 初回アクセス用：全レースの超軽量メタデータと、最初に開く1レース（対象16頭前後）の詳細をまとめて返す。 */
 export async function loadUpcomingInitialBundle(targetRaceId?: string | null): Promise<{
   races: UpcomingRace[]
   initialRace: UpcomingRace | null
   source: "database" | "sample"
   error: string | null
 }> {
-  const summaries = await loadUpcomingRaceSummaries()
-  if (summaries.races.length === 0) {
-    return { races: [], initialRace: null, source: summaries.source, error: null }
+  const week = await loadWeekRaw()
+  if (week.summaries.length === 0) {
+    return { races: [], initialRace: null, source: week.source, error: null }
   }
 
   let targetId = ""
-  if (targetRaceId && summaries.races.some((r) => r.id === targetRaceId)) {
+  if (targetRaceId && week.racesById.has(targetRaceId)) {
     targetId = targetRaceId
   } else {
-    const graded = summaries.races.find((r) => isGradedRace(r.raceName))
-    targetId = graded ? graded.id : (summaries.races[0]?.id ?? "")
+    const graded = week.summaries.find((r) => isGradedRace(r.raceName))
+    targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
   }
 
   const initialRace = targetId ? await loadUpcomingRace(targetId) : null
-  const mergedRaces = summaries.races.map((r) => (r.id === initialRace?.id ? initialRace : r))
 
   return {
-    races: mergedRaces,
+    races: week.summaries,
     initialRace,
-    source: summaries.source,
+    source: week.source,
     error: null,
   }
 }
@@ -352,54 +401,10 @@ export async function loadUpcomingFullRaces(): Promise<{ races: UpcomingRace[]; 
 
   fullRacesServerPending = (async () => {
     try {
-      const supabase = createSupabase()
-      const today = todayInTokyo()
-      const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      const nearest = await supabase
-        .from("upcoming_races")
-        .select("race_id")
-        .gte("race_id", fromDate)
-        .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
-        .order("race_id", { ascending: true })
-        .limit(1)
-        .maybeSingle()
-      if (nearest.error || !nearest.data?.race_id) return { races: [], source: "database" as const }
-      const meetingDate = meetingDateOf(String(nearest.data.race_id))
-      if (!meetingDate) return { races: [], source: "database" as const }
-      const weekEnd = addIsoDays(meetingDate, 7)
-
-      let columns: string[] = [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
-      const rows: Record<string, unknown>[] = []
-      for (let page = 0; page < MAX_PAGES; page += 1) {
-        const from = page * PAGE_SIZE
-        let data: unknown[] | null = null
-        let failed = false
-        for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
-          const result = await supabase
-            .from("upcoming_races")
-            .select(columns.join(","))
-            .gte("race_id", meetingDate)
-            .lt("race_id", weekEnd)
-            .order("race_id", { ascending: true })
-            .order("horse_number", { ascending: true })
-            .range(from, from + PAGE_SIZE - 1)
-          if (!result.error) {
-            data = result.data ?? []
-            break
-          }
-          const missing = missingColumn(result.error.message)
-          if (!missing || !columns.includes(missing)) {
-            failed = true
-            break
-          }
-          columns = columns.filter((col) => col !== missing)
-        }
-        if (failed || !data) return { races: [], source: "database" as const }
-        rows.push(...(data as Record<string, unknown>[]))
-        if (data.length < PAGE_SIZE) break
-      }
-      const races = await attachHorseForm(racesFromRows(rows))
-      const result = { races, source: "database" as const }
+      const week = await loadWeekRaw()
+      if (week.rawRaces.length === 0) return { races: [], source: week.source }
+      const races = await attachHorseForm(week.rawRaces)
+      const result = { races, source: week.source }
       fullRacesServerCache = { at: Date.now(), ...result }
       return result
     } catch {
@@ -415,4 +420,16 @@ export async function loadUpcomingFullRaces(): Promise<{ races: UpcomingRace[]; 
 /** 後方互換性用 */
 export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
   return loadUpcomingRaceSummaries()
+}
+
+/** キャッシュ済みの開催週生レースから出走騎手名を取得（追加DB通信なし） */
+export function getCachedUpcomingJockeys(): { venue: string; jockey: string }[] {
+  if (!weekRawCache) return []
+  const list: { venue: string; jockey: string }[] = []
+  for (const race of weekRawCache.rawRaces) {
+    for (const horse of race.horses) {
+      if (horse.jockey) list.push({ venue: race.venue, jockey: horse.jockey })
+    }
+  }
+  return list
 }

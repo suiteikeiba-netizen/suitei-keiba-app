@@ -11,6 +11,8 @@ import { cachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { RacePayout } from "@/lib/expectancy-roi"
+import type { SpotlightDayResult } from "@/lib/meeting-data"
+import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -129,6 +131,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [boardShown, setBoardShown] = useState(false)
   const [fastBoard, setFastBoard] = useState<{
     race: UpcomingRace | null
+    analysis?: ComputedRaceAnalysis | null
     aiPrediction?: RaceAiPredictionBundle | null
     comments: RaceComment[]
     error: string
@@ -141,10 +144,25 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     payouts: RacePayout[]
     races: UpcomingRace[]
     initialRace?: UpcomingRace | null
+    initialAnalysis?: ComputedRaceAnalysis | null
     initialAiPrediction?: RaceAiPredictionBundle | null
     source: "database" | "sample"
   } | null>(null)
-  const [spotlight, setSpotlight] = useState<{ entries: RaceEntry[]; races: UpcomingRace[] } | null>(null)
+  const [spotlight, setSpotlight] = useState<{
+    days?: SpotlightDayResult[]
+    entries?: RaceEntry[]
+    races?: UpcomingRace[]
+  } | null>(null)
+  const prefetchedCardRef = useRef(false)
+
+  function prefetchCardBoard() {
+    if (prefetchedCardRef.current) return
+    prefetchedCardRef.current = true
+    void import("@/components/card-board").catch(() => {})
+    void cachedJson("/api/card?part=board", "low").catch(() => {
+      prefetchedCardRef.current = false
+    })
+  }
   const scrollIntent = useRef<"racecard" | "top10" | "board" | "lab" | null>(null)
   if (commentsRaceId && !commentsFast) {
     setCommentsFast(true)
@@ -164,8 +182,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     let cancel = false
     const raceUrl = `/api/card?part=race&race=${encodeURIComponent(commentsRaceId)}`
     void Promise.all([
-      cachedJson<{ race: UpcomingRace | null; aiPrediction?: RaceAiPredictionBundle | null }>(raceUrl, "high").catch(() => ({
+      cachedJson<{
+        race: UpcomingRace | null
+        analysis?: ComputedRaceAnalysis | null
+        aiPrediction?: RaceAiPredictionBundle | null
+      }>(raceUrl, "high").catch(() => ({
         race: null,
+        analysis: null,
         aiPrediction: null,
       })),
       import("@/components/race-board").then((m) => m.fetchRaceComments(commentsRaceId)),
@@ -173,6 +196,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       if (cancel) return
       setFastBoard({
         race: raceBody.race,
+        analysis: raceBody.analysis ?? null,
         aiPrediction: raceBody.aiPrediction ?? null,
         comments: commentBody.comments,
         error: commentBody.error,
@@ -297,6 +321,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [])
 
   useEffect(() => {
+    if (view === "racecard" || commentsFast) return
+    const timer = window.setTimeout(() => {
+      prefetchCardBoard()
+    }, 800)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [commentsFast, view])
+
+  useEffect(() => {
     if (view !== "racecard" || holdHeavy) return
     let cancel = false
     const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
@@ -306,6 +340,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       payouts: RacePayout[]
       races: UpcomingRace[]
       initialRace?: UpcomingRace | null
+      initialAnalysis?: ComputedRaceAnalysis | null
       initialAiPrediction?: RaceAiPredictionBundle | null
       source: "database" | "sample"
       error: string | null
@@ -333,7 +368,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
-    cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight")
+    cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>("/api/card?part=spotlight")
       .then((data) => {
         if (!cancel) setSpotlight(data)
       })
@@ -403,6 +438,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 type="button"
                 aria-pressed={view === "racecard"}
                 onClick={openRaceCard}
+                onPointerEnter={prefetchCardBoard}
+                onTouchStart={prefetchCardBoard}
                 className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap shadow-[0_4px_18px_rgba(243,226,168,0.22)] active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
               >
                 <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
@@ -438,8 +475,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           </details>
           {isTop10Open ? (
             <div className="mt-3">
-              {spotlight && spotlight.races.length > 0 ? (
-                <ExpectancySpotlight entries={spotlight.entries} races={spotlight.races} asOf={asOf} />
+              {spotlight && ((spotlight.days && spotlight.days.length > 0) || (spotlight.races && spotlight.races.length > 0)) ? (
+                <ExpectancySpotlight
+                  days={spotlight.days}
+                  entries={spotlight.entries}
+                  races={spotlight.races}
+                  asOf={asOf}
+                />
               ) : spotlight ? (
                 <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
                   この開催日の注目馬はまだありません
@@ -478,6 +520,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               payouts={cardBundle?.payouts ?? []}
               races={boardRaces}
               initialRace={cardBundle?.initialRace ?? fastBoard?.race ?? null}
+              initialAnalysis={cardBundle?.initialAnalysis ?? fastBoard?.analysis ?? null}
               initialAiPrediction={cardBundle?.initialAiPrediction ?? fastBoard?.aiPrediction ?? null}
               source={cardBundle?.source ?? "database"}
               asOf={asOf}

@@ -39,6 +39,13 @@ let activeModelsCache: { at: number; data: ModelsResult } | null = null
 let activeModelsPending: Promise<ModelsResult> | null = null
 const racePredictionCache = new Map<string, { at: number; data: RaceAiPredictionBundle }>()
 const racePredictionPending = new Map<string, Promise<RaceAiPredictionBundle>>()
+type DatePredictionMap = {
+  at: number
+  byRaceId: Map<string, RaceAiPredictionBundle>
+  source: "database" | "local-cache" | "unavailable"
+}
+const datePredictionCache = new Map<string, DatePredictionMap>()
+const datePredictionPending = new Map<string, Promise<DatePredictionMap>>()
 const meetingPredictionCache = new Map<string, { at: number; data: MeetingPredictionsResult }>()
 const meetingPredictionPending = new Map<string, Promise<MeetingPredictionsResult>>()
 
@@ -201,33 +208,157 @@ export async function loadActiveAiModels(): Promise<ModelsResult> {
   return activeModelsPending
 }
 
-export async function loadAiPredictionsForRace(raceId: string): Promise<RaceAiPredictionBundle> {
+/** 指定開催日の全レース・全頭のAI予測を2クエリ並列で一括取得しキャッシュする（1R〜12R切替時のDB通信をゼロにする）。 */
+export async function loadAiPredictionsForDate(raceDate: string): Promise<Map<string, RaceAiPredictionBundle>> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate)) return new Map()
+  const now = Date.now()
+  const hit = datePredictionCache.get(raceDate)
+  if (hit && now - hit.at < CACHE_TTL_MS) return hit.byRaceId
+  const inflight = datePredictionPending.get(raceDate)
+  if (inflight) return (await inflight).byRaceId
+
+  const task = (async (): Promise<DatePredictionMap> => {
+    const byRaceId = new Map<string, RaceAiPredictionBundle>()
+    if (Date.now() >= supabaseTableMissingUntil) {
+      try {
+        const supabase = createServerSupabase()
+        const [racesRes, horsesRes] = await Promise.all([
+          supabase.from("ai_race_predictions").select("*").eq("race_date", raceDate),
+          supabase
+            .from("ai_horse_predictions")
+            .select("*")
+            .eq("race_date", raceDate)
+            .order("horse_number", { ascending: true })
+            .limit(1000),
+        ])
+        const firstErr = racesRes.error || horsesRes.error
+        if (firstErr) {
+          if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
+        } else if ((racesRes.data && racesRes.data.length > 0) || (horsesRes.data && horsesRes.data.length > 0)) {
+          const raceMap = new Map<string, AiRacePredictionRecord>()
+          for (const row of (racesRes.data ?? []) as RawRow[]) {
+            const mapped = mapRaceRow(row)
+            if (mapped.raceId) raceMap.set(mapped.raceId, mapped)
+          }
+          const horsesMap = new Map<string, AiHorsePredictionRecord[]>()
+          for (const row of (horsesRes.data ?? []) as RawRow[]) {
+            const mapped = mapHorseRow(row)
+            if (!mapped.raceId) continue
+            const list = horsesMap.get(mapped.raceId) ?? []
+            list.push(mapped)
+            horsesMap.set(mapped.raceId, list)
+          }
+          const ids = new Set<string>([...raceMap.keys(), ...horsesMap.keys()])
+          for (const id of ids) {
+            const horses = (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber)
+            byRaceId.set(id, {
+              racePrediction: raceMap.get(id) ?? null,
+              horses,
+              models: [],
+              source: "database",
+            })
+          }
+          const entry: DatePredictionMap = { at: Date.now(), byRaceId, source: "database" }
+          datePredictionCache.set(raceDate, entry)
+          return entry
+        }
+      } catch {
+        // Fall back gracefully
+      }
+    }
+
+    const local = readLocalInferenceCache()
+    if (local) {
+      const races = local.races.filter((r) => r.raceDate === raceDate)
+      const horses = local.horses.filter((h) => h.raceDate === raceDate)
+      if (races.length > 0 || horses.length > 0) {
+        const raceMap = new Map(races.map((r) => [r.raceId, r]))
+        const horsesMap = new Map<string, AiHorsePredictionRecord[]>()
+        for (const h of horses) {
+          const list = horsesMap.get(h.raceId) ?? []
+          list.push(h)
+          horsesMap.set(h.raceId, list)
+        }
+        const ids = new Set<string>([...raceMap.keys(), ...horsesMap.keys()])
+        for (const id of ids) {
+          byRaceId.set(id, {
+            racePrediction: raceMap.get(id) ?? null,
+            horses: (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+            models: [],
+            source: "local-cache",
+          })
+        }
+        const entry: DatePredictionMap = { at: Date.now(), byRaceId, source: "local-cache" }
+        datePredictionCache.set(raceDate, entry)
+        return entry
+      }
+    }
+
+    const empty: DatePredictionMap = { at: Date.now(), byRaceId, source: "unavailable" }
+    datePredictionCache.set(raceDate, empty)
+    return empty
+  })().finally(() => {
+    datePredictionPending.delete(raceDate)
+  })
+
+  datePredictionPending.set(raceDate, task)
+  return (await task).byRaceId
+}
+
+export async function loadAiPredictionsForRace(
+  raceId: string,
+  options?: { includeModels?: boolean }
+): Promise<RaceAiPredictionBundle> {
   if (!raceId) {
     return { racePrediction: null, horses: [], models: [], source: "unavailable" }
   }
+  const includeModels = options?.includeModels ?? true
+  const raceDate = /^(\d{4}-\d{2}-\d{2})\|/.exec(raceId)?.[1] ?? ""
+
+  // 開催日キャッシュがあればDBアクセスゼロで即返す
+  if (raceDate) {
+    const dayHit = datePredictionCache.get(raceDate)
+    if (dayHit && Date.now() - dayHit.at < CACHE_TTL_MS) {
+      const found = dayHit.byRaceId.get(raceId)
+      if (found) {
+        if (!includeModels) return found
+        const modelsRes = await loadActiveAiModels()
+        return { ...found, models: modelsRes.models.filter((m) => m.isActive) }
+      }
+    }
+  }
+
   const now = Date.now()
   const hit = racePredictionCache.get(raceId)
-  if (hit && now - hit.at < CACHE_TTL_MS) return hit.data
+  if (hit && now - hit.at < CACHE_TTL_MS) {
+    if (!includeModels && hit.data.models.length > 0) {
+      return { ...hit.data, models: [] }
+    }
+    return hit.data
+  }
   const inflight = racePredictionPending.get(raceId)
-  if (inflight) return inflight
+  if (inflight) {
+    const data = await inflight
+    return !includeModels && data.models.length > 0 ? { ...data, models: [] } : data
+  }
 
   const task = (async (): Promise<RaceAiPredictionBundle> => {
     if (Date.now() >= supabaseTableMissingUntil) {
       try {
         const supabase = createServerSupabase()
-        const [raceRes, horseRes, modelRes] = await Promise.all([
+        const [raceRes, horseRes, modelsRes] = await Promise.all([
           supabase.from("ai_race_predictions").select("*").eq("race_id", raceId).maybeSingle(),
           supabase.from("ai_horse_predictions").select("*").eq("race_id", raceId).order("horse_number", { ascending: true }),
-          supabase.from("ai_model_runs").select("*").eq("is_active", true),
+          includeModels ? loadActiveAiModels() : Promise.resolve({ models: [] as AiModelRunRecord[], source: "database" as const }),
         ])
-        const firstErr = raceRes.error || horseRes.error || modelRes.error
+        const firstErr = raceRes.error || horseRes.error
         if (firstErr) {
           if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
         } else if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
           const result: RaceAiPredictionBundle = {
             racePrediction: raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null,
             horses: Array.isArray(horseRes.data) ? (horseRes.data as RawRow[]).map(mapHorseRow) : [],
-            models: Array.isArray(modelRes.data) ? (modelRes.data as RawRow[]).map(mapModelRow) : [],
+            models: includeModels ? modelsRes.models.filter((m) => m.isActive) : [],
             source: "database",
           }
           racePredictionCache.set(raceId, { at: Date.now(), data: result })
@@ -248,7 +379,7 @@ export async function loadAiPredictionsForRace(raceId: string): Promise<RaceAiPr
         const result: RaceAiPredictionBundle = {
           racePrediction,
           horses,
-          models: local.models.filter((m) => m.isActive),
+          models: includeModels ? local.models.filter((m) => m.isActive) : [],
           source: "local-cache",
         }
         racePredictionCache.set(raceId, { at: Date.now(), data: result })
@@ -262,7 +393,8 @@ export async function loadAiPredictionsForRace(raceId: string): Promise<RaceAiPr
   })
 
   racePredictionPending.set(raceId, task)
-  return task
+  const data = await task
+  return !includeModels && data.models.length > 0 ? { ...data, models: [] } : data
 }
 
 export async function loadAiMeetingPredictions(raceDate?: string): Promise<MeetingPredictionsResult> {

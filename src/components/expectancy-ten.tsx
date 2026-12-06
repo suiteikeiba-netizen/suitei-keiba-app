@@ -1,9 +1,10 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { expectancyCaption, topExpectancy } from "@/lib/expectancy"
+import { expectancyCaption, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { downloadExpectancyCard } from "@/lib/expectancy-image"
 import type { CardRank } from "@/lib/card"
+import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { RaceEntry } from "@/lib/types"
 import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow } from "@/lib/window"
@@ -21,13 +22,18 @@ export function ExpectancyTen({
   fileDate,
   races,
   entries,
+  precomputedPicks,
 }: {
   dateLabel: string
   fileDate: string
-  races: UpcomingRace[]
-  entries: RaceEntry[]
+  races?: UpcomingRace[]
+  entries?: RaceEntry[]
+  precomputedPicks?: ExpectancyPick[]
 }) {
-  const picks = useMemo(() => topExpectancy(races, entries), [races, entries])
+  const picks = useMemo(
+    () => precomputedPicks ?? topExpectancy(races ?? [], entries ?? []),
+    [entries, precomputedPicks, races]
+  )
   const [notice, setNotice] = useState("")
 
   async function copyCaption() {
@@ -110,21 +116,34 @@ export function ExpectancyTen({
 
 /** タブの外に置く無料の看板。開催日の選択はこのカードだけで完結する。 */
 export function ExpectancySpotlight({
-  entries,
-  races,
+  days: precomputedDays,
+  entries = [],
+  races = [],
   asOf,
 }: {
-  entries: RaceEntry[]
-  races: UpcomingRace[]
+  days?: SpotlightDayResult[]
+  entries?: RaceEntry[]
+  races?: UpcomingRace[]
   asOf: string
 }) {
-  const days = useMemo(() => meetingDays(races), [races])
+  const fallbackDays = useMemo(() => (precomputedDays ? [] : meetingDays(races)), [precomputedDays, races])
+  const tabDays = useMemo(
+    () =>
+      precomputedDays
+        ? precomputedDays.map((d) => ({ date: d.date, label: d.label, picks: d.picks, races: [] as UpcomingRace[] }))
+        : fallbackDays.map((d) => ({
+            date: d.date,
+            label: d.label,
+            picks: undefined as ExpectancyPick[] | undefined,
+            races: d.venues.flatMap((v) => v.races),
+          })),
+    [fallbackDays, precomputedDays]
+  )
   const [pickedDate, setPickedDate] = useState("")
-  const selected = days.find((day) => day.date === pickedDate) ?? days[0]
-  const dayRaces = useMemo(() => selected?.venues.flatMap((item) => item.races) ?? [], [selected])
+  const selected = tabDays.find((day) => day.date === pickedDate) ?? tabDays[0]
   const recent = useMemo(
-    () => (asOf ? entries.filter((entry) => inDataWindow(entry, "standard", asOf)) : entries),
-    [asOf, entries]
+    () => (precomputedDays ? [] : asOf ? entries.filter((entry) => inDataWindow(entry, "standard", asOf)) : entries),
+    [asOf, entries, precomputedDays]
   )
 
   if (!selected) return null
@@ -133,7 +152,7 @@ export function ExpectancySpotlight({
     <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-4">
       <div className="overflow-hidden rounded-2xl bg-card text-foreground shadow-[0_16px_40px_rgb(0_0_0/0.28)] ring-1 ring-[#C4A15A]/40">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
-          {days.map((day, index) => {
+          {tabDays.map((day, index) => {
             const active = day.date === selected.date
             return (
               <button
@@ -156,8 +175,9 @@ export function ExpectancySpotlight({
         <ExpectancyTen
           dateLabel={selected.label}
           fileDate={selected.date || "card"}
-          races={dayRaces}
+          races={selected.races}
           entries={recent}
+          precomputedPicks={selected.picks}
         />
       </div>
     </section>

@@ -1,8 +1,11 @@
-import { loadRaceEntries, loadSpotlightScoreEntries, type MeetingSpan } from "@/lib/race-entries"
-import { loadUpcomingFullRaces, loadUpcomingRaces } from "@/lib/upcoming-load"
+import { topExpectancyByRace, type ExpectancyPick } from "@/lib/expectancy"
+import { attachHorseForm } from "@/lib/horse-form-load"
+import { loadRaceEntries, loadSpotlightScoreMap, type MeetingSpan } from "@/lib/race-entries"
+import { loadUpcomingRaces, loadUpcomingWeekRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingRace } from "@/lib/upcoming"
+import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
+import { inDataWindow, todayInTokyo } from "@/lib/window"
 
 const TTL_MS = 5 * 60 * 1000
 
@@ -31,7 +34,6 @@ export async function cachedCardBundle(): Promise<{
   source: "database" | "sample"
   error: string | null
 }> {
-  // 週末の出走表データ（upcoming_races）のみを最優先で高速取得
   const upcoming = await loadUpcomingRaces()
   return {
     entries: [],
@@ -43,34 +45,61 @@ export async function cachedCardBundle(): Promise<{
   }
 }
 
-type SpotlightCache = {
-  at: number
-  entries: RaceEntry[]
-  races: UpcomingRace[]
+export type SpotlightDayResult = {
+  date: string
+  label: string
+  picks: ExpectancyPick[]
+}
+
+type SpotlightBody = {
+  days: SpotlightDayResult[]
   source: "database" | "sample"
 }
 
-let spotlightCache: SpotlightCache | null = null
-let spotlightPending: Promise<{ entries: RaceEntry[]; races: UpcomingRace[]; source: "database" | "sample" }> | null = null
+type SpotlightCache = SpotlightBody & { at: number }
 
-/** 注目馬10選。全開催・全レースの詳細出走表＋過去走＋スコア計算用データを一括取得する。 */
-export async function cachedSpotlight(): Promise<{
-  entries: RaceEntry[]
-  races: UpcomingRace[]
-  source: "database" | "sample"
-}> {
+let spotlightCache: SpotlightCache | null = null
+let spotlightPending: Promise<SpotlightBody> | null = null
+
+/**
+ * 注目馬10選。
+ * サーバー側で全開催日の上位10頭を計算して結果だけ（約5KB）返すことで、
+ * 数万件（約30MB）の過去成績生データの送信を完全廃止する。
+ */
+export async function cachedSpotlight(): Promise<SpotlightBody> {
   if (spotlightCache && Date.now() - spotlightCache.at < TTL_MS) {
-    return { entries: spotlightCache.entries, races: spotlightCache.races, source: spotlightCache.source }
+    return { days: spotlightCache.days, source: spotlightCache.source }
   }
   if (spotlightPending) return spotlightPending
 
-  spotlightPending = (async () => {
-    const upcoming = await loadUpcomingFullRaces()
-    const entries = upcoming.races.length > 0 ? await loadSpotlightScoreEntries(upcoming.races).catch(() => []) : []
-    const body = { entries, races: upcoming.races, source: upcoming.source }
-    if (upcoming.races.length > 0) {
-      spotlightCache = { at: Date.now(), ...body }
+  spotlightPending = (async (): Promise<SpotlightBody> => {
+    const week = await loadUpcomingWeekRaw()
+    if (week.rawRaces.length === 0) {
+      return { days: [], source: week.source }
     }
+    const [enrichedRaces, scoreMap] = await Promise.all([
+      attachHorseForm(week.rawRaces),
+      loadSpotlightScoreMap(week.rawRaces).catch(() => new Map<string, RaceEntry[]>()),
+    ])
+    const asOf = todayInTokyo()
+    const recentByRace = new Map<string, RaceEntry[]>()
+    for (const [raceId, list] of scoreMap) {
+      recentByRace.set(
+        raceId,
+        list.filter((entry) => inDataWindow(entry, "standard", asOf))
+      )
+    }
+    const groupedDays = meetingDays(enrichedRaces)
+    const days: SpotlightDayResult[] = groupedDays.map((day) => {
+      const dayRaces = day.venues.flatMap((v) => v.races)
+      return {
+        date: day.date,
+        label: day.label,
+        picks: topExpectancyByRace(dayRaces, recentByRace),
+      }
+    })
+    const body: SpotlightBody = { days, source: week.source }
+    spotlightCache = { at: Date.now(), ...body }
     return body
   })().finally(() => {
     spotlightPending = null

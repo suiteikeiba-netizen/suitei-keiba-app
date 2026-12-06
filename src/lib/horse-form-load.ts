@@ -30,6 +30,7 @@ const COLUMNS = [
 ].join(",")
 
 const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean }>()
+const pendingGroups = new Map<string, Promise<void>>()
 
 async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
   const results: R[] = new Array(items.length)
@@ -52,7 +53,7 @@ async function fetchDirectPriors(date: string, names: string[]): Promise<Record<
   if (names.length === 0) return []
   const supabase = createSupabase()
   const from = addIsoDays(date, -LOOKBACK_DAYS)
-  const CHUNK_SIZE = 40
+  const CHUNK_SIZE = 50
   const chunks: string[][] = []
   for (let i = 0; i < names.length; i += CHUNK_SIZE) {
     chunks.push(names.slice(i, i + CHUNK_SIZE))
@@ -105,24 +106,39 @@ export async function attachHorseForm(races: UpcomingRace[]) {
     }
 
     try {
-      for (const [date, names] of groups) {
-        const rows = await fetchDirectPriors(date, names)
-        const priorsByHorse = new Map<string, PriorStart[]>()
-        for (const row of rows) {
-          const start = priorFromRow(row)
-          if (!start) continue
-          const norm = normalizeHorseName(start.horse)
-          const list = priorsByHorse.get(norm) ?? []
-          list.push(start)
-          priorsByHorse.set(norm, list)
-        }
+      await Promise.all(
+        [...groups.entries()].map(async ([date, names]) => {
+          const groupKey = `${date}|${[...names].sort().join(",")}`
+          const inflight = pendingGroups.get(groupKey)
+          if (inflight) {
+            await inflight
+            return
+          }
+          const task = (async () => {
+            const rows = await fetchDirectPriors(date, names)
+            const priorsByHorse = new Map<string, PriorStart[]>()
+            for (const row of rows) {
+              const start = priorFromRow(row)
+              if (!start) continue
+              const norm = normalizeHorseName(start.horse)
+              const list = priorsByHorse.get(norm) ?? []
+              list.push(start)
+              priorsByHorse.set(norm, list)
+            }
 
-        for (const name of names) {
-          const key = formKey(date, name)
-          const starts = dedupeStarts(priorsByHorse.get(normalizeHorseName(name)) ?? [])
-          cache.set(key, { at: now, starts, known: starts.length > 0 })
-        }
-      }
+            const stamped = Date.now()
+            for (const name of names) {
+              const key = formKey(date, name)
+              const starts = dedupeStarts(priorsByHorse.get(normalizeHorseName(name)) ?? [])
+              cache.set(key, { at: stamped, starts, known: starts.length > 0 })
+            }
+          })().finally(() => {
+            pendingGroups.delete(groupKey)
+          })
+          pendingGroups.set(groupKey, task)
+          await task
+        })
+      )
     } catch {
       // 過去走が取れないときも出馬表自体は出す。継続・間隔は保存値のまま。
     }

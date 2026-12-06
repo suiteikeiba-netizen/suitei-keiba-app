@@ -1,5 +1,5 @@
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
-import { jockeyQueryVariants } from "@/lib/jockey-name"
+import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
@@ -375,7 +375,10 @@ export async function loadScoreSamples(
 }
 
 const SCORE_CACHE_MS = 15 * 60 * 1000
+const SLICE_CACHE_MS = 30 * 60 * 1000
 const raceScoreCache = new Map<string, { at: number; entries: RaceEntry[] }>()
+const sliceCache = new Map<string, { at: number; entries: RaceEntry[] }>()
+const slicePending = new Map<string, Promise<RaceEntry[]>>()
 const SCORE_COLUMNS = [
   "id",
   "date",
@@ -448,7 +451,243 @@ function expandJockeyNames(names: string[]) {
   return [...set]
 }
 
-/** 1レース分の出走表スコア・波乱度判定に必要な過去成績（コース・種牡馬・騎手）を並列・軽量取得する。 */
+/** コース・種牡馬・騎手の個別スライスを30分キャッシュ付きで取得（同一開催場の2R〜12Rで再利用しDB通信を激減させる）。 */
+async function cachedSlice(key: string, fetcher: () => Promise<RaceRow[]>): Promise<RaceEntry[]> {
+  const now = Date.now()
+  const hit = sliceCache.get(key)
+  if (hit && now - hit.at < SLICE_CACHE_MS) return hit.entries
+  const inflight = slicePending.get(key)
+  if (inflight) return inflight
+
+  const task = fetcher()
+    .then((rows) => {
+      const entries = rows.map(scoreEntryFromRow)
+      sliceCache.set(key, { at: Date.now(), entries })
+      return entries
+    })
+    .catch(() => [] as RaceEntry[])
+    .finally(() => {
+      slicePending.delete(key)
+    })
+
+  slicePending.set(key, task)
+  return task
+}
+
+function dedupeEntries(lists: RaceEntry[][]): RaceEntry[] {
+  const seen = new Set<string>()
+  const entries: RaceEntry[] = []
+  for (const list of lists) {
+    for (const entry of list) {
+      if (!entry.id || seen.has(entry.id)) continue
+      seen.add(entry.id)
+      entries.push(entry)
+    }
+  }
+  return entries
+}
+
+/** 複数レース分のスコア計算に必要なコース・種牡馬・騎手スライスをバッチ取得＋個別キャッシュで高速共有する。 */
+export async function loadScoreEntriesForRaces(
+  races: {
+    id: string
+    meetingDate: string
+    venue: string
+    surface: string
+    horses: { sire: string; jockey: string }[]
+  }[]
+): Promise<Map<string, RaceEntry[]>> {
+  const resultMap = new Map<string, RaceEntry[]>()
+  if (races.length === 0) return resultMap
+
+  const now = Date.now()
+  const courseKeys = new Set<string>()
+  const missingSiresByDay = new Map<string, Set<string>>()
+  const missingJockeysByDay = new Map<string, Map<string, Set<string>>>()
+
+  const raceMetaList = races.map((race) => {
+    const day = race.meetingDate.length === 10 ? race.meetingDate : ""
+    const courseKey = day && race.venue && race.surface ? `c|${day}|${race.venue}|${race.surface}` : ""
+    const sires = day ? uniqueNames(race.horses.map((h) => h.sire)) : []
+    const jockeyCanonicals = new Set<string>()
+
+    if (courseKey) {
+      const hit = sliceCache.get(courseKey)
+      if (!hit || now - hit.at >= SLICE_CACHE_MS) courseKeys.add(courseKey)
+    }
+
+    for (const s of sires) {
+      const key = `s|${day}|${s}`
+      const hit = sliceCache.get(key)
+      if (!hit || now - hit.at >= SLICE_CACHE_MS) {
+        const set = missingSiresByDay.get(day) ?? new Set<string>()
+        set.add(s)
+        missingSiresByDay.set(day, set)
+      }
+    }
+
+    for (const rawJockey of uniqueNames(race.horses.map((h) => h.jockey))) {
+      const canon = jockeyCanonicalKey(rawJockey)
+      if (!canon) continue
+      jockeyCanonicals.add(canon)
+      const key = `j|${day}|${canon}`
+      const hit = sliceCache.get(key)
+      if (!hit || now - hit.at >= SLICE_CACHE_MS) {
+        const dayMap = missingJockeysByDay.get(day) ?? new Map<string, Set<string>>()
+        const variants = dayMap.get(canon) ?? new Set<string>()
+        for (const v of jockeyQueryVariants(rawJockey)) variants.add(v)
+        dayMap.set(canon, variants)
+        missingJockeysByDay.set(day, dayMap)
+      }
+    }
+
+    return { race, day, courseKey, sires, jockeyCanonicals: [...jockeyCanonicals] }
+  })
+
+  const tasks: Array<() => Promise<void>> = []
+
+  // 1. コース別スライス（未キャッシュのみ）
+  for (const key of courseKeys) {
+    const [, day, venue, surface] = key.split("|")
+    const fromCourse = addIsoDays(day, -730)
+    tasks.push(async () => {
+      await cachedSlice(key, () =>
+        queryScoreSlice((table) =>
+          table
+            .select(SCORE_COLUMNS)
+            .eq("venue", venue)
+            .eq("surface", surface)
+            .gte("date", fromCourse)
+            .lt("date", day)
+            .gt("finish", 0)
+            .limit(1500)
+        )
+      )
+    })
+  }
+
+  // 2. 種牡馬別スライス（3頭まとめて取得し、1000行上限に達した組だけ個別取得にフォールバックして欠損ゼロと高速化を両立）
+  for (const [day, sireSet] of missingSiresByDay) {
+    const list = [...sireSet]
+    const fromActor = addIsoDays(day, -480)
+    for (let i = 0; i < list.length; i += 3) {
+      const chunk = list.slice(i, i + 3)
+      tasks.push(async () => {
+        if (chunk.length === 1) {
+          const sire = chunk[0]!
+          await cachedSlice(`s|${day}|${sire}`, () =>
+            queryScoreSlice((table) =>
+              table.select(SCORE_COLUMNS).eq("sire", sire).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+            )
+          )
+          return
+        }
+        const rows = await queryScoreSlice((table) =>
+          table.select(SCORE_COLUMNS).in("sire", chunk).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+        )
+        if (rows.length < 1000) {
+          const grouped = new Map<string, RaceEntry[]>()
+          for (const s of chunk) grouped.set(s, [])
+          for (const row of rows) {
+            const entry = scoreEntryFromRow(row)
+            const bucket = grouped.get(entry.sire)
+            if (bucket) bucket.push(entry)
+          }
+          const stamped = Date.now()
+          for (const [s, entries] of grouped) sliceCache.set(`s|${day}|${s}`, { at: stamped, entries })
+        } else {
+          await Promise.all(
+            chunk.map((sire) =>
+              cachedSlice(`s|${day}|${sire}`, () =>
+                queryScoreSlice((table) =>
+                  table.select(SCORE_COLUMNS).eq("sire", sire).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+                )
+              )
+            )
+          )
+        }
+      })
+    }
+  }
+
+  // 3. 騎手別スライス（2名まとめて取得し、1000行上限に達した組だけ個別取得にフォールバックして欠損ゼロと高速化を両立）
+  for (const [day, jockeyMap] of missingJockeysByDay) {
+    const list = [...jockeyMap.entries()]
+    const fromActor = addIsoDays(day, -480)
+    for (let i = 0; i < list.length; i += 2) {
+      const chunk = list.slice(i, i + 2)
+      tasks.push(async () => {
+        if (chunk.length === 1) {
+          const [canon, variantSet] = chunk[0]!
+          const variants = [...variantSet]
+          await cachedSlice(`j|${day}|${canon}`, () =>
+            queryScoreSlice((table) => {
+              const base = table.select(SCORE_COLUMNS)
+              const filtered = variants.length === 1 ? base.eq("jockey", variants[0]) : base.in("jockey", variants)
+              return filtered.gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+            })
+          )
+          return
+        }
+        const allVariants = [...new Set(chunk.flatMap(([, set]) => [...set]))]
+        const rows = await queryScoreSlice((table) =>
+          table.select(SCORE_COLUMNS).in("jockey", allVariants).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+        )
+        if (rows.length < 1000) {
+          const grouped = new Map<string, RaceEntry[]>()
+          for (const [canon] of chunk) grouped.set(canon, [])
+          for (const row of rows) {
+            const entry = scoreEntryFromRow(row)
+            const canon = jockeyCanonicalKey(entry.jockey)
+            const bucket = grouped.get(canon)
+            if (bucket) bucket.push(entry)
+          }
+          const stamped = Date.now()
+          for (const [canon, entries] of grouped) sliceCache.set(`j|${day}|${canon}`, { at: stamped, entries })
+        } else {
+          await Promise.all(
+            chunk.map(([canon, variantSet]) => {
+              const variants = [...variantSet]
+              return cachedSlice(`j|${day}|${canon}`, () =>
+                queryScoreSlice((table) => {
+                  const base = table.select(SCORE_COLUMNS)
+                  const filtered = variants.length === 1 ? base.eq("jockey", variants[0]) : base.in("jockey", variants)
+                  return filtered.gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+                })
+              )
+            })
+          )
+        }
+      })
+    }
+  }
+
+  await mapPool(tasks, 8, (run) => run())
+
+  const stamped = Date.now()
+  for (const meta of raceMetaList) {
+    const lists: RaceEntry[][] = []
+    if (meta.courseKey) {
+      const hit = sliceCache.get(meta.courseKey)
+      if (hit) lists.push(hit.entries)
+    }
+    for (const s of meta.sires) {
+      const hit = sliceCache.get(`s|${meta.day}|${s}`)
+      if (hit) lists.push(hit.entries)
+    }
+    for (const canon of meta.jockeyCanonicals) {
+      const hit = sliceCache.get(`j|${meta.day}|${canon}`)
+      if (hit) lists.push(hit.entries)
+    }
+    const merged = dedupeEntries(lists)
+    raceScoreCache.set(meta.race.id, { at: stamped, entries: merged })
+    resultMap.set(meta.race.id, merged)
+  }
+
+  return resultMap
+}
+
+/** 1レース分の出走表スコア・波乱度判定に必要な過去成績（コース・種牡馬・騎手）をスライスキャッシュ＋並列取得する。 */
 export async function loadRaceScoreEntries(race: {
   id: string
   meetingDate: string
@@ -459,152 +698,117 @@ export async function loadRaceScoreEntries(race: {
   const now = Date.now()
   const hit = raceScoreCache.get(race.id)
   if (hit && now - hit.at < SCORE_CACHE_MS) return hit.entries
-
-  const day = race.meetingDate.length === 10 ? race.meetingDate : ""
-  if (!day) return []
-  const fromCourse = addIsoDays(day, -730)
-  const fromActor = addIsoDays(day, -480)
-  const sires = uniqueNames(race.horses.map((h) => h.sire))
-  const jockeys = expandJockeyNames(uniqueNames(race.horses.map((h) => h.jockey)))
-
-  const tasks: Promise<RaceRow[]>[] = [
-    queryScoreSlice((table) =>
-      table
-        .select(SCORE_COLUMNS)
-        .eq("venue", race.venue)
-        .eq("surface", race.surface)
-        .gte("date", fromCourse)
-        .lt("date", day)
-        .gt("finish", 0)
-        .order("date", { ascending: false })
-        .limit(1500)
-    ),
-  ]
-
-  for (let i = 0; i < sires.length; i += 3) {
-    const chunk = sires.slice(i, i + 3)
-    tasks.push(
-      queryScoreSlice((table) =>
-        table
-          .select(SCORE_COLUMNS)
-          .in("sire", chunk)
-          .gte("date", fromActor)
-          .lt("date", day)
-          .gt("finish", 0)
-          .order("date", { ascending: false })
-          .limit(1000)
-      )
-    )
-  }
-
-  for (let i = 0; i < jockeys.length; i += 3) {
-    const chunk = jockeys.slice(i, i + 3)
-    tasks.push(
-      queryScoreSlice((table) =>
-        table
-          .select(SCORE_COLUMNS)
-          .in("jockey", chunk)
-          .gte("date", fromActor)
-          .lt("date", day)
-          .gt("finish", 0)
-          .order("date", { ascending: false })
-          .limit(1000)
-      )
-    )
-  }
-
-  const results = await Promise.all(tasks)
-  const seen = new Set<string>()
-  const entries: RaceEntry[] = []
-  for (const list of results) {
-    for (const row of list) {
-      const id = text(row, "id")
-      if (!id || seen.has(id)) continue
-      seen.add(id)
-      entries.push(scoreEntryFromRow(row))
-    }
-  }
-  raceScoreCache.set(race.id, { at: now, entries })
-  return entries
+  const map = await loadScoreEntriesForRaces([race])
+  return map.get(race.id) ?? []
 }
 
-/** 注目馬10選用：全開催・全レースのスコア計算に必要な過去成績（コース・種牡馬・騎手）を一括並列取得する。 */
+/** 注目馬10選用：全開催・全レースのスコア計算用過去成績を高速一括取得（レース別マップで返す）。 */
+export async function loadSpotlightScoreMap(
+  races: {
+    id: string
+    meetingDate: string
+    venue: string
+    surface: string
+    horses: { sire: string; jockey: string }[]
+  }[]
+): Promise<Map<string, RaceEntry[]>> {
+  const resultMap = new Map<string, RaceEntry[]>()
+  if (races.length === 0) return resultMap
+  const day = races.map((r) => r.meetingDate).find((d) => d.length === 10) ?? ""
+  if (!day) return resultMap
+
+  const fromCourse = addIsoDays(day, -730)
+  const fromActor = addIsoDays(day, -480)
+  const courseKeys = new Set<string>()
+  for (const r of races) {
+    if (r.venue && r.surface) courseKeys.add(`${r.venue}|${r.surface}`)
+  }
+  const sires = uniqueNames(races.flatMap((r) => r.horses.map((h) => h.sire)))
+  const jockeys = expandJockeyNames(uniqueNames(races.flatMap((r) => r.horses.map((h) => h.jockey))))
+
+  const byCourse = new Map<string, RaceEntry[]>()
+  const bySire = new Map<string, RaceEntry[]>()
+  const byJockey = new Map<string, RaceEntry[]>()
+  const tasks: Array<() => Promise<void>> = []
+
+  for (const key of courseKeys) {
+    const [venue, surface] = key.split("|")
+    const cacheKey = `c|${day}|${venue}|${surface}`
+    tasks.push(async () => {
+      const list = await cachedSlice(cacheKey, () =>
+        queryScoreSlice((table) =>
+          table.select(SCORE_COLUMNS).eq("venue", venue).eq("surface", surface).gte("date", fromCourse).lt("date", day).gt("finish", 0).limit(1200)
+        )
+      )
+      byCourse.set(key, list)
+    })
+  }
+
+  for (let i = 0; i < sires.length; i += 8) {
+    const chunk = sires.slice(i, i + 8)
+    tasks.push(async () => {
+      const rows = await queryScoreSlice((table) =>
+        table.select(SCORE_COLUMNS).in("sire", chunk).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+      )
+      for (const row of rows) {
+        const entry = scoreEntryFromRow(row)
+        const list = bySire.get(entry.sire) ?? []
+        list.push(entry)
+        bySire.set(entry.sire, list)
+      }
+    })
+  }
+
+  for (let i = 0; i < jockeys.length; i += 8) {
+    const chunk = jockeys.slice(i, i + 8)
+    tasks.push(async () => {
+      const rows = await queryScoreSlice((table) =>
+        table.select(SCORE_COLUMNS).in("jockey", chunk).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
+      )
+      for (const row of rows) {
+        const entry = scoreEntryFromRow(row)
+        const canon = jockeyCanonicalKey(entry.jockey)
+        const list = byJockey.get(canon) ?? []
+        list.push(entry)
+        byJockey.set(canon, list)
+      }
+    })
+  }
+
+  await mapPool(tasks, 10, (run) => run())
+
+  for (const race of races) {
+    const lists: RaceEntry[][] = []
+    const courseList = byCourse.get(`${race.venue}|${race.surface}`)
+    if (courseList) lists.push(courseList)
+    for (const sire of uniqueNames(race.horses.map((h) => h.sire))) {
+      const list = bySire.get(sire)
+      if (list) lists.push(list)
+    }
+    for (const rawJockey of uniqueNames(race.horses.map((h) => h.jockey))) {
+      const list = byJockey.get(jockeyCanonicalKey(rawJockey))
+      if (list) lists.push(list)
+    }
+    resultMap.set(race.id, dedupeEntries(lists))
+  }
+
+  return resultMap
+}
+
+/** 後方互換用：全レースの注目馬スコア計算用過去成績を1配列で返す。 */
 export async function loadSpotlightScoreEntries(
   races: {
+    id?: string
     meetingDate: string
     venue: string
     surface: string
     horses: { sire: string; jockey: string }[]
   }[]
 ): Promise<RaceEntry[]> {
-  const day = races.map((r) => r.meetingDate).find((d) => d.length === 10) ?? ""
-  if (!day) return []
-  const fromCourse = addIsoDays(day, -730)
-  const fromActor = addIsoDays(day, -480)
-
-  const courseKeys = new Set<string>()
-  for (const race of races) {
-    if (race.venue && race.surface) courseKeys.add(`${race.venue}|${race.surface}`)
-  }
-  const sires = uniqueNames(races.flatMap((r) => r.horses.map((h) => h.sire)))
-  const jockeys = expandJockeyNames(uniqueNames(races.flatMap((r) => r.horses.map((h) => h.jockey))))
-
-  const runners: Array<() => Promise<RaceRow[]>> = []
-  for (const key of courseKeys) {
-    const [venue, surface] = key.split("|")
-    runners.push(() =>
-      queryScoreSlice((table) =>
-        table
-          .select(SCORE_COLUMNS)
-          .eq("venue", venue)
-          .eq("surface", surface)
-          .gte("date", fromCourse)
-          .lt("date", day)
-          .gt("finish", 0)
-          .order("date", { ascending: false })
-          .limit(1200)
-      )
-    )
-  }
-  for (let i = 0; i < sires.length; i += 6) {
-    const chunk = sires.slice(i, i + 6)
-    runners.push(() =>
-      queryScoreSlice((table) =>
-        table
-          .select(SCORE_COLUMNS)
-          .in("sire", chunk)
-          .gte("date", fromActor)
-          .lt("date", day)
-          .gt("finish", 0)
-          .limit(1000)
-      )
-    )
-  }
-  for (let i = 0; i < jockeys.length; i += 6) {
-    const chunk = jockeys.slice(i, i + 6)
-    runners.push(() =>
-      queryScoreSlice((table) =>
-        table
-          .select(SCORE_COLUMNS)
-          .in("jockey", chunk)
-          .gte("date", fromActor)
-          .lt("date", day)
-          .gt("finish", 0)
-          .limit(1000)
-      )
-    )
-  }
-
-  const results = await mapPool(runners, 6, (run) => run())
-  const seen = new Set<string>()
-  const entries: RaceEntry[] = []
-  for (const list of results) {
-    for (const row of list) {
-      const id = text(row, "id")
-      if (!id || seen.has(id)) continue
-      seen.add(id)
-      entries.push(scoreEntryFromRow(row))
-    }
-  }
-  return entries
+  const normalized = races.map((r, i) => ({
+    ...r,
+    id: r.id ?? `${r.meetingDate}|${r.venue}|${i}`,
+  }))
+  const map = await loadSpotlightScoreMap(normalized)
+  return dedupeEntries([...map.values()])
 }

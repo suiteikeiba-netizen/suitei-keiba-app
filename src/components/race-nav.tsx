@@ -9,11 +9,13 @@ export function RaceQuickNav({
   races,
   currentNo,
   onSelect,
+  onPrefetch,
   label,
 }: {
   races: UpcomingRace[]
   currentNo: number
   onSelect: (raceId: string) => void
+  onPrefetch?: (raceId: string) => void
   label: string
 }) {
   const byNo = new Map(races.map((race) => [race.raceNo, race]))
@@ -30,6 +32,12 @@ export function RaceQuickNav({
             aria-current={selected ? "page" : undefined}
             onClick={() => {
               if (race) onSelect(race.id)
+            }}
+            onPointerEnter={() => {
+              if (race && !selected) onPrefetch?.(race.id)
+            }}
+            onTouchStart={() => {
+              if (race && !selected) onPrefetch?.(race.id)
             }}
             className={cn(
               "flex h-10 items-center justify-center rounded-md text-center text-xs font-semibold tabular-nums sm:text-sm",

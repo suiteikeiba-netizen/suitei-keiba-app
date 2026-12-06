@@ -94,6 +94,8 @@ export type UpcomingRace = {
   moisture: number | null
   /** 確定払戻。未確定は null。 */
   payouts: ConfirmedPayout[] | null
+  /** サマリー取得時の頭数（horsesが空配列でも頭数表示できるようにする） */
+  horseCount?: number
   horses: UpcomingHorse[]
 }
 
@@ -160,8 +162,8 @@ export function meetingLabel(date: string, venue: string) {
   return `${meetingDateLabel(date)} ${venue}`
 }
 
-export function courseSummary(race: Pick<UpcomingRace, "surface" | "distance" | "horses">) {
-  return `${race.surface}${race.distance}m ${race.horses.length}頭`
+export function courseSummary(race: Pick<UpcomingRace, "surface" | "distance" | "horses" | "horseCount">) {
+  return `${race.surface}${race.distance}m ${race.horseCount ?? race.horses.length}頭`
 }
 
 export type MeetingGroup = {

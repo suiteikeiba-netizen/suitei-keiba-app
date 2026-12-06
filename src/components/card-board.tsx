@@ -15,6 +15,7 @@ import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast, selectMarks } from "@/lib/forecast"
+import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { cachedJson } from "@/lib/client-cache"
@@ -295,6 +296,7 @@ function MeetingTabs({
   meetingKey,
   onSelectDay,
   onSelectVenue,
+  onPrefetchVenue,
 }: {
   days: MeetingDay[]
   venues: MeetingGroup[]
@@ -302,6 +304,7 @@ function MeetingTabs({
   meetingKey: string
   onSelectDay: (day: MeetingDay) => void
   onSelectVenue: (venue: MeetingGroup) => void
+  onPrefetchVenue?: (venue: MeetingGroup) => void
 }) {
   return (
     <>
@@ -340,6 +343,12 @@ function MeetingTabs({
               role="tab"
               aria-selected={selected}
               onClick={() => onSelectVenue(item)}
+              onPointerEnter={() => {
+                if (!selected) onPrefetchVenue?.(item)
+              }}
+              onTouchStart={() => {
+                if (!selected) onPrefetchVenue?.(item)
+              }}
               className={cn(
                 "flex h-10 min-w-0 items-center justify-center overflow-hidden text-center leading-none font-medium whitespace-nowrap",
                 venues.length === 1 ? "min-w-28 px-8 text-xs sm:text-sm" : "flex-1 basis-0 px-1",
@@ -373,6 +382,7 @@ export function CardBoard({
   payouts,
   races,
   initialRace = null,
+  initialAnalysis = null,
   initialAiPrediction = null,
   source,
   asOf,
@@ -388,6 +398,7 @@ export function CardBoard({
   payouts: RacePayout[]
   races: UpcomingRace[]
   initialRace?: UpcomingRace | null
+  initialAnalysis?: ComputedRaceAnalysis | null
   initialAiPrediction?: RaceAiPredictionBundle | null
   source: "database" | "sample"
   asOf: string
@@ -417,6 +428,13 @@ export function CardBoard({
     }
     return map
   })
+  const [analysisCache, setAnalysisCache] = useState<Map<string, ComputedRaceAnalysis>>(() => {
+    const map = new Map<string, ComputedRaceAnalysis>()
+    if (initialRace && initialAnalysis) {
+      map.set(initialRace.id, initialAnalysis)
+    }
+    return map
+  })
   const [aiPredictionsCache, setAiPredictionsCache] = useState<Map<string, RaceAiPredictionBundle>>(() => {
     const map = new Map<string, RaceAiPredictionBundle>()
     if (initialRace && initialAiPrediction) {
@@ -426,6 +444,34 @@ export function CardBoard({
   })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
+  const prefetchedMeetingsRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
+      setRacesCache((prev) => {
+        if (prev.has(initialRace.id)) return prev
+        const next = new Map(prev)
+        next.set(initialRace.id, initialRace)
+        return next
+      })
+    }
+    if (initialRace && initialAnalysis) {
+      setAnalysisCache((prev) => {
+        if (prev.has(initialRace.id)) return prev
+        const next = new Map(prev)
+        next.set(initialRace.id, initialAnalysis)
+        return next
+      })
+    }
+    if (initialRace && initialAiPrediction) {
+      setAiPredictionsCache((prev) => {
+        if (prev.has(initialRace.id)) return prev
+        const next = new Map(prev)
+        next.set(initialRace.id, initialAiPrediction)
+        return next
+      })
+    }
+  }, [initialAiPrediction, initialAnalysis, initialRace])
 
   const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
@@ -439,6 +485,7 @@ export function CardBoard({
   const targetRace = raceId ? (racesCache.get(raceId) ?? races.find((item) => item.id === raceId) ?? null) : null
   const isFullData = Boolean(targetRace && targetRace.horses.some((h) => h.name !== ""))
   const race = isFullData ? targetRace : null
+  const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
   const raceMarks = useMemo(() => (race ? (markMap[race.id] ?? {}) : {}), [markMap, race])
   const currentAiBundle = race ? (aiPredictionsCache.get(race.id) ?? null) : null
   const aiByNumber = useMemo(() => {
@@ -450,11 +497,101 @@ export function CardBoard({
   }, [currentAiBundle])
   const hasPopularity = useMemo(() => (race ? hasPopularityData(race.horses) : false), [race])
 
+  type RaceApiPayload = {
+    race: UpcomingRace | null
+    analysis?: ComputedRaceAnalysis | null
+    scoreEntries?: RaceEntry[]
+    aiPrediction?: RaceAiPredictionBundle | null
+  }
+
+  function storeRacePayloads(items: RaceApiPayload[]) {
+    const validRaces = items.filter((item): item is RaceApiPayload & { race: UpcomingRace } => Boolean(item.race))
+    if (validRaces.length === 0) return
+    setRacesCache((prev) => {
+      let changed = false
+      const next = new Map(prev)
+      for (const item of validRaces) {
+        if (!prev.has(item.race.id)) {
+          next.set(item.race.id, item.race)
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+    setAnalysisCache((prev) => {
+      let changed = false
+      const next = new Map(prev)
+      for (const item of validRaces) {
+        if (item.analysis && !prev.has(item.race.id)) {
+          next.set(item.race.id, item.analysis)
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+    setAiPredictionsCache((prev) => {
+      let changed = false
+      const next = new Map(prev)
+      for (const item of validRaces) {
+        if (item.aiPrediction && !prev.has(item.race.id)) {
+          next.set(item.race.id, item.aiPrediction)
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
+  }
+
+  function prefetchMeetingByKey(key: string) {
+    const [date, venue] = key.split("|")
+    if (!date || !venue || prefetchedMeetingsRef.current.has(key)) return
+    prefetchedMeetingsRef.current.add(key)
+    const url = `/api/card?part=meeting&date=${encodeURIComponent(date)}&venue=${encodeURIComponent(venue)}`
+    cachedJson<{ items?: RaceApiPayload[] }>(url, "low")
+      .then((data) => {
+        if (Array.isArray(data.items) && data.items.length > 0) {
+          storeRacePayloads(data.items)
+        }
+      })
+      .catch(() => {
+        prefetchedMeetingsRef.current.delete(key)
+      })
+  }
+
+  function prefetchRaceById(id: string) {
+    if (!id || (racesCache.has(id) && analysisCache.has(id))) return
+    const url = `/api/card?part=race&race=${encodeURIComponent(id)}`
+    cachedJson<RaceApiPayload>(url, "low")
+      .then((data) => {
+        if (data.race) storeRacePayloads([data])
+      })
+      .catch(() => {})
+  }
+
+  /** 表示中の開催場（1R〜12R）を裏側でこっそり一括先読みし、レース番号切替を待ち時間ゼロにする */
+  useEffect(() => {
+    const key = meeting?.key
+    if (!key) return
+    if (prefetchedMeetingsRef.current.has(key)) return
+    const alreadyComplete = (meeting?.races ?? []).every((item) => racesCache.has(item.id) && analysisCache.has(item.id))
+    if (alreadyComplete) {
+      prefetchedMeetingsRef.current.add(key)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      prefetchMeetingByKey(key)
+    }, 120)
+    return () => {
+      window.clearTimeout(timer)
+    }
+  }, [analysisCache, meeting, racesCache])
+
   useEffect(() => {
     if (!raceId) return
     const existing = racesCache.get(raceId)
+    const hasAnalysis = analysisCache.has(raceId)
     const hasAi = aiPredictionsCache.has(raceId)
-    if (existing && existing.horses.some((h) => h.name !== "")) {
+    if (existing && existing.horses.some((h) => h.name !== "") && (hasAnalysis || raceScoreEntries.length > 0)) {
       if (hasAi) return
       let cancelAi = false
       cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
@@ -475,7 +612,7 @@ export function CardBoard({
 
     let cancel = false
     setLoadingRaceId(raceId)
-    cachedJson<{ race: UpcomingRace | null; scoreEntries?: RaceEntry[]; aiPrediction?: RaceAiPredictionBundle | null }>(
+    cachedJson<RaceApiPayload>(
       `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
       "high"
     )
@@ -485,6 +622,13 @@ export function CardBoard({
           setRacesCache((prev) => {
             const next = new Map(prev)
             next.set(raceId, data.race!)
+            return next
+          })
+        }
+        if (data.analysis) {
+          setAnalysisCache((prev) => {
+            const next = new Map(prev)
+            next.set(raceId, data.analysis!)
             return next
           })
         }
@@ -510,12 +654,14 @@ export function CardBoard({
     return () => {
       cancel = true
     }
-  }, [aiPredictionsCache, raceId, racesCache])
+  }, [aiPredictionsCache, analysisCache, raceId, raceScoreEntries.length, racesCache])
 
   const recent = useMemo(() => {
+    const base = [...(scoreEntries ?? entries), ...raceScoreEntries]
+    if (base.length === 0) return []
     const seen = new Set<string>()
     const merged: RaceEntry[] = []
-    for (const entry of [...(scoreEntries ?? entries), ...raceScoreEntries]) {
+    for (const entry of base) {
       if (!entry.id || seen.has(entry.id)) continue
       seen.add(entry.id)
       if (inDataWindow(entry, "standard", asOf)) merged.push(entry)
@@ -528,14 +674,31 @@ export function CardBoard({
     const map = new Map<string, ReturnType<typeof diagnoseField>>()
     if (race) return map
     for (const item of meeting?.races ?? []) {
+      const precomputed = analysisCache.get(item.id)?.diagnosis
+      if (precomputed) {
+        map.set(item.id, precomputed)
+        continue
+      }
       const full = racesCache.get(item.id)
       if (full && full.horses.some((h) => h.name !== "")) {
         map.set(item.id, diagnoseField(full, evaluateRace(full, recent), recent))
       }
     }
     return map
-  }, [meeting, race, racesCache, recent])
-  const evaluated = useMemo(() => (race ? evaluateRace(race, recent) : []), [race, recent])
+  }, [analysisCache, meeting, race, racesCache, recent])
+  const evaluated = useMemo(() => {
+    if (!race) return []
+    if (currentAnalysis) {
+      const byNumber = new Map(currentAnalysis.evaluated.map((item) => [item.horseNumber, item.evaluation]))
+      if (race.horses.every((h) => byNumber.has(h.number))) {
+        return race.horses.map((horse) => ({
+          horse,
+          evaluation: byNumber.get(horse.number)!,
+        }))
+      }
+    }
+    return evaluateRace(race, recent)
+  }, [currentAnalysis, race, recent])
   const rows = useMemo(
     () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiByNumber)),
     [aiByNumber, evaluated, raceMarks, sort]
@@ -579,13 +742,14 @@ export function CardBoard({
     }
   }, [race?.id, rows])
   const diagnosis = useMemo(
-    () => (race ? (diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
-    [diagnoses, evaluated, race, recent]
+    () => (race ? (currentAnalysis?.diagnosis ?? diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
+    [currentAnalysis, diagnoses, evaluated, race, recent]
   )
   const forecast = useMemo(
-    () => (race && diagnosis ? buildForecast(race, evaluated, diagnosis, recent) : null),
-    [diagnosis, evaluated, race, recent]
+    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent)) : null),
+    [currentAnalysis, diagnosis, evaluated, race, recent]
   )
+  const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
   const shareHref =
     race && diagnosis
@@ -707,12 +871,14 @@ export function CardBoard({
                 const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
                 if (next) openRace(next.id)
               }}
+              onPrefetchVenue={(item) => prefetchMeetingByKey(item.key)}
             />
           </div>
           <RaceQuickNav
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
+            onPrefetch={prefetchRaceById}
             label="レース番号（上部）"
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -735,8 +901,8 @@ export function CardBoard({
                 </button>
                 {` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭 · ${formatTrack(race)}`}
                 {source === "database"
-                  ? ` · 過去データ参照 ${recent.length} 走`
-                  : ` · デモ出馬表 · 参照 ${recent.length} 走`}
+                  ? ` · 過去データ参照 ${referenceCount} 走`
+                  : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
               </p>
               {graded ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -807,12 +973,14 @@ export function CardBoard({
                 const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
                 if (next) openRace(next.id)
               }}
+              onPrefetchVenue={(item) => prefetchMeetingByKey(item.key)}
             />
           </div>
           <RaceQuickNav
             races={meeting.races}
             currentNo={races.find((r) => r.id === raceId)?.raceNo ?? 1}
             onSelect={openRace}
+            onPrefetch={prefetchRaceById}
             label="レース番号（上部）"
           />
           <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
@@ -847,6 +1015,7 @@ export function CardBoard({
               setRaceId(null)
               setOpenNumber(null)
             }}
+            onPrefetchVenue={(item) => prefetchMeetingByKey(item.key)}
           />
           <div className="border-t">
             {meeting.races.map((item) => {
@@ -871,12 +1040,12 @@ export function CardBoard({
                     </span>
                     <span className="mt-0.5 flex min-w-0 items-center gap-1.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
-                      <span className="text-[11px] tabular-nums text-muted-foreground">{item.horses.length}頭</span>
+                      <span className="text-[11px] tabular-nums text-muted-foreground">{item.horseCount ?? item.horses.length}頭</span>
                     </span>
                   </span>
                   <span className="hidden min-w-0 items-center gap-2 md:flex">
                     <CourseBadge surface={item.surface} distance={item.distance} />
-                    <span className="text-sm tabular-nums whitespace-nowrap text-muted-foreground">{item.horses.length}頭</span>
+                    <span className="text-sm tabular-nums whitespace-nowrap text-muted-foreground">{item.horseCount ?? item.horses.length}頭</span>
                   </span>
                   <span className="flex h-7 items-center justify-center">
                     {chaos ? <ChaosBadge level={chaos.level} /> : null}
@@ -1388,6 +1557,7 @@ export function CardBoard({
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
+            onPrefetch={prefetchRaceById}
             label="レース番号（下部）"
           />
         </div>

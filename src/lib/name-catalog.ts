@@ -3,7 +3,7 @@ import { rankStakes, type NameCount } from "@/lib/name-rank"
 import { isGradedRace, stakesRosterName } from "@/lib/stakes"
 import { createServerSupabase } from "@/lib/supabase-server"
 import { VENUES } from "@/lib/types"
-import { loadUpcomingRaces } from "@/lib/upcoming-load"
+import { getCachedUpcomingJockeys, loadUpcomingRaces } from "@/lib/upcoming-load"
 import { todayInTokyo } from "@/lib/window"
 
 const TTL_MS = 30 * 60 * 1000
@@ -230,7 +230,7 @@ export function loadNameCatalog() {
   return pending
 }
 
-/** 騎手別データ専用の軽量名簿。重賞走査を行わず、主要騎手＋開催週の出走騎手だけを高速に返す。 */
+/** 騎手別データ専用の軽量名簿。不要なDB走査を行わず主要騎手＋キャッシュ済み出走騎手を即座に返す。 */
 export function loadJockeyNameCatalog(): Promise<NameCount[]> {
   if (cached && Date.now() - cached.at < TTL_MS) return Promise.resolve(cached.body.jockeys)
   if (cachedJockeys && Date.now() - cachedJockeys.at < TTL_MS) return Promise.resolve(cachedJockeys.body)
@@ -238,15 +238,12 @@ export function loadJockeyNameCatalog(): Promise<NameCount[]> {
     pendingJockeys = (async () => {
       const base = await readJockeyRoster()
       const seen = new Set(base.map((item) => item.name))
-      const upcoming = await loadUpcomingRaces().catch(() => ({ races: [] }))
-      for (const race of upcoming.races) {
-        if (!isKnownVenue(race.venue)) continue
-        for (const horse of race.horses) {
-          const jockey = horse.jockey.trim()
-          if (jockey && !seen.has(jockey) && hasKanji(jockey)) {
-            seen.add(jockey)
-            base.push({ name: jockey, starts: 0, wins: 0 })
-          }
+      for (const entry of getCachedUpcomingJockeys()) {
+        if (!isKnownVenue(entry.venue)) continue
+        const jockey = entry.jockey.trim()
+        if (jockey && !seen.has(jockey) && hasKanji(jockey)) {
+          seen.add(jockey)
+          base.push({ name: jockey, starts: 0, wins: 0 })
         }
       }
       base.sort((a, b) => b.starts - a.starts || a.name.localeCompare(b.name, "ja"))
