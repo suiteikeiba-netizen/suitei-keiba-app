@@ -806,6 +806,7 @@ function DashboardShell({
   badge,
   section,
   onSectionChange,
+  showAnalysisNav,
   headerActions,
   children,
 }: {
@@ -815,14 +816,16 @@ function DashboardShell({
   badge?: string
   section: DashboardSection
   onSectionChange: (section: DashboardSection) => void
+  showAnalysisNav: boolean
   headerActions?: ReactNode
   children: ReactNode
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
   const switchLab = useLabSwitchHandler()
+  const isDrawerOpen = showAnalysisNav && drawerOpen
 
   useEffect(() => {
-    if (!drawerOpen) return
+    if (!isDrawerOpen) return
     const previous = document.body.style.overflow
     document.body.style.overflow = "hidden"
     function onKeyDown(event: KeyboardEvent) {
@@ -833,7 +836,7 @@ function DashboardShell({
       document.body.style.overflow = previous
       document.removeEventListener("keydown", onKeyDown)
     }
-  }, [drawerOpen])
+  }, [isDrawerOpen])
 
   function pickSection(next: DashboardSection) {
     onSectionChange(next)
@@ -933,13 +936,15 @@ function DashboardShell({
 
   return (
     <div className="overflow-x-clip rounded-2xl border border-[#2A4A3D] bg-[#13261E] text-[#F3F5F4] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch">
-      {/* PC固定左サイドバー（1024px以上） */}
-      <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0">
-        <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent(false)}</div>
-      </aside>
+      {/* PC固定左サイドバー（1024px以上・詳細データ表示時のみ） */}
+      {showAnalysisNav ? (
+        <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0">
+          <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent(false)}</div>
+        </aside>
+      ) : null}
 
-      {/* スマホ用スライド引き出しドロワー（1023px以下） */}
-      {drawerOpen ? (
+      {/* スマホ用スライド引き出しドロワー（1023px以下・詳細データ表示時のみ） */}
+      {isDrawerOpen ? (
         <div className="fixed inset-0 z-[60] lg:hidden" role="dialog" aria-modal="true" aria-label="ナビゲーションメニュー">
           <button
             type="button"
@@ -959,15 +964,17 @@ function DashboardShell({
         <header className="border-b border-[#2A4A3D] bg-[#13261E] px-3.5 py-3 sm:px-5 sm:py-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
-              <button
-                type="button"
-                aria-label="メニューを開く"
-                aria-expanded={drawerOpen}
-                onClick={() => setDrawerOpen(true)}
-                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236] lg:hidden"
-              >
-                <MenuIcon className="size-5" />
-              </button>
+              {showAnalysisNav ? (
+                <button
+                  type="button"
+                  aria-label="メニューを開く"
+                  aria-expanded={isDrawerOpen}
+                  onClick={() => setDrawerOpen(true)}
+                  className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236] lg:hidden"
+                >
+                  <MenuIcon className="size-5" />
+                </button>
+              ) : null}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#F3F5F4] sm:text-2xl">
@@ -1023,31 +1030,33 @@ function DashboardShell({
           </div>
         </header>
 
-        {/* スマホ用上部クイックタグ（1023px以下） */}
-        <div className="border-b border-[#2A4A3D] bg-[#0D1F18]/70 px-3 py-2 lg:hidden">
-          <div className="chip-scroll flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="クイックカテゴリ切替">
-            {NAV_ITEMS.map((item) => {
-              const active = section === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => onSectionChange(item.id)}
-                  className={cn(
-                    "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
-                    active
-                      ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
-                      : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F]"
-                  )}
-                >
-                  {item.short}
-                </button>
-              )
-            })}
+        {/* スマホ用上部クイックタグ（1023px以下・詳細データ表示時のみ） */}
+        {showAnalysisNav ? (
+          <div className="border-b border-[#2A4A3D] bg-[#0D1F18]/70 px-3 py-2 lg:hidden">
+            <div className="chip-scroll flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="クイックカテゴリ切替">
+              {NAV_ITEMS.map((item) => {
+                const active = section === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => onSectionChange(item.id)}
+                    className={cn(
+                      "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
+                      active
+                        ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
+                        : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F]"
+                    )}
+                  >
+                    {item.short}
+                  </button>
+                )
+              })}
+            </div>
           </div>
-        </div>
+        ) : null}
 
         {/* メインカードエリア */}
         <div className="min-w-0 flex-1 space-y-4 p-3 sm:p-5">{children}</div>
@@ -1270,6 +1279,8 @@ export function JockeyLab({
     </DashboardCard>
   )
 
+  const showAnalysisNav = Boolean(name && ready && !loading && ready.summary.starts > 0 && activeSlice && effectiveSection !== "search")
+
   return (
     <section aria-label="騎手別データ">
       <DashboardShell
@@ -1279,6 +1290,7 @@ export function JockeyLab({
         subtitle="騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。"
         section={effectiveSection}
         onSectionChange={setSection}
+        showAnalysisNav={showAnalysisNav}
         headerActions={
           <>
             {name && effectiveSection !== "search" ? (
@@ -1288,6 +1300,14 @@ export function JockeyLab({
                 className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
               >
                 騎手を変更
+              </button>
+            ) : name && effectiveSection === "search" ? (
+              <button
+                type="button"
+                onClick={() => setSection("all")}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+              >
+                ← {name}に戻る
               </button>
             ) : null}
             <BackToCard onClick={onBackToCard} />
@@ -1424,7 +1444,7 @@ function CourseButtons({
 }) {
   const dirt = surface === "ダート"
   return (
-    <div className="grid grid-cols-3 gap-2">
+    <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
       {distances.map((distance) => (
         <button
           key={distance}
@@ -1445,46 +1465,87 @@ function CourseButtons({
   )
 }
 
-function CourseCatalogPanel({ onSelectCourse }: { onSelectCourse: (target: CourseTarget) => void }) {
+function CourseCatalogPanel({
+  selectedVenue,
+  onSelectVenue,
+  onSelectCourse,
+}: {
+  selectedVenue: string
+  onSelectVenue: (venue: string) => void
+  onSelectCourse: (target: CourseTarget) => void
+}) {
+  const activeCatalog = COURSE_CATALOG.find((item) => item.venue === selectedVenue) ?? COURSE_CATALOG[0]
+
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-3">
-        <p className="text-xs leading-5 text-[#94A89F] sm:text-sm">
-          芝は緑、ダートはオレンジです。コースをタップすると過去5年の傾向を開きます。
-        </p>
-      </div>
-      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-        {COURSE_CATALOG.map((item) => (
-          <section key={item.venue} className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4">
-            <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-[#F3F5F4]">
-              <span aria-hidden className="h-5 w-1 rounded-full bg-[#F5E6C4]" />
-              {item.venue}
-            </h3>
-            <p className="mt-3 text-[11px] font-bold tracking-[0.14em] text-[#4ADE80]">芝</p>
-            <div className="mt-2">
-              <CourseButtons
-                surface="芝"
-                distances={item.turf}
-                onPick={(distance) => {
-                  onSelectCourse({ venue: item.venue, surface: "芝", distance })
-                  document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }}
-              />
-            </div>
-            <p className="mt-4 text-[11px] font-bold tracking-[0.14em] text-[#F59E0B]">ダート</p>
-            <div className="mt-2">
-              <CourseButtons
-                surface="ダート"
-                distances={item.dirt}
-                onPick={(distance) => {
-                  onSelectCourse({ venue: item.venue, surface: "ダート", distance })
-                  document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }}
-              />
-            </div>
-          </section>
-        ))}
-      </div>
+    <div className="space-y-3.5">
+      <section aria-label="競馬場を選択" className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <p className="text-xs font-bold tracking-wide text-[#F5E6C4]">1. 競馬場を選ぶ</p>
+          <p className="text-[11px] text-[#94A89F]">全{COURSE_CATALOG.length}競馬場</p>
+        </div>
+        <div role="tablist" aria-label="競馬場一覧" className="mt-2.5 grid grid-cols-5 gap-1.5 sm:gap-2">
+          {COURSE_CATALOG.map((item) => {
+            const active = item.venue === activeCatalog.venue
+            return (
+              <button
+                key={item.venue}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectVenue(item.venue)}
+                className={cn(
+                  "min-h-10 cursor-pointer rounded-full px-1 text-xs transition-colors active:translate-y-px sm:min-h-11 sm:text-sm",
+                  active
+                    ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                    : "border border-[#2A4A3D] bg-[#13261E] font-medium text-[#F3F5F4] hover:border-[#F5E6C4]/40 hover:bg-[#234236]"
+                )}
+              >
+                {item.venue}
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section
+        aria-label={`${activeCatalog.venue}のコース一覧`}
+        className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-[#F3F5F4]">
+            <span aria-hidden className="h-5 w-1 rounded-full bg-[#F5E6C4]" />
+            {activeCatalog.venue}
+          </h3>
+          <p className="text-[11px] text-[#94A89F]">
+            <span className="font-semibold text-[#4ADE80]">芝</span> {activeCatalog.turf.length} ·{" "}
+            <span className="font-semibold text-[#F59E0B]">ダート</span> {activeCatalog.dirt.length}
+          </p>
+        </div>
+
+        <p className="mt-3 text-[11px] font-bold tracking-[0.14em] text-[#4ADE80]">芝</p>
+        <div className="mt-2">
+          <CourseButtons
+            surface="芝"
+            distances={activeCatalog.turf}
+            onPick={(distance) => {
+              onSelectCourse({ venue: activeCatalog.venue, surface: "芝", distance })
+              document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }}
+          />
+        </div>
+
+        <p className="mt-4 text-[11px] font-bold tracking-[0.14em] text-[#F59E0B]">ダート</p>
+        <div className="mt-2">
+          <CourseButtons
+            surface="ダート"
+            distances={activeCatalog.dirt}
+            onPick={(distance) => {
+              onSelectCourse({ venue: activeCatalog.venue, surface: "ダート", distance })
+              document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+            }}
+          />
+        </div>
+      </section>
     </div>
   )
 }
@@ -1499,6 +1560,7 @@ export function CourseLab({
   onBackToCard?: () => void
 }) {
   const [section, setSection] = useState<DashboardSection>("all")
+  const [selectedVenue, setSelectedVenue] = useState<string>(() => course?.venue ?? "東京")
   const [state, setState] = useState<{
     key: string
     report: CourseReport | null
@@ -1547,6 +1609,7 @@ export function CourseLab({
 
   const effectiveSection: DashboardSection = !course ? "search" : section
   const courseTitle = course ? `${course.venue} ${surfaceShort(course.surface)}${course.distance}m` : "競馬場コース別データ"
+  const showAnalysisNav = Boolean(course && ready && !loading && ready.summary.starts > 0 && effectiveSection !== "search")
 
   return (
     <section aria-label={course ? "コース詳細" : "競馬場コース別データ"}>
@@ -1554,24 +1617,39 @@ export function CourseLab({
         labMode="course"
         title={courseTitle}
         badge={course ? "過去5年" : undefined}
-        subtitle={!course ? "芝は緑、ダートはオレンジです。コースをタップすると過去5年の傾向を開きます。" : undefined}
+        subtitle={
+          !course || effectiveSection === "search"
+            ? "競馬場を選んで、芝（緑）またはダート（オレンジ）の距離をタップすると過去5年の傾向を開きます。"
+            : undefined
+        }
         section={effectiveSection}
         onSectionChange={(next) => {
           if (!course && next !== "search") return
+          if (next === "search" && course) setSelectedVenue(course.venue)
           setSection(next)
         }}
+        showAnalysisNav={showAnalysisNav}
         headerActions={
           <>
-            {course ? (
+            {course && effectiveSection !== "search" ? (
               <button
                 type="button"
                 onClick={() => {
+                  setSelectedVenue(course.venue)
                   onCourse(null)
                   setSection("search")
                 }}
                 className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
               >
                 ← コース一覧
+              </button>
+            ) : course && effectiveSection === "search" ? (
+              <button
+                type="button"
+                onClick={() => setSection("all")}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+              >
+                ← {courseTitle}に戻る
               </button>
             ) : null}
             <BackToCard onClick={onBackToCard} />
@@ -1580,7 +1658,10 @@ export function CourseLab({
       >
         {effectiveSection === "search" ? (
           <CourseCatalogPanel
+            selectedVenue={selectedVenue}
+            onSelectVenue={setSelectedVenue}
             onSelectCourse={(next) => {
+              setSelectedVenue(next.venue)
               onCourse(next)
               setSection("all")
             }}
