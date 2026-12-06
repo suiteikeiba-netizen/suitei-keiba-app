@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
 import { NameSuggest } from "@/components/name-suggest"
 import { cachedJson } from "@/lib/client-cache"
 import { COURSE_CATALOG, courseLabel, isKnownVenue, surfaceShort } from "@/lib/courses"
@@ -11,6 +11,32 @@ import { cn } from "@/lib/utils"
 
 type CourseTarget = { venue: string; surface: string; distance: number }
 type LabTab = "jockey" | "course"
+type DashboardSection = "all" | "summary" | "course_trend" | "rotation" | "jockey_sire" | "search"
+
+type LabSwitchHandler = (value: LabTab) => void
+
+let currentLabSwitchHandler: LabSwitchHandler | null = null
+const labSwitchListeners = new Set<() => void>()
+
+function registerLabSwitchHandler(handler: LabSwitchHandler | null) {
+  currentLabSwitchHandler = handler
+  for (const listener of labSwitchListeners) listener()
+}
+
+function subscribeLabSwitch(listener: () => void) {
+  labSwitchListeners.add(listener)
+  return () => {
+    labSwitchListeners.delete(listener)
+  }
+}
+
+function getLabSwitchHandler() {
+  return currentLabSwitchHandler
+}
+
+function useLabSwitchHandler() {
+  return useSyncExternalStore(subscribeLabSwitch, getLabSwitchHandler, () => null)
+}
 
 export function jockeyLabQuery(name: string, course: string) {
   const params = new URLSearchParams({ lab: "jockey" })
@@ -60,17 +86,17 @@ function RoiNum({
   size?: "table" | "hero" | "card"
 }) {
   const tone = roiTone(value, starts)
-  const hot = kind === "win" ? "font-bold text-emerald-300" : "font-bold text-sky-300"
+  const hot = kind === "win" ? "font-bold text-[#4ADE80]" : "font-bold text-[#38BDF8]"
   return (
     <span
       className={cn(
         "tabular-nums",
-        size === "hero" && "text-2xl leading-none sm:text-4xl",
-        size === "card" && "text-xl leading-none",
-        size === "table" && "text-[13px] leading-none sm:text-sm",
-        tone === "empty" && "text-muted-foreground",
-        tone === "flat" && "text-foreground",
-        tone === "cold" && "font-medium text-amber-200/80",
+        size === "hero" && "text-xl leading-none sm:text-2xl xl:text-[26px]",
+        size === "card" && "text-base leading-none sm:text-lg",
+        size === "table" && "text-[11px] leading-none sm:text-sm",
+        tone === "empty" && "text-[#94A89F]",
+        tone === "flat" && "text-[#F3F5F4]",
+        tone === "cold" && "font-semibold text-[#F59E0B]",
         tone === "hot" && hot
       )}
       title={tone === "hot" ? "回収率100%以上" : tone === "cold" ? "回収率60%未満" : undefined}
@@ -80,27 +106,27 @@ function RoiNum({
   )
 }
 
-function RateNum({ value, starts }: { value: number; starts: number }) {
-  return <span className="tabular-nums">{starts > 0 ? `${value.toFixed(1)}%` : "—"}</span>
+function RateNum({ value, starts, className }: { value: number; starts: number; className?: string }) {
+  return <span className={cn("tabular-nums", className)}>{starts > 0 ? `${value.toFixed(1)}%` : "—"}</span>
 }
 
 function rowTone(summary: Summary) {
   if (summary.starts > 0 && (summary.winRoi >= 100 || summary.placeRoi >= 100)) {
-    return { row: "bg-emerald-400/10", sticky: "bg-[#14352c]" }
+    return { row: "bg-[rgba(74,222,128,0.12)]", sticky: "bg-[#1F4733]" }
   }
   if (summary.starts > 0 && summary.winRoi < 60) {
-    return { row: "bg-amber-400/10", sticky: "bg-[#3a301c]" }
+    return { row: "bg-[rgba(245,158,11,0.12)]", sticky: "bg-[#354025]" }
   }
-  return { row: "", sticky: "bg-card" }
+  return { row: "", sticky: "bg-[#1A3329]" }
 }
 
 function Legend() {
   return (
-    <p className="text-[12px] leading-5 text-[#C9D2CB]">
-      <span className="font-bold text-emerald-300">緑</span>
-      は単勝、<span className="font-bold text-sky-300">青</span>
+    <p className="text-[12px] leading-5 text-[#94A89F]">
+      <span className="font-bold text-[#4ADE80]">緑</span>
+      は単勝、<span className="font-bold text-[#38BDF8]">青</span>
       は複勝の回収率100%以上（狙い目）。
-      <span className="font-medium text-amber-200/80">琥珀色</span>
+      <span className="font-semibold text-[#F59E0B]">琥珀色</span>
       は単勝回収率60%未満です。
     </p>
   )
@@ -108,142 +134,595 @@ function Legend() {
 
 function PeriodNote({ from, to, truncated }: { from: string; to: string; truncated: boolean }) {
   return (
-    <p className="text-[12px] leading-5 text-muted-foreground">
+    <p className="text-[12px] leading-5 text-[#94A89F]">
       {slashDate(from)} 〜 {slashDate(to)} の確定成績
       {truncated ? "。出走数が多いため直近分を優先して集計しています。" : "。"}
     </p>
   )
 }
 
+function MenuIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden className={className}>
+      <path d="M3 5.5h14M3 10h14M3 14.5h14" />
+    </svg>
+  )
+}
+
+function CloseIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden className={className}>
+      <path d="M5 5l10 10M15 5L5 15" />
+    </svg>
+  )
+}
+
+function NavIcon({ id, className }: { id: DashboardSection; className?: string }) {
+  switch (id) {
+    case "all":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden className={className}>
+          <rect x="3" y="3" width="6" height="6" rx="1.5" />
+          <rect x="11" y="3" width="6" height="6" rx="1.5" />
+          <rect x="3" y="11" width="6" height="6" rx="1.5" />
+          <rect x="11" y="11" width="6" height="6" rx="1.5" />
+        </svg>
+      )
+    case "summary":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" aria-hidden className={className}>
+          <path d="M4 15.5V9.5M10 15.5V4.5M16 15.5V7.5" />
+        </svg>
+      )
+    case "course_trend":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+          <path d="M3.5 14.5l4-4.5 3.5 2.5 5.5-7" />
+          <path d="M13 5.5h3.5V9" />
+        </svg>
+      )
+    case "rotation":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+          <path d="M4.5 10a5.5 5.5 0 1 1 1.6 3.9" />
+          <path d="M4.5 6.5V10H8" />
+          <path d="M10 7v3.2l2.2 1.3" />
+        </svg>
+      )
+    case "jockey_sire":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden className={className}>
+          <circle cx="8" cy="7" r="2.8" />
+          <path d="M3.2 16a4.8 4.8 0 0 1 9.6 0" />
+          <path d="M13.2 5.2a2.4 2.4 0 0 1 0 4.6" />
+          <path d="M14.8 11.8a3.8 3.8 0 0 1 2.4 4.2" />
+        </svg>
+      )
+    case "search":
+      return (
+        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden className={className}>
+          <circle cx="9" cy="9" r="5" />
+          <path d="M13 13l3.8 3.8" />
+        </svg>
+      )
+  }
+}
+
+const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
+  { id: "all", label: "すべて表示", short: "すべて" },
+  { id: "summary", label: "サマリー（概要）", short: "サマリー" },
+  { id: "course_trend", label: "コース・枠・脚質", short: "コース・枠・脚質" },
+  { id: "rotation", label: "ローテ・馬体・年別", short: "ローテ・馬体・年別" },
+  { id: "jockey_sire", label: "騎手・血統データ", short: "騎手・血統" },
+  { id: "search", label: "コース・騎手検索", short: "コース・騎手検索" },
+]
+
 function Hero({ summary }: { summary: Summary }) {
   return (
-    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
       {[
-        { label: "勝率", node: <RateNum value={summary.winRate} starts={summary.starts} /> },
-        { label: "複勝率", node: <RateNum value={summary.showRate} starts={summary.starts} /> },
-        { label: "単勝回収", node: <RoiNum value={summary.winRoi} starts={summary.starts} kind="win" size="hero" /> },
-        { label: "複勝回収", node: <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="hero" /> },
+        {
+          label: "勝率",
+          node: <RateNum value={summary.winRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F3F5F4] sm:text-2xl xl:text-[26px]" />,
+        },
+        {
+          label: "複勝率",
+          node: <RateNum value={summary.showRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F3F5F4] sm:text-2xl xl:text-[26px]" />,
+        },
+        {
+          label: "単勝回収",
+          node: <RoiNum value={summary.winRoi} starts={summary.starts} kind="win" size="hero" />,
+        },
+        {
+          label: "複勝回収",
+          node: <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="hero" />,
+        },
       ].map((item) => (
-        <div key={item.label} className="rounded-2xl bg-[#10241C] px-3 py-3 text-center ring-1 ring-foreground/10">
-          <p className="text-[11px] font-medium tracking-wide text-muted-foreground">{item.label}</p>
-          <p className="mt-2 text-lg leading-none font-semibold">{item.node}</p>
+        <div key={item.label} className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-2.5 py-3 text-center">
+          <p className="text-[11px] font-medium tracking-wide text-[#94A89F]">{item.label}</p>
+          <p className="mt-2 leading-none">{item.node}</p>
         </div>
       ))}
     </div>
   )
 }
 
-function BiasColumn({
+function DashboardCard({
   title,
-  empty,
-  items,
-  tone,
+  subtitle,
+  tabs,
+  activeTab,
+  onTabChange,
+  className,
+  children,
 }: {
   title: string
-  empty: string
-  items: BiasItem[]
-  tone: "buy" | "fade"
+  subtitle?: ReactNode
+  tabs?: { id: string; label: string; badge?: number }[]
+  activeTab?: string
+  onTabChange?: (id: string) => void
+  className?: string
+  children: ReactNode
 }) {
-  const buy = tone === "buy"
   return (
     <section
       className={cn(
-        "rounded-2xl p-3 ring-1 sm:p-4",
-        buy ? "bg-emerald-950/40 ring-emerald-400/40" : "bg-amber-950/30 ring-amber-300/35"
+        "flex min-w-0 flex-col rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 shadow-[0_8px_24px_rgba(0,0,0,0.18)] sm:p-5",
+        className
       )}
     >
-      <h3 className={cn("text-sm font-bold tracking-wide", buy ? "text-emerald-200" : "text-amber-100")}>{title}</h3>
-      {items.length === 0 ? (
-        <p className="mt-3 text-sm leading-6 text-muted-foreground">{empty}</p>
-      ) : (
-        <ul className="mt-3 space-y-2">
-          {items.map((item) => (
-            <li key={`${item.axis}-${item.label}`} className="flex items-center justify-between gap-3 rounded-xl bg-[#0C1A14] px-3 py-3">
-              <div className="min-w-0">
-                <p className={cn("text-[11px] font-bold", buy ? "text-emerald-300/90" : "text-amber-200/80")}>{item.axis}</p>
-                <p className="truncate text-base font-bold text-foreground">{item.label}</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {item.summary.starts}走 · {recordLabel(item.summary)}
-                </p>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="text-[10px] text-muted-foreground">単勝</p>
-                <RoiNum value={item.summary.winRoi} starts={item.summary.starts} kind="win" size="card" />
-                <p className="mt-1 text-[10px] text-muted-foreground">複勝</p>
-                <RoiNum value={item.summary.placeRoi} starts={item.summary.starts} kind="place" size="card" />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-[#2A4A3D]/80 pb-3">
+        <div className="min-w-0">
+          <h3 className="font-heading text-base font-bold tracking-wide text-[#F3F5F4] sm:text-[17px]">{title}</h3>
+          {subtitle ? <div className="mt-1">{subtitle}</div> : null}
+        </div>
+        {tabs && tabs.length > 0 && onTabChange ? (
+          <div
+            role="tablist"
+            aria-label={`${title}の切り替え`}
+            className="chip-scroll flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[#2A4A3D] bg-[#0D1F18] p-1"
+          >
+            {tabs.map((tab) => {
+              const selected = activeTab === tab.id
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={selected}
+                  onClick={() => onTabChange(tab.id)}
+                  className={cn(
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs whitespace-nowrap transition-colors sm:px-3",
+                    selected
+                      ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                      : "font-medium text-[#94A89F] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  {typeof tab.badge === "number" ? (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums",
+                        selected ? "bg-[#0D1F18]/15 text-[#0D1F18]" : "bg-[#1A3329] text-[#94A89F]"
+                      )}
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
+                </button>
+              )
+            })}
+          </div>
+        ) : null}
+      </div>
+      <div className="mt-3.5 min-w-0 flex-1">{children}</div>
     </section>
   )
 }
 
-function BiasBoard({ buys, fades, minStarts }: { buys: BiasItem[]; fades: BiasItem[]; minStarts: number }) {
+function SummaryCard({
+  heading,
+  badge,
+  summary,
+  from,
+  to,
+  truncated,
+  className,
+}: {
+  heading: string
+  badge?: string
+  summary: Summary
+  from: string
+  to: string
+  truncated: boolean
+  className?: string
+}) {
   return (
-    <div className="space-y-2">
-      <div className="grid gap-3 lg:grid-cols-2">
-        <BiasColumn title="狙い目（買い条件）" empty="回収率100%以上の条件は、この期間にはありません。" items={buys} tone="buy" />
-        <BiasColumn title="注意（消し条件）" empty="単勝も複勝も低い条件は、この期間にはありません。" items={fades} tone="fade" />
+    <DashboardCard
+      title="基本成績サマリー"
+      subtitle={
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-bold text-[#F5E6C4] sm:text-sm">{heading}</span>
+          {badge ? (
+            <span className="rounded-full border border-[#2A4A3D] bg-[#0D1F18] px-2 py-0.5 text-[10px] font-semibold text-[#94A89F]">
+              {badge}
+            </span>
+          ) : null}
+        </div>
+      }
+      className={className}
+    >
+      <div className="space-y-3.5">
+        <Hero summary={summary} />
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2A4A3D]/80 bg-[#13261E] px-3 py-2.5 text-xs text-[#94A89F]">
+          <p className="tabular-nums">
+            <span className="font-semibold text-[#F3F5F4]">{summary.starts}走</span>
+            <span className="mx-1.5 text-[#2A4A3D]">·</span>
+            着度数 <span className="font-medium text-[#F3F5F4]">{summary.starts > 0 ? recordLabel(summary) : "—"}</span>
+            <span className="mx-1.5 text-[#2A4A3D]">·</span>
+            連対率 <RateNum value={summary.exactaRate} starts={summary.starts} className="font-semibold text-[#F3F5F4]" />
+          </p>
+        </div>
+        <PeriodNote from={from} to={to} truncated={truncated} />
       </div>
-      <p className="text-[11px] leading-5 text-muted-foreground">出走{minStarts}未満の条件は、数字が振れやすいので一覧から外しています。</p>
+    </DashboardCard>
+  )
+}
+
+function BiasCard({
+  buys,
+  fades,
+  minStarts,
+  className,
+}: {
+  buys: BiasItem[]
+  fades: BiasItem[]
+  minStarts: number
+  className?: string
+}) {
+  const [tab, setTab] = useState<"buy" | "fade">("buy")
+  const buy = tab === "buy"
+  const items = buy ? buys : fades
+  const empty = buy
+    ? "回収率100%以上の条件は、この期間にはありません。"
+    : "単勝も複勝も低い条件は、この期間にはありません。"
+
+  return (
+    <DashboardCard
+      title="狙い目 / 注意 条件"
+      tabs={[
+        { id: "buy", label: "狙い目（買い条件）", badge: buys.length },
+        { id: "fade", label: "注意（消し条件）", badge: fades.length },
+      ]}
+      activeTab={tab}
+      onTabChange={(next) => setTab(next as "buy" | "fade")}
+      className={className}
+    >
+      <div className="space-y-3">
+        {items.length === 0 ? (
+          <div className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-6 text-center text-xs leading-6 text-[#94A89F] sm:text-sm">
+            {empty}
+          </div>
+        ) : (
+          <ul className="max-h-[22rem] space-y-2 overflow-y-auto pr-0.5">
+            {items.map((item) => (
+              <li
+                key={`${item.axis}-${item.label}`}
+                className={cn(
+                  "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5",
+                  buy
+                    ? "border-[#4ADE80]/30 bg-[rgba(74,222,128,0.12)]"
+                    : "border-[#F59E0B]/30 bg-[rgba(245,158,11,0.12)]"
+                )}
+              >
+                <div className="min-w-0">
+                  <span
+                    className={cn(
+                      "inline-block rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide",
+                      buy ? "bg-[#0D1F18]/70 text-[#4ADE80]" : "bg-[#0D1F18]/70 text-[#F59E0B]"
+                    )}
+                  >
+                    {item.axis}
+                  </span>
+                  <p className="mt-1 truncate text-sm font-bold text-[#F3F5F4] sm:text-[15px]">{item.label}</p>
+                  <p className="mt-0.5 text-[11px] tabular-nums text-[#94A89F]">
+                    {item.summary.starts}走 · {recordLabel(item.summary)}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3 text-right">
+                  <div>
+                    <p className="text-[10px] text-[#94A89F]">単勝</p>
+                    <RoiNum value={item.summary.winRoi} starts={item.summary.starts} kind="win" size="card" />
+                  </div>
+                  <div className="border-l border-[#2A4A3D] pl-3">
+                    <p className="text-[10px] text-[#94A89F]">複勝</p>
+                    <RoiNum value={item.summary.placeRoi} starts={item.summary.starts} kind="place" size="card" />
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-[11px] leading-5 text-[#94A89F]">
+          出走{minStarts}未満の条件は、数字が振れやすいので一覧から外しています。
+        </p>
+      </div>
+    </DashboardCard>
+  )
+}
+
+function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
+  return (
+    <div className="max-h-[62vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60">
+      <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm">
+        <thead>
+          <tr className="text-[10px] font-semibold tracking-wide text-[#94A89F] sm:text-[11px]">
+            <th className="sticky top-0 left-0 z-30 border-b border-[#2A4A3D] bg-[#12271F] px-2 py-2.5 text-left sm:px-3">
+              {head}
+            </th>
+            <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-2.5 text-right whitespace-nowrap sm:px-2.5">
+              出走
+            </th>
+            <th className="sticky top-0 z-20 hidden border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2.5 text-right whitespace-nowrap sm:table-cell">
+              着度数
+            </th>
+            <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-2.5 text-right whitespace-nowrap sm:px-2.5">
+              勝率
+            </th>
+            <th className="sticky top-0 z-20 hidden border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2.5 text-right whitespace-nowrap sm:table-cell">
+              連対率
+            </th>
+            <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-2.5 text-right whitespace-nowrap sm:px-2.5">
+              <span className="sm:hidden">複勝</span>
+              <span className="hidden sm:inline">複勝率</span>
+            </th>
+            <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-2.5 text-right whitespace-nowrap sm:px-2.5">
+              <span className="sm:hidden">単回</span>
+              <span className="hidden sm:inline">単勝回収</span>
+            </th>
+            <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-2.5 text-right whitespace-nowrap sm:px-3">
+              <span className="sm:hidden">複回</span>
+              <span className="hidden sm:inline">複勝回収</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {lines.map((line) => {
+            const tone = rowTone(line.summary)
+            return (
+              <tr key={line.key} className={cn("transition-colors hover:bg-[#234236]/55", tone.row)}>
+                <th
+                  className={cn(
+                    "sticky left-0 z-10 border-b border-[#2A4A3D]/60 px-2 py-2 text-left font-semibold text-[#F3F5F4] sm:px-3 sm:py-2.5",
+                    tone.sticky
+                  )}
+                >
+                  <div className="leading-snug">{line.label}</div>
+                  <div className="mt-0.5 text-[10px] font-normal tabular-nums text-[#94A89F] sm:hidden">
+                    {line.summary.starts > 0 ? (
+                      <>
+                        {recordLabel(line.summary)} · 連対{" "}
+                        <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
+                      </>
+                    ) : (
+                      "—"
+                    )}
+                  </div>
+                </th>
+                <td className="border-b border-[#2A4A3D]/60 px-1.5 py-2 text-right text-[11px] tabular-nums text-[#F3F5F4] sm:px-2.5 sm:py-2.5 sm:text-sm">
+                  {line.summary.starts > 0 ? line.summary.starts : "—"}
+                </td>
+                <td className="hidden border-b border-[#2A4A3D]/60 px-2.5 py-2.5 text-right text-xs whitespace-nowrap tabular-nums text-[#94A89F] sm:table-cell">
+                  {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
+                </td>
+                <td className="border-b border-[#2A4A3D]/60 px-1.5 py-2 text-right text-[11px] text-[#F3F5F4] sm:px-2.5 sm:py-2.5 sm:text-sm">
+                  <RateNum value={line.summary.winRate} starts={line.summary.starts} />
+                </td>
+                <td className="hidden border-b border-[#2A4A3D]/60 px-2.5 py-2.5 text-right text-sm text-[#F3F5F4] sm:table-cell">
+                  <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
+                </td>
+                <td className="border-b border-[#2A4A3D]/60 px-1.5 py-2 text-right text-[11px] text-[#F3F5F4] sm:px-2.5 sm:py-2.5 sm:text-sm">
+                  <RateNum value={line.summary.showRate} starts={line.summary.starts} />
+                </td>
+                <td className="border-b border-[#2A4A3D]/60 px-1.5 py-2 text-right sm:px-2.5 sm:py-2.5">
+                  <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
+                </td>
+                <td className="border-b border-[#2A4A3D]/60 px-1.5 py-2 text-right sm:px-3 sm:py-2.5">
+                  <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }
 
-function StatTable({ title, lines, head }: { title: string; lines: StatLine[]; head: string }) {
-  return (
-    <section className="rounded-2xl bg-card p-3 ring-1 ring-foreground/8 sm:p-4">
-      <h3 className="font-heading text-base tracking-wide text-[#F7F4EA]">{title}</h3>
-      <div className="mt-3 max-h-[70vh] overflow-auto">
-        <table className="w-full min-w-[42rem] border-separate border-spacing-0 text-left text-[13px]">
-          <thead>
-            <tr className="text-[11px] tracking-wide text-muted-foreground">
-              <th className="sticky top-0 left-0 z-30 min-w-[6.5rem] bg-[#163028] px-3 py-2.5 text-left shadow-[4px_0_8px_rgb(0_0_0/0.18)]">{head}</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">出走</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">着度数</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">勝率</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">連対率</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">複勝率</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">単勝回収</th>
-              <th className="sticky top-0 z-20 bg-[#163028] px-3 py-2.5 text-right">複勝回収</th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line) => {
-              const tone = rowTone(line.summary)
-              return (
-                <tr key={line.key} className={tone.row}>
-                  <th className={cn("sticky left-0 z-10 px-3 py-2.5 text-left font-semibold shadow-[4px_0_8px_rgb(0_0_0/0.18)]", tone.sticky)}>
-                    {line.label}
-                  </th>
-                  <td className="px-3 py-2.5 text-right tabular-nums">{line.summary.starts > 0 ? line.summary.starts : "—"}</td>
-                  <td className="px-3 py-2.5 text-right whitespace-nowrap tabular-nums text-muted-foreground">
-                    {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <RateNum value={line.summary.winRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <RateNum value={line.summary.showRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+function SpeedRankContent({ lines, ready }: { lines: StatLine[]; ready: boolean }) {
+  if (!ready) {
+    return (
+      <div className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-5">
+        <p className="text-sm font-bold text-[#F3F5F4]">スピード指数（近走指数）順位別</p>
+        <p className="mt-2 text-xs leading-6 text-[#94A89F] sm:text-sm">
+          今回は近走指数の順位を集計できませんでした。枠順・脚質・人気などの成績はそのまま表示しています。
+        </p>
       </div>
-    </section>
+    )
+  }
+  const covered = lines.reduce((sum, line) => sum + line.summary.starts, 0)
+  return (
+    <div className="space-y-2.5">
+      <StatTableBody head="指数順位" lines={lines} />
+      <p className="text-[11px] leading-5 text-[#94A89F] sm:text-[12px]">
+        各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
+        {covered > 0 ? `（対象 ${covered}走）` : ""}。
+        <span className="font-bold text-[#4ADE80]">緑</span>
+        は単勝、<span className="font-bold text-[#38BDF8]">青</span>
+        は複勝の回収率100%以上です。
+      </p>
+    </div>
+  )
+}
+
+function RaceTrendCard({
+  gates,
+  styles,
+  popularities,
+  classes,
+  speedRanks,
+  speedRankReady,
+  className,
+}: {
+  gates: StatLine[]
+  styles: StatLine[]
+  popularities: StatLine[]
+  classes?: StatLine[]
+  speedRanks: StatLine[]
+  speedRankReady: boolean
+  className?: string
+}) {
+  const tabs = [
+    { id: "gates", label: "枠順別" },
+    { id: "styles", label: "脚質別" },
+    { id: "popularities", label: "人気別" },
+    ...(classes ? [{ id: "classes", label: "クラス別" }] : []),
+    { id: "speedRanks", label: "スピード指数別" },
+  ]
+  const [selectedTab, setSelectedTab] = useState("gates")
+  const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0].id
+
+  return (
+    <DashboardCard
+      title="レース傾向データ"
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={setSelectedTab}
+      className={className}
+    >
+      {activeTab === "gates" ? <StatTableBody head="枠" lines={gates} /> : null}
+      {activeTab === "styles" ? <StatTableBody head="脚質" lines={styles} /> : null}
+      {activeTab === "popularities" ? <StatTableBody head="人気" lines={popularities} /> : null}
+      {activeTab === "classes" && classes ? <StatTableBody head="クラス" lines={classes} /> : null}
+      {activeTab === "speedRanks" ? <SpeedRankContent lines={speedRanks} ready={speedRankReady} /> : null}
+    </DashboardCard>
+  )
+}
+
+function RotationFormCard({
+  prevFinishes,
+  distanceChanges,
+  weightDiffs,
+  years,
+  rotations,
+  rideStreaks,
+  className,
+}: {
+  prevFinishes: StatLine[]
+  distanceChanges?: StatLine[]
+  weightDiffs: StatLine[]
+  years?: StatLine[]
+  rotations?: StatLine[]
+  rideStreaks?: StatLine[]
+  className?: string
+}) {
+  const tabs = [
+    { id: "prevFinishes", label: "前走着順別" },
+    ...(distanceChanges ? [{ id: "distanceChanges", label: "距離変更別" }] : []),
+    { id: "weightDiffs", label: "馬体重増減別" },
+    ...(years ? [{ id: "years", label: "年別成績" }] : []),
+    ...(rotations ? [{ id: "rotations", label: "ローテ別" }] : []),
+    ...(rideStreaks ? [{ id: "rideStreaks", label: "乗り替わり別" }] : []),
+  ]
+  const [selectedTab, setSelectedTab] = useState("prevFinishes")
+  const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0].id
+
+  const showFormNote = activeTab === "prevFinishes" || activeTab === "weightDiffs"
+
+  return (
+    <DashboardCard
+      title="ローテーション・馬体・年別"
+      tabs={tabs}
+      activeTab={activeTab}
+      onTabChange={setSelectedTab}
+      className={className}
+    >
+      <div className="space-y-2.5">
+        {activeTab === "prevFinishes" ? <StatTableBody head="前走着順" lines={prevFinishes} /> : null}
+        {activeTab === "distanceChanges" && distanceChanges ? <StatTableBody head="距離変更" lines={distanceChanges} /> : null}
+        {activeTab === "weightDiffs" ? <StatTableBody head="馬体重" lines={weightDiffs} /> : null}
+        {activeTab === "years" && years ? <StatTableBody head="年" lines={years} /> : null}
+        {activeTab === "rotations" && rotations ? <StatTableBody head="ローテ" lines={rotations} /> : null}
+        {activeTab === "rideStreaks" && rideStreaks ? <StatTableBody head="騎乗区分" lines={rideStreaks} /> : null}
+        {showFormNote ? (
+          <p className="text-[11px] leading-5 text-[#94A89F] sm:text-[12px]">
+            前走が無い馬は前走着順に含みません。馬体重の -9kg、-3kg、+3kg、+9kg は5区分のあいだなので、この表には入れていません。
+          </p>
+        ) : null}
+      </div>
+    </DashboardCard>
+  )
+}
+
+function CourseRankingCard({
+  jockeys,
+  sires,
+  className,
+}: {
+  jockeys: StatLine[]
+  sires: StatLine[]
+  className?: string
+}) {
+  const [activeTab, setActiveTab] = useState<"jockeys" | "sires">("jockeys")
+
+  return (
+    <DashboardCard
+      title="騎手・血統ランキング"
+      tabs={[
+        { id: "jockeys", label: "騎手別（上位15名）" },
+        { id: "sires", label: "種牡馬別（上位15頭）" },
+      ]}
+      activeTab={activeTab}
+      onTabChange={(next) => setActiveTab(next as "jockeys" | "sires")}
+      className={className}
+    >
+      {activeTab === "jockeys" ? (
+        <StatTableBody head="騎手" lines={jockeys} />
+      ) : (
+        <StatTableBody head="種牡馬" lines={sires} />
+      )}
+    </DashboardCard>
+  )
+}
+
+function JockeyVenueDistanceCard({
+  venues,
+  distances,
+  className,
+}: {
+  venues: StatLine[]
+  distances: StatLine[]
+  className?: string
+}) {
+  const [activeTab, setActiveTab] = useState<"venues" | "distances">("venues")
+
+  return (
+    <DashboardCard
+      title="競馬場・距離別データ"
+      tabs={[
+        { id: "venues", label: "競馬場別" },
+        { id: "distances", label: "距離別" },
+      ]}
+      activeTab={activeTab}
+      onTabChange={(next) => setActiveTab(next as "venues" | "distances")}
+      className={className}
+    >
+      {activeTab === "venues" ? (
+        <StatTableBody head="競馬場" lines={venues} />
+      ) : (
+        <StatTableBody head="距離" lines={distances} />
+      )}
+    </DashboardCard>
   )
 }
 
@@ -259,17 +738,17 @@ function listedCourse(course: { venue: string; surface: string; distance: number
 function surfaceChip(surface: string, selected: boolean) {
   if (surface === "ダート") {
     return selected
-      ? "bg-orange-700 text-orange-50 ring-2 ring-[#F3E2A8]"
-      : "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/55"
+      ? "bg-orange-700 text-orange-50 ring-2 ring-[#F5E6C4]"
+      : "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/45 hover:bg-orange-900/70"
   }
   if (surface === "障害") {
     return selected
-      ? "bg-stone-500 text-stone-950 ring-2 ring-[#F3E2A8]"
-      : "bg-stone-800 text-stone-100 ring-1 ring-stone-400/50"
+      ? "bg-stone-500 text-stone-950 ring-2 ring-[#F5E6C4]"
+      : "bg-stone-800 text-stone-100 ring-1 ring-stone-400/45 hover:bg-stone-700"
   }
   return selected
-    ? "bg-emerald-600 text-emerald-50 ring-2 ring-[#F3E2A8]"
-    : "bg-emerald-950/80 text-emerald-50 ring-1 ring-emerald-300/50"
+    ? "bg-emerald-600 text-emerald-50 ring-2 ring-[#F5E6C4]"
+    : "bg-[#1A3329] text-emerald-100 ring-1 ring-emerald-400/40 hover:bg-[#224135]"
 }
 
 function CourseChips({
@@ -282,15 +761,17 @@ function CourseChips({
   onSelect: (key: string) => void
 }) {
   return (
-    <div className="sticky top-11 z-30 -mx-1 bg-[#07140F]/95 px-1 py-2 backdrop-blur-sm">
-      <div className="flex gap-2 overflow-x-auto pb-1" aria-label="コースを切り替える">
+    <div className="rounded-2xl border border-[#2A4A3D] bg-[#0D1F18]/85 px-2.5 py-2">
+      <div className="chip-scroll flex gap-2 overflow-x-auto pb-1" aria-label="コースを切り替える">
         <button
           type="button"
           aria-pressed={selected === ""}
           onClick={() => onSelect("")}
           className={cn(
-            "sticky left-0 z-10 shrink-0 rounded-full px-3 py-2 text-sm font-bold",
-            selected === "" ? "bg-[#F3E2A8] text-[#1C1408]" : "bg-[#10241C] text-[#F3E2A8] ring-1 ring-[#C4A15A]/50"
+            "sticky left-0 z-10 shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition-colors sm:text-sm",
+            selected === ""
+              ? "bg-[#F5E6C4] text-[#0D1F18]"
+              : "border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] hover:bg-[#234236]"
           )}
         >
           全コース（通算）
@@ -303,10 +784,13 @@ function CourseChips({
               type="button"
               aria-pressed={on}
               onClick={() => onSelect(course.key)}
-              className={cn("shrink-0 rounded-full px-3 py-2 text-sm font-bold", surfaceChip(course.surface, on))}
+              className={cn(
+                "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition-colors sm:text-sm",
+                surfaceChip(course.surface, on)
+              )}
             >
               {courseLabel(course.venue, course.surface, course.distance)}
-              <span className="ml-1.5 text-[11px] font-medium opacity-80"> {course.summary.starts}走</span>
+              <span className="ml-1.5 text-[11px] font-medium tabular-nums opacity-85">{course.summary.starts}走</span>
             </button>
           )
         })}
@@ -315,114 +799,279 @@ function CourseChips({
   )
 }
 
-function SpeedRankBlock({ lines, ready }: { lines: StatLine[]; ready: boolean }) {
-  if (!ready) {
+function DashboardShell({
+  labMode,
+  title,
+  subtitle,
+  badge,
+  section,
+  onSectionChange,
+  headerActions,
+  children,
+}: {
+  labMode: LabTab
+  title: string
+  subtitle?: string
+  badge?: string
+  section: DashboardSection
+  onSectionChange: (section: DashboardSection) => void
+  headerActions?: ReactNode
+  children: ReactNode
+}) {
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const switchLab = useLabSwitchHandler()
+
+  useEffect(() => {
+    if (!drawerOpen) return
+    const previous = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setDrawerOpen(false)
+    }
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.body.style.overflow = previous
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [drawerOpen])
+
+  function pickSection(next: DashboardSection) {
+    onSectionChange(next)
+    setDrawerOpen(false)
+  }
+
+  function renderNavContent(isDrawer: boolean) {
     return (
-      <section className="rounded-2xl bg-card p-3 ring-1 ring-foreground/8 sm:p-4">
-        <h3 className="font-heading text-base tracking-wide text-[#F7F4EA]">スピード指数（近走指数）順位別</h3>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          今回は近走指数の順位を集計できませんでした。枠順・脚質・人気などの成績はそのまま表示しています。
-        </p>
-      </section>
+      <div className="flex h-full flex-col">
+        <div className="flex items-center justify-between border-b border-[#2A4A3D] px-4 py-4">
+          <div className="min-w-0">
+            <p className="text-[10px] font-bold tracking-[0.18em] text-[#94A89F]">SUITEI DATA LAB</p>
+            <p className="mt-0.5 font-heading text-base font-bold tracking-wide text-[#F5E6C4]">競馬データ分析</p>
+          </div>
+          {isDrawer ? (
+            <button
+              type="button"
+              aria-label="メニューを閉じる"
+              onClick={() => setDrawerOpen(false)}
+              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F3F5F4] hover:bg-[#234236]"
+            >
+              <CloseIcon className="size-4" />
+            </button>
+          ) : null}
+        </div>
+
+        {switchLab ? (
+          <div className="border-b border-[#2A4A3D]/80 px-3 py-3">
+            <p className="mb-1.5 px-1 text-[10px] font-semibold tracking-wider text-[#94A89F]">分析モード</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#2A4A3D] bg-[#13261E] p-1">
+              {(
+                [
+                  { id: "jockey", label: "騎手別" },
+                  { id: "course", label: "コース別" },
+                ] as const
+              ).map((tab) => {
+                const active = labMode === tab.id
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setDrawerOpen(false)
+                      switchLab(tab.id)
+                    }}
+                    className={cn(
+                      "cursor-pointer rounded-lg px-2 py-1.5 text-xs transition-colors",
+                      active
+                        ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
+                        : "font-medium text-[#94A89F] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                    )}
+                  >
+                    {tab.label}
+                  </button>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <nav aria-label="データ分析カテゴリ" className="flex-1 space-y-1 p-3">
+          <p className="mb-1.5 px-2 text-[10px] font-semibold tracking-wider text-[#94A89F]">表示カテゴリ</p>
+          {NAV_ITEMS.map((item) => {
+            const active = section === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => pickSection(item.id)}
+                className={cn(
+                  "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors",
+                  active
+                    ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                    : "font-medium text-[#94A89F] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                )}
+              >
+                <NavIcon id={item.id} className="size-4 shrink-0" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="border-t border-[#2A4A3D]/80 px-4 py-3 text-[11px] leading-5 text-[#94A89F]">
+          <p className="font-semibold text-[#F3F5F4]">回収率カラー目安</p>
+          <p className="mt-1">
+            <span className="font-bold text-[#4ADE80]">単勝100%+</span> /{" "}
+            <span className="font-bold text-[#38BDF8]">複勝100%+</span> /{" "}
+            <span className="font-semibold text-[#F59E0B]">60%未満</span>
+          </p>
+        </div>
+      </div>
     )
   }
-  const covered = lines.reduce((sum, line) => sum + line.summary.starts, 0)
-  return (
-    <div className="space-y-2">
-      <StatTable title="スピード指数（近走指数）順位別" head="指数順位" lines={lines} />
-      <p className="text-[12px] leading-5 text-[#C9D2CB]">
-        各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
-        {covered > 0 ? `（対象 ${covered}走）` : ""}。
-        <span className="font-bold text-emerald-300">緑</span>
-        は単勝、<span className="font-bold text-sky-300">青</span>
-        は複勝の回収率100%以上です。
-      </p>
-    </div>
-  )
-}
 
-function FormTables({ prevFinishes, weightDiffs }: { prevFinishes: StatLine[]; weightDiffs: StatLine[] }) {
   return (
-    <div className="space-y-2">
-      <StatTable title="前走着順別" head="前走着順" lines={prevFinishes} />
-      <StatTable title="馬体重増減別" head="馬体重" lines={weightDiffs} />
-      <p className="text-[12px] leading-5 text-muted-foreground">
-        前走が無い馬は前走着順に含みません。馬体重の -9kg、-3kg、+3kg、+9kg は5区分のあいだなので、この表には入れていません。
-      </p>
-    </div>
-  )
-}
+    <div className="overflow-x-clip rounded-2xl border border-[#2A4A3D] bg-[#13261E] text-[#F3F5F4] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch">
+      {/* PC固定左サイドバー（1024px以上） */}
+      <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0">
+        <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent(false)}</div>
+      </aside>
 
-function sliceView(slice: {
-  summary: Summary
-  buys: BiasItem[]
-  fades: BiasItem[]
-  gates: StatLine[]
-  styles: StatLine[]
-  popularities: StatLine[]
-  speedRanks: StatLine[]
-  speedRankReady: boolean
-  prevFinishes: StatLine[]
-  weightDiffs: StatLine[]
-  rideStreaks?: StatLine[]
-  rotations?: StatLine[]
-  distanceChanges?: StatLine[]
-  years?: StatLine[]
-  venues?: StatLine[]
-  distances?: StatLine[]
-  minStarts: number
-}) {
-  return (
-    <div className="space-y-4">
-      <Hero summary={slice.summary} />
-      <p className="text-[12px] leading-5 text-muted-foreground">
-        {slice.summary.starts}走 · 着度数 {slice.summary.starts > 0 ? recordLabel(slice.summary) : "—"} · 連対率{" "}
-        <RateNum value={slice.summary.exactaRate} starts={slice.summary.starts} />
-      </p>
-      <BiasBoard buys={slice.buys} fades={slice.fades} minStarts={slice.minStarts} />
-      <SpeedRankBlock lines={slice.speedRanks} ready={slice.speedRankReady} />
-      <FormTables prevFinishes={slice.prevFinishes} weightDiffs={slice.weightDiffs} />
-      {slice.rideStreaks ? <StatTable title="乗り替わり・継続騎乗別" head="騎乗区分" lines={slice.rideStreaks} /> : null}
-      {slice.rotations ? <StatTable title="ローテーション別" head="ローテ" lines={slice.rotations} /> : null}
-      {slice.distanceChanges ? <StatTable title="距離変更別" head="距離変更" lines={slice.distanceChanges} /> : null}
-      {slice.years ? <StatTable title="年別成績" head="年" lines={slice.years} /> : null}
-      {slice.years ? <StatTable title="人気別" head="人気" lines={slice.popularities} /> : <StatTable title="枠順別" head="枠" lines={slice.gates} />}
-      {slice.years ? <StatTable title="枠順別" head="枠" lines={slice.gates} /> : <StatTable title="脚質別" head="脚質" lines={slice.styles} />}
-      {slice.years ? <StatTable title="脚質別" head="脚質" lines={slice.styles} /> : <StatTable title="人気別" head="人気" lines={slice.popularities} />}
-      {slice.venues ? <StatTable title="競馬場別" head="競馬場" lines={slice.venues} /> : null}
-      {slice.distances ? <StatTable title="距離別" head="距離" lines={slice.distances} /> : null}
+      {/* スマホ用スライド引き出しドロワー（1023px以下） */}
+      {drawerOpen ? (
+        <div className="fixed inset-0 z-[60] lg:hidden" role="dialog" aria-modal="true" aria-label="ナビゲーションメニュー">
+          <button
+            type="button"
+            aria-label="メニューを閉じる"
+            onClick={() => setDrawerOpen(false)}
+            className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+          />
+          <aside className="relative z-10 flex h-full w-[264px] max-w-[82vw] flex-col border-r border-[#2A4A3D] bg-[#0D1F18] shadow-2xl">
+            {renderNavContent(true)}
+          </aside>
+        </div>
+      ) : null}
+
+      {/* 右メインエリア */}
+      <div className="flex min-w-0 flex-1 flex-col bg-[#13261E]">
+        {/* 上部ヘッダーバー */}
+        <header className="border-b border-[#2A4A3D] bg-[#13261E] px-3.5 py-3 sm:px-5 sm:py-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="メニューを開く"
+                aria-expanded={drawerOpen}
+                onClick={() => setDrawerOpen(true)}
+                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236] lg:hidden"
+              >
+                <MenuIcon className="size-5" />
+              </button>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#F3F5F4] sm:text-2xl">
+                    {title}
+                  </h2>
+                  {badge ? (
+                    <span className="shrink-0 rounded-full border border-[#2A4A3D] bg-[#0D1F18] px-2.5 py-0.5 text-[11px] font-bold text-[#F5E6C4]">
+                      {badge}
+                    </span>
+                  ) : null}
+                </div>
+                {subtitle ? <p className="mt-0.5 text-[12px] leading-5 text-[#94A89F]">{subtitle}</p> : null}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {switchLab ? (
+                <div
+                  role="tablist"
+                  aria-label="データラボ"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#2A4A3D] bg-[#0D1F18] p-1"
+                >
+                  {(
+                    [
+                      { id: "jockey", label: "騎手別データ", short: "騎手別" },
+                      { id: "course", label: "コース別データ", short: "コース別" },
+                    ] as const
+                  ).map((tab) => {
+                    const selected = labMode === tab.id
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={selected}
+                        onClick={() => switchLab(tab.id)}
+                        className={cn(
+                          "min-h-8 cursor-pointer rounded-full px-3 text-xs transition-colors sm:px-3.5",
+                          selected
+                            ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
+                            : "font-medium text-[#94A89F] hover:text-[#F3F5F4]"
+                        )}
+                      >
+                        <span className="sm:hidden">{tab.short}</span>
+                        <span className="hidden sm:inline">{tab.label}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
+              {headerActions}
+            </div>
+          </div>
+        </header>
+
+        {/* スマホ用上部クイックタグ（1023px以下） */}
+        <div className="border-b border-[#2A4A3D] bg-[#0D1F18]/70 px-3 py-2 lg:hidden">
+          <div className="chip-scroll flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="クイックカテゴリ切替">
+            {NAV_ITEMS.map((item) => {
+              const active = section === item.id
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onSectionChange(item.id)}
+                  className={cn(
+                    "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
+                    active
+                      ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
+                      : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F]"
+                  )}
+                >
+                  {item.short}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* メインカードエリア */}
+        <div className="min-w-0 flex-1 space-y-4 p-3 sm:p-5">{children}</div>
+      </div>
     </div>
   )
 }
 
 export function LabSwitch({ value, onChange }: { value: LabTab; onChange: (value: LabTab) => void }) {
-  const tabs: { id: LabTab; label: string; short: string }[] = [
-    { id: "jockey", label: "騎手別データ", short: "騎手別" },
-    { id: "course", label: "コース別データ", short: "コース別" },
-  ]
+  useEffect(() => {
+    registerLabSwitchHandler(onChange)
+    return () => {
+      if (currentLabSwitchHandler === onChange) {
+        registerLabSwitchHandler(null)
+      }
+    }
+  }, [onChange])
+
   return (
-    <div id="lab-switch" className="scroll-mt-14 space-y-2">
-      <div role="tablist" aria-label="データラボ" className="grid grid-cols-2 gap-1.5">
-        {tabs.map((tab) => {
-          const selected = value === tab.id
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={selected}
-              onClick={() => onChange(tab.id)}
-              className={cn(
-                "min-h-11 rounded-full px-2 text-sm font-bold",
-                selected ? "bg-[#F3E2A8] text-[#1C1408]" : "bg-[#10241C] text-[#F7F4EA] ring-1 ring-[#C4A15A]/40"
-              )}
-            >
-              <span className="sm:hidden">{tab.short}</span>
-              <span className="hidden sm:inline">{tab.label}</span>
-            </button>
-          )
-        })}
-      </div>
+    <div
+      id="lab-switch"
+      data-lab={value}
+      className="scroll-mt-14 rounded-2xl border border-[#2A4A3D] bg-[#0D1F18] px-3.5 py-2.5 sm:px-4"
+    >
       <Legend />
     </div>
   )
@@ -434,7 +1083,7 @@ function BackToCard({ onClick }: { onClick?: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex min-h-10 items-center rounded-full border border-[#C4A15A]/50 bg-[#0E1C16] px-3.5 text-xs font-medium text-[#F7F4EA]"
+      className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F3F5F4] transition-colors hover:border-[#F5E6C4]/50 hover:text-[#F5E6C4]"
     >
       ← 出走表に戻る
     </button>
@@ -458,11 +1107,14 @@ export function JockeyLab({
   const [namesLoaded, setNamesLoaded] = useState(false)
   const [namesLoading, setNamesLoading] = useState(false)
   const [namesError, setNamesError] = useState("")
+  const [section, setSection] = useState<DashboardSection>("all")
   const [state, setState] = useState<{
     key: string
     report: JockeyReport | null
     error: string
   }>({ key: "", report: null, error: "" })
+
+  const switchLab = useLabSwitchHandler()
 
   function ensureNamesLoaded() {
     if (namesLoaded || namesLoading) return
@@ -515,78 +1167,261 @@ export function JockeyLab({
   const error = settled ? state.error : ""
 
   const selected = ready?.courses.find((course) => course.key === courseKey && listedCourse(course)) ?? null
+  const effectiveSection: DashboardSection = !name ? "search" : section
+
+  const filteredVenues = ready ? ready.venues.filter((line) => isKnownVenue(line.key)) : []
+  const filteredDistances = ready
+    ? ready.distances.filter((line) => {
+        const [surface, distanceText] = line.key.split("|")
+        const distance = Number(distanceText)
+        return (surface === "芝" || surface === "ダート" || surface === "障害") && distance >= 1000 && distance <= 3600
+      })
+    : []
+
+  const activeSlice = selected
+    ? {
+        heading: `${courseLabel(selected.venue, selected.surface, selected.distance)} に限定`,
+        badge: "コース限定",
+        summary: selected.summary,
+        buys: selected.buys.filter((item) => item.axis !== "騎手"),
+        fades: selected.fades.filter((item) => item.axis !== "騎手"),
+        gates: selected.gates,
+        styles: selected.styles,
+        popularities: selected.popularities,
+        speedRanks: selected.speedRanks,
+        speedRankReady: ready ? ready.speedRankReady : false,
+        prevFinishes: selected.prevFinishes,
+        weightDiffs: selected.weightDiffs,
+        rideStreaks: selected.rideStreaks,
+        rotations: selected.rotations,
+        distanceChanges: selected.distanceChanges,
+        years: undefined as StatLine[] | undefined,
+        venues: undefined as StatLine[] | undefined,
+        distances: undefined as StatLine[] | undefined,
+        minStarts: 8,
+      }
+    : ready
+      ? {
+          heading: `${name} / 全コース（通算）`,
+          badge: "過去5年",
+          summary: ready.summary,
+          buys: ready.buys.filter((item) => item.axis !== "騎手"),
+          fades: ready.fades.filter((item) => item.axis !== "騎手"),
+          gates: ready.gates,
+          styles: ready.styles,
+          popularities: ready.popularities,
+          speedRanks: ready.speedRanks,
+          speedRankReady: ready.speedRankReady,
+          prevFinishes: ready.prevFinishes,
+          weightDiffs: ready.weightDiffs,
+          rideStreaks: ready.rideStreaks,
+          rotations: ready.rotations,
+          distanceChanges: ready.distanceChanges,
+          years: ready.years,
+          venues: filteredVenues,
+          distances: filteredDistances,
+          minStarts: 20,
+        }
+      : null
+
+  const searchPanel = (
+    <DashboardCard
+      title="コース・騎手検索"
+      subtitle={
+        <p className="text-xs leading-5 text-[#94A89F]">
+          騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。
+        </p>
+      }
+    >
+      <div className="space-y-4">
+        <NameSuggest
+          field="jockeys"
+          label="騎手"
+          placeholder="騎手名"
+          stats={names}
+          include={name ? [name] : []}
+          excluded={[]}
+          loading={namesLoading}
+          onOpen={ensureNamesLoaded}
+          onPick={(next) => {
+            if (next !== name) onName(next)
+            setSection("all")
+          }}
+        />
+        {namesError ? <p className="text-sm text-[#F59E0B]">{namesError}</p> : null}
+        {!name ? (
+          <p className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-6 text-center text-sm text-[#94A89F]">
+            騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。
+          </p>
+        ) : null}
+        {switchLab ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2A4A3D] bg-[#13261E] px-3.5 py-3">
+            <p className="text-xs text-[#94A89F]">札幌・函館など全競馬場のコース一覧から分析したい場合</p>
+            <button
+              type="button"
+              onClick={() => switchLab("course")}
+              className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-full bg-[#F5E6C4] px-3.5 text-xs font-bold text-[#0D1F18] transition-opacity hover:opacity-90"
+            >
+              全コース一覧を開く →
+            </button>
+          </div>
+        ) : null}
+      </div>
+    </DashboardCard>
+  )
 
   return (
-    <section aria-label="騎手別データ" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-xl tracking-wide text-[#F7F4EA]">{name || "騎手別データ"}</h2>
-          <p className="mt-1 text-[12px] leading-5 text-muted-foreground">騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。</p>
-        </div>
-        <BackToCard onClick={onBackToCard} />
-      </div>
-      <NameSuggest
-        field="jockeys"
-        label="騎手"
-        placeholder="騎手名"
-        stats={names}
-        include={name ? [name] : []}
-        excluded={[]}
-        loading={namesLoading}
-        onOpen={ensureNamesLoaded}
-        onPick={(next) => {
-          if (next !== name) onName(next)
-        }}
-      />
-      {namesError ? <p className="text-sm text-amber-200">{namesError}</p> : null}
-      {!name ? <p className="rounded-2xl bg-card px-4 py-6 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。</p> : null}
-      {loading ? (
-        <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">
-          <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
-          <span>過去5年の騎乗成績を読み込み中…</span>
-        </div>
-      ) : null}
-      {error ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">{error}</p> : null}
-      {ready && !loading ? (
-        ready.summary.starts === 0 ? (
-          <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">この期間の騎乗データはありません。</p>
+    <section aria-label="騎手別データ">
+      <DashboardShell
+        labMode="jockey"
+        title={name || "騎手別データ"}
+        badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name ? "過去5年" : undefined}
+        subtitle="騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。"
+        section={effectiveSection}
+        onSectionChange={setSection}
+        headerActions={
+          <>
+            {name && effectiveSection !== "search" ? (
+              <button
+                type="button"
+                onClick={() => setSection("search")}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+              >
+                騎手を変更
+              </button>
+            ) : null}
+            <BackToCard onClick={onBackToCard} />
+          </>
+        }
+      >
+        {effectiveSection === "search" ? (
+          searchPanel
         ) : (
           <>
-            <PeriodNote from={ready.from} to={ready.to} truncated={ready.truncated} />
-            <CourseChips courses={ready.courses.filter(listedCourse)} selected={selected && listedCourse(selected) ? selected.key : ""} onSelect={onCourse} />
-            {selected ? (
-              <div className="space-y-3">
-                <h3 className="text-lg font-bold text-foreground">{courseLabel(selected.venue, selected.surface, selected.distance)} に限定</h3>
-                {sliceView({
-                  ...selected,
-                  buys: selected.buys.filter((item) => item.axis !== "騎手"),
-                  fades: selected.fades.filter((item) => item.axis !== "騎手"),
-                  speedRankReady: ready.speedRankReady,
-                  minStarts: 8,
-                })}
+            {loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#94A89F]"
+              >
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#2A4A3D] border-t-[#F5E6C4]" />
+                <span>過去5年の騎乗成績を読み込み中…</span>
               </div>
-            ) : (
-              sliceView({
-                ...ready,
-                buys: ready.buys.filter((item) => item.axis !== "騎手"),
-                fades: ready.fades.filter((item) => item.axis !== "騎手"),
-                venues: ready.venues.filter((line) => isKnownVenue(line.key)),
-                distances: ready.distances.filter((line) => {
-                  const [surface, distanceText] = line.key.split("|")
-                  const distance = Number(distanceText)
-                  return (surface === "芝" || surface === "ダート" || surface === "障害") && distance >= 1000 && distance <= 3600
-                }),
-                minStarts: 20,
-              })
-            )}
+            ) : null}
+            {error ? (
+              <p className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {ready && !loading ? (
+              ready.summary.starts === 0 ? (
+                <p className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#94A89F]">
+                  この期間の騎乗データはありません。
+                </p>
+              ) : activeSlice ? (
+                <div className="space-y-4">
+                  <CourseChips
+                    courses={ready.courses.filter(listedCourse)}
+                    selected={selected && listedCourse(selected) ? selected.key : ""}
+                    onSelect={onCourse}
+                  />
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    {(effectiveSection === "all" || effectiveSection === "summary") && (
+                      <>
+                        <SummaryCard
+                          heading={activeSlice.heading}
+                          badge={activeSlice.badge}
+                          summary={activeSlice.summary}
+                          from={ready.from}
+                          to={ready.to}
+                          truncated={ready.truncated}
+                        />
+                        <BiasCard
+                          buys={activeSlice.buys}
+                          fades={activeSlice.fades}
+                          minStarts={activeSlice.minStarts}
+                        />
+                      </>
+                    )}
+
+                    {(effectiveSection === "all" || effectiveSection === "course_trend") && (
+                      <RaceTrendCard
+                        gates={activeSlice.gates}
+                        styles={activeSlice.styles}
+                        popularities={activeSlice.popularities}
+                        speedRanks={activeSlice.speedRanks}
+                        speedRankReady={activeSlice.speedRankReady}
+                        className={effectiveSection === "course_trend" ? "lg:col-span-2" : undefined}
+                      />
+                    )}
+
+                    {(effectiveSection === "all" || effectiveSection === "rotation") && (
+                      <RotationFormCard
+                        prevFinishes={activeSlice.prevFinishes}
+                        distanceChanges={activeSlice.distanceChanges}
+                        weightDiffs={activeSlice.weightDiffs}
+                        years={activeSlice.years}
+                        rotations={activeSlice.rotations}
+                        rideStreaks={activeSlice.rideStreaks}
+                        className={effectiveSection === "rotation" ? "lg:col-span-2" : undefined}
+                      />
+                    )}
+
+                    {(effectiveSection === "all" || effectiveSection === "jockey_sire") &&
+                      (activeSlice.venues && activeSlice.distances ? (
+                        <JockeyVenueDistanceCard
+                          venues={activeSlice.venues}
+                          distances={activeSlice.distances}
+                          className="lg:col-span-2"
+                        />
+                      ) : effectiveSection === "jockey_sire" ? (
+                        <DashboardCard title="騎手・血統データ" className="lg:col-span-2">
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-5">
+                            <p className="text-xs leading-6 text-[#94A89F] sm:text-sm">
+                              現在はコース限定表示中です。全コース（通算）に戻すと競馬場別・距離別データを確認できます。コース別の騎手・種牡馬ランキングはコース別データから閲覧できます。
+                            </p>
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => onCourse("")}
+                                className="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-[#F5E6C4] px-3.5 text-xs font-bold text-[#0D1F18]"
+                              >
+                                全コース（通算）へ戻る
+                              </button>
+                              {switchLab ? (
+                                <button
+                                  type="button"
+                                  onClick={() => switchLab("course")}
+                                  className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F3F5F4]"
+                                >
+                                  コース別データを開く
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        </DashboardCard>
+                      ) : null)}
+                  </div>
+                </div>
+              ) : null
+            ) : null}
           </>
-        )
-      ) : null}
+        )}
+      </DashboardShell>
     </section>
   )
 }
 
-function CourseButtons({ surface, distances, onPick }: { surface: "芝" | "ダート"; distances: number[]; onPick: (distance: number) => void }) {
+function CourseButtons({
+  surface,
+  distances,
+  onPick,
+}: {
+  surface: "芝" | "ダート"
+  distances: number[]
+  onPick: (distance: number) => void
+}) {
   const dirt = surface === "ダート"
   return (
     <div className="grid grid-cols-3 gap-2">
@@ -596,16 +1431,60 @@ function CourseButtons({ surface, distances, onPick }: { surface: "芝" | "ダ�
           type="button"
           onClick={() => onPick(distance)}
           className={cn(
-            "min-h-12 rounded-xl text-sm font-bold active:translate-y-px",
+            "min-h-11 cursor-pointer rounded-xl text-xs font-bold tabular-nums transition-colors active:translate-y-px sm:min-h-12 sm:text-sm",
             dirt
-              ? "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/55"
-              : "bg-emerald-950/80 text-emerald-50 ring-1 ring-emerald-300/50"
+              ? "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/45 hover:bg-orange-900/80"
+              : "bg-emerald-950/80 text-emerald-50 ring-1 ring-emerald-400/45 hover:bg-emerald-900/80"
           )}
         >
           {surfaceShort(surface)}
           {distance}
         </button>
       ))}
+    </div>
+  )
+}
+
+function CourseCatalogPanel({ onSelectCourse }: { onSelectCourse: (target: CourseTarget) => void }) {
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-3">
+        <p className="text-xs leading-5 text-[#94A89F] sm:text-sm">
+          芝は緑、ダートはオレンジです。コースをタップすると過去5年の傾向を開きます。
+        </p>
+      </div>
+      <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+        {COURSE_CATALOG.map((item) => (
+          <section key={item.venue} className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4">
+            <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-[#F3F5F4]">
+              <span aria-hidden className="h-5 w-1 rounded-full bg-[#F5E6C4]" />
+              {item.venue}
+            </h3>
+            <p className="mt-3 text-[11px] font-bold tracking-[0.14em] text-[#4ADE80]">芝</p>
+            <div className="mt-2">
+              <CourseButtons
+                surface="芝"
+                distances={item.turf}
+                onPick={(distance) => {
+                  onSelectCourse({ venue: item.venue, surface: "芝", distance })
+                  document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }}
+              />
+            </div>
+            <p className="mt-4 text-[11px] font-bold tracking-[0.14em] text-[#F59E0B]">ダート</p>
+            <div className="mt-2">
+              <CourseButtons
+                surface="ダート"
+                distances={item.dirt}
+                onPick={(distance) => {
+                  onSelectCourse({ venue: item.venue, surface: "ダート", distance })
+                  document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                }}
+              />
+            </div>
+          </section>
+        ))}
+      </div>
     </div>
   )
 }
@@ -619,6 +1498,7 @@ export function CourseLab({
   onCourse: (course: CourseTarget | null) => void
   onBackToCard?: () => void
 }) {
+  const [section, setSection] = useState<DashboardSection>("all")
   const [state, setState] = useState<{
     key: string
     report: CourseReport | null
@@ -665,111 +1545,121 @@ export function CourseLab({
   const ready = settled ? state.report : null
   const error = settled ? state.error : ""
 
-  if (!course) {
-    return (
-      <section aria-label="競馬場コース別データ" className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-heading text-xl tracking-wide text-[#F7F4EA]">競馬場コース別データ</h2>
-            <p className="mt-1 text-[12px] leading-5 text-muted-foreground">芝は緑、ダートはオレンジです。コースをタップすると過去5年の傾向を開きます。</p>
-          </div>
-          <BackToCard onClick={onBackToCard} />
-        </div>
-        <div className="space-y-3">
-          {COURSE_CATALOG.map((item) => (
-            <section key={item.venue} className="rounded-2xl bg-card p-3 ring-1 ring-foreground/8 sm:p-4">
-              <h3 className="flex items-center gap-2 font-heading text-lg text-[#F7F4EA]">
-                <span aria-hidden className="h-5 w-1 rounded-full bg-[#C4A15A]" />
-                {item.venue}
-              </h3>
-              <p className="mt-3 text-[11px] font-bold tracking-[0.14em] text-emerald-300">芝</p>
-              <div className="mt-2">
-                <CourseButtons
-                  surface="芝"
-                  distances={item.turf}
-                  onPick={(distance) => {
-                    onCourse({ venue: item.venue, surface: "芝", distance })
-                    document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  }}
-                />
-              </div>
-              <p className="mt-4 text-[11px] font-bold tracking-[0.14em] text-orange-300">ダート</p>
-              <div className="mt-2">
-                <CourseButtons
-                  surface="ダート"
-                  distances={item.dirt}
-                  onPick={(distance) => {
-                    onCourse({ venue: item.venue, surface: "ダート", distance })
-                    document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
-                  }}
-                />
-              </div>
-            </section>
-          ))}
-        </div>
-      </section>
-    )
-  }
-
-  const banner =
-    course.surface === "ダート"
-      ? "bg-orange-950/70 text-orange-50 ring-orange-300/40"
-      : course.surface === "芝"
-        ? "bg-emerald-950/70 text-emerald-50 ring-emerald-300/40"
-        : "bg-stone-800 text-stone-50 ring-stone-400/40"
+  const effectiveSection: DashboardSection = !course ? "search" : section
+  const courseTitle = course ? `${course.venue} ${surfaceShort(course.surface)}${course.distance}m` : "競馬場コース別データ"
 
   return (
-    <section aria-label="コース詳細" className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onCourse(null)}
-          className="inline-flex min-h-10 items-center rounded-full border border-[#C4A15A]/50 bg-[#0E1C16] px-3.5 text-xs font-medium text-[#F7F4EA]"
-        >
-          ← コース一覧
-        </button>
-        <BackToCard onClick={onBackToCard} />
-      </div>
-      <div className={cn("rounded-2xl px-4 py-4 ring-1", banner)}>
-        <p className="text-[11px] font-bold tracking-[0.14em] opacity-80">過去5年</p>
-        <h2 className="mt-1 font-heading text-2xl">
-          {course.venue} {surfaceShort(course.surface)}
-          {course.distance}m
-        </h2>
-      </div>
-      {loading ? (
-        <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">
-          <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
-          <span>コース成績を読み込み中…</span>
-        </div>
-      ) : null}
-      {error ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">{error}</p> : null}
-      {ready && !loading ? (
-        ready.summary.starts === 0 ? (
-          <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">この期間の出走データはありません。</p>
+    <section aria-label={course ? "コース詳細" : "競馬場コース別データ"}>
+      <DashboardShell
+        labMode="course"
+        title={courseTitle}
+        badge={course ? "過去5年" : undefined}
+        subtitle={!course ? "芝は緑、ダートはオレンジです。コースをタップすると過去5年の傾向を開きます。" : undefined}
+        section={effectiveSection}
+        onSectionChange={(next) => {
+          if (!course && next !== "search") return
+          setSection(next)
+        }}
+        headerActions={
+          <>
+            {course ? (
+              <button
+                type="button"
+                onClick={() => {
+                  onCourse(null)
+                  setSection("search")
+                }}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+              >
+                ← コース一覧
+              </button>
+            ) : null}
+            <BackToCard onClick={onBackToCard} />
+          </>
+        }
+      >
+        {effectiveSection === "search" ? (
+          <CourseCatalogPanel
+            onSelectCourse={(next) => {
+              onCourse(next)
+              setSection("all")
+            }}
+          />
         ) : (
-          <div className="space-y-4">
-            <PeriodNote from={ready.from} to={ready.to} truncated={ready.truncated} />
-            <Hero summary={ready.summary} />
-            <p className="text-[12px] leading-5 text-muted-foreground">
-              {ready.summary.starts}走 · 着度数 {recordLabel(ready.summary)} · 連対率 <RateNum value={ready.summary.exactaRate} starts={ready.summary.starts} />
-            </p>
-            <BiasBoard buys={ready.buys} fades={ready.fades} minStarts={30} />
-            <SpeedRankBlock lines={ready.speedRanks} ready={ready.speedRankReady} />
-            <FormTables prevFinishes={ready.prevFinishes} weightDiffs={ready.weightDiffs} />
-            <StatTable title="乗り替わり・継続騎乗別" head="騎乗区分" lines={ready.rideStreaks} />
-            <StatTable title="ローテーション別" head="ローテ" lines={ready.rotations} />
-            <StatTable title="距離変更別" head="距離変更" lines={ready.distanceChanges} />
-            <StatTable title="年別成績" head="年" lines={ready.years} />
-            <StatTable title="枠順別" head="枠" lines={ready.gates} />
-            <StatTable title="脚質別" head="脚質" lines={ready.styles} />
-            <StatTable title="人気別" head="人気" lines={ready.popularities} />
-            <StatTable title="クラス別" head="クラス" lines={ready.classes} />
-            <StatTable title="騎手別（騎乗数上位15名）" head="騎手" lines={ready.jockeys} />
-            <StatTable title="種牡馬別（出走数上位15頭）" head="種牡馬" lines={ready.sires} />
-          </div>
-        )
-      ) : null}
+          <>
+            {loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#94A89F]"
+              >
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#2A4A3D] border-t-[#F5E6C4]" />
+                <span>コース成績を読み込み中…</span>
+              </div>
+            ) : null}
+            {error ? (
+              <p className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {ready && !loading ? (
+              ready.summary.starts === 0 ? (
+                <p className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#94A89F]">
+                  この期間の出走データはありません。
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                  {(effectiveSection === "all" || effectiveSection === "summary") && (
+                    <>
+                      <SummaryCard
+                        heading={`${courseTitle} / 過去5年`}
+                        badge={course?.surface}
+                        summary={ready.summary}
+                        from={ready.from}
+                        to={ready.to}
+                        truncated={ready.truncated}
+                      />
+                      <BiasCard buys={ready.buys} fades={ready.fades} minStarts={30} />
+                    </>
+                  )}
+
+                  {(effectiveSection === "all" || effectiveSection === "course_trend") && (
+                    <RaceTrendCard
+                      gates={ready.gates}
+                      styles={ready.styles}
+                      popularities={ready.popularities}
+                      classes={ready.classes}
+                      speedRanks={ready.speedRanks}
+                      speedRankReady={ready.speedRankReady}
+                      className={effectiveSection === "course_trend" ? "lg:col-span-2" : undefined}
+                    />
+                  )}
+
+                  {(effectiveSection === "all" || effectiveSection === "rotation") && (
+                    <RotationFormCard
+                      prevFinishes={ready.prevFinishes}
+                      distanceChanges={ready.distanceChanges}
+                      weightDiffs={ready.weightDiffs}
+                      years={ready.years}
+                      rotations={ready.rotations}
+                      rideStreaks={ready.rideStreaks}
+                      className={effectiveSection === "rotation" ? "lg:col-span-2" : undefined}
+                    />
+                  )}
+
+                  {(effectiveSection === "all" || effectiveSection === "jockey_sire") && (
+                    <CourseRankingCard
+                      jockeys={ready.jockeys}
+                      sires={ready.sires}
+                      className="lg:col-span-2"
+                    />
+                  )}
+                </div>
+              )
+            ) : null}
+          </>
+        )}
+      </DashboardShell>
     </section>
   )
 }
