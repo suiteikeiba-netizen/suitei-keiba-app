@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils"
 
 type CourseTarget = { venue: string; surface: string; distance: number }
 type LabTab = "jockey" | "course"
-type DashboardSection = "all" | "summary" | "course_trend" | "rotation" | "jockey_sire" | "search"
+type DashboardSection = "summary" | "course_trend" | "rotation" | "jockey_sire" | "search"
 
 type LabSwitchHandler = (value: LabTab) => void
 
@@ -147,15 +147,6 @@ function PeriodNote({ from, to, truncated }: { from: string; to: string; truncat
 
 function NavIcon({ id, className }: { id: DashboardSection; className?: string }) {
   switch (id) {
-    case "all":
-      return (
-        <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden className={className}>
-          <rect x="3" y="3" width="6" height="6" rx="1.5" />
-          <rect x="11" y="3" width="6" height="6" rx="1.5" />
-          <rect x="3" y="11" width="6" height="6" rx="1.5" />
-          <rect x="11" y="11" width="6" height="6" rx="1.5" />
-        </svg>
-      )
     case "summary":
       return (
         <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" aria-hidden className={className}>
@@ -197,7 +188,6 @@ function NavIcon({ id, className }: { id: DashboardSection; className?: string }
 }
 
 const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
-  { id: "all", label: "すべて表示", short: "すべて" },
   { id: "summary", label: "概要・狙い目", short: "概要・狙い目" },
   { id: "course_trend", label: "コース・枠・脚質", short: "コース・枠・脚質" },
   { id: "rotation", label: "ローテ・馬体・年別", short: "ローテ・馬体・年別" },
@@ -206,7 +196,6 @@ const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
 ]
 
 const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
-  { id: "all", label: "すべて" },
   { id: "summary", label: "概要・狙い目" },
   { id: "course_trend", label: "コース・枠・脚質" },
   { id: "rotation", label: "馬体・年別" },
@@ -1246,7 +1235,12 @@ export function JockeyLab({
   const [namesLoaded, setNamesLoaded] = useState(false)
   const [namesLoading, setNamesLoading] = useState(false)
   const [namesError, setNamesError] = useState("")
-  const [section, setSection] = useState<DashboardSection>("all")
+  const [section, setSection] = useState<DashboardSection>("summary")
+  const [lastName, setLastName] = useState(name)
+  if (lastName !== name) {
+    setLastName(name)
+    setSection("summary")
+  }
   const [state, setState] = useState<{
     key: string
     report: JockeyReport | null
@@ -1377,7 +1371,7 @@ export function JockeyLab({
           onOpen={ensureNamesLoaded}
           onPick={(next) => {
             if (next !== name) onName(next)
-            setSection("all")
+            setSection("summary")
           }}
         />
         {namesError ? <p className="text-sm text-[#F59E0B]">{namesError}</p> : null}
@@ -1410,7 +1404,7 @@ export function JockeyLab({
             ) : name && effectiveSection === "search" ? (
               <button
                 type="button"
-                onClick={() => setSection("all")}
+                onClick={() => setSection("summary")}
                 className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
               >
                 ← {name}に戻る
@@ -1454,7 +1448,7 @@ export function JockeyLab({
                   />
 
                   <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                    {(effectiveSection === "all" || effectiveSection === "summary") && (
+                    {effectiveSection === "summary" && (
                       <>
                         <SummaryCard
                           heading={activeSlice.heading}
@@ -1472,18 +1466,18 @@ export function JockeyLab({
                       </>
                     )}
 
-                    {(effectiveSection === "all" || effectiveSection === "course_trend") && (
+                    {effectiveSection === "course_trend" && (
                       <RaceTrendCard
                         gates={activeSlice.gates}
                         styles={activeSlice.styles}
                         popularities={activeSlice.popularities}
                         speedRanks={activeSlice.speedRanks}
                         speedRankReady={activeSlice.speedRankReady}
-                        className={effectiveSection === "course_trend" ? "lg:col-span-2" : undefined}
+                        className="lg:col-span-2"
                       />
                     )}
 
-                    {(effectiveSection === "all" || effectiveSection === "rotation") && (
+                    {effectiveSection === "rotation" && (
                       <RotationFormCard
                         prevFinishes={activeSlice.prevFinishes}
                         distanceChanges={activeSlice.distanceChanges}
@@ -1491,18 +1485,18 @@ export function JockeyLab({
                         years={activeSlice.years}
                         rotations={activeSlice.rotations}
                         rideStreaks={activeSlice.rideStreaks}
-                        className={effectiveSection === "rotation" ? "lg:col-span-2" : undefined}
+                        className="lg:col-span-2"
                       />
                     )}
 
-                    {(effectiveSection === "all" || effectiveSection === "jockey_sire") &&
+                    {effectiveSection === "jockey_sire" &&
                       (activeSlice.venues && activeSlice.distances ? (
                         <JockeyVenueDistanceCard
                           venues={activeSlice.venues}
                           distances={activeSlice.distances}
                           className="lg:col-span-2"
                         />
-                      ) : effectiveSection === "jockey_sire" ? (
+                      ) : (
                         <DashboardCard title="騎手・血統データ" className="lg:col-span-2">
                           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-5">
                             <p className="text-xs leading-6 text-[#94A89F] sm:text-sm">
@@ -1528,7 +1522,7 @@ export function JockeyLab({
                             </div>
                           </div>
                         </DashboardCard>
-                      ) : null)}
+                      ))}
                   </div>
                 </div>
               ) : null
@@ -1666,7 +1660,7 @@ export function CourseLab({
   onCourse: (course: CourseTarget | null) => void
   onBackToCard?: () => void
 }) {
-  const [section, setSection] = useState<DashboardSection>("all")
+  const [section, setSection] = useState<DashboardSection>("summary")
   const [selectedVenue, setSelectedVenue] = useState<string>(() => course?.venue ?? "東京")
   const [state, setState] = useState<{
     key: string
@@ -1674,6 +1668,11 @@ export function CourseLab({
     error: string
   }>({ key: "", report: null, error: "" })
   const requestKey = course ? `${course.venue}|${course.surface}|${course.distance}` : ""
+  const [lastRequestKey, setLastRequestKey] = useState(requestKey)
+  if (lastRequestKey !== requestKey) {
+    setLastRequestKey(requestKey)
+    setSection("summary")
+  }
 
   useEffect(() => {
     if (!requestKey) return
@@ -1753,7 +1752,7 @@ export function CourseLab({
             ) : course && effectiveSection === "search" ? (
               <button
                 type="button"
-                onClick={() => setSection("all")}
+                onClick={() => setSection("summary")}
                 className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
               >
                 ← {courseTitle}に戻る
@@ -1770,7 +1769,7 @@ export function CourseLab({
             onSelectCourse={(next) => {
               setSelectedVenue(next.venue)
               onCourse(next)
-              setSection("all")
+              setSection("summary")
             }}
           />
         ) : (
@@ -1797,7 +1796,7 @@ export function CourseLab({
                 </p>
               ) : (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                  {(effectiveSection === "all" || effectiveSection === "summary") && (
+                  {effectiveSection === "summary" && (
                     <>
                       <SummaryCard
                         heading={`${courseTitle} / 過去5年`}
@@ -1811,7 +1810,7 @@ export function CourseLab({
                     </>
                   )}
 
-                  {(effectiveSection === "all" || effectiveSection === "course_trend") && (
+                  {effectiveSection === "course_trend" && (
                     <RaceTrendCard
                       gates={ready.gates}
                       styles={ready.styles}
@@ -1819,11 +1818,11 @@ export function CourseLab({
                       classes={ready.classes}
                       speedRanks={ready.speedRanks}
                       speedRankReady={ready.speedRankReady}
-                      className={effectiveSection === "course_trend" ? "lg:col-span-2" : undefined}
+                      className="lg:col-span-2"
                     />
                   )}
 
-                  {(effectiveSection === "all" || effectiveSection === "rotation") && (
+                  {effectiveSection === "rotation" && (
                     <RotationFormCard
                       prevFinishes={ready.prevFinishes}
                       distanceChanges={ready.distanceChanges}
@@ -1831,11 +1830,11 @@ export function CourseLab({
                       years={ready.years}
                       rotations={ready.rotations}
                       rideStreaks={ready.rideStreaks}
-                      className={effectiveSection === "rotation" ? "lg:col-span-2" : undefined}
+                      className="lg:col-span-2"
                     />
                   )}
 
-                  {(effectiveSection === "all" || effectiveSection === "jockey_sire") && (
+                  {effectiveSection === "jockey_sire" && (
                     <CourseRankingCard
                       jockeys={ready.jockeys}
                       sires={ready.sires}
