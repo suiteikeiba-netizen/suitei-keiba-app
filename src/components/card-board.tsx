@@ -16,6 +16,7 @@ import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { cachedJson } from "@/lib/client-cache"
@@ -841,6 +842,23 @@ export function CardBoard({
     () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
     [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
   )
+  const lockStatus = useMemo<RaceLockStatus | null>(() => {
+    if (!race) return null
+    if (currentAnalysis?.lockStatus) return currentAnalysis.lockStatus
+    const meta = currentAiBundle?.racePrediction?.metadata ?? {}
+    const hasConfirmedResult = Boolean((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0)
+    return buildRaceLockStatus({
+      meetingDate: race.meetingDate,
+      postTime: race.postTime,
+      hasConfirmedResult,
+      lockedFromDb: meta.locked === true,
+      lockedAt: typeof meta.lockedAt === "string" ? meta.lockedAt : null,
+      updatedAt:
+        typeof meta.updatedAt === "string"
+          ? meta.updatedAt
+          : (currentAiBundle?.racePrediction?.predictedAt ?? null),
+    })
+  }, [currentAiBundle, currentAnalysis, race])
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
   const shareHref =
@@ -928,7 +946,7 @@ export function CardBoard({
   return (
     <section id="race-sheet" className="scroll-mt-4 space-y-4">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        ※新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映してリアルタイムで自動再計算されます。馬名下の<span className="font-bold text-emerald-300">買い条件</span>／<span className="font-bold text-amber-300">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
+        ※新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で印・AIスコア・買い目プランを完全確定ロックします。馬名下の<span className="font-bold text-emerald-300">買い条件</span>／<span className="font-bold text-amber-300">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
       </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
@@ -1016,6 +1034,18 @@ export function CardBoard({
                     : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
                 </span>
               </p>
+              {lockStatus ? (
+                <p
+                  className={cn(
+                    "mt-1.5 inline-flex max-w-full items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
+                    lockStatus.locked
+                      ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
+                      : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                  )}
+                >
+                  {lockStatus.statusText}
+                </p>
+              ) : null}
               {graded ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {shareHref ? <ShareLink href={shareHref} label="予想・掲示板をシェア" /> : null}
@@ -1684,6 +1714,7 @@ export function CardBoard({
         <RaceForecastPanel
           key={`forecast-${race.id}`}
           forecast={forecast}
+          lockStatus={lockStatus}
           card={
             diagnosis && graded
               ? ({

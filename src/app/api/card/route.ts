@@ -4,6 +4,7 @@ import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
 import { loadRaceScoreEntries, loadScoreEntriesForRaces } from "@/lib/race-entries"
 import { loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
@@ -38,13 +39,14 @@ async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace): Promise<Rac
   const hit = computedRaceCache.get(rawRace.id)
   if (hit && now - hit.at < RESPONSE_CACHE_MS) return hit.data
 
-  const [enrichedList, scoreEntries, aiPrediction] = await Promise.all([
+  const [enrichedList, scoreEntries, aiPrediction, frozenSnapshot] = await Promise.all([
     attachHorseForm([rawRace]),
     loadRaceScoreEntries(rawRace).catch(() => []),
     loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null),
+    loadFrozenRaceSnapshot(rawRace.id).catch(() => null),
   ])
   const race = enrichedList[0] ? { ...enrichedList[0], horseCount: enrichedList[0].horses.length } : rawRace
-  const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo(), aiPrediction)
+  const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo(), aiPrediction, frozenSnapshot)
   const data: RacePayload = { race, analysis, aiPrediction }
   computedRaceCache.set(race.id, { at: Date.now(), data })
   return data
@@ -89,11 +91,12 @@ export async function GET(request: Request) {
       return Response.json({ items: [] }, { headers: { "Cache-Control": CACHE_CONTROL } })
     }
 
-    // 過去走補完・過去成績スライス・AI予測日次一括を3並列で一気に取得
-    const [enrichedRaces, scoreMap, aiByRaceId] = await Promise.all([
+    // 過去走補完・過去成績スライス・AI予測日次一括・確定ロックログを並列で一気に取得
+    const [enrichedRaces, scoreMap, aiByRaceId, frozenMap] = await Promise.all([
       attachHorseForm(rawRaces),
       loadScoreEntriesForRaces(rawRaces).catch(() => new Map()),
       loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
+      loadFrozenRaceSnapshotsForDate(date).catch(() => new Map()),
     ])
 
     const asOf = todayInTokyo()
@@ -104,7 +107,8 @@ export async function GET(request: Request) {
       .map((race) => {
         const scoreEntries = scoreMap.get(race.id) ?? []
         const aiPrediction = aiByRaceId.get(race.id) ?? null
-        const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction)
+        const frozenSnapshot = frozenMap.get(race.id) ?? null
+        const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
         const payload: RacePayload = { race, analysis, aiPrediction }
         computedRaceCache.set(race.id, { at: stamped, data: payload })
         return payload

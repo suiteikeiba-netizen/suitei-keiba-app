@@ -11,6 +11,7 @@ import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
 import { topExpectancy } from "../src/lib/expectancy"
+import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import type { RaceEntry } from "../src/lib/types"
 import { racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
@@ -30,7 +31,7 @@ function datesFromArgv() {
   for (let index = 0; index < args.length; index += 1) {
     if (args[index] === "--date" && args[index + 1]) dates.push(args[++index])
   }
-  return dates.filter((day) => day >= LOG_START)
+  return [...new Set(dates.filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)))]
 }
 
 async function rest(path: string, init?: RequestInit) {
@@ -242,19 +243,117 @@ async function loadAiPredictions(dates: string[]): Promise<Map<string, RaceAiPre
   return byRaceId
 }
 
+type ExistingMarkLog = {
+  id: string
+  kind: string
+  race_date: string
+  payload: Record<string, unknown>
+  frozen_at: string | null
+}
+
+async function loadExistingMarkLogs(dates: string[]): Promise<Map<string, ExistingMarkLog>> {
+  const map = new Map<string, ExistingMarkLog>()
+  if (dates.length === 0) return map
+  const filter = dates.map((d) => encodeURIComponent(d)).join(",")
+  const rows = (await rest(
+    `ai_mark_logs?select=id,kind,race_date,payload,frozen_at&race_date=in.(${filter})&limit=1000`
+  )) as Record<string, unknown>[] | null
+  for (const row of rows ?? []) {
+    const id = String(row.id ?? "")
+    if (!id) continue
+    map.set(id, {
+      id,
+      kind: String(row.kind ?? ""),
+      race_date: String(row.race_date ?? "").slice(0, 10),
+      payload:
+        row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+          ? (row.payload as Record<string, unknown>)
+          : {},
+      frozen_at: typeof row.frozen_at === "string" ? row.frozen_at : null,
+    })
+  }
+  return map
+}
+
+function chooseLockedTimestamp(
+  prevPayload: Record<string, unknown>,
+  prevFrozenAt: string | null,
+  cutoffMs: number | null,
+  nowIso: string
+): string {
+  const candidates = [
+    typeof prevPayload.lockedAt === "string" ? prevPayload.lockedAt : null,
+    typeof prevPayload.updatedAt === "string" ? prevPayload.updatedAt : null,
+    prevFrozenAt,
+  ]
+  for (const c of candidates) {
+    if (!c) continue
+    const ms = Date.parse(c)
+    if (!Number.isFinite(ms)) continue
+    if (cutoffMs !== null && ms > cutoffMs) continue
+    return formatJstIso(ms)
+  }
+  return cutoffMs !== null ? formatJstIso(cutoffMs) : nowIso
+}
+
 function logsFor(
   races: UpcomingRace[],
   entries: RaceEntry[],
-  aiByRaceId: Map<string, RaceAiPredictionBundle>
+  aiByRaceId: Map<string, RaceAiPredictionBundle>,
+  existingById: Map<string, ExistingMarkLog>,
+  nowMs = Date.now()
 ) {
-  const logs: { id: string; kind: string; race_date: string; payload: object }[] = []
+  const nowIso = formatJstIso(nowMs)
+  const logs: { id: string; kind: string; race_date: string; payload: object; frozen_at: string }[] = []
+  let protectedLockedCount = 0
+  let newlyLockedCount = 0
+  let updatedUnlockedCount = 0
+
   for (const race of races) {
+    const id = `marks|${race.id}`
+    const prev = existingById.get(id)
+    const cutoff = lockCutoffMs(race.meetingDate, race.postTime)
+    const lockCutoffAt = cutoff !== null ? formatJstIso(cutoff) : null
+    const hasConfirmedResult = Boolean(
+      (race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0)
+    )
+    const pastCutoff = isPastLockCutoff(race.meetingDate, race.postTime, nowMs, hasConfirmedResult)
+
+    // すでにロック済みのレースは絶対に上書きしない
+    if (prev?.payload?.locked === true) {
+      protectedLockedCount += 1
+      continue
+    }
+
+    // 発走10分前を過ぎており、10分前より前の保存データがある場合は印・スコア・買い目を一切変えずロック状態だけ確定する
+    if (pastCutoff && prev && Array.isArray(prev.payload.marks) && prev.payload.marks.length > 0) {
+      const lockedAt = chooseLockedTimestamp(prev.payload, prev.frozen_at, cutoff, nowIso)
+      logs.push({
+        id,
+        kind: "marks",
+        race_date: race.meetingDate,
+        payload: {
+          ...prev.payload,
+          locked: true,
+          lockCutoffAt,
+          lockedAt,
+        },
+        frozen_at: lockedAt,
+      })
+      newlyLockedCount += 1
+      continue
+    }
+
     const aiPrediction = aiByRaceId.get(race.id) ?? null
     const scored = evaluateRace(race, entries, aiPrediction)
     const diagnosis = diagnoseField(race, scored, entries)
     const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
+    const locked = pastCutoff
+    const lockedAt = locked ? (lockCutoffAt ?? nowIso) : null
+    const stampIso = locked ? (lockedAt ?? nowIso) : nowIso
+
     logs.push({
-      id: `marks|${race.id}`,
+      id,
       kind: "marks",
       race_date: race.meetingDate,
       payload: {
@@ -269,34 +368,96 @@ function logsFor(
           score: row.evaluation.score,
           badge: row.evaluation.badge,
         })),
+        analysis: {
+          evaluated: scored.map((row) => ({
+            horseNumber: row.horse.number,
+            evaluation: row.evaluation,
+          })),
+          diagnosis,
+          forecast,
+          referenceCount: entries.length,
+        },
+        locked,
+        lockCutoffAt,
+        lockedAt,
+        updatedAt: nowIso,
         frozenFrom: "pre-race-ai-v2",
       },
+      frozen_at: stampIso,
     })
+    if (locked) newlyLockedCount += 1
+    else updatedUnlockedCount += 1
   }
+
+  // 注目馬10選（top10）は本番集計開始日（2026-12-12）以降のみ記録し、最初のレースの発走10分前で完全ロック
   const byDate = new Map<string, UpcomingRace[]>()
   for (const race of races) {
+    if (race.meetingDate < LOG_START) continue
     const list = byDate.get(race.meetingDate) ?? []
     list.push(race)
     byDate.set(race.meetingDate, list)
   }
   for (const [day, meeting] of byDate) {
+    const id = `top10|${day}`
+    const prev = existingById.get(id)
+    if (prev?.payload?.locked === true) {
+      protectedLockedCount += 1
+      continue
+    }
+    const cutoffs = meeting
+      .map((r) => lockCutoffMs(r.meetingDate, r.postTime))
+      .filter((ms): ms is number => ms !== null)
+    const earliestCutoff = cutoffs.length > 0 ? Math.min(...cutoffs) : null
+    const anyConfirmed = meeting.some(
+      (r) => (r.payouts && r.payouts.length > 0) || (r.results && r.results.length > 0)
+    )
+    const pastTop10Lock = anyConfirmed || (earliestCutoff !== null && nowMs >= earliestCutoff)
+    const lockCutoffAt = earliestCutoff !== null ? formatJstIso(earliestCutoff) : null
+
+    if (pastTop10Lock && prev && Array.isArray(prev.payload.picks) && prev.payload.picks.length > 0) {
+      const lockedAt = chooseLockedTimestamp(prev.payload, prev.frozen_at, earliestCutoff, nowIso)
+      logs.push({
+        id,
+        kind: "top10",
+        race_date: day,
+        payload: {
+          ...prev.payload,
+          locked: true,
+          lockCutoffAt,
+          lockedAt,
+        },
+        frozen_at: lockedAt,
+      })
+      newlyLockedCount += 1
+      continue
+    }
+
+    const lockedAt = pastTop10Lock ? (lockCutoffAt ?? nowIso) : null
     logs.push({
-      id: `top10|${day}`,
+      id,
       kind: "top10",
       race_date: day,
       payload: {
         picks: topExpectancy(meeting, entries, aiByRaceId),
+        locked: pastTop10Lock,
+        lockCutoffAt,
+        lockedAt,
+        updatedAt: nowIso,
         frozenFrom: "pre-race-ai-v2",
       },
+      frozen_at: lockedAt ?? nowIso,
     })
+    if (pastTop10Lock) newlyLockedCount += 1
+    else updatedUnlockedCount += 1
   }
-  return logs
+
+  return { logs, protectedLockedCount, newlyLockedCount, updatedUnlockedCount }
 }
 
 async function main() {
   const dates = datesFromArgv()
   if (dates.length === 0) {
-    console.log(`${LOG_START} 以降の対象日がないため、推奨印は保存しません。`)
+    console.log("対象日がないため、推奨印スナップショットは更新しません。")
     return
   }
   const filter = dates.map((day) => `race_id.like.${day}|*`).join(",")
@@ -308,6 +469,7 @@ async function main() {
     console.log("対象日の出馬表がないため、推奨印は保存しません。")
     return
   }
+  const existingById = await loadExistingMarkLogs(dates)
   const targets = loadedRaces.flatMap((race) =>
     race.horses.map((horse) => ({ date: race.meetingDate, name: horse.name, jockey: horse.jockey }))
   )
@@ -325,13 +487,23 @@ async function main() {
     loadEntries(dates.slice().sort()[0], races),
     loadAiPredictions(dates),
   ])
-  const logs = logsFor(races, entries, aiByRaceId)
-  await rest("ai_mark_logs?on_conflict=id", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify(logs),
-  })
-  console.log(`推奨印 ${logs.length} 件を ai_mark_logs に固定しました。同じ id は上書きします。`)
+  const { logs, protectedLockedCount, newlyLockedCount, updatedUnlockedCount } = logsFor(
+    races,
+    entries,
+    aiByRaceId,
+    existingById
+  )
+  for (let i = 0; i < logs.length; i += 25) {
+    const batch = logs.slice(i, i + 25)
+    await rest("ai_mark_logs?on_conflict=id", {
+      method: "POST",
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
+      body: JSON.stringify(batch),
+    })
+  }
+  console.log(
+    `ai_mark_logs 処理完了: 更新 ${updatedUnlockedCount} 件 / 新規ロック確定 ${newlyLockedCount} 件 / ロック保護スキップ ${protectedLockedCount} 件`
+  )
 }
 
 main().catch((error: unknown) => {

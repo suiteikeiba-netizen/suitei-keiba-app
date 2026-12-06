@@ -63,8 +63,14 @@ $pyArgs = @(
   "--from", $raceFrom.ToString("yyyyMMdd"),
   "--to", $raceTo.ToString("yyyyMMdd")
 )
-if ($Mode -eq "weights") { $pyArgs += "--weights" }
-if ($Mode -like "*-card" -or $Mode -like "*-results") { $pyArgs += "--freeze" }
+if ($Mode -eq "weights") {
+  $pyArgs += "--weights"
+  if (-not $SkipAiInference) { $pyArgs += "--skip-freeze" }
+}
+if ($Mode -like "*-card") {
+  if ($SkipAiInference) { $pyArgs += "--freeze" } else { $pyArgs += "--skip-freeze" }
+}
+if ($Mode -like "*-results") { $pyArgs += "--freeze" }
 if ($Mode -eq "sunday-results") { $pyArgs += "--cleanup" }
 
 Write-Host ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
@@ -130,6 +136,26 @@ if ($code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode 
     if ($aiCode -ne 0) {
       Write-Host "AI推論がコード $aiCode で終了しました（詳細はログ参照）。"
       [System.IO.File]::AppendAllText($log, "AI Inference failed with exit code $aiCode`r`n", [System.Text.UTF8Encoding]::new($false))
+    }
+  }
+  # AI推論完了後に、発走10分前までの最新スナップショット保存および10分前以降の完全確定ロックを実行する
+  $freezeScript = Join-Path $root "scripts\freeze-marks.ts"
+  if (Test-Path $freezeScript) {
+    $dateArgs = @()
+    $cursorDate = $raceFrom
+    while ($cursorDate -le $raceTo) {
+      $dateArgs += "--date"
+      $dateArgs += $cursorDate.ToString("yyyy-MM-dd")
+      $cursorDate = $cursorDate.AddDays(1)
+    }
+    if ($dateArgs.Count -gt 0) {
+      Write-Host "発走10分前ロック判定とAI印スナップショット更新を実行します..."
+      [System.IO.File]::AppendAllText($log, "---- Freeze Marks ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+      $prevErrFr = $ErrorActionPreference
+      $ErrorActionPreference = "Continue"
+      $argLine = ($dateArgs -join " ")
+      cmd /c "chcp 65001 >nul & npx.cmd tsx `"$freezeScript`" $argLine >> `"$log`" 2>&1"
+      $ErrorActionPreference = $prevErrFr
     }
   }
 }

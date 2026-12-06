@@ -3075,7 +3075,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--open-from", dest="open_from", default="", help="JV-Link の取得開始点 YYYYMMDD。空なら --from と同じ。出馬表は公開日、成績は開催日より前でもよい")
     parser.add_argument("--setup", action="store_true", help="JV-Link のセットアップ（過去蓄積）を取る。時間がかかります")
     parser.add_argument("--freeze", action="store_true", help="取り込んだ出馬表から AI 推奨印と注目馬10選を ai_mark_logs に固定保存する")
-    parser.add_argument("--weights", action="store_true", help="速報（馬体重・馬場・取消・騎手変更）だけを upcoming_races に反映し、印ログを上書きする。成績は更新しない")
+    parser.add_argument("--skip-freeze", action="store_true", help="import_jravan.py 内の freeze_marks 実行をスキップ（後続のAI推論後に実行する用途）")
+    parser.add_argument("--weights", action="store_true", help="速報（馬体重・馬場・取消・騎手変更）だけを upcoming_races に反映する。発走10分前を過ぎたレースの印は上書きしない")
     parser.add_argument("--cleanup", action="store_true", help="平場5年・重賞10年より古い race_entries と、実行日から5年より古い ai_mark_logs を削除する")
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
@@ -3121,7 +3122,8 @@ def main() -> int:
             return 0
         dates = apply_live_board(bundle, env, iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
         save_live_results(bundle, load_env(ENV_PATH))
-        freeze_marks(dates)
+        if not args.skip_freeze:
+            freeze_marks(dates)
         try:
             save_confirmed_payouts(opened, race_from, race_to, load_env(ENV_PATH))
         except Exception as error:
@@ -3212,7 +3214,7 @@ def main() -> int:
             print(f"前走斤量と休み明けの付与は飛ばしました（{error}）。")
         upsert_rows("upcoming_races", upcoming, env, "出馬表")
         print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
-    if args.freeze and not args.test:
+    if args.freeze and not args.skip_freeze and not args.test:
         dates = {row["race_id"].split("|", 1)[0] for row in upcoming}
         if args.to_date and len(args.to_date) == 8 and args.to_date.isdigit():
             dates.add(iso_from_ymd(args.to_date))

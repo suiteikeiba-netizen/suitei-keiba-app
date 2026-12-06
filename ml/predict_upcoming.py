@@ -15,10 +15,11 @@ Connects the trained ML models (`ensemble_lgbm_cb_v1`, `lgbm_win_v1`,
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import pickle
+import re
 import sys
 import time
 from typing import Any
@@ -77,6 +78,52 @@ VENUE_TO_CODE: dict[str, str] = {
     "阪神": "09",
     "小倉": "10",
 }
+
+
+JST = timezone(timedelta(hours=9))
+LOCK_MINUTES_BEFORE_POST = 10
+
+
+def parse_lock_cutoff_jst(race_id: str, race_label: str) -> datetime | None:
+    """Parse `YYYY-MM-DD|...` and `HH:MM ...` into JST post_time - 10 minutes."""
+    m_date = re.match(r"^(\d{4})-(\d{2})-(\d{2})\|", str(race_id or ""))
+    if not m_date:
+        return None
+    head = str(race_label or "").split("||", 1)[0].strip()
+    m_time = re.match(r"^(\d{1,2}):(\d{2})\b", head)
+    if not m_time:
+        return None
+    try:
+        post_dt = datetime(
+            int(m_date.group(1)),
+            int(m_date.group(2)),
+            int(m_date.group(3)),
+            int(m_time.group(1)),
+            int(m_time.group(2)),
+            0,
+            tzinfo=JST,
+        )
+    except ValueError:
+        return None
+    return post_dt - timedelta(minutes=LOCK_MINUTES_BEFORE_POST)
+
+
+def is_race_past_lock_cutoff(
+    race_id: str,
+    race_label: str,
+    has_payouts: bool = False,
+    now_jst: datetime | None = None,
+) -> tuple[bool, datetime | None]:
+    now_dt = now_jst or datetime.now(JST)
+    cutoff = parse_lock_cutoff_jst(race_id, race_label)
+    if has_payouts:
+        return True, cutoff
+    if cutoff is not None:
+        return now_dt >= cutoff, cutoff
+    m_date = re.match(r"^(\d{4}-\d{2}-\d{2})\|", str(race_id or ""))
+    if m_date:
+        return m_date.group(1) < now_dt.strftime("%Y-%m-%d"), None
+    return False, None
 
 
 def load_env_local(env_path: Path | None = None) -> dict[str, str]:
@@ -486,7 +533,30 @@ def predict_upcoming_races(
     upset_scores = compute_upset_score(prob_f1, prob_t3)
     upset_tiers = assign_upset_tier(upset_scores, low_upper, high_lower)
 
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_jst = datetime.now(JST)
+    now_iso = now_jst.isoformat()
+    race_lock_meta_by_id: dict[str, dict[str, Any]] = {}
+    for row_u in upcoming_rows:
+        rid_u = str(row_u.get("race_id") or "")
+        if not rid_u:
+            continue
+        has_pay_u = bool(row_u.get("payouts"))
+        prev_info = race_lock_meta_by_id.get(rid_u)
+        if prev_info is None:
+            past_lock, cutoff_dt = is_race_past_lock_cutoff(
+                rid_u, str(row_u.get("race_label") or ""), has_payouts=has_pay_u, now_jst=now_jst
+            )
+            cutoff_iso = cutoff_dt.isoformat() if cutoff_dt is not None else None
+            race_lock_meta_by_id[rid_u] = {
+                "locked": past_lock,
+                "lockCutoffAt": cutoff_iso,
+                "lockedAt": (cutoff_iso or now_iso) if past_lock else None,
+                "updatedAt": now_iso,
+            }
+        elif has_pay_u and not prev_info["locked"]:
+            prev_info["locked"] = True
+            prev_info["lockedAt"] = prev_info["lockCutoffAt"] or now_iso
+
     # Build per-race training benchmark badges & viewpoint flags (no emojis!)
     training_meta_by_race: dict[str, dict[str, Any]] = {}
     overseas_by_race: dict[str, list[int]] = {}
@@ -526,9 +596,14 @@ def predict_upcoming_races(
     race_records: list[dict[str, Any]] = []
     for i, r in race_feats.iterrows():
         rk_str = str(r["race_key"])
+        orig_rid = str(r["orig_race_id"])
+        lock_info = race_lock_meta_by_id.get(
+            orig_rid,
+            {"locked": False, "lockCutoffAt": None, "lockedAt": None, "updatedAt": now_iso},
+        )
         race_records.append(
             {
-                "race_id": str(r["orig_race_id"]),
+                "race_id": orig_rid,
                 "race_key": rk_str,
                 "race_date": str(r["race_date"]),
                 "venue": str(r["venue"]),
@@ -553,6 +628,10 @@ def predict_upcoming_races(
                     "overseasReturnHorses": overseas_by_race.get(rk_str, []),
                     "maidenTrapHorses": maiden_trap_by_race.get(rk_str, []),
                     "rideStreak4Horses": streak4_by_race.get(rk_str, []),
+                    "locked": bool(lock_info["locked"]),
+                    "lockCutoffAt": lock_info["lockCutoffAt"],
+                    "lockedAt": lock_info["lockedAt"],
+                    "updatedAt": lock_info["updatedAt"],
                 },
                 "predicted_at": now_iso,
             }
@@ -804,17 +883,152 @@ def _upsert_supabase_table(
     return True, f"upserted {len(rows)} rows"
 
 
+def fetch_existing_ai_race_predictions(
+    env: dict[str, str],
+    race_dates: list[str],
+) -> dict[str, dict[str, Any]]:
+    """Fetch existing ai_race_predictions metadata so locked/past-cutoff races are never overwritten."""
+    if not race_dates:
+        return {}
+    url = env["NEXT_PUBLIC_SUPABASE_URL"].rstrip("/")
+    key = env["SUPABASE_SERVICE_ROLE_KEY"]
+    existing: dict[str, dict[str, Any]] = {}
+    for d in sorted(set(race_dates)):
+        endpoint = (
+            f"{url}/rest/v1/ai_race_predictions"
+            f"?select=race_id,predicted_at,metadata&race_date=eq.{urllib.parse.quote(d)}&limit=200"
+        )
+        req = urllib.request.Request(
+            endpoint,
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                rows = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            continue
+        if isinstance(rows, list):
+            for row in rows:
+                rid = str(row.get("race_id") or "")
+                if rid:
+                    existing[rid] = row
+    return existing
+
+
+def _patch_race_lock_metadata(
+    env: dict[str, str],
+    race_id: str,
+    metadata: dict[str, Any],
+    timeout: int = 30,
+) -> bool:
+    """Stamp locked=True on an existing ai_race_predictions row without changing any predictions."""
+    url = env["NEXT_PUBLIC_SUPABASE_URL"].rstrip("/")
+    key = env["SUPABASE_SERVICE_ROLE_KEY"]
+    endpoint = f"{url}/rest/v1/ai_race_predictions?race_id=eq.{urllib.parse.quote(race_id)}"
+    req = urllib.request.Request(
+        endpoint,
+        data=json.dumps({"metadata": metadata}, ensure_ascii=False).encode("utf-8"),
+        method="PATCH",
+        headers={
+            "apikey": key,
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "Prefer": "return=minimal",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout):
+            return True
+    except Exception:
+        return False
+
+
+def partition_locked_predictions(
+    payload: dict[str, Any],
+    existing_by_race: dict[str, dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[tuple[str, dict[str, Any]]], list[str]]:
+    """Split payload into:
+    - races_to_upsert: unlocked races (or first-time insert when no DB row exists yet)
+    - horses_to_upsert: horses belonging ONLY to races_to_upsert
+    - lock_patches: existing DB races that just crossed lock cutoff -> stamp locked=True without changing numbers
+    - skipped_locked_ids: races already locked in DB (never touched)
+    """
+    races_to_upsert: list[dict[str, Any]] = []
+    upsert_race_ids: set[str] = set()
+    lock_patches: list[tuple[str, dict[str, Any]]] = []
+    skipped_locked_ids: list[str] = []
+
+    for race in payload.get("races", []):
+        rid = str(race.get("race_id") or "")
+        meta = dict(race.get("metadata") or {})
+        past_cutoff = bool(meta.get("locked"))
+        prev = existing_by_race.get(rid)
+        prev_meta = dict(prev.get("metadata") or {}) if prev and isinstance(prev.get("metadata"), dict) else {}
+
+        if prev_meta.get("locked") is True:
+            skipped_locked_ids.append(rid)
+            continue
+
+        if past_cutoff and prev is not None:
+            # Preserve existing pre-cutoff AI numbers 100%, only flip locked=True in metadata
+            prev_ts = prev_meta.get("updatedAt") or prev.get("predicted_at")
+            cutoff_iso = meta.get("lockCutoffAt")
+            locked_at = cutoff_iso
+            if prev_ts and cutoff_iso:
+                try:
+                    if datetime.fromisoformat(str(prev_ts).replace("Z", "+00:00")) <= datetime.fromisoformat(
+                        str(cutoff_iso).replace("Z", "+00:00")
+                    ):
+                        locked_at = str(prev_ts)
+                except ValueError:
+                    pass
+            elif prev_ts:
+                locked_at = str(prev_ts)
+            patched_meta = dict(prev_meta)
+            patched_meta["locked"] = True
+            if cutoff_iso:
+                patched_meta["lockCutoffAt"] = cutoff_iso
+            if locked_at:
+                patched_meta["lockedAt"] = locked_at
+            lock_patches.append((rid, patched_meta))
+            continue
+
+        races_to_upsert.append(race)
+        upsert_race_ids.add(rid)
+
+    horses_to_upsert = [
+        h for h in payload.get("horses", []) if str(h.get("race_id") or "") in upsert_race_ids
+    ]
+    return races_to_upsert, horses_to_upsert, lock_patches, skipped_locked_ids
+
+
 def sync_predictions_to_supabase(payload: dict[str, Any], env: dict[str, str]) -> dict[str, str]:
     results: dict[str, str] = {}
-    for table, key_col, conflict, chunk_size in (
-        ("ai_model_runs", "models", "model_version", 100),
-        ("ai_race_predictions", "races", "race_id", 40),
-        ("ai_horse_predictions", "horses", "id", 200),
-    ):
-        ok, msg = _upsert_supabase_table(
-            env, table, payload[key_col], conflict, chunk_size=chunk_size
-        )
-        results[table] = msg if ok else f"SKIPPED ({msg})"
+    ok_m, msg_m = _upsert_supabase_table(
+        env, "ai_model_runs", payload["models"], "model_version", chunk_size=100
+    )
+    results["ai_model_runs"] = msg_m if ok_m else f"SKIPPED ({msg_m})"
+
+    race_dates = [str(r.get("race_date") or "") for r in payload.get("races", []) if r.get("race_date")]
+    existing = fetch_existing_ai_race_predictions(env, race_dates)
+    races_to_upsert, horses_to_upsert, lock_patches, skipped_locked = partition_locked_predictions(
+        payload, existing
+    )
+
+    newly_locked = 0
+    for rid, patched_meta in lock_patches:
+        if _patch_race_lock_metadata(env, rid, patched_meta):
+            newly_locked += 1
+
+    ok_r, msg_r = _upsert_supabase_table(
+        env, "ai_race_predictions", races_to_upsert, "race_id", chunk_size=40
+    )
+    ok_h, msg_h = _upsert_supabase_table(
+        env, "ai_horse_predictions", horses_to_upsert, "id", chunk_size=200
+    )
+    lock_note = f" (locked_protected={len(skipped_locked)}, newly_locked={newly_locked})"
+    results["ai_race_predictions"] = (msg_r + lock_note) if ok_r else f"SKIPPED ({msg_r})"
+    results["ai_horse_predictions"] = (msg_h + lock_note) if ok_h else f"SKIPPED ({msg_h})"
     return results
 
 

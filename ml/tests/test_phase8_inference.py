@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import sys
 from pathlib import Path
@@ -14,11 +15,15 @@ if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
 from predict_upcoming import (  # noqa: E402
+    JST,
     LATEST_OUTPUT_PATH,
     RAW_DATA_PATH,
     build_model_runs_records,
     has_real_market_odds,
+    is_race_past_lock_cutoff,
+    parse_lock_cutoff_jst,
     parse_race_class_from_label,
+    partition_locked_predictions,
     predict_upcoming_races,
 )
 
@@ -270,3 +275,48 @@ def test_predict_upcoming_races_end_to_end_with_and_without_odds() -> None:
 
     with_odds_horses = [h for h in horses if h["race_id"] == "2026-12-06|中山|11" and not h["is_scratched"]]
     assert all(h["ev_computable"] and h["expected_roi"] is not None for h in with_odds_horses)
+
+
+def test_ten_minute_pre_post_lock_protection() -> None:
+    cutoff = parse_lock_cutoff_jst("2026-12-12|中山|11", "15:30 テストS || 3歳以上 オープン || 内 || 晴 || L")
+    assert cutoff == datetime(2026, 12, 12, 15, 20, 0, tzinfo=JST)
+
+    before_lock, _ = is_race_past_lock_cutoff(
+        "2026-12-12|中山|11",
+        "15:30 テストS",
+        has_payouts=False,
+        now_jst=datetime(2026, 12, 12, 15, 19, 59, tzinfo=JST),
+    )
+    assert before_lock is False
+
+    at_lock, _ = is_race_past_lock_cutoff(
+        "2026-12-12|中山|11",
+        "15:30 テストS",
+        has_payouts=False,
+        now_jst=datetime(2026, 12, 12, 15, 20, 0, tzinfo=JST),
+    )
+    assert at_lock is True
+
+    payload = {
+        "races": [
+            {"race_id": "2026-12-12|中山|1", "metadata": {"locked": True, "lockCutoffAt": "2026-12-12T09:55:00+09:00"}},
+            {"race_id": "2026-12-12|中山|2", "metadata": {"locked": True, "lockCutoffAt": "2026-12-12T10:25:00+09:00"}},
+            {"race_id": "2026-12-12|中山|11", "metadata": {"locked": False, "lockCutoffAt": "2026-12-12T15:20:00+09:00"}},
+        ],
+        "horses": [
+            {"id": "2026-12-12|中山|1-1", "race_id": "2026-12-12|中山|1"},
+            {"id": "2026-12-12|中山|2-1", "race_id": "2026-12-12|中山|2"},
+            {"id": "2026-12-12|中山|11-1", "race_id": "2026-12-12|中山|11"},
+        ],
+    }
+    existing = {
+        "2026-12-12|中山|1": {"race_id": "2026-12-12|中山|1", "predicted_at": "2026-12-12T09:50:00+09:00", "metadata": {"locked": True, "lockedAt": "2026-12-12T09:50:00+09:00"}},
+        "2026-12-12|中山|2": {"race_id": "2026-12-12|中山|2", "predicted_at": "2026-12-12T10:20:00+09:00", "metadata": {"locked": False, "updatedAt": "2026-12-12T10:20:00+09:00"}},
+    }
+    r_up, h_up, patches, skipped = partition_locked_predictions(payload, existing)
+    assert skipped == ["2026-12-12|中山|1"]
+    assert [rid for rid, _ in patches] == ["2026-12-12|中山|2"]
+    assert patches[0][1]["locked"] is True
+    assert patches[0][1]["lockedAt"] == "2026-12-12T10:20:00+09:00"
+    assert [r["race_id"] for r in r_up] == ["2026-12-12|中山|11"]
+    assert [h["id"] for h in h_up] == ["2026-12-12|中山|11-1"]

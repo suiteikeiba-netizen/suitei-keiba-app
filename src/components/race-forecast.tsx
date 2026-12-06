@@ -4,6 +4,7 @@ import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import { ShareLink } from "@/components/share-link"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
+import type { RaceLockStatus } from "@/lib/race-lock"
 import { buildForecastTweetHref } from "@/lib/share"
 import { cn } from "@/lib/utils"
 
@@ -24,9 +25,11 @@ const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
 export function RaceForecastPanel({
   forecast,
   card,
+  lockStatus,
 }: {
   forecast: RaceForecast
   card?: ForecastCardInput | null
+  lockStatus?: RaceLockStatus | null
 }) {
   const honmei = forecast.marks[0]
   const tweetHref = card
@@ -83,7 +86,21 @@ export function RaceForecastPanel({
             </section>
           ) : null}
           <section>
-            <BubbleHeading>推奨印</BubbleHeading>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <BubbleHeading>推奨印</BubbleHeading>
+              {lockStatus ? (
+                <p
+                  className={cn(
+                    "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
+                    lockStatus.locked
+                      ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
+                      : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                  )}
+                >
+                  {lockStatus.statusText}
+                </p>
+              ) : null}
+            </div>
             {forecast.marks.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">印を付けられる馬がいません。</p>
             ) : (
