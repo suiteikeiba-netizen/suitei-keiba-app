@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { NameSuggest } from "@/components/name-suggest"
 import { cachedJson } from "@/lib/client-cache"
 import { COURSE_CATALOG, courseLabel, isKnownVenue, surfaceShort } from "@/lib/courses"
@@ -453,7 +453,7 @@ function BiasCard({
 
 function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
   return (
-    <div className="max-h-[62vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60">
+    <div className="isolate max-h-[62vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60">
       <table className="w-full border-separate border-spacing-0 text-left text-xs sm:text-sm">
         <thead>
           <tr className="text-[10px] font-semibold tracking-wide text-[#94A89F] sm:text-[11px]">
@@ -821,6 +821,7 @@ function DashboardShell({
   children: ReactNode
 }) {
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const shellRef = useRef<HTMLDivElement>(null)
   const switchLab = useLabSwitchHandler()
   const isDrawerOpen = showAnalysisNav && drawerOpen
 
@@ -841,6 +842,10 @@ function DashboardShell({
   function pickSection(next: DashboardSection) {
     onSectionChange(next)
     setDrawerOpen(false)
+    const shell = shellRef.current
+    if (shell && shell.getBoundingClientRect().top < 48) {
+      shell.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
   }
 
   function renderNavContent(isDrawer: boolean) {
@@ -935,10 +940,13 @@ function DashboardShell({
   }
 
   return (
-    <div className="overflow-x-clip rounded-2xl border border-[#2A4A3D] bg-[#13261E] text-[#F3F5F4] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch">
+    <div
+      ref={shellRef}
+      className="scroll-mt-12 rounded-2xl border border-[#2A4A3D] bg-[#13261E] text-[#F3F5F4] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch"
+    >
       {/* PC固定左サイドバー（1024px以上・詳細データ表示時のみ） */}
       {showAnalysisNav ? (
-        <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0">
+        <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0 lg:rounded-l-2xl">
           <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent(false)}</div>
         </aside>
       ) : null}
@@ -959,22 +967,16 @@ function DashboardShell({
       ) : null}
 
       {/* 右メインエリア */}
-      <div className="flex min-w-0 flex-1 flex-col bg-[#13261E]">
+      <div className={cn("flex min-w-0 flex-1 flex-col rounded-2xl bg-[#13261E]", showAnalysisNav && "lg:rounded-l-none")}>
         {/* 上部ヘッダーバー */}
-        <header className="border-b border-[#2A4A3D] bg-[#13261E] px-3.5 py-3 sm:px-5 sm:py-3.5">
+        <header
+          className={cn(
+            "rounded-t-2xl border-b border-[#2A4A3D] bg-[#13261E] px-3.5 py-3 sm:px-5 sm:py-3.5",
+            showAnalysisNav && "lg:rounded-tl-none"
+          )}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
-              {showAnalysisNav ? (
-                <button
-                  type="button"
-                  aria-label="メニューを開く"
-                  aria-expanded={isDrawerOpen}
-                  onClick={() => setDrawerOpen(true)}
-                  className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236] lg:hidden"
-                >
-                  <MenuIcon className="size-5" />
-                </button>
-              ) : null}
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#F3F5F4] sm:text-2xl">
@@ -1030,30 +1032,45 @@ function DashboardShell({
           </div>
         </header>
 
-        {/* スマホ用上部クイックタグ（1023px以下・詳細データ表示時のみ） */}
+        {/* スマホ用追従ナビバー（ハンバーガーメニュー + クイックタグ・1023px以下・詳細データ表示時のみ） */}
         {showAnalysisNav ? (
-          <div className="border-b border-[#2A4A3D] bg-[#0D1F18]/70 px-3 py-2 lg:hidden">
-            <div className="chip-scroll flex gap-1.5 overflow-x-auto pb-0.5" role="tablist" aria-label="クイックカテゴリ切替">
-              {NAV_ITEMS.map((item) => {
-                const active = section === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => onSectionChange(item.id)}
-                    className={cn(
-                      "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
-                      active
-                        ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
-                        : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F]"
-                    )}
-                  >
-                    {item.short}
-                  </button>
-                )
-              })}
+          <div className="sticky top-11 z-30 border-b border-[#2A4A3D] bg-[#0D1F18]/95 px-3 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] backdrop-blur-md lg:hidden">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                aria-label="メニューを開く"
+                aria-expanded={isDrawerOpen}
+                onClick={() => setDrawerOpen(true)}
+                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+              >
+                <MenuIcon className="size-4" />
+              </button>
+              <div
+                className="chip-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5"
+                role="tablist"
+                aria-label="クイックカテゴリ切替"
+              >
+                {NAV_ITEMS.map((item) => {
+                  const active = section === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => pickSection(item.id)}
+                      className={cn(
+                        "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
+                        active
+                          ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                          : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F] hover:text-[#F3F5F4]"
+                      )}
+                    >
+                      {item.short}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
           </div>
         ) : null}
