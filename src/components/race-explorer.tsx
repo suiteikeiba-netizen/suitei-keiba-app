@@ -5,6 +5,7 @@ import dynamic from "next/dynamic"
 import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
+import { SubpageNavBar } from "@/components/subpage-nav-bar"
 import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, type CourseTarget } from "@/components/lab-profiles"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
@@ -110,10 +111,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [jockeyCourse, setJockeyCourse] = useState("")
   const [courseTarget, setCourseTarget] = useState<CourseTarget | null>(null)
   const [fromCard, setFromCard] = useState(false)
+  const [inLabSubpage, setInLabSubpage] = useState(false)
   const [appliedLab, setAppliedLab] = useState<string | null>(null)
   const labBoot = urlSearch ? readLabSearch(urlSearch) : null
   if (labBoot && labBoot.key !== appliedLab) {
     setAppliedLab(labBoot.key)
+    setInLabSubpage(true)
     setLab(labBoot.lab)
     if (labBoot.lab === "jockey") {
       setJockeyName(labBoot.jockey)
@@ -248,13 +251,52 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setAsOf((current) => current || todayInTokyo())
     setIsTop10Open(false)
     setFromCard(false)
+    setInLabSubpage(false)
     setView("racecard")
     writeLab("")
   }
 
+  function goTop() {
+    setIsTop10Open(false)
+    setFromCard(false)
+    setInLabSubpage(false)
+    setJockeyName("")
+    setJockeyCourse("")
+    setCourseTarget(null)
+    setLab("jockey")
+    setView("jockey")
+    writeLab("")
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" })
+    }
+  }
+
+  function handleSubpageBack() {
+    if (isTop10Open) {
+      setIsTop10Open(false)
+      if (view === "racecard") {
+        scrollIntent.current = "racecard"
+      } else if (typeof window !== "undefined") {
+        window.scrollTo({ top: 0, behavior: "smooth" })
+      }
+      return
+    }
+    if (fromCard) {
+      scrollIntent.current = "racecard"
+      setIsTop10Open(false)
+      setFromCard(false)
+      setInLabSubpage(false)
+      setView("racecard")
+      writeLab("")
+      return
+    }
+    goTop()
+  }
+
   function returnToLab() {
     scrollIntent.current = "lab"
-    setFromCard(false)
+    setFromCard(true)
+    setInLabSubpage(true)
     setView(lab)
     writeLab(lab === "jockey" ? jockeyLabQuery(jockeyName, jockeyCourse) : courseLabQuery(courseTarget))
   }
@@ -263,6 +305,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     const trimmed = name.trim()
     if (!trimmed) return
     if (fromRaceCard) setFromCard(true)
+    setInLabSubpage(true)
     setIsTop10Open(false)
     setCourseTarget(null)
     setJockeyName(trimmed)
@@ -275,6 +318,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function openCourseLab(course: CourseTarget, fromRaceCard: boolean) {
     if (fromRaceCard) setFromCard(true)
+    setInLabSubpage(true)
     setIsTop10Open(false)
     setJockeyName("")
     setJockeyCourse("")
@@ -287,6 +331,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function showLab(next: LabView) {
     setIsTop10Open(false)
+    setInLabSubpage(true)
     const switching = next !== lab
     if (switching) {
       setJockeyName("")
@@ -317,10 +362,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     const target = boardTargetFromLocation(window.location.search, window.location.hash)
     if (target === null) return
+    const params = new URLSearchParams(window.location.search)
+    const wantsComments = params.get("tab") === "comments" || window.location.hash === "#race-board" || window.location.hash === "#comments"
     setBoardFocus(target)
-    scrollIntent.current = "board"
+    scrollIntent.current = wantsComments ? "board" : "racecard"
     setAsOf((current) => current || todayInTokyo())
     setIsTop10Open(false)
+    setInLabSubpage(false)
     setView("racecard")
   }, [])
 
@@ -417,8 +465,33 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? "このレースの出走表を取得できませんでした"
         : "出走表を読み込み中…"
 
+  const showSubpageNav =
+    isTop10Open ||
+    view === "course" ||
+    (view === "jockey" && (Boolean(jockeyName) || fromCard || inLabSubpage))
+
+  const subpageTitle = isTop10Open
+    ? "注目馬10選"
+    : view === "jockey"
+      ? jockeyName
+        ? `${jockeyName}（騎手データ）`
+        : "騎手別データ"
+      : view === "course"
+        ? courseTarget
+          ? `${courseTarget.venue}${courseTarget.surface}${courseTarget.distance}m`
+          : "コース別データ"
+        : ""
+
   return (
     <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#07140F] text-[#F7F4EA]">
+      {showSubpageNav ? (
+        <SubpageNavBar
+          title={subpageTitle}
+          onBack={handleSubpageBack}
+          onOpenCard={openRaceCard}
+          onOpenTop={goTop}
+        />
+      ) : null}
       <p
         data-board-pending
         className="fixed inset-0 z-[80] hidden items-center justify-center bg-[#07140F] px-6 text-center text-sm text-[#F7F4EA]"
@@ -521,7 +594,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             {loadError || pageError}
           </p>
         ) : null}
-        <div className={cn("scroll-mt-4 space-y-3", view !== "racecard" && "hidden")} id={view === "racecard" ? "race-card-view" : undefined}>
+        <div className={cn("scroll-mt-14 space-y-3", view !== "racecard" && "hidden")} id={view === "racecard" ? "race-card-view" : undefined}>
           {view === "racecard" ? (
             <div className="flex justify-end">
               <button
@@ -570,6 +643,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             name={jockeyName}
             courseKey={jockeyCourse}
             onName={(next) => {
+              setInLabSubpage(Boolean(next))
               setJockeyName(next)
               setJockeyCourse("")
               writeLab(jockeyLabQuery(next, ""))

@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 export default function AdminPage({ searchParams }: { searchParams: Promise<{ e?: string }> }) {
   return (
-    <BlogChrome>
+    <BlogChrome navTitle="記事管理">
       <Suspense fallback={<p className="px-4 py-10 text-center text-sm text-[#64748B]">管理画面を開いています</p>}>
         <Gate searchParams={searchParams} />
       </Suspense>

@@ -282,7 +282,7 @@ function CourseChips({
   onSelect: (key: string) => void
 }) {
   return (
-    <div className="sticky top-0 z-30 -mx-1 bg-[#07140F]/95 px-1 py-2 backdrop-blur-sm">
+    <div className="sticky top-11 z-30 -mx-1 bg-[#07140F]/95 px-1 py-2 backdrop-blur-sm">
       <div className="flex gap-2 overflow-x-auto pb-1" aria-label="コースを切り替える">
         <button
           type="button"
@@ -401,7 +401,7 @@ export function LabSwitch({ value, onChange }: { value: LabTab; onChange: (value
     { id: "course", label: "コース別データ", short: "コース別" },
   ]
   return (
-    <div id="lab-switch" className="scroll-mt-4 space-y-2">
+    <div id="lab-switch" className="scroll-mt-14 space-y-2">
       <div role="tablist" aria-label="データラボ" className="grid grid-cols-2 gap-1.5">
         {tabs.map((tab) => {
           const selected = value === tab.id

@@ -1,13 +1,23 @@
 import Link from "next/link"
 import { BlogImage } from "@/components/blog-image"
 import { SiteMenu } from "@/components/site-menu"
+import { SubpageNavBar } from "@/components/subpage-nav-bar"
 import { BANNER_SRC } from "@/lib/blog-content"
 
 const LOGO_SRC = "/images/blog/blog_logo.webp"
 
-export function BlogChrome({ children, banner = false }: { children: React.ReactNode; banner?: boolean }) {
+export function BlogChrome({
+  children,
+  banner = false,
+  navTitle = "公式ブログ",
+}: {
+  children: React.ReactNode
+  banner?: boolean
+  navTitle?: string
+}) {
   return (
     <div className="flex min-h-full flex-1 flex-col overflow-x-clip bg-[#f2fbf9] text-[#1E293B]">
+      <SubpageNavBar theme="blog" title={navTitle} />
       <header className="border-b border-white/30 bg-[linear-gradient(135deg,#0284c7_0%,#0ea5e9_55%,#10b981_100%)] text-white">
         <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-4 py-2.5 sm:gap-4 sm:px-6 sm:py-3">
           <BlogImage src={LOGO_SRC} alt="翠蹄 SUITEI TURF LAB" width={960} height={397} sizes="(max-width: 640px) 46vw, 220px" eager className="h-[3.4rem] w-auto max-w-[46%] shrink-0 object-contain sm:h-16 sm:max-w-none" />

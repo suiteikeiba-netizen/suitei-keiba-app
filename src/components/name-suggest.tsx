@@ -122,14 +122,14 @@ export function NameSuggest({
                 aria-label={`${label}を選ぶ`}
                 className="relative flex max-h-[min(82dvh,40rem)] w-full flex-col overflow-hidden rounded-t-2xl bg-card pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:m-4 sm:max-w-lg sm:rounded-2xl"
               >
-                <div className="flex items-center justify-between gap-3 px-3 pt-3 pb-2">
+                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-foreground/10 px-3 pt-3 pb-2">
                   <p className="text-sm font-semibold text-foreground">{label}を選ぶ</p>
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="rounded-full px-3 py-1.5 text-sm font-medium text-primary"
+                    className="cursor-pointer rounded-full border border-[#C4A15A]/55 bg-[#10241C] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#163028]"
                   >
-                    閉じる
+                    × 閉じる
                   </button>
                 </div>
                 <div className="px-3 pb-2">

@@ -95,7 +95,7 @@ export function HorseDetailModal({
         className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#C4A15A]/45 bg-[#0C1914] text-[#F7F4EA] shadow-2xl sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[#C4A15A]/30 bg-[#08130E] px-4 py-3 sm:px-5">
+        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-[#C4A15A]/30 bg-[#08130E] px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <GateBadge gate={horse.gate} />
@@ -136,9 +136,9 @@ export function HorseDetailModal({
             type="button"
             onClick={onClose}
             aria-label="詳細を閉じる"
-            className="shrink-0 rounded-lg border border-[#C4A15A]/45 bg-[#10241C] px-3 py-1.5 text-xs font-medium text-[#F3E2A8] hover:bg-[#163028]"
+            className="shrink-0 cursor-pointer rounded-lg border border-[#C4A15A]/60 bg-[#10241C] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#163028]"
           >
-            閉じる ✕
+            × 閉じる
           </button>
         </div>
 

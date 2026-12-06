@@ -41,7 +41,7 @@ export default async function BlogPostPage({ params }: { params: Promise<Params>
   const post = await getPublishedPost(slug)
   if (!post) notFound()
   return (
-    <BlogChrome>
+    <BlogChrome navTitle={post.title}>
       <div className="mx-auto w-full max-w-3xl px-4 pt-4 sm:px-6">
         <Link href="/blog" className="text-sm font-bold text-[#14532D]">
           ← ブログトップ
