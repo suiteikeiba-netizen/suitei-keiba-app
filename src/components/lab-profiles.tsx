@@ -280,7 +280,7 @@ function DashboardCard({
           <div
             role="tablist"
             aria-label={`${title}の切り替え`}
-            className="chip-scroll flex max-w-full items-center gap-1 overflow-x-auto rounded-full border border-[#2A4A3D] bg-[#0D1F18] p-1"
+            className="flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#2A4A3D] bg-[#0D1F18] p-1"
           >
             {tabs.map((tab) => {
               const selected = activeTab === tab.id
@@ -292,7 +292,7 @@ function DashboardCard({
                   aria-selected={selected}
                   onClick={() => onTabChange(tab.id)}
                   className={cn(
-                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1 text-xs whitespace-nowrap transition-colors sm:px-3",
+                    "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors sm:px-3 sm:py-1",
                     selected
                       ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
                       : "font-medium text-[#94A89F] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
@@ -391,8 +391,8 @@ function BiasCard({
     <DashboardCard
       title="狙い目 / 注意 条件"
       tabs={[
-        { id: "buy", label: "狙い目（買い条件）", badge: buys.length },
-        { id: "fade", label: "注意（消し条件）", badge: fades.length },
+        { id: "buy", label: "狙い目（買い）", badge: buys.length },
+        { id: "fade", label: "注意（消し）", badge: fades.length },
       ]}
       activeTab={tab}
       onTabChange={(next) => setTab(next as "buy" | "fade")}
@@ -404,7 +404,7 @@ function BiasCard({
             {empty}
           </div>
         ) : (
-          <ul className="max-h-[22rem] space-y-2 overflow-y-auto pr-0.5">
+          <ul className="space-y-2">
             {items.map((item) => (
               <li
                 key={`${item.axis}-${item.label}`}
@@ -583,11 +583,11 @@ function RaceTrendCard({
   className?: string
 }) {
   const tabs = [
-    { id: "gates", label: "枠順別" },
-    { id: "styles", label: "脚質別" },
-    { id: "popularities", label: "人気別" },
-    ...(classes ? [{ id: "classes", label: "クラス別" }] : []),
-    { id: "speedRanks", label: "スピード指数別" },
+    { id: "gates", label: "枠順" },
+    { id: "styles", label: "脚質" },
+    { id: "popularities", label: "人気" },
+    ...(classes ? [{ id: "classes", label: "クラス" }] : []),
+    { id: "speedRanks", label: "スピード指数" },
   ]
   const [selectedTab, setSelectedTab] = useState("gates")
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0].id
@@ -627,12 +627,12 @@ function RotationFormCard({
   className?: string
 }) {
   const tabs = [
-    { id: "prevFinishes", label: "前走着順別" },
-    ...(distanceChanges ? [{ id: "distanceChanges", label: "距離変更別" }] : []),
-    { id: "weightDiffs", label: "馬体重増減別" },
-    ...(years ? [{ id: "years", label: "年別成績" }] : []),
-    ...(rotations ? [{ id: "rotations", label: "ローテ別" }] : []),
-    ...(rideStreaks ? [{ id: "rideStreaks", label: "乗り替わり別" }] : []),
+    { id: "prevFinishes", label: "前走着順" },
+    ...(distanceChanges ? [{ id: "distanceChanges", label: "距離変更" }] : []),
+    { id: "weightDiffs", label: "馬体重" },
+    ...(years ? [{ id: "years", label: "年別" }] : []),
+    ...(rotations ? [{ id: "rotations", label: "ローテ" }] : []),
+    ...(rideStreaks ? [{ id: "rideStreaks", label: "乗り替わり" }] : []),
   ]
   const [selectedTab, setSelectedTab] = useState("prevFinishes")
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0].id
@@ -679,8 +679,8 @@ function CourseRankingCard({
     <DashboardCard
       title="騎手・血統ランキング"
       tabs={[
-        { id: "jockeys", label: "騎手別（上位15名）" },
-        { id: "sires", label: "種牡馬別（上位15頭）" },
+        { id: "jockeys", label: "騎手（上位15名）" },
+        { id: "sires", label: "種牡馬（上位15頭）" },
       ]}
       activeTab={activeTab}
       onTabChange={(next) => setActiveTab(next as "jockeys" | "sires")}
