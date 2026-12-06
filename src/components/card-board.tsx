@@ -970,7 +970,7 @@ export function CardBoard({
             const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
             const aiHorse = aiByNumber.get(horse.number) ?? null
             const mark = raceMarks[String(horse.number)] ?? ""
-            const hasValidOdds = hasPopularity && horse.winOdds > 0 && horse.popularity > 0
+            const hasValidOdds = hasPopularity && horse.winOdds > 0
             return (
               <div
                 key={horse.number}
@@ -1014,7 +1014,7 @@ export function CardBoard({
                         {horse.scratched
                           ? "取消"
                           : hasValidOdds
-                            ? `${horse.winOdds.toFixed(1)}倍 (${horse.popularity}人気)`
+                            ? `${horse.winOdds.toFixed(1)}倍${horse.popularity > 0 ? ` (${horse.popularity}番人気)` : ""}`
                             : "オッズ未確定"}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1">

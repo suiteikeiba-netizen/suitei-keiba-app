@@ -622,6 +622,7 @@ class Bundle:
         self.goings: dict[tuple[str, str], dict] = {}
         self.cushions: dict[str, float] = {}
         self.moistures: dict[str, dict] = {}
+        self.odds: dict[str, dict] = {}
         self.confirmed_tickets: dict[str, list[dict]] = {}
         self.saw_meeting = False
 
@@ -646,6 +647,8 @@ class Bundle:
             self.add_av(body)
         elif kind == "JC":
             self.add_jc(body)
+        elif kind == "O1":
+            self.add_o1(body)
 
     def add_ra(self, raw: bytes) -> None:
         kubun = text_of(raw, 3, 1)
@@ -876,6 +879,29 @@ class Bundle:
             name = ""
         self.jockeys[f"{race_id}-{number}"] = {"jockey": name, "jockey_code": code, "impost": impost}
 
+    def add_o1(self, raw: bytes) -> None:
+        """速報オッズ(0B31 O1): 馬番別の単勝オッズ・人気順を保持する。未発売/取消の無効値は無視。"""
+        if text_of(raw, 3, 1) in {"0", "9"}:
+            return
+        race_id = race_id_of(raw)
+        if not race_id:
+            return
+        for index in range(28):
+            base = 44 + index * 8
+            if base + 7 > len(raw):
+                break
+            number = int_of(raw, base, 2) or 0
+            if number <= 0:
+                continue
+            odds_raw = int_of(raw, base + 2, 4)
+            if odds_raw is None or odds_raw <= 0 or odds_raw >= 9999:
+                continue
+            popularity = int_of(raw, base + 6, 2) or 0
+            self.odds[f"{race_id}-{number}"] = {
+                "win_odds": round(odds_raw / 10, 1),
+                "popularity": popularity,
+            }
+
 
 def meeting_of(raw: bytes) -> tuple[str, str] | None:
     year = text_of(raw, 12, 4)
@@ -990,8 +1016,8 @@ def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
                 "layoff_starts": 0,
                 "layoff_places": 0,
                 "distance_change": "同距離",
-                "popularity": int(runner["popularity"] or 0),
-                "win_odds": runner["win_odds"] or 0,
+                "popularity": int(runner["popularity"] or (bundle.odds.get(f"{race_id}-{number}", {}).get("popularity") or 0)),
+                "win_odds": runner["win_odds"] or (bundle.odds.get(f"{race_id}-{number}", {}).get("win_odds") or 0),
                 "best_course_time_sec": None,
                 "best_course_going": None,
                 "prev_margin_sec": None,
@@ -1710,7 +1736,64 @@ def jv_text_to_bytes(buff, size: int) -> bytes:
         return text.encode("cp932", errors="ignore")
 
 
-def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool, weights_only: bool = False) -> Bundle:
+VENUE_CODE_BY_NAME = {name: code for code, name in VENUES.items()}
+
+
+def race_keys_from_upcoming(rows: list[dict]) -> list[str]:
+    """upcoming_races 行の race_id (YYYY-MM-DD|場名|R) を 0B31 用 YYYYMMDDVVRR キーへ変換。"""
+    keys: set[str] = set()
+    for row in rows:
+        rid = str(row.get("race_id") or "")
+        parts = rid.split("|")
+        if len(parts) != 3:
+            continue
+        ymd = parts[0].replace("-", "")
+        vcode = VENUE_CODE_BY_NAME.get(parts[1])
+        rno = int(parts[2]) if parts[2].isdigit() else 0
+        if len(ymd) == 8 and vcode and 1 <= rno <= 12:
+            keys.add(f"{ymd}{vcode}{rno:02d}")
+    return sorted(keys)
+
+
+def fetch_realtime_o1_odds(jv: object, bundle: Bundle, race_keys: list[str]) -> int:
+    """JV-Link 0B31 (単複オッズ O1) をレース単位で取得し bundle.odds へ格納する。"""
+    loaded_races = 0
+    for rkey in race_keys:
+        opened = jv.JVRTOpen("0B31", rkey)
+        if opened != 0:
+            jv.JVClose()
+            continue
+        while True:
+            r = jv.JVRead("", 110000, "")
+            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+            if code == 0:
+                break
+            if code == -1:
+                jv.JVSkip()
+                continue
+            if code == -3:
+                time.sleep(0.15)
+                continue
+            if code < 0:
+                break
+            text = buff if isinstance(buff, str) else str(buff or "")
+            if text[:2] == "O1":
+                bundle.add_bytes(jv_text_to_bytes(text, code))
+                loaded_races += 1
+        jv.JVClose()
+    if loaded_races > 0:
+        print(f"0B31 単勝オッズ: {loaded_races} レース / {len(bundle.odds)} 頭分を取得しました。")
+    return loaded_races
+
+
+def read_jvlink(
+    open_from: str,
+    race_from: str,
+    to_date: str | None,
+    setup: bool,
+    weights_only: bool = False,
+    target_race_keys: list[str] | None = None,
+) -> Bundle:
     try:
         import win32com.client
     except ImportError as error:
@@ -1838,6 +1921,23 @@ def read_jvlink(open_from: str, race_from: str, to_date: str | None, setup: bool
     bundle.moistures = moistures
     if cushions or moistures:
         print(f"JRA公式馬場情報: クッション値 {len(cushions)} 場、含水率 {len(moistures)} 場を取得しました。")
+
+    # 発売中の単勝オッズ・人気順を 0B31 (O1) から取得
+    if weights_only:
+        o1_keys = list(target_race_keys or [])
+        if not o1_keys:
+            o1_keys = [f"{d}{vc}{rn:02d}" for d in race_days for vc in VENUES for rn in range(1, 13)]
+        fetch_realtime_o1_odds(jv, bundle, o1_keys)
+    else:
+        card_keys = sorted(
+            {
+                f"{r['date_key']}{r['race_key'][2]}{int(r['race_key'][3]):02d}"
+                for r in list(bundle.cards.values()) + list(bundle.runners.values())
+                if r.get("date_key") and r.get("race_key")
+            }
+        )
+        if card_keys and len(card_keys) <= 120:
+            fetch_realtime_o1_odds(jv, bundle, card_keys)
 
     if not weights_only:
         fill_card_masters(jv, bundle, race_from or open_from)
@@ -2453,6 +2553,14 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
             if live:
                 row["track_condition"] = live
                 changed = True
+        odds_info = bundle.odds.get(horse_id)
+        if odds_info:
+            if odds_info["win_odds"] > 0:
+                row["win_odds"] = odds_info["win_odds"]
+                changed = True
+            if odds_info["popularity"] > 0:
+                row["popularity"] = odds_info["popularity"]
+                changed = True
         if changed:
             ready.append(row)
     if not ready:
@@ -2470,7 +2578,7 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
     dates = sorted({str(item["id"]).split("|", 1)[0] for item in ready})
     print(
         f"速報を {len(ready)} 頭に反映しました。"
-        f"馬体重 {len(bundle.weights)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}、クッション値 {len(bundle.cushions)}。"
+        f"馬体重 {len(bundle.weights)}、単勝オッズ {len(bundle.odds)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}、クッション値 {len(bundle.cushions)}。"
     )
     return dates
 
@@ -2847,15 +2955,22 @@ def main() -> int:
             if len(value) != 8 or not value.isdigit():
                 print(f"{label} は YYYYMMDD で指定してください。", file=sys.stderr)
                 return 2
-        bundle = read_jvlink(opened, race_from, race_to, False, weights_only=True)
+        env = load_env(ENV_PATH)
+        target_keys: list[str] = []
+        try:
+            saved_rows = fetch_upcoming_day(env, iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
+            target_keys = race_keys_from_upcoming(saved_rows)
+        except Exception:
+            target_keys = []
+        bundle = read_jvlink(opened, race_from, race_to, False, weights_only=True, target_race_keys=target_keys)
         print(
-            f"速報を読みました。馬体重 {len(bundle.weights)}、馬場 {len(bundle.goings)}、"
+            f"速報を読みました。馬体重 {len(bundle.weights)}、単勝オッズ {len(bundle.odds)}、馬場 {len(bundle.goings)}、"
             f"取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}。"
         )
         if args.dry_run:
             print("登録はしていません（--dry-run）。")
             return 0
-        dates = apply_live_board(bundle, load_env(ENV_PATH), iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
+        dates = apply_live_board(bundle, env, iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
         save_live_results(bundle, load_env(ENV_PATH))
         freeze_marks(dates)
         try:
