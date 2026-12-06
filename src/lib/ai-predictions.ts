@@ -23,6 +23,25 @@ const LOCAL_CACHE_PATH = path.join(process.cwd(), "ml", "artifacts", "latest_upc
 const CACHE_TTL_MS = 60 * 1000
 let supabaseTableMissingUntil = 0
 
+type ModelsResult = {
+  models: AiModelRunRecord[]
+  source: "database" | "local-cache" | "unavailable"
+}
+type MeetingPredictionsResult = {
+  raceDate: string | null
+  races: AiRacePredictionRecord[]
+  topValueHorses: AiHorsePredictionRecord[]
+  models: AiModelRunRecord[]
+  source: "database" | "local-cache" | "unavailable"
+}
+
+let activeModelsCache: { at: number; data: ModelsResult } | null = null
+let activeModelsPending: Promise<ModelsResult> | null = null
+const racePredictionCache = new Map<string, { at: number; data: RaceAiPredictionBundle }>()
+const racePredictionPending = new Map<string, Promise<RaceAiPredictionBundle>>()
+const meetingPredictionCache = new Map<string, { at: number; data: MeetingPredictionsResult }>()
+const meetingPredictionPending = new Map<string, Promise<MeetingPredictionsResult>>()
+
 function numOrNull(v: unknown): number | null {
   if (v === null || v === undefined || v === "") return null
   const n = typeof v === "number" ? v : Number(v)
@@ -143,157 +162,196 @@ function isMissingRelationError(error: { code?: string; message?: string } | nul
   return error.code === "PGRST205" || msg.includes("Could not find the table") || msg.includes("does not exist")
 }
 
-export async function loadActiveAiModels(): Promise<{
-  models: AiModelRunRecord[]
-  source: "database" | "local-cache" | "unavailable"
-}> {
-  if (Date.now() >= supabaseTableMissingUntil) {
-    try {
-      const supabase = createServerSupabase()
-      const { data, error } = await supabase
-        .from("ai_model_runs")
-        .select("*")
-        .order("is_active", { ascending: false })
-        .order("model_version", { ascending: true })
-      if (error) {
-        if (isMissingRelationError(error)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
-      } else if (data && data.length > 0) {
-        return { models: (data as RawRow[]).map(mapModelRow), source: "database" }
+export async function loadActiveAiModels(): Promise<ModelsResult> {
+  const now = Date.now()
+  if (activeModelsCache && now - activeModelsCache.at < CACHE_TTL_MS) return activeModelsCache.data
+  if (activeModelsPending) return activeModelsPending
+
+  activeModelsPending = (async (): Promise<ModelsResult> => {
+    if (Date.now() >= supabaseTableMissingUntil) {
+      try {
+        const supabase = createServerSupabase()
+        const { data, error } = await supabase
+          .from("ai_model_runs")
+          .select("*")
+          .order("is_active", { ascending: false })
+          .order("model_version", { ascending: true })
+        if (error) {
+          if (isMissingRelationError(error)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
+        } else if (data && data.length > 0) {
+          const result: ModelsResult = { models: (data as RawRow[]).map(mapModelRow), source: "database" }
+          activeModelsCache = { at: Date.now(), data: result }
+          return result
+        }
+      } catch {
+        // Fall back gracefully
       }
-    } catch {
-      // Fall back gracefully
     }
-  }
-  const local = readLocalInferenceCache()
-  if (local && local.models.length > 0) {
-    return { models: local.models, source: "local-cache" }
-  }
-  return { models: [], source: "unavailable" }
+    const local = readLocalInferenceCache()
+    if (local && local.models.length > 0) {
+      const result: ModelsResult = { models: local.models, source: "local-cache" }
+      activeModelsCache = { at: Date.now(), data: result }
+      return result
+    }
+    return { models: [], source: "unavailable" }
+  })().finally(() => {
+    activeModelsPending = null
+  })
+
+  return activeModelsPending
 }
 
 export async function loadAiPredictionsForRace(raceId: string): Promise<RaceAiPredictionBundle> {
   if (!raceId) {
     return { racePrediction: null, horses: [], models: [], source: "unavailable" }
   }
+  const now = Date.now()
+  const hit = racePredictionCache.get(raceId)
+  if (hit && now - hit.at < CACHE_TTL_MS) return hit.data
+  const inflight = racePredictionPending.get(raceId)
+  if (inflight) return inflight
 
-  if (Date.now() >= supabaseTableMissingUntil) {
-    try {
-      const supabase = createServerSupabase()
-      const [raceRes, horseRes, modelRes] = await Promise.all([
-        supabase.from("ai_race_predictions").select("*").eq("race_id", raceId).maybeSingle(),
-        supabase.from("ai_horse_predictions").select("*").eq("race_id", raceId).order("horse_number", { ascending: true }),
-        supabase.from("ai_model_runs").select("*").eq("is_active", true),
-      ])
-      const firstErr = raceRes.error || horseRes.error || modelRes.error
-      if (firstErr) {
-        if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
-      } else if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
-        return {
-          racePrediction: raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null,
-          horses: Array.isArray(horseRes.data) ? (horseRes.data as RawRow[]).map(mapHorseRow) : [],
-          models: Array.isArray(modelRes.data) ? (modelRes.data as RawRow[]).map(mapModelRow) : [],
-          source: "database",
+  const task = (async (): Promise<RaceAiPredictionBundle> => {
+    if (Date.now() >= supabaseTableMissingUntil) {
+      try {
+        const supabase = createServerSupabase()
+        const [raceRes, horseRes, modelRes] = await Promise.all([
+          supabase.from("ai_race_predictions").select("*").eq("race_id", raceId).maybeSingle(),
+          supabase.from("ai_horse_predictions").select("*").eq("race_id", raceId).order("horse_number", { ascending: true }),
+          supabase.from("ai_model_runs").select("*").eq("is_active", true),
+        ])
+        const firstErr = raceRes.error || horseRes.error || modelRes.error
+        if (firstErr) {
+          if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
+        } else if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
+          const result: RaceAiPredictionBundle = {
+            racePrediction: raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null,
+            horses: Array.isArray(horseRes.data) ? (horseRes.data as RawRow[]).map(mapHorseRow) : [],
+            models: Array.isArray(modelRes.data) ? (modelRes.data as RawRow[]).map(mapModelRow) : [],
+            source: "database",
+          }
+          racePredictionCache.set(raceId, { at: Date.now(), data: result })
+          return result
         }
+      } catch {
+        // Fall back gracefully
       }
-    } catch {
-      // Fall back gracefully
     }
-  }
 
-  const local = readLocalInferenceCache()
-  if (local) {
-    const racePrediction = local.races.find((r) => r.raceId === raceId) ?? null
-    const horses = local.horses
-      .filter((h) => h.raceId === raceId)
-      .sort((a, b) => a.horseNumber - b.horseNumber)
-    if (racePrediction || horses.length > 0) {
-      return {
-        racePrediction,
-        horses,
+    const local = readLocalInferenceCache()
+    if (local) {
+      const racePrediction = local.races.find((r) => r.raceId === raceId) ?? null
+      const horses = local.horses
+        .filter((h) => h.raceId === raceId)
+        .sort((a, b) => a.horseNumber - b.horseNumber)
+      if (racePrediction || horses.length > 0) {
+        const result: RaceAiPredictionBundle = {
+          racePrediction,
+          horses,
+          models: local.models.filter((m) => m.isActive),
+          source: "local-cache",
+        }
+        racePredictionCache.set(raceId, { at: Date.now(), data: result })
+        return result
+      }
+    }
+
+    return { racePrediction: null, horses: [], models: [], source: "unavailable" }
+  })().finally(() => {
+    racePredictionPending.delete(raceId)
+  })
+
+  racePredictionPending.set(raceId, task)
+  return task
+}
+
+export async function loadAiMeetingPredictions(raceDate?: string): Promise<MeetingPredictionsResult> {
+  const cacheKey = raceDate ?? "__latest__"
+  const now = Date.now()
+  const hit = meetingPredictionCache.get(cacheKey)
+  if (hit && now - hit.at < CACHE_TTL_MS) return hit.data
+  const inflight = meetingPredictionPending.get(cacheKey)
+  if (inflight) return inflight
+
+  const task = (async (): Promise<MeetingPredictionsResult> => {
+    if (Date.now() >= supabaseTableMissingUntil) {
+      try {
+        const supabase = createServerSupabase()
+        let targetDate = raceDate ?? null
+        if (!targetDate) {
+          const latest = await supabase
+            .from("ai_race_predictions")
+            .select("race_date")
+            .order("race_date", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          if (latest.error && isMissingRelationError(latest.error)) {
+            supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
+          } else if (latest.data) {
+            targetDate = str((latest.data as RawRow).race_date).slice(0, 10)
+          }
+        }
+
+        if (targetDate && Date.now() >= supabaseTableMissingUntil) {
+          const [racesRes, evRes, modelsRes] = await Promise.all([
+            supabase
+              .from("ai_race_predictions")
+              .select("*")
+              .eq("race_date", targetDate)
+              .order("venue", { ascending: true })
+              .order("race_no", { ascending: true }),
+            supabase
+              .from("ai_horse_predictions")
+              .select("*")
+              .eq("race_date", targetDate)
+              .eq("ev_computable", true)
+              .gte("expected_roi", 100)
+              .order("expected_roi", { ascending: false })
+              .limit(30),
+            supabase.from("ai_model_runs").select("*").eq("is_active", true),
+          ])
+          if (!racesRes.error && racesRes.data && racesRes.data.length > 0) {
+            const result: MeetingPredictionsResult = {
+              raceDate: targetDate,
+              races: (racesRes.data as RawRow[]).map(mapRaceRow),
+              topValueHorses: Array.isArray(evRes.data) ? (evRes.data as RawRow[]).map(mapHorseRow) : [],
+              models: Array.isArray(modelsRes.data) ? (modelsRes.data as RawRow[]).map(mapModelRow) : [],
+              source: "database",
+            }
+            meetingPredictionCache.set(cacheKey, { at: Date.now(), data: result })
+            return result
+          }
+        }
+      } catch {
+        // Fall back gracefully
+      }
+    }
+
+    const local = readLocalInferenceCache()
+    if (local && local.races.length > 0) {
+      const dates = [...new Set(local.races.map((r) => r.raceDate))].sort()
+      const targetDate = raceDate || dates[dates.length - 1] || null
+      const races = targetDate ? local.races.filter((r) => r.raceDate === targetDate) : local.races
+      const topValueHorses = local.horses
+        .filter((h) => (!targetDate || h.raceDate === targetDate) && h.evComputable && (h.expectedRoi ?? 0) >= 100)
+        .sort((a, b) => (b.expectedRoi ?? 0) - (a.expectedRoi ?? 0))
+        .slice(0, 30)
+      const result: MeetingPredictionsResult = {
+        raceDate: targetDate,
+        races,
+        topValueHorses,
         models: local.models.filter((m) => m.isActive),
         source: "local-cache",
       }
+      meetingPredictionCache.set(cacheKey, { at: Date.now(), data: result })
+      return result
     }
-  }
 
-  return { racePrediction: null, horses: [], models: [], source: "unavailable" }
-}
+    return { raceDate: null, races: [], topValueHorses: [], models: [], source: "unavailable" }
+  })().finally(() => {
+    meetingPredictionPending.delete(cacheKey)
+  })
 
-export async function loadAiMeetingPredictions(raceDate?: string): Promise<{
-  raceDate: string | null
-  races: AiRacePredictionRecord[]
-  topValueHorses: AiHorsePredictionRecord[]
-  models: AiModelRunRecord[]
-  source: "database" | "local-cache" | "unavailable"
-}> {
-  if (Date.now() >= supabaseTableMissingUntil) {
-    try {
-      const supabase = createServerSupabase()
-      let targetDate = raceDate ?? null
-      if (!targetDate) {
-        const latest = await supabase
-          .from("ai_race_predictions")
-          .select("race_date")
-          .order("race_date", { ascending: false })
-          .limit(1)
-          .maybeSingle()
-        if (latest.error && isMissingRelationError(latest.error)) {
-          supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
-        } else if (latest.data) {
-          targetDate = str((latest.data as RawRow).race_date).slice(0, 10)
-        }
-      }
-
-      if (targetDate && Date.now() >= supabaseTableMissingUntil) {
-        const [racesRes, evRes, modelsRes] = await Promise.all([
-          supabase
-            .from("ai_race_predictions")
-            .select("*")
-            .eq("race_date", targetDate)
-            .order("venue", { ascending: true })
-            .order("race_no", { ascending: true }),
-          supabase
-            .from("ai_horse_predictions")
-            .select("*")
-            .eq("race_date", targetDate)
-            .eq("ev_computable", true)
-            .gte("expected_roi", 100)
-            .order("expected_roi", { ascending: false })
-            .limit(30),
-          supabase.from("ai_model_runs").select("*").eq("is_active", true),
-        ])
-        if (!racesRes.error && racesRes.data && racesRes.data.length > 0) {
-          return {
-            raceDate: targetDate,
-            races: (racesRes.data as RawRow[]).map(mapRaceRow),
-            topValueHorses: Array.isArray(evRes.data) ? (evRes.data as RawRow[]).map(mapHorseRow) : [],
-            models: Array.isArray(modelsRes.data) ? (modelsRes.data as RawRow[]).map(mapModelRow) : [],
-            source: "database",
-          }
-        }
-      }
-    } catch {
-      // Fall back gracefully
-    }
-  }
-
-  const local = readLocalInferenceCache()
-  if (local && local.races.length > 0) {
-    const dates = [...new Set(local.races.map((r) => r.raceDate))].sort()
-    const targetDate = raceDate || dates[dates.length - 1] || null
-    const races = targetDate ? local.races.filter((r) => r.raceDate === targetDate) : local.races
-    const topValueHorses = local.horses
-      .filter((h) => (!targetDate || h.raceDate === targetDate) && h.evComputable && (h.expectedRoi ?? 0) >= 100)
-      .sort((a, b) => (b.expectedRoi ?? 0) - (a.expectedRoi ?? 0))
-      .slice(0, 30)
-    return {
-      raceDate: targetDate,
-      races,
-      topValueHorses,
-      models: local.models.filter((m) => m.isActive),
-      source: "local-cache",
-    }
-  }
-
-  return { raceDate: null, races: [], topValueHorses: [], models: [], source: "unavailable" }
+  meetingPredictionPending.set(cacheKey, task)
+  return task
 }

@@ -5,7 +5,7 @@ import {
   loadAiPredictionsForRace,
 } from "@/lib/ai-predictions"
 
-const CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=120"
+const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
 
 export async function GET(request: Request) {
   await connection()

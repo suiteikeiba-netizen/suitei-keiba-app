@@ -16,6 +16,7 @@ export function NameSuggest({
   include,
   excluded,
   loading = false,
+  onOpen,
   onPick,
 }: {
   field: "sires" | "jockeys" | "stakes"
@@ -25,6 +26,7 @@ export function NameSuggest({
   include: readonly string[]
   excluded: readonly string[]
   loading?: boolean
+  onOpen?: () => void
   onPick: (name: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -70,6 +72,7 @@ export function NameSuggest({
   }, [open])
 
   function openPanel() {
+    onOpen?.()
     setQuery("")
     setRow("all")
     setLimit(PAGE)
@@ -175,9 +178,16 @@ export function NameSuggest({
                   }}
                 >
                   {shown.length === 0 ? (
-                    <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                      {loading ? "候補を読み込んでいます" : "該当する候補がありません"}
-                    </p>
+                    <div className="flex items-center justify-center gap-2 px-3 py-6 text-center text-sm text-muted-foreground">
+                      {loading ? (
+                        <>
+                          <span aria-hidden className="inline-block size-4 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
+                          <span>読み込み中…</span>
+                        </>
+                      ) : (
+                        <span>該当する候補がありません</span>
+                      )}
+                    </div>
                   ) : (
                     <ul aria-label={label}>
                       {shown.map(({ item }) => {

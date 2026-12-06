@@ -3,7 +3,7 @@ import { canonicalSurface, isKnownVenue } from "@/lib/courses"
 import { loadCourseReport, loadJockeyReport } from "@/lib/profile-load"
 import { supabaseFailureDetail } from "@/lib/supabase"
 
-const CACHE_CONTROL = "private, max-age=120, must-revalidate"
+const CACHE_CONTROL = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
 
 export const maxDuration = 60
 

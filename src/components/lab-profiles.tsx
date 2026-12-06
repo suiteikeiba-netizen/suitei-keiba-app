@@ -455,6 +455,8 @@ export function JockeyLab({
   onBackToCard?: () => void
 }) {
   const [names, setNames] = useState<NameCount[]>([])
+  const [namesLoaded, setNamesLoaded] = useState(false)
+  const [namesLoading, setNamesLoading] = useState(false)
   const [namesError, setNamesError] = useState("")
   const [state, setState] = useState<{
     key: string
@@ -462,21 +464,23 @@ export function JockeyLab({
     error: string
   }>({ key: "", report: null, error: "" })
 
-  useEffect(() => {
-    let cancel = false
-    cachedJson<{ jockeys?: NameCount[]; error?: string }>("/api/search?part=names")
+  function ensureNamesLoaded() {
+    if (namesLoaded || namesLoading) return
+    setNamesLoading(true)
+    setNamesError("")
+    cachedJson<{ jockeys?: NameCount[]; error?: string }>("/api/search?part=names&scope=jockeys")
       .then((data) => {
-        if (cancel) return
         setNames(Array.isArray(data.jockeys) ? data.jockeys : [])
         if (data.error) setNamesError(data.error)
+        setNamesLoaded(true)
       })
       .catch((reason: unknown) => {
-        if (!cancel) setNamesError(reason instanceof Error ? reason.message : "騎手名簿を取得できませんでした。")
+        setNamesError(reason instanceof Error ? reason.message : "騎手名簿を取得できませんでした。")
       })
-    return () => {
-      cancel = true
-    }
-  }, [])
+      .finally(() => {
+        setNamesLoading(false)
+      })
+  }
 
   useEffect(() => {
     if (!name) return
@@ -528,13 +532,20 @@ export function JockeyLab({
         stats={names}
         include={name ? [name] : []}
         excluded={[]}
+        loading={namesLoading}
+        onOpen={ensureNamesLoaded}
         onPick={(next) => {
           if (next !== name) onName(next)
         }}
       />
       {namesError ? <p className="text-sm text-amber-200">{namesError}</p> : null}
-      {!name ? <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。</p> : null}
-      {loading ? <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">過去5年の騎乗成績を集計しています。</p> : null}
+      {!name ? <p className="rounded-2xl bg-card px-4 py-6 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。</p> : null}
+      {loading ? (
+        <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">
+          <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
+          <span>過去5年の騎乗成績を読み込み中…</span>
+        </div>
+      ) : null}
       {error ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">{error}</p> : null}
       {ready && !loading ? (
         ready.summary.starts === 0 ? (
@@ -726,7 +737,12 @@ export function CourseLab({
           {course.distance}m
         </h2>
       </div>
-      {loading ? <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">コース成績を集計しています。</p> : null}
+      {loading ? (
+        <div role="status" aria-live="polite" className="flex flex-col items-center justify-center gap-2 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-foreground/8">
+          <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
+          <span>コース成績を読み込み中…</span>
+        </div>
+      ) : null}
       {error ? <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">{error}</p> : null}
       {ready && !loading ? (
         ready.summary.starts === 0 ? (

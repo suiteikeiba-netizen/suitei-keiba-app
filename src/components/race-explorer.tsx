@@ -1,13 +1,11 @@
 "use client"
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import { CardBoard } from "@/components/card-board"
-import { fetchRaceComments, type RaceComment } from "@/components/race-board"
-import { ExpectancySpotlight } from "@/components/expectancy-ten"
+import dynamic from "next/dynamic"
+import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
-import { CourseLab, JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, type CourseTarget } from "@/components/lab-profiles"
-import { RoiChart } from "@/components/roi-chart"
+import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, type CourseTarget } from "@/components/lab-profiles"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
@@ -16,6 +14,35 @@ import type { RacePayout } from "@/lib/expectancy-roi"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+function LoadingPanel({ label }: { label: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-[#C4A15A]/30"
+    >
+      <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
+      <span>{label}</span>
+    </div>
+  )
+}
+
+const CardBoard = dynamic(() => import("@/components/card-board").then((m) => m.CardBoard), {
+  loading: () => <LoadingPanel label="出走表を読み込み中…" />,
+})
+
+const ExpectancySpotlight = dynamic(() => import("@/components/expectancy-ten").then((m) => m.ExpectancySpotlight), {
+  loading: () => <LoadingPanel label="注目馬10選を読み込み中…" />,
+})
+
+const CourseLab = dynamic(() => import("@/components/lab-profiles").then((m) => m.CourseLab), {
+  loading: () => <LoadingPanel label="コース別データを読み込み中…" />,
+})
+
+const RoiChart = dynamic(() => import("@/components/roi-chart").then((m) => m.RoiChart), {
+  loading: () => <LoadingPanel label="回収率実績を読み込み中…" />,
+})
 
 function PlateArrow({ direction }: { direction: "left" | "right" }) {
   return (
@@ -141,7 +168,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         race: null,
         aiPrediction: null,
       })),
-      fetchRaceComments(commentsRaceId),
+      import("@/components/race-board").then((m) => m.fetchRaceComments(commentsRaceId)),
     ]).then(([raceBody, commentBody]) => {
       if (cancel) return
       setFastBoard({
@@ -304,14 +331,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [cardBundle, commentsFast])
 
   useEffect(() => {
-    if (!commentsFast || !boardShown) return
-    void cachedJson("/api/search?part=names", "low").catch(() => {})
-    void cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight", "low")
-      .then((data) => setSpotlight(data))
-      .catch(() => {})
-  }, [boardShown, commentsFast])
-
-  useEffect(() => {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
     cachedJson<{ entries: RaceEntry[]; races: UpcomingRace[] }>("/api/card?part=spotlight")
@@ -337,10 +356,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const cardReady = Boolean(cardBundle) || Boolean(fastBoard?.race)
   const cardStatus =
     commentsFast && !fastBoard
-      ? "掲示板を読み込んでいます"
+      ? "掲示板を読み込み中…"
       : commentsFast && fastBoard && !fastBoard.race && !cardBundle
         ? "このレースの出走表を取得できませんでした"
-        : "出走表を読み込んでいます"
+        : "出走表を読み込み中…"
 
   return (
     <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#07140F] text-[#F7F4EA]">
@@ -348,80 +367,92 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         data-board-pending
         className="fixed inset-0 z-[80] hidden items-center justify-center bg-[#07140F] px-6 text-center text-sm text-[#F7F4EA]"
       >
-        掲示板を読み込んでいます
+        掲示板を読み込み中…
       </p>
       <header className="relative overflow-hidden border-b border-[#C4A15A]/30 bg-[#07140F] text-[#F7F4EA]">
         <h1 className="sr-only">翠蹄</h1>
-        <img
-          src="/header.jpg"
-          alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
-          width={1024}
-          height={384}
-          className="mx-auto block h-auto w-full object-center"
-        />
-        <div className="relative z-10 mx-auto w-full max-w-7xl px-4 pt-3 pb-3 sm:px-6 sm:pt-4 sm:pb-4 lg:px-8">
-          <p className="max-w-3xl text-[13px] leading-5 text-[#E6E2D8] sm:text-sm sm:leading-5">
-            15以上の専門指標検索による勝率・回収率の精密分析から、出走表の全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
+        <picture>
+          <source srcSet="/header.webp" type="image/webp" />
+          <img
+            src="/header.jpg"
+            alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
+            width={1024}
+            height={384}
+            fetchPriority="high"
+            decoding="async"
+            className="mx-auto block h-auto w-full object-center"
+          />
+        </picture>
+        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2 sm:px-6 sm:py-3 lg:px-8">
+          <p className="min-w-0 flex-1 text-[12px] leading-snug text-[#E6E2D8] sm:text-sm sm:leading-5">
+            過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </p>
           <SiteMenu current="lab" />
         </div>
       </header>
 
-      <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-4 pt-4 pb-2 sm:px-6 lg:px-8">
-        <div className="relative mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
-        <h2 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
-          高期待値・スコア分析
-        </h2>
-        <div className="grid grid-cols-1 items-start gap-5 min-[720px]:grid-cols-2 min-[720px]:gap-6">
-          <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:text-xs">AI全頭自動採点・波乱度診断</p>
-            <button
-              type="button"
-              aria-pressed={view === "racecard"}
-              onClick={openRaceCard}
-              className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
-            >
-              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1 font-bold text-[#1C1408]">
-                出走表・全頭一括評価を見る
-                <PlateArrow direction="right" />
-              </span>
-            </button>
-            <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">15以上の専門指標で出走馬全頭を一括ランキング</p>
-            <p className="text-left text-xs leading-relaxed text-[#9AA59C]">
-              ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。
+      <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-3.5 pt-3 pb-1.5 sm:px-6 sm:pt-4 sm:pb-2 lg:px-8">
+        <div className="relative mt-2.5 rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:mt-3.5 sm:px-4 sm:pb-3.5">
+          <h2 className="-mt-7 mb-2.5 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-[11px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3 sm:py-1.5 sm:text-sm">
+            高期待値・スコア分析
+          </h2>
+          <div className="grid grid-cols-1 items-start gap-3 min-[720px]:grid-cols-2 min-[720px]:gap-5">
+            <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+              <p className="text-[11px] leading-none font-medium tracking-[0.1em] text-[#F3E2A8] sm:text-xs">AI全頭自動採点・波乱度診断</p>
+              <button
+                type="button"
+                aria-pressed={view === "racecard"}
+                onClick={openRaceCard}
+                className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap shadow-[0_4px_18px_rgba(243,226,168,0.22)] active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
+              >
+                <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
+                  今日の出走表・AI全頭評価を見る
+                  <PlateArrow direction="right" />
+                </span>
+              </button>
+              <p className="text-[11px] leading-tight text-muted-foreground sm:text-xs">出走馬全頭を一括スコア化・最新オッズ反映</p>
+            </div>
+            <div className="flex min-w-0 flex-col items-center gap-1 text-center">
+              <p className="text-[11px] leading-none font-medium tracking-[0.1em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>
+              <button
+                type="button"
+                aria-expanded={isTop10Open}
+                aria-controls="expectancy-spotlight"
+                onClick={toggleTop10}
+                className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
+              >
+                <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
+                  {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
+                </span>
+              </button>
+              <p className="text-[11px] leading-tight text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
+            </div>
+          </div>
+          <details className="mt-2.5 border-t border-[#C4A15A]/20 pt-2 text-left">
+            <summary className="cursor-pointer list-none text-[11px] font-medium text-[#9AA59C] hover:text-[#E6E2D8]">
+              ※ AIスコアの算出・当日自動更新について ▾
+            </summary>
+            <p className="mt-1.5 text-[11px] leading-relaxed text-[#9AA59C]">
+              AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映してリアルタイムで自動再計算されます。
             </p>
-          </div>
-          <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-            <p className="text-[11px] leading-none font-medium tracking-[0.12em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>
-            <button
-              type="button"
-              aria-expanded={isTop10Open}
-              aria-controls="expectancy-spotlight"
-              onClick={toggleTop10}
-              className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:px-5 sm:text-sm lg:text-base"
-            >
-              <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
-                {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
-              </span>
-            </button>
-            <p className="text-[11px] leading-snug text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
-          </div>
-        </div>
-        {isTop10Open ? (
-          <div className="mt-4">
-            {spotlight && spotlight.races.length > 0 ? (
-              <ExpectancySpotlight entries={spotlight.entries} races={spotlight.races} asOf={asOf} />
-            ) : (
-              <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
-                {spotlight ? "この開催日の注目馬はまだありません" : "注目馬10選を読み込んでいます"}
-              </p>
-            )}
-          </div>
-        ) : null}
+          </details>
+          {isTop10Open ? (
+            <div className="mt-3">
+              {spotlight && spotlight.races.length > 0 ? (
+                <ExpectancySpotlight entries={spotlight.entries} races={spotlight.races} asOf={asOf} />
+              ) : spotlight ? (
+                <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
+                  この開催日の注目馬はまだありません
+                </p>
+              ) : (
+                <LoadingPanel label="注目馬10選を読み込み中…" />
+              )}
+            </div>
+          ) : null}
         </div>
       </section>
 
-      <main className={cn("mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 lg:px-8 lg:py-8", isTop10Open && "hidden")}>
+      <main className={cn("mx-auto w-full max-w-7xl flex-1 space-y-5 px-3.5 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8 lg:py-8", isTop10Open && "hidden")}>
         {loadError || pageError ? (
           <p className="rounded-2xl bg-destructive/10 px-4 py-3 text-sm text-destructive ring-1 ring-destructive/20">
             {loadError || pageError}
@@ -461,7 +492,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               onOpenCourse={(course) => openCourseLab(course, true)}
             />
           ) : view === "racecard" ? (
-            <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">{cardStatus}</p>
+            cardStatus.endsWith("…") ? (
+              <LoadingPanel label={cardStatus} />
+            ) : (
+              <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">{cardStatus}</p>
+            )
           ) : null}
         </div>
         {view !== "racecard" ? <LabSwitch value={lab} onChange={showLab} /> : null}

@@ -1,10 +1,11 @@
 import { connection } from "next/server"
+import { loadJockeyNameCatalog } from "@/lib/name-catalog"
 import { rankStakes } from "@/lib/name-rank"
 import { buildSearchResponse, parseRank } from "@/lib/search-response"
 import { loadStakesProfile } from "@/lib/stakes-profile"
 import { supabaseFailureDetail } from "@/lib/supabase"
 
-const CACHE_CONTROL = "private, max-age=60, must-revalidate"
+const CACHE_CONTROL = "public, max-age=120, s-maxage=1800, stale-while-revalidate=3600"
 
 export const maxDuration = 90
 
@@ -25,6 +26,18 @@ export async function GET(request: Request) {
     }
   }
   if (part === "names") {
+    const scope = url.searchParams.get("scope")
+    if (scope === "jockeys") {
+      try {
+        const jockeys = await loadJockeyNameCatalog()
+        return Response.json({ jockeys }, { headers: { "Cache-Control": CACHE_CONTROL } })
+      } catch (error) {
+        return Response.json(
+          { jockeys: [], error: supabaseFailureDetail(error) },
+          { headers: { "Cache-Control": CACHE_CONTROL } }
+        )
+      }
+    }
     try {
       const result = await buildSearchResponse(url.search, part, rank)
       const body = result.body as { stakes?: unknown; error?: unknown }

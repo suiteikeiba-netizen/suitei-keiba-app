@@ -7,7 +7,7 @@ const linkClass = {
 
 export function SiteMenu({ current }: { current: "lab" | "blog" }) {
   return (
-    <nav aria-label="サイトメニュー" className={current === "blog" ? "mt-2 flex flex-wrap gap-2" : "mt-3 flex flex-wrap gap-2"}>
+    <nav aria-label="サイトメニュー" className={current === "blog" ? "mt-2 flex flex-wrap gap-2" : "flex shrink-0 flex-wrap gap-2"}>
       {current === "lab" ? (
         <Link href="/blog" className={linkClass.lab}>
           公式ブログ

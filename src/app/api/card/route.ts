@@ -4,7 +4,7 @@ import { cachedSpotlight } from "@/lib/meeting-data"
 import { loadRaceScoreEntries } from "@/lib/race-entries"
 import { loadUpcomingInitialBundle, loadUpcomingRace } from "@/lib/upcoming-load"
 
-const CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=120"
+const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
 
 export async function GET(request: Request) {
   await connection()
