@@ -55,7 +55,8 @@ const stickyHead = "max-md:bg-muted"
 const PICK_MARKS = ["◎", "〇", "▲", "☆", "△", "×"] as const
 type PickedMark = (typeof PICK_MARKS)[number] | "消"
 const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
-const MARK_KEY = "suitei-race-marks"
+/** ユーザーが手動で上書きしたマイ印のみを保存するキー（未保存のレースは常にAI推奨印に自動連動） */
+const MARK_KEY = "suitei-user-marks-v2"
 const MARK_TONE: Record<PickedMark, string> = {
   "◎": "text-red-600",
   "〇": "text-blue-600",
@@ -100,13 +101,14 @@ function parseMarks(raw: string): MarkMap {
     if (!data || typeof data !== "object") return {}
     const next: MarkMap = {}
     for (const [raceId, value] of Object.entries(data)) {
-      if (!value || typeof value !== "object") continue
+      if (!value || typeof value !== "object" || Array.isArray(value)) continue
       const marks: Record<string, PickedMark> = {}
       for (const [number, mark] of Object.entries(value)) {
         const picked = asPickedMark(mark)
         if (picked) marks[number] = picked
       }
-      if (Object.keys(marks).length > 0) next[raceId] = marks
+      // 空オブジェクトも「ユーザーが明示的に印クリアした状態」として保持する
+      next[raceId] = marks
     }
     return next
   } catch {
@@ -121,7 +123,7 @@ function writeMarks(map: MarkMap) {
     for (const [number, mark] of Object.entries(marks)) {
       if (mark) kept[number] = mark
     }
-    if (Object.keys(kept).length > 0) compact[raceId] = kept
+    compact[raceId] = kept
   }
   if (Object.keys(compact).length === 0) localStorage.removeItem(MARK_KEY)
   else localStorage.setItem(MARK_KEY, JSON.stringify(compact))
@@ -572,8 +574,19 @@ export function CardBoard({
   const isFullData = Boolean(targetRace && targetRace.horses.some((h) => h.name !== ""))
   const race = isFullData ? targetRace : null
   const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
-  const raceMarks = useMemo(() => (race ? (markMap[race.id] ?? {}) : {}), [markMap, race])
-  const currentAiBundle = race ? (aiPredictionsCache.get(race.id) ?? null) : null
+  const hasCustomMarks = Boolean(race && Object.prototype.hasOwnProperty.call(markMap, race.id))
+  const customRaceMarks = useMemo(
+    () => (race && hasCustomMarks ? (markMap[race.id] ?? {}) : {}),
+    [hasCustomMarks, markMap, race]
+  )
+  const cachedAiBundle = race ? (aiPredictionsCache.get(race.id) ?? null) : null
+  // 発走10分前ロック済みのレースは、スナップショット内の確定AI予測（勝率・期待値）を最優先で使用する
+  const currentAiBundle = useMemo(
+    () => (currentAnalysis?.lockStatus.locked && currentAnalysis.aiPrediction ? currentAnalysis.aiPrediction : cachedAiBundle),
+    [cachedAiBundle, currentAnalysis]
+  )
+  const lockedOddsByNumber = currentAnalysis?.lockStatus.locked ? (currentAnalysis.lockedOddsByNumber ?? null) : null
+  const alertsByNumber = currentAnalysis?.alertsByNumber ?? null
   const aiByNumber = useMemo(() => {
     const map = new Map<number, AiHorsePredictionRecord>()
     for (const h of currentAiBundle?.horses ?? []) {
@@ -581,7 +594,13 @@ export function CardBoard({
     }
     return map
   }, [currentAiBundle])
-  const hasPopularity = useMemo(() => (race ? hasPopularityData(race.horses) : false), [race])
+  const hasPopularity = useMemo(() => {
+    if (!race) return false
+    if (lockedOddsByNumber) {
+      return Object.values(lockedOddsByNumber).some((o) => o.winOdds > 0)
+    }
+    return hasPopularityData(race.horses)
+  }, [lockedOddsByNumber, race])
   const finishByNumber = useMemo(() => {
     const map = new Map<number, number>()
     for (const item of race?.results ?? []) {
@@ -682,8 +701,10 @@ export function CardBoard({
   useEffect(() => {
     if (!raceId) return
     const existing = racesCache.get(raceId)
-    const hasAnalysis = analysisCache.has(raceId)
-    const hasAi = aiPredictionsCache.has(raceId)
+    const existingAnalysis = analysisCache.get(raceId)
+    const hasAnalysis = Boolean(existingAnalysis)
+    const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
+    const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId)
     if (existing && existing.horses.some((h) => h.name !== "") && (hasAnalysis || raceScoreEntries.length > 0)) {
       if (hasAi) return
       let cancelAi = false
@@ -792,6 +813,28 @@ export function CardBoard({
     }
     return evaluateRace(race, recent, currentAiBundle)
   }, [currentAiBundle, currentAnalysis, race, recent])
+  const diagnosis = useMemo(
+    () => (race ? (currentAnalysis?.diagnosis ?? diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
+    [currentAnalysis, diagnoses, evaluated, race, recent]
+  )
+  const forecast = useMemo(
+    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
+    [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
+  )
+  const aiMarkByNumber = useMemo(() => {
+    const map: Record<string, PickedMark> = {}
+    const sourceMarks = forecast?.marks ?? (race ? selectMarks(evaluated, currentAiBundle) : [])
+    for (const item of sourceMarks) {
+      const picked = asPickedMark(item.mark)
+      if (picked) map[String(item.number)] = picked
+    }
+    return map
+  }, [currentAiBundle, evaluated, forecast, race])
+  // 未編集のレースは常に上部の「推奨印（forecast.marks）」と100%自動一致させる
+  const raceMarks = useMemo(
+    () => (hasCustomMarks ? customRaceMarks : aiMarkByNumber),
+    [aiMarkByNumber, customRaceMarks, hasCustomMarks]
+  )
   const rows = useMemo(
     () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiByNumber)),
     [aiByNumber, evaluated, raceMarks, sort]
@@ -834,14 +877,6 @@ export function CardBoard({
       window.removeEventListener("resize", schedule)
     }
   }, [race?.id, rows])
-  const diagnosis = useMemo(
-    () => (race ? (currentAnalysis?.diagnosis ?? diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
-    [currentAnalysis, diagnoses, evaluated, race, recent]
-  )
-  const forecast = useMemo(
-    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
-    [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
-  )
   const lockStatus = useMemo<RaceLockStatus | null>(() => {
     if (!race) return null
     if (currentAnalysis?.lockStatus) return currentAnalysis.lockStatus
@@ -851,8 +886,9 @@ export function CardBoard({
       meetingDate: race.meetingDate,
       postTime: race.postTime,
       hasConfirmedResult,
-      lockedFromDb: meta.locked === true,
-      lockedAt: typeof meta.lockedAt === "string" ? meta.lockedAt : null,
+      lockedFromDb: false,
+      hasVerifiedSnapshot: false,
+      lockedAt: null,
       updatedAt:
         typeof meta.updatedAt === "string"
           ? meta.updatedAt
@@ -907,20 +943,43 @@ export function CardBoard({
 
   function clearRaceMarks() {
     if (!race) return
+    // 明示的に空のマイ印として保存し、自動同期を止めて全頭無印にする
+    writeMarks({ ...markMap, [race.id]: {} })
+  }
+
+  function applyAiMarks() {
+    if (!race) return
+    // マイ印の上書きを解除し、常に推奨印（forecast.marks）と完全一致させる
     const next = { ...markMap }
     delete next[race.id]
     writeMarks(next)
   }
 
-  function applyAiMarks() {
-    if (!race) return
-    const marks: Record<string, PickedMark> = {}
-    const aiMarks = forecast?.marks ?? selectMarks(evaluated, currentAiBundle)
-    aiMarks.forEach((item) => {
-      const mark = asPickedMark(item.mark)
-      if (mark) marks[String(item.number)] = mark
-    })
-    writeMarks({ ...markMap, [race.id]: marks })
+  function resolveDisplayOdds(horse: UpcomingRace["horses"][number], aiHorse: AiHorsePredictionRecord | null) {
+    const lockedOdds = lockedOddsByNumber?.[String(horse.number)] ?? null
+    if (lockedOdds && lockedOdds.winOdds > 0) {
+      return {
+        winOdds: lockedOdds.winOdds,
+        popularity: lockedOdds.popularity > 0 ? lockedOdds.popularity : horse.popularity,
+      }
+    }
+    if (lockStatus?.locked && aiHorse?.winOdds && aiHorse.winOdds > 0) {
+      return {
+        winOdds: aiHorse.winOdds,
+        popularity: horse.popularity,
+      }
+    }
+    return {
+      winOdds: horse.winOdds,
+      popularity: horse.popularity,
+    }
+  }
+
+  function resolveHorseAlerts(horse: UpcomingRace["horses"][number]) {
+    if (!race) return []
+    const cached = alertsByNumber?.[String(horse.number)]
+    if (cached) return cached
+    return detectValueAlerts(horse, race, race.horses, currentAiBundle)
   }
 
   function openRace(id: string) {
@@ -1040,7 +1099,9 @@ export function CardBoard({
                     "mt-1.5 inline-flex max-w-full items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
                     lockStatus.locked
                       ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
-                      : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                      : lockStatus.pastCutoff
+                        ? "border-amber-400/35 bg-[#1E1A10] text-amber-200"
+                        : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
                   )}
                 >
                   {lockStatus.statusText}
@@ -1289,10 +1350,15 @@ export function CardBoard({
               <span className="rounded-md bg-[#10241C]/80 px-2 py-1 text-[10px] font-medium text-[#C4A15A] ring-1 ring-[#C4A15A]/25">
                 現在: {activeSortLabel}
               </span>
+              {hasCustomMarks ? (
+                <span className="rounded-md bg-[#2A200C] px-2 py-1 text-[10px] font-bold text-[#F3E2A8] ring-1 ring-[#C4A15A]/50">
+                  マイ印編集中
+                </span>
+              ) : null}
             </div>
             <div className="grid w-full grid-cols-2 gap-1.5 md:flex md:w-auto">
               <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "w-full min-w-0 shrink md:w-auto")} onClick={applyAiMarks}>
-                AI印反映
+                {hasCustomMarks ? "AI印に戻す" : "AI印同期済"}
               </Button>
               <Button type="button" variant="outline" size="sm" className={cn(actionButtonClass, "w-full min-w-0 shrink md:w-auto")} onClick={clearRaceMarks}>
                 印クリア
@@ -1303,11 +1369,12 @@ export function CardBoard({
         {/* スマホ表示: JRA公式スマホサイト風の縦並びカードレイアウト（横スクロールなし） */}
         <div className="divide-y divide-border overflow-x-hidden md:hidden">
           {rows.map(({ horse, evaluation }) => {
-            const alerts = race ? detectValueAlerts(horse, race, race.horses, currentAiBundle) : []
+            const alerts = resolveHorseAlerts(horse)
             const aiHorse = aiByNumber.get(horse.number) ?? null
             const mark = raceMarks[String(horse.number)] ?? ""
             const confirmedFinish = finishByNumber.get(horse.number) ?? null
-            const hasValidOdds = horse.winOdds > 0
+            const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
+            const hasValidOdds = displayWinOdds > 0
             return (
               <div
                 key={horse.number}
@@ -1352,7 +1419,7 @@ export function CardBoard({
                         {horse.scratched
                           ? "取消"
                           : hasValidOdds
-                            ? `${horse.winOdds.toFixed(1)}倍${horse.popularity > 0 ? ` (${horse.popularity}番人気)` : ""}`
+                            ? `${displayWinOdds.toFixed(1)}倍${displayPopularity > 0 ? ` (${displayPopularity}番人気)` : ""}`
                             : "オッズ未確定"}
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1">
@@ -1507,7 +1574,7 @@ export function CardBoard({
             <tbody>
               {rows.map(({ horse, evaluation }) => {
                 const open = openNumber === horse.number
-                const alerts = race ? detectValueAlerts(horse, race, race.horses, currentAiBundle) : []
+                const alerts = resolveHorseAlerts(horse)
                 const confirmedFinish = finishByNumber.get(horse.number) ?? null
                 return (
                   <Fragment key={horse.number}>
@@ -1736,7 +1803,7 @@ export function CardBoard({
           results={race.results}
           horses={race.horses}
           forecast={forecast}
-          userMarks={raceMarks}
+          userMarks={hasCustomMarks ? customRaceMarks : {}}
         />
       ) : null}
       {race && diagnosis && graded ? (
@@ -1759,22 +1826,31 @@ export function CardBoard({
           />
         </div>
       ) : null}
-      {race && detailRow ? (
-        <HorseDetailModal
-          race={race}
-          horse={detailRow.horse}
-          evaluation={detailRow.evaluation}
-          aiHorse={aiByNumber.get(detailRow.horse.number) ?? null}
-          alerts={detectValueAlerts(detailRow.horse, race, race.horses, currentAiBundle)}
-          hasPopularity={hasPopularity}
-          fastestTime={fastestTime}
-          mark={raceMarks[String(detailRow.horse.number)] ?? ""}
-          onCycleMark={() => cycleHorseMark(detailRow.horse.number)}
-          onClose={() => setDetailNumber(null)}
-          onOpenJockey={onOpenJockey}
-          onOpenCourse={onOpenCourse}
-        />
-      ) : null}
+      {race && detailRow ? (() => {
+        const detailAiHorse = aiByNumber.get(detailRow.horse.number) ?? null
+        const detailOdds = resolveDisplayOdds(detailRow.horse, detailAiHorse)
+        const displayDetailHorse = {
+          ...detailRow.horse,
+          winOdds: detailOdds.winOdds,
+          popularity: detailOdds.popularity,
+        }
+        return (
+          <HorseDetailModal
+            race={race}
+            horse={displayDetailHorse}
+            evaluation={detailRow.evaluation}
+            aiHorse={detailAiHorse}
+            alerts={resolveHorseAlerts(detailRow.horse)}
+            hasPopularity={hasPopularity}
+            fastestTime={fastestTime}
+            mark={raceMarks[String(detailRow.horse.number)] ?? ""}
+            onCycleMark={() => cycleHorseMark(detailRow.horse.number)}
+            onClose={() => setDetailNumber(null)}
+            onOpenJockey={onOpenJockey}
+            onOpenCourse={onOpenCourse}
+          />
+        )
+      })() : null}
     </section>
   )
 }

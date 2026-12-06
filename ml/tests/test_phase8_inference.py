@@ -25,6 +25,7 @@ from predict_upcoming import (  # noqa: E402
     parse_race_class_from_label,
     partition_locked_predictions,
     predict_upcoming_races,
+    preserve_locked_races_in_payload,
 )
 
 
@@ -320,3 +321,44 @@ def test_ten_minute_pre_post_lock_protection() -> None:
     assert patches[0][1]["lockedAt"] == "2026-12-12T10:20:00+09:00"
     assert [r["race_id"] for r in r_up] == ["2026-12-12|中山|11"]
     assert [h["id"] for h in h_up] == ["2026-12-12|中山|11-1"]
+
+    # Local JSON cache preservation must also keep locked & newly-locked race numbers intact
+    existing_local = {
+        "races": [
+            {"race_id": "2026-12-12|中山|1", "upset_score": 41.0, "metadata": {"locked": True, "lockedAt": "2026-12-12T09:50:00+09:00"}},
+            {"race_id": "2026-12-12|中山|2", "upset_score": 52.0, "metadata": {"locked": False, "updatedAt": "2026-12-12T10:20:00+09:00"}},
+            {"race_id": "2026-12-12|中山|11", "upset_score": 48.0, "metadata": {"locked": False}},
+        ],
+        "horses": [
+            {"id": "2026-12-12|中山|1-1", "race_id": "2026-12-12|中山|1", "expected_roi": 180.0},
+            {"id": "2026-12-12|中山|2-1", "race_id": "2026-12-12|中山|2", "expected_roi": 210.0},
+            {"id": "2026-12-12|中山|11-1", "race_id": "2026-12-12|中山|11", "expected_roi": 90.0},
+        ],
+    }
+    fresh_payload = {
+        "races": [
+            {"race_id": "2026-12-12|中山|1", "upset_score": 99.0, "metadata": {"locked": True}},
+            {"race_id": "2026-12-12|中山|2", "upset_score": 88.0, "metadata": {"locked": True}},
+            {"race_id": "2026-12-12|中山|11", "upset_score": 55.0, "metadata": {"locked": False}},
+        ],
+        "horses": [
+            {"id": "2026-12-12|中山|1-1", "race_id": "2026-12-12|中山|1", "expected_roi": 50.0},
+            {"id": "2026-12-12|中山|2-1", "race_id": "2026-12-12|中山|2", "expected_roi": 60.0},
+            {"id": "2026-12-12|中山|11-1", "race_id": "2026-12-12|中山|11", "expected_roi": 125.0},
+        ],
+    }
+    merged = preserve_locked_races_in_payload(
+        fresh_payload,
+        existing_local,
+        protected_race_ids=set(skipped),
+        lock_patches=patches,
+    )
+    by_rid = {r["race_id"]: r for r in merged["races"]}
+    by_hid = {h["id"]: h for h in merged["horses"]}
+    assert by_rid["2026-12-12|中山|1"]["upset_score"] == 41.0
+    assert by_rid["2026-12-12|中山|2"]["upset_score"] == 52.0
+    assert by_rid["2026-12-12|中山|2"]["metadata"]["locked"] is True
+    assert by_rid["2026-12-12|中山|11"]["upset_score"] == 55.0
+    assert by_hid["2026-12-12|中山|1-1"]["expected_roi"] == 180.0
+    assert by_hid["2026-12-12|中山|2-1"]["expected_roi"] == 210.0
+    assert by_hid["2026-12-12|中山|11-1"]["expected_roi"] == 125.0

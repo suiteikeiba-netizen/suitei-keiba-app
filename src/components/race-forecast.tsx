@@ -94,7 +94,9 @@ export function RaceForecastPanel({
                     "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
                     lockStatus.locked
                       ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
-                      : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                      : lockStatus.pastCutoff
+                        ? "border-amber-400/35 bg-[#1E1A10] text-amber-200"
+                        : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
                   )}
                 >
                   {lockStatus.statusText}
@@ -131,6 +133,11 @@ export function RaceForecastPanel({
                             )}
                           >
                             期待値 {item.expectedRoi.toFixed(0)}%
+                          </span>
+                        ) : null}
+                        {typeof item.winOdds === "number" && item.winOdds > 0 ? (
+                          <span className="text-[11px] text-[#E6E2D8]/85 tabular-nums">
+                            {item.winOdds.toFixed(1)}倍
                           </span>
                         ) : null}
                       </span>

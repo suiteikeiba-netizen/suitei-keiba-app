@@ -3,9 +3,19 @@ import { todayInTokyo } from "@/lib/window"
 /** 発走何分前にAIの印・スコア・買い目を完全確定ロックするか */
 export const LOCK_MINUTES_BEFORE_POST = 10
 
+/** 発走10分前ロック時点で確定した各馬の単勝オッズ・人気 */
+export type LockedHorseOdds = {
+  winOdds: number
+  popularity: number
+}
+
 export type RaceLockStatus = {
-  /** true = 発走10分前を過ぎて完全確定ロック済み */
+  /** true = 発走10分前のフルスナップショットで完全確定ロック済み */
   locked: boolean
+  /** true = 発走10分前のロック境界を過ぎている（または確定結果あり） */
+  pastCutoff: boolean
+  /** true = DBに検証済みのフルスナップショット（評価・印・AI勝率・期待値）が存在する */
+  hasVerifiedSnapshot: boolean
   /** 発走10分前の基準時刻（ISO文字列, +09:00） */
   lockCutoffAt: string | null
   /** 最終更新 または 最終確定 の時刻（ISO文字列） */
@@ -75,13 +85,15 @@ export function isPastLockCutoff(
 
 /**
  * 出走表・推奨印パネルに表示する「最終更新 / 最終確定」ステータスを構築する。
- * ロック済みレースは、仮に発走後にバッチが動いても確定時刻が発走10分前より後へズレないように補正する。
+ * 実際に検証済みフルスナップショットで固定されている場合のみ「最終確定（以降の変更なし）」と表示し、
+ * スナップショット未保存のまま発走後を迎えたレースは実態に合わせて参考表示として扱う。
  */
 export function buildRaceLockStatus(args: {
   meetingDate: string
   postTime: string
   hasConfirmedResult?: boolean
   lockedFromDb?: boolean
+  hasVerifiedSnapshot?: boolean
   lockedAt?: string | null
   updatedAt?: string | null
   nowMs?: number
@@ -89,9 +101,14 @@ export function buildRaceLockStatus(args: {
   const nowMs = args.nowMs ?? Date.now()
   const cutoff = lockCutoffMs(args.meetingDate, args.postTime)
   const lockCutoffAt = cutoff !== null ? formatJstIso(cutoff) : null
-  const locked =
-    Boolean(args.lockedFromDb) ||
-    isPastLockCutoff(args.meetingDate, args.postTime, nowMs, Boolean(args.hasConfirmedResult))
+  const pastCutoff = isPastLockCutoff(
+    args.meetingDate,
+    args.postTime,
+    nowMs,
+    Boolean(args.hasConfirmedResult)
+  )
+  const hasVerifiedSnapshot = Boolean(args.hasVerifiedSnapshot)
+  const locked = hasVerifiedSnapshot && (Boolean(args.lockedFromDb) || pastCutoff)
 
   if (locked) {
     let chosenMs: number | null = null
@@ -117,6 +134,8 @@ export function buildRaceLockStatus(args: {
       : "最終確定済（発走10分前確定済・以降の変更なし）"
     return {
       locked: true,
+      pastCutoff: true,
+      hasVerifiedSnapshot: true,
       lockCutoffAt,
       timestampAt,
       timeLabel,
@@ -127,12 +146,30 @@ export function buildRaceLockStatus(args: {
   const updatedMs = args.updatedAt ? Date.parse(args.updatedAt) : NaN
   const timestampAt = Number.isFinite(updatedMs) ? formatJstIso(updatedMs) : null
   const timeLabel = formatJstTimeHHMM(timestampAt)
+
+  if (pastCutoff) {
+    const statusText = timeLabel
+      ? `発走後（確定スナップショット未保存・最終更新 ${timeLabel} 参考表示）`
+      : "発走後（確定スナップショット未保存・参考表示）"
+    return {
+      locked: false,
+      pastCutoff: true,
+      hasVerifiedSnapshot: false,
+      lockCutoffAt,
+      timestampAt,
+      timeLabel,
+      statusText,
+    }
+  }
+
   const statusText = timeLabel
     ? `最終更新 ${timeLabel}（発走10分前まで最新オッズ・馬体重で自動更新）`
     : "最終更新 確認中（発走10分前まで最新オッズ・馬体重で自動更新）"
 
   return {
     locked: false,
+    pastCutoff: false,
+    hasVerifiedSnapshot,
     lockCutoffAt,
     timestampAt,
     timeLabel,

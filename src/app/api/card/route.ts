@@ -47,7 +47,9 @@ async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace): Promise<Rac
   ])
   const race = enrichedList[0] ? { ...enrichedList[0], horseCount: enrichedList[0].horses.length } : rawRace
   const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo(), aiPrediction, frozenSnapshot)
-  const data: RacePayload = { race, analysis, aiPrediction }
+  const effectiveAiPrediction =
+    analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+  const data: RacePayload = { race, analysis, aiPrediction: effectiveAiPrediction }
   computedRaceCache.set(race.id, { at: Date.now(), data })
   return data
 }
@@ -109,7 +111,9 @@ export async function GET(request: Request) {
         const aiPrediction = aiByRaceId.get(race.id) ?? null
         const frozenSnapshot = frozenMap.get(race.id) ?? null
         const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
-        const payload: RacePayload = { race, analysis, aiPrediction }
+        const effectiveAiPrediction =
+          analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+        const payload: RacePayload = { race, analysis, aiPrediction: effectiveAiPrediction }
         computedRaceCache.set(race.id, { at: stamped, data: payload })
         return payload
       })

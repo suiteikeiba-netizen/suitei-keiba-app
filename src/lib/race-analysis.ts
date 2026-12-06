@@ -2,10 +2,11 @@ import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosDiagnosis } from "@/lib/chaos"
 import { buildForecast, type RaceForecast } from "@/lib/forecast"
-import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
+import { buildRaceLockStatus, type LockedHorseOdds, type RaceLockStatus } from "@/lib/race-lock"
 import type { FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
+import { detectValueAlerts, type ValueAlertBadge } from "@/lib/value-alerts"
 import { inDataWindow, todayInTokyo } from "@/lib/window"
 
 export type EvaluatedHorseEntry = {
@@ -19,6 +20,12 @@ export type ComputedRaceAnalysis = {
   forecast: RaceForecast
   referenceCount: number
   lockStatus: RaceLockStatus
+  /** ロック確定時点（または計算時点）のAI勝率・期待値・波乱度 */
+  aiPrediction?: RaceAiPredictionBundle | null
+  /** ロック確定時点の各馬単勝オッズ・人気（キーは馬番文字列） */
+  lockedOddsByNumber?: Record<string, LockedHorseOdds> | null
+  /** 計算済み／ロック確定済みの買い・消しアラート（キーは馬番文字列） */
+  alertsByNumber?: Record<string, ValueAlertBadge[]> | null
 }
 
 function readAiLockMetadata(aiPrediction?: RaceAiPredictionBundle | null) {
@@ -31,10 +38,34 @@ function readAiLockMetadata(aiPrediction?: RaceAiPredictionBundle | null) {
   return { locked, lockedAt, updatedAt }
 }
 
+export function buildAlertsByNumber(
+  race: UpcomingRace,
+  aiPrediction?: RaceAiPredictionBundle | null
+): Record<string, ValueAlertBadge[]> {
+  const map: Record<string, ValueAlertBadge[]> = {}
+  for (const horse of race.horses) {
+    map[String(horse.number)] = detectValueAlerts(horse, race, race.horses, aiPrediction)
+  }
+  return map
+}
+
+export function buildOddsByNumber(race: UpcomingRace): Record<string, LockedHorseOdds> {
+  const map: Record<string, LockedHorseOdds> = {}
+  for (const horse of race.horses) {
+    map[String(horse.number)] = {
+      winOdds: Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0,
+      popularity: Number.isFinite(horse.popularity) && horse.popularity > 0 ? horse.popularity : 0,
+    }
+  }
+  return map
+}
+
 /**
  * 出走表の評価・波乱度診断・予想組み立てをサーバー側で一括計算する。
- * 発走10分前を過ぎて確定ロック済みのレースは、保存済みの確定スナップショット（印・AIスコア・買い目プラン）を
- * そのまま返し、以降のオッズ変動や結果確定によって印・評価が上書きされないようにする。
+ * 発走10分前を過ぎて確定ロック済みのレースは、保存済みの検証済みフルスナップショット
+ * （印・AIスコア・AI勝率・期待値・確定時点オッズ・アラート・買い目プラン一式）をそのまま返し、
+ * 以降のオッズ変動や結果確定によって画面上の数値が一切上書きされないようにする。
+ * 旧形式（analysis 無し）の不完全ログは混在バグ防止のため部分適用しない。
  */
 export function computeRaceAnalysis(
   race: UpcomingRace,
@@ -45,27 +76,38 @@ export function computeRaceAnalysis(
 ): ComputedRaceAnalysis {
   const aiMeta = readAiLockMetadata(aiPrediction)
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  const snapAnalysis = frozenSnapshot?.analysis ?? null
+  const hasCompleteSnapshot = Boolean(
+    snapAnalysis &&
+      race.horses.length > 0 &&
+      race.horses.every((h) => snapAnalysis.evaluated.some((item) => item.horseNumber === h.number))
+  )
+
   const lockStatus = buildRaceLockStatus({
     meetingDate: race.meetingDate,
     postTime: race.postTime,
     hasConfirmedResult,
-    lockedFromDb: Boolean(frozenSnapshot?.locked || aiMeta.locked),
-    lockedAt: frozenSnapshot?.lockedAt ?? aiMeta.lockedAt ?? frozenSnapshot?.frozenAt ?? null,
-    updatedAt: frozenSnapshot?.updatedAt ?? aiMeta.updatedAt ?? frozenSnapshot?.frozenAt ?? null,
+    lockedFromDb: Boolean(hasCompleteSnapshot && frozenSnapshot?.locked),
+    hasVerifiedSnapshot: hasCompleteSnapshot,
+    lockedAt: hasCompleteSnapshot ? (frozenSnapshot?.lockedAt ?? frozenSnapshot?.frozenAt ?? aiMeta.lockedAt ?? null) : null,
+    updatedAt: hasCompleteSnapshot
+      ? (frozenSnapshot?.updatedAt ?? aiMeta.updatedAt ?? frozenSnapshot?.frozenAt ?? null)
+      : (aiMeta.updatedAt ?? null),
   })
 
-  // 発走10分前ロック済みかつフルスナップショットがある場合は、完全固定済みの評価・印・買い目をそのまま返す
-  if (lockStatus.locked && frozenSnapshot?.analysis) {
-    const snap = frozenSnapshot.analysis
-    const byNum = new Map(snap.evaluated.map((item) => [item.horseNumber, item.evaluation]))
-    if (race.horses.every((h) => byNum.has(h.number))) {
-      return {
-        evaluated: snap.evaluated,
-        diagnosis: snap.diagnosis,
-        forecast: snap.forecast,
-        referenceCount: snap.referenceCount,
-        lockStatus,
-      }
+  // 発走10分前ロック済みかつフルスナップショットがある場合は、完全固定済みの評価・印・AI予測・オッズ・アラートをそのまま返す
+  if (lockStatus.locked && snapAnalysis) {
+    const lockedAi = snapAnalysis.aiPrediction ?? aiPrediction ?? null
+    const lockedAlerts = snapAnalysis.alertsByNumber ?? buildAlertsByNumber(race, lockedAi)
+    return {
+      evaluated: snapAnalysis.evaluated,
+      diagnosis: snapAnalysis.diagnosis,
+      forecast: snapAnalysis.forecast,
+      referenceCount: snapAnalysis.referenceCount,
+      lockStatus,
+      aiPrediction: lockedAi,
+      lockedOddsByNumber: snapAnalysis.oddsByNumber ?? null,
+      alertsByNumber: lockedAlerts,
     }
   }
 
@@ -79,41 +121,13 @@ export function computeRaceAnalysis(
 
   const rows = evaluateRace(race, recent, aiPrediction)
   const diagnosis = diagnoseField(race, rows, recent)
-  const baseForecast = buildForecast(race, rows, diagnosis, recent, aiPrediction)
+  const forecast = buildForecast(race, rows, diagnosis, recent, aiPrediction)
 
-  let evaluated: EvaluatedHorseEntry[] = rows.map((row) => ({
+  const evaluated: EvaluatedHorseEntry[] = rows.map((row) => ({
     horseNumber: row.horse.number,
     evaluation: row.evaluation,
   }))
-  let forecast = baseForecast
-
-  // 旧形式の ai_mark_logs（marks / scores / plan のみ）しかない場合も、ロック後は印・スコア・買い目を完全固定する
-  if (lockStatus.locked && frozenSnapshot) {
-    if (frozenSnapshot.scores && frozenSnapshot.scores.length > 0) {
-      const scoreMap = new Map(frozenSnapshot.scores.map((s) => [s.number, s]))
-      evaluated = evaluated.map((item) => {
-        const saved = scoreMap.get(item.horseNumber)
-        if (!saved) return item
-        return {
-          ...item,
-          evaluation: {
-            ...item.evaluation,
-            score: saved.score,
-          },
-        }
-      })
-    }
-    if (frozenSnapshot.marks && frozenSnapshot.marks.length > 0) {
-      forecast = {
-        ...forecast,
-        marks: frozenSnapshot.marks,
-        best: frozenSnapshot.best ?? forecast.best,
-        plan: frozenSnapshot.plan ?? forecast.plan,
-        basis: frozenSnapshot.basis ?? forecast.basis,
-        strategy: frozenSnapshot.strategy ?? forecast.strategy,
-      }
-    }
-  }
+  const alertsByNumber = buildAlertsByNumber(race, aiPrediction)
 
   return {
     evaluated,
@@ -121,5 +135,8 @@ export function computeRaceAnalysis(
     forecast,
     referenceCount: recent.length,
     lockStatus,
+    aiPrediction: aiPrediction ?? null,
+    lockedOddsByNumber: null,
+    alertsByNumber,
   }
 }

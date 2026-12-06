@@ -1002,7 +1002,69 @@ def partition_locked_predictions(
     return races_to_upsert, horses_to_upsert, lock_patches, skipped_locked_ids
 
 
-def sync_predictions_to_supabase(payload: dict[str, Any], env: dict[str, str]) -> dict[str, str]:
+def preserve_locked_races_in_payload(
+    payload: dict[str, Any],
+    existing_local: dict[str, Any] | None,
+    protected_race_ids: set[str] | None = None,
+    lock_patches: list[tuple[str, dict[str, Any]]] | None = None,
+) -> dict[str, Any]:
+    """Protect locked races when writing local JSON cache so post-cutoff runs never overwrite locked numbers."""
+    if not existing_local or not isinstance(existing_local, dict):
+        return payload
+
+    prev_races_by_id: dict[str, dict[str, Any]] = {}
+    for r in existing_local.get("races", []):
+        if isinstance(r, dict) and r.get("race_id"):
+            prev_races_by_id[str(r["race_id"])] = r
+
+    prev_horses_by_race: dict[str, list[dict[str, Any]]] = {}
+    for h in existing_local.get("horses", []):
+        if isinstance(h, dict) and h.get("race_id"):
+            prev_horses_by_race.setdefault(str(h["race_id"]), []).append(h)
+
+    patch_map = {rid: meta for rid, meta in (lock_patches or [])}
+    keep_ids: set[str] = set(protected_race_ids or set()) | set(patch_map.keys())
+    for rid, prev_race in prev_races_by_id.items():
+        prev_meta = prev_race.get("metadata") if isinstance(prev_race.get("metadata"), dict) else {}
+        if prev_meta.get("locked") is True:
+            keep_ids.add(rid)
+
+    merged_races: list[dict[str, Any]] = []
+    preserved_ids: set[str] = set()
+    for race in payload.get("races", []):
+        rid = str(race.get("race_id") or "")
+        if rid in keep_ids and rid in prev_races_by_id:
+            kept_race = dict(prev_races_by_id[rid])
+            if rid in patch_map:
+                kept_race["metadata"] = dict(patch_map[rid])
+            merged_races.append(kept_race)
+            preserved_ids.add(rid)
+        else:
+            merged_races.append(race)
+
+    merged_horses: list[dict[str, Any]] = []
+    seen_preserved_horses: set[str] = set()
+    for horse in payload.get("horses", []):
+        rid = str(horse.get("race_id") or "")
+        if rid in preserved_ids and rid in prev_horses_by_race:
+            if rid not in seen_preserved_horses:
+                merged_horses.extend(prev_horses_by_race[rid])
+                seen_preserved_horses.add(rid)
+            continue
+        merged_horses.append(horse)
+
+    return {
+        **payload,
+        "races": merged_races,
+        "horses": merged_horses,
+    }
+
+
+def sync_predictions_to_supabase(
+    payload: dict[str, Any],
+    env: dict[str, str],
+    existing_by_race: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, str]:
     results: dict[str, str] = {}
     ok_m, msg_m = _upsert_supabase_table(
         env, "ai_model_runs", payload["models"], "model_version", chunk_size=100
@@ -1010,7 +1072,7 @@ def sync_predictions_to_supabase(payload: dict[str, Any], env: dict[str, str]) -
     results["ai_model_runs"] = msg_m if ok_m else f"SKIPPED ({msg_m})"
 
     race_dates = [str(r.get("race_date") or "") for r in payload.get("races", []) if r.get("race_date")]
-    existing = fetch_existing_ai_race_predictions(env, race_dates)
+    existing = existing_by_race if existing_by_race is not None else fetch_existing_ai_race_predictions(env, race_dates)
     races_to_upsert, horses_to_upsert, lock_patches, skipped_locked = partition_locked_predictions(
         payload, existing
     )
@@ -1049,15 +1111,38 @@ def main() -> int:
         print("No active upcoming_races found.")
         return 0
 
+    existing_local: dict[str, Any] | None = None
+    if LATEST_OUTPUT_PATH.exists():
+        try:
+            existing_local = json.loads(LATEST_OUTPUT_PATH.read_text(encoding="utf-8"))
+        except Exception:
+            existing_local = None
+
     payload = predict_upcoming_races(upcoming)
-    LATEST_OUTPUT_PATH.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    protected_ids: set[str] = set()
+    lock_patches: list[tuple[str, dict[str, Any]]] = []
+    existing_db: dict[str, dict[str, Any]] | None = None
+
+    if not args.no_supabase:
+        race_dates = [str(r.get("race_date") or "") for r in payload.get("races", []) if r.get("race_date")]
+        existing_db = fetch_existing_ai_race_predictions(env, race_dates)
+        _, _, lock_patches, skipped_locked = partition_locked_predictions(payload, existing_db)
+        protected_ids.update(skipped_locked)
+
+    safe_local_payload = preserve_locked_races_in_payload(
+        payload,
+        existing_local,
+        protected_race_ids=protected_ids,
+        lock_patches=lock_patches,
+    )
+    LATEST_OUTPUT_PATH.write_text(json.dumps(safe_local_payload, ensure_ascii=False, indent=2), encoding="utf-8")
     print(
-        f"Predicted {len(payload['races'])} races / {len(payload['horses'])} horses "
+        f"Predicted {len(safe_local_payload['races'])} races / {len(safe_local_payload['horses'])} horses "
         f"in {payload['elapsed_sec']}s -> {LATEST_OUTPUT_PATH}"
     )
 
     if not args.no_supabase:
-        sync_res = sync_predictions_to_supabase(payload, env)
+        sync_res = sync_predictions_to_supabase(payload, env, existing_by_race=existing_db)
         for tbl, status in sync_res.items():
             print(f"  Supabase {tbl}: {status}")
             if "PGRST205" in status or "Could not find the table" in status:

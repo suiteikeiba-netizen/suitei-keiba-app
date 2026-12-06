@@ -79,7 +79,7 @@ export function HorseDetailModal({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [onClose])
 
-  const hasValidOdds = hasPopularity && horse.winOdds > 0 && horse.popularity > 0
+  const hasValidOdds = hasPopularity && horse.winOdds > 0
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
@@ -150,7 +150,7 @@ export function HorseDetailModal({
               <p className="text-xs font-bold tracking-wide text-[#F3E2A8]">AI勝率・期待値予測</p>
               <span className="text-[11px] text-[#C9C2B0]">
                 {hasValidOdds
-                  ? `単勝 ${horse.winOdds.toFixed(1)}倍 (${horse.popularity}番人気)`
+                  ? `単勝 ${horse.winOdds.toFixed(1)}倍${horse.popularity > 0 ? ` (${horse.popularity}番人気)` : ""}`
                   : "人気・オッズ未確定"}
               </span>
             </div>

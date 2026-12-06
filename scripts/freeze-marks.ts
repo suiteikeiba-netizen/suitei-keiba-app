@@ -11,6 +11,7 @@ import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
 import { topExpectancy } from "../src/lib/expectancy"
+import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis"
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import type { RaceEntry } from "../src/lib/types"
 import { racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
@@ -25,6 +26,10 @@ function envValue(name: string) {
   return line ? line.slice(name.length + 1).trim() : ""
 }
 
+function hasFlag(flag: string) {
+  return process.argv.slice(2).includes(flag)
+}
+
 function datesFromArgv() {
   const dates: string[] = []
   const args = process.argv.slice(2)
@@ -32,6 +37,48 @@ function datesFromArgv() {
     if (args[index] === "--date" && args[index + 1]) dates.push(args[++index])
   }
   return [...new Set(dates.filter((day) => /^\d{4}-\d{2}-\d{2}$/.test(day)))]
+}
+
+function hasFullAnalysisPayload(payload: Record<string, unknown> | undefined): boolean {
+  if (!payload) return false
+  const analysis = payload.analysis
+  if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) return false
+  const a = analysis as Record<string, unknown>
+  return Array.isArray(a.evaluated) && Boolean(a.diagnosis) && Boolean(a.forecast)
+}
+
+async function cleanupLegacyMarkLogs() {
+  const rows = (await rest("ai_mark_logs?select=id,kind,race_date,payload&kind=eq.marks&limit=1000")) as
+    | Record<string, unknown>[]
+    | null
+  const legacyIds: string[] = []
+  for (const row of rows ?? []) {
+    const id = String(row.id ?? "")
+    if (!id) continue
+    const payload =
+      row.payload && typeof row.payload === "object" && !Array.isArray(row.payload)
+        ? (row.payload as Record<string, unknown>)
+        : {}
+    if (!hasFullAnalysisPayload(payload)) {
+      legacyIds.push(id)
+    }
+  }
+  if (legacyIds.length === 0) {
+    console.log("旧形式（analysis 無し）の ai_mark_logs はありませんでした。")
+    return 0
+  }
+  for (let i = 0; i < legacyIds.length; i += 25) {
+    const chunk = legacyIds
+      .slice(i, i + 25)
+      .map((id) => `"${encodeURIComponent(id.replace(/"/g, '\\"'))}"`)
+      .join(",")
+    await rest(`ai_mark_logs?id=in.(${chunk})`, {
+      method: "DELETE",
+      headers: { Prefer: "return=minimal" },
+    })
+  }
+  console.log(`旧形式（analysis 無し）の ai_mark_logs を ${legacyIds.length} 件削除しました。`)
+  return legacyIds.length
 }
 
 async function rest(path: string, init?: RequestInit) {
@@ -319,14 +366,16 @@ function logsFor(
     )
     const pastCutoff = isPastLockCutoff(race.meetingDate, race.postTime, nowMs, hasConfirmedResult)
 
-    // すでにロック済みのレースは絶対に上書きしない
-    if (prev?.payload?.locked === true) {
+    const prevHasFullAnalysis = hasFullAnalysisPayload(prev?.payload)
+
+    // すでにフルスナップショット付きでロック済みのレースは絶対に上書きしない
+    if (prev?.payload?.locked === true && prevHasFullAnalysis) {
       protectedLockedCount += 1
       continue
     }
 
-    // 発走10分前を過ぎており、10分前より前の保存データがある場合は印・スコア・買い目を一切変えずロック状態だけ確定する
-    if (pastCutoff && prev && Array.isArray(prev.payload.marks) && prev.payload.marks.length > 0) {
+    // 発走10分前を過ぎており、10分前より前のフルスナップショットがある場合は一切再計算せずロック状態だけ確定する
+    if (pastCutoff && prev && prevHasFullAnalysis) {
       const lockedAt = chooseLockedTimestamp(prev.payload, prev.frozen_at, cutoff, nowIso)
       logs.push({
         id,
@@ -344,13 +393,26 @@ function logsFor(
       continue
     }
 
+    // 発走10分前をすでに過ぎているのに発走前フルスナップショットが無いレースは、
+    // 発走後データで誤って「発走10分前確定済」と記録しないためスキップする
+    if (pastCutoff) {
+      continue
+    }
+
     const aiPrediction = aiByRaceId.get(race.id) ?? null
+    const compactAiPrediction = aiPrediction
+      ? {
+          racePrediction: aiPrediction.racePrediction,
+          horses: aiPrediction.horses,
+          models: [],
+          source: aiPrediction.source,
+        }
+      : null
     const scored = evaluateRace(race, entries, aiPrediction)
     const diagnosis = diagnoseField(race, scored, entries)
     const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
-    const locked = pastCutoff
-    const lockedAt = locked ? (lockCutoffAt ?? nowIso) : null
-    const stampIso = locked ? (lockedAt ?? nowIso) : nowIso
+    const oddsByNumber = buildOddsByNumber(race)
+    const alertsByNumber = buildAlertsByNumber(race, aiPrediction)
 
     logs.push({
       id,
@@ -376,17 +438,19 @@ function logsFor(
           diagnosis,
           forecast,
           referenceCount: entries.length,
+          aiPrediction: compactAiPrediction,
+          oddsByNumber,
+          alertsByNumber,
         },
-        locked,
+        locked: false,
         lockCutoffAt,
-        lockedAt,
+        lockedAt: null,
         updatedAt: nowIso,
-        frozenFrom: "pre-race-ai-v2",
+        frozenFrom: "pre-race-ai-v3",
       },
-      frozen_at: stampIso,
+      frozen_at: nowIso,
     })
-    if (locked) newlyLockedCount += 1
-    else updatedUnlockedCount += 1
+    updatedUnlockedCount += 1
   }
 
   // 注目馬10選（top10）は本番集計開始日（2026-12-12）以降のみ記録し、最初のレースの発走10分前で完全ロック
@@ -455,6 +519,11 @@ function logsFor(
 }
 
 async function main() {
+  if (hasFlag("--cleanup-legacy")) {
+    await cleanupLegacyMarkLogs()
+    const datesAfterCleanup = datesFromArgv()
+    if (datesAfterCleanup.length === 0) return
+  }
   const dates = datesFromArgv()
   if (dates.length === 0) {
     console.log("対象日がないため、推奨印スナップショットは更新しません。")
