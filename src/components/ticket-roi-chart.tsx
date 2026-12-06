@@ -15,29 +15,33 @@ import { cn } from "@/lib/utils"
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
-const GROUPS: { id: string; label: string; tickets: { name: AiTicketName; tone: "win" | "place" }[] }[] = [
+const GROUPS: {
+  id: string
+  label: string
+  tickets: { name: AiTicketName; tone: "win" | "place"; betLabel: string }[]
+}[] = [
   {
     id: "single",
     label: "単勝・複勝",
     tickets: [
-      { name: "単勝", tone: "win" },
-      { name: "複勝", tone: "place" },
+      { name: "単勝", tone: "win", betLabel: "単勝 ◎（1点）" },
+      { name: "複勝", tone: "place", betLabel: "複勝 ◎（1点）" },
     ],
   },
   {
     id: "pair",
     label: "馬連・馬単",
     tickets: [
-      { name: "馬連", tone: "win" },
-      { name: "馬単", tone: "place" },
+      { name: "馬連", tone: "win", betLabel: "馬連 ◎-○▲（2点）" },
+      { name: "馬単", tone: "place", betLabel: "馬単 ◎→○▲（2点）" },
     ],
   },
   {
     id: "triple",
     label: "3連複・3連単",
     tickets: [
-      { name: "3連複", tone: "place" },
-      { name: "3連単", tone: "win" },
+      { name: "3連複", tone: "place", betLabel: "3連複 ◎-○▲-○▲☆△×（7点）" },
+      { name: "3連単", tone: "win", betLabel: "3連単 ◎→○▲→○▲☆△×（8点）" },
     ],
   },
 ]
@@ -49,11 +53,13 @@ function arcColor(value: number, tone: "win" | "place") {
 
 function Gauge({
   label,
+  betLabel,
   value,
   tone,
   compact,
 }: {
   label: string
+  betLabel: string
   value: number
   tone: "win" | "place"
   compact: boolean
@@ -65,7 +71,7 @@ function Gauge({
   return (
     <div className="flex min-w-0 flex-col items-center">
       <div className={cn("relative aspect-square w-full", compact ? "max-w-none" : "max-w-[11.5rem]")}>
-        <svg viewBox="0 0 140 140" className="h-full w-full" role="img" aria-label={`${label} ${figure}%`}>
+        <svg viewBox="0 0 140 140" className="h-full w-full" role="img" aria-label={`${betLabel} ${label} ${figure}%`}>
           <circle cx="70" cy="70" r={radius} fill="none" stroke="#163028" strokeWidth="14" />
           <circle
             cx="70"
@@ -95,6 +101,9 @@ function Gauge({
           </p>
         </div>
       </div>
+      <p className="mt-1.5 text-center text-[11px] leading-snug font-medium text-[#F3E2A8] sm:text-xs">
+        {betLabel}
+      </p>
     </div>
   )
 }
@@ -133,7 +142,7 @@ export function TicketRoiChart({
           AI算出買い目の回収率実績
         </h2>
         <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
-          2026年12月12日以降のレースを対象に、新AIモデルの推奨印（6頭）に基づく固定買い目の回収率実績を集計します。レース前時点のデータのみで算出した印をもとに、所定の固定買い目（各1点100円）を購入した場合のJRA確定払戻金から自動集計しています。
+          2026年12月12日以降のレースのうち、見送り推奨レースを除外した勝負レース（堅実軸レース・通常レース・妙味一撃レース）のみを対象に、発走10分前までに確定したAI推奨印に基づく厳選買い目（各1点100円）で集計しています。JRA確定払戻金から自動算出しています。
         </p>
         <div>
           <button
@@ -142,12 +151,12 @@ export function TicketRoiChart({
             onClick={() => setRulesOpen((open) => !open)}
             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#C4A15A]/45 bg-[#10241C] px-3 py-1.5 text-xs font-medium text-[#F3E2A8] transition-colors hover:bg-[#163028]"
           >
-            <span>{rulesOpen ? "集計ルール・買い目内訳を閉じる ▲" : "集計ルール・買い目内訳を見る ▼"}</span>
+            <span>{rulesOpen ? "集計ルール・厳選買い目内訳を閉じる ▲" : "集計ルール・厳選買い目内訳を見る ▼"}</span>
           </button>
           {rulesOpen ? (
             <div className="mt-2 space-y-2 rounded-xl border border-[#C4A15A]/30 bg-[#091510] px-3 py-2.5 text-xs text-[#E6E2D8]">
               <p className="text-[11px] font-semibold tracking-[0.06em] text-[#F3E2A8]">
-                固定買い目の内訳（すべて1点100円・JRA確定払戻金から自動集計）
+                厳選買い目の内訳（見送り推奨除外・勝負レースのみ／すべて1点100円・JRA確定払戻金から自動集計）
               </p>
               <dl className="divide-y divide-[#F3E2A8]/12 text-[11px] leading-5 sm:text-xs">
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
@@ -159,30 +168,30 @@ export function TicketRoiChart({
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
                   <dt className="font-semibold text-[#F3E2A8]">馬連</dt>
                   <dd className="min-w-0">
-                    ◎ - ○ ▲ ☆ △ ×（◎から印全頭へ流し・5点・500円）
+                    ◎-○▲（厳選2点・200円）
                   </dd>
                 </div>
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
                   <dt className="font-semibold text-[#F3E2A8]">馬単</dt>
                   <dd className="min-w-0">
-                    ◎ → ○ ▲ ☆ △ ×（◎1着固定で印全頭へ流し・5点・500円）
+                    ◎→○▲（◎1着固定・厳選2点・200円）
                   </dd>
                 </div>
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
                   <dt className="font-semibold text-[#F3E2A8]">3連複</dt>
                   <dd className="min-w-0">
-                    ◎ - ○ ▲ - ○ ▲ ☆ △ ×（フォーメーション・7点・700円）
+                    ◎-○▲-○▲☆△×（フォーメーション・7点・700円）
                   </dd>
                 </div>
                 <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
                   <dt className="font-semibold text-[#F3E2A8]">3連単</dt>
                   <dd className="min-w-0">
-                    ◎ → ○ ▲ → ○ ▲ ☆ △ ×（1着◎固定フォーメーション・8点・800円）
+                    ◎→○▲→○▲☆△×（1着◎固定フォーメーション・8点・800円）
                   </dd>
                 </div>
               </dl>
               <p className="text-[11px] leading-4 text-muted-foreground">
-                ※ 2026年12月12日以降の確定レースが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
+                ※ 2026年12月12日以降の確定レースのうち、見送り推奨レースを除外した勝負レース（堅実軸・通常・妙味一撃）のみが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
               </p>
             </div>
           ) : null}
@@ -254,9 +263,21 @@ export function TicketRoiChart({
           ))}
         </div>
         {counted === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">
-            {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
-          </p>
+          <div className="space-y-3 py-6 text-center">
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {group.tickets.map((ticket) => (
+                <span
+                  key={ticket.name}
+                  className="inline-flex items-center rounded-lg border border-[#C4A15A]/35 bg-[#10241C] px-2.5 py-1 text-xs font-medium text-[#F3E2A8]"
+                >
+                  {ticket.betLabel}
+                </span>
+              ))}
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {period}に集計できる実績がありません（2026年12月12日以降の勝負レースから新AIモデルの厳選買い目実績を集計開始します）。
+            </p>
+          </div>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 sm:gap-6">
@@ -264,6 +285,7 @@ export function TicketRoiChart({
                 <Gauge
                   key={ticket.name}
                   label={`${ticket.name}回収率`}
+                  betLabel={ticket.betLabel}
                   value={summaries.get(ticket.name)?.roi ?? 0}
                   tone={ticket.tone}
                   compact={false}
@@ -274,7 +296,7 @@ export function TicketRoiChart({
               <span className="whitespace-nowrap">{period}</span>
               <span className="mx-1.5 text-foreground/30">·</span>
               <span className="whitespace-nowrap">
-                対象
+                対象勝負レース
                 <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{counted}</span>
                 レース
               </span>

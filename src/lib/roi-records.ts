@@ -20,8 +20,14 @@ import { todayInTokyo } from "@/lib/window"
 
 const ROI_CACHE_MS = 60 * 1000
 
-const QUINELLA_SLOTS = [1, 2, 3, 4, 5].map((index) => [0, index])
-const EXACTA_SLOTS = [1, 2, 3, 4, 5].map((index) => [0, index])
+const QUINELLA_SLOTS = [
+  [0, 1],
+  [0, 2],
+]
+const EXACTA_SLOTS = [
+  [0, 1],
+  [0, 2],
+]
 const TRIO_SLOTS = [
   [0, 1, 2],
   [0, 1, 3],
@@ -98,6 +104,26 @@ function singleNumberReturn(tickets: ConfirmedPayout[], type: "単勝" | "複勝
     }
   }
   return total
+}
+
+function parseStrategyKind(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null
+  const p = payload as Record<string, unknown>
+  const direct = p.strategy
+  if (direct && typeof direct === "object" && typeof (direct as { kind?: unknown }).kind === "string") {
+    return String((direct as { kind: string }).kind)
+  }
+  const analysis = p.analysis
+  if (analysis && typeof analysis === "object") {
+    const forecast = (analysis as { forecast?: unknown }).forecast
+    if (forecast && typeof forecast === "object") {
+      const st = (forecast as { strategy?: unknown }).strategy
+      if (st && typeof st === "object" && typeof (st as { kind?: unknown }).kind === "string") {
+        return String((st as { kind: string }).kind)
+      }
+    }
+  }
+  return null
 }
 
 function parseMarksNumbers(payload: unknown): number[] {
@@ -295,6 +321,8 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
           }
         }
       } else if (kind === "marks" && raceDate >= ticketFromDate) {
+        // 見送り推奨レース（pass）は除外し、勝負レース（堅実軸・通常・妙味一撃）のみ集計する
+        if (parseStrategyKind(log.payload) === "pass") continue
         const id = String(log.id ?? "")
         const raceId = id.startsWith("marks|") ? id.slice("marks|".length) : ""
         if (!raceId) continue

@@ -291,12 +291,12 @@ export const TICKET_START = "2026-12-12"
 export const AI_TICKETS = ["単勝", "複勝", "馬連", "馬単", "3連複", "3連単"] as const
 export type AiTicketName = (typeof AI_TICKETS)[number]
 
-/** 1レースあたりの投資額。1点100円。 */
+/** 1レースあたりの投資額（厳選買い目・1点100円）。 */
 export const AI_TICKET_STAKE: Record<AiTicketName, number> = {
   単勝: 100,
   複勝: 100,
-  馬連: 500,
-  馬単: 500,
+  馬連: 200,
+  馬単: 200,
   "3連複": 700,
   "3連単": 800,
 }
@@ -364,8 +364,14 @@ function matchedReturn(payouts: ComboPayout[], tickets: number[][], ordered: boo
   return total
 }
 
-const QUINELLA = [1, 2, 3, 4, 5].map((index) => [0, index])
-const EXACTA = [1, 2, 3, 4, 5].map((index) => [0, index])
+const QUINELLA = [
+  [0, 1],
+  [0, 2],
+]
+const EXACTA = [
+  [0, 1],
+  [0, 2],
+]
 const TRIO = [
   [0, 1, 2],
   [0, 1, 3],
