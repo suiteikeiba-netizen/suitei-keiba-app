@@ -1303,7 +1303,7 @@ export function CardBoard({
         {/* スマホ表示: JRA公式スマホサイト風の縦並びカードレイアウト（横スクロールなし） */}
         <div className="divide-y divide-border overflow-x-hidden md:hidden">
           {rows.map(({ horse, evaluation }) => {
-            const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
+            const alerts = race ? detectValueAlerts(horse, race, race.horses, currentAiBundle) : []
             const aiHorse = aiByNumber.get(horse.number) ?? null
             const mark = raceMarks[String(horse.number)] ?? ""
             const confirmedFinish = finishByNumber.get(horse.number) ?? null
@@ -1507,7 +1507,7 @@ export function CardBoard({
             <tbody>
               {rows.map(({ horse, evaluation }) => {
                 const open = openNumber === horse.number
-                const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
+                const alerts = race ? detectValueAlerts(horse, race, race.horses, currentAiBundle) : []
                 const confirmedFinish = finishByNumber.get(horse.number) ?? null
                 return (
                   <Fragment key={horse.number}>
@@ -1765,7 +1765,7 @@ export function CardBoard({
           horse={detailRow.horse}
           evaluation={detailRow.evaluation}
           aiHorse={aiByNumber.get(detailRow.horse.number) ?? null}
-          alerts={detectValueAlerts(detailRow.horse, race, race.horses)}
+          alerts={detectValueAlerts(detailRow.horse, race, race.horses, currentAiBundle)}
           hasPopularity={hasPopularity}
           fastestTime={fastestTime}
           mark={raceMarks[String(detailRow.horse.number)] ?? ""}

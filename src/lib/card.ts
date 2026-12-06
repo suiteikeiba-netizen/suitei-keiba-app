@@ -4,7 +4,7 @@ import { isLowRecovery, summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
-import { detectValueAlerts } from "@/lib/value-alerts"
+import { detectValueAlerts, isValueExcludedHorse } from "@/lib/value-alerts"
 
 export type CardRank = "S" | "A" | "B" | "C"
 export type ValueBadge =
@@ -448,8 +448,12 @@ function aiProbToScore(prob: number) {
   return clamp(32 + Math.sqrt(Math.max(0, prob)) * 100, 20, 98)
 }
 
-function alertPoints(horse: UpcomingHorse, race: UpcomingRace) {
-  const alerts = detectValueAlerts(horse, race, race.horses)
+function alertPoints(
+  horse: UpcomingHorse,
+  race: UpcomingRace,
+  aiPrediction?: RaceAiPredictionBundle | null
+) {
+  const alerts = detectValueAlerts(horse, race, race.horses, aiPrediction)
   let buyBonus = 0
   let fadePenalty = 0
   for (const alert of alerts) {
@@ -522,7 +526,7 @@ export function evaluateRace(
       (isStreak4 ? 1 : 0)
 
     const probScore = aiProbToScore(ai.aiWinProb)
-    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race) + extraAdj, 20, 100)
+    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race, aiPrediction) + extraAdj, 20, 100)
     // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）
     const score = Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100))
     const rank = rankOf(score)
@@ -603,7 +607,9 @@ export function evaluateRace(
     const aiWinRank = ai?.aiWinRank ?? null
     const winOdds = row.horse.winOdds
     const isLongshot = winOdds >= MAX_HONMEI_ODDS
+    const excludedByDanger = isValueExcludedHorse(row.horse, race, race.horses, aiPrediction)
     const isValueSpecial =
+      !excludedByDanger &&
       winOdds >= VALUE_SPECIAL_MIN_ODDS &&
       winOdds < MAX_HONMEI_ODDS &&
       (evalRank <= 2 || (aiWinRank !== null && aiWinRank <= 2))
