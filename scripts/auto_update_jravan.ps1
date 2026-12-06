@@ -106,6 +106,19 @@ if ($code -ne 0) {
 if ($code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode -eq "weights")) {
   $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
   $mlScript = Join-Path $root "ml\predict_upcoming.py"
+  $woExtract = Join-Path $root "ml\extract_jravan_history.py"
+  $woPrepare = Join-Path $root "ml\prepare_training_data.py"
+  if ($Mode -like "*-card" -and (Test-Path $woExtract) -and (Test-Path $woPrepare) -and (Test-Path $mlPy)) {
+    Write-Host "最新のJRA-VAN調教データ（坂路・ウッド）を取り込みます..."
+    [System.IO.File]::AppendAllText($log, "---- Workout Refresh ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+    $prevErrWo = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    cmd /c "chcp 65001 >nul & py -3-32 `"$woExtract`" --mode workouts >> `"$log`" 2>&1"
+    if ($LASTEXITCODE -eq 0) {
+      cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$woPrepare`" --merge-only >> `"$log`" 2>&1"
+    }
+    $ErrorActionPreference = $prevErrWo
+  }
   if ((Test-Path $mlPy) -and (Test-Path $mlScript)) {
     Write-Host "AI勝率・期待値・波乱度推論を実行します..."
     [System.IO.File]::AppendAllText($log, "---- AI Inference ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))

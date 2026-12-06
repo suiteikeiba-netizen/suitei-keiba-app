@@ -23,14 +23,13 @@ if str(ML_DIR) not in sys.path:
 
 from calibrate import reliability_bins, select_best_method_on_calib  # noqa: E402
 from calibrator_model import fit_calibrator  # noqa: E402
-from features import CATEGORICAL_FEATURES, FEATURE_COLUMNS, NUMERIC_FEATURES, POST_RACE_LEAK_COLUMNS  # noqa: E402
+from features import CATEGORICAL_FEATURES, FEATURE_COLUMNS, FEATURE_VERSION, NUMERIC_FEATURES, POST_RACE_LEAK_COLUMNS  # noqa: E402
 from metrics import build_race_prediction_frame, evaluate_binary_probabilities, evaluate_race_ranking  # noqa: E402
 from splits import SplitBoundaries, make_time_splits  # noqa: E402
 from train_lgbm import ALL_MISSING_IN_HISTORY  # noqa: E402
 
 CB_MODEL_VERSION = "catboost_win_v1"
 CB_CALIBRATION_VERSION = "catboost_calibrator_v1"
-FEATURE_VERSION = "pit_features_v1"
 DATA_PATH = ML_DIR / "data" / "dataset.parquet"
 CB_ARTIFACT_DIR = ML_DIR / "artifacts" / CB_MODEL_VERSION
 

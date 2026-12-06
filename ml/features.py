@@ -1,11 +1,11 @@
 """
-AI競馬予想エンジン（翠蹄）用：リーク厳禁・時系列特徴量定義および Point-in-Time 特徴量ビルダー。
+AI競馬予想エンジン（翠蹄）用：リーク厳禁・時系列特徴量定義および Point-in-Time 特徴量ビルダー (v2)。
 
 重要ルール:
 1. 予測対象レースの確定情報（finish, finish_time_sec, first_3f, last_3f, lap_type,
    pci, pci3, rpci, running_style, win_payout, place_payout, place_odds）は特徴量へ絶対に混ぜない。
-2. 過去走・騎手・種牡馬・コース統計は、必ず「当該レース日（date）より厳密に前（prev_date < date）」の
-   履歴だけから算出する。
+2. 過去走・騎手・種牡馬・コース統計・調教基準タイム・海外遠征履歴は、
+   必ず「当該レース日（date）より厳密に前（prev_date < date）」の履歴だけから算出する。
 3. 欠損値は無理に補完せず NaN のまま保持する。
 """
 
@@ -13,11 +13,25 @@ from __future__ import annotations
 
 from collections import defaultdict
 from datetime import date as dt_date
+import json
 import math
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+
+from training_benchmarks import (
+    BENCHMARKS_PATH,
+    WORKOUTS_PATH,
+    OnlineTrainingBenchmarks,
+    build_workout_index,
+    select_final_workout,
+)
+
+ML_DIR = Path(__file__).resolve().parent
+OVERSEAS_PATH = ML_DIR / "data" / "overseas_starts.parquet"
+FEATURE_VERSION = "pit_features_v2"
 
 # 当該レース終了後でないと判明しない列（特徴量への混入をテストで厳禁する）
 POST_RACE_LEAK_COLUMNS: tuple[str, ...] = (
@@ -55,6 +69,7 @@ META_COLUMNS: tuple[str, ...] = (
     "year",
     "race_name",
     "horse",
+    "blood_id",
     "jockey",
     "trainer",
     "sire",
@@ -79,6 +94,7 @@ CATEGORICAL_FEATURES: tuple[str, ...] = (
     "prev1_running_style",
     "rotation_5cat",
     "distance_change_5cat",
+    "train_course_type",
 )
 
 NUMERIC_FEATURES: tuple[str, ...] = (
@@ -92,6 +108,9 @@ NUMERIC_FEATURES: tuple[str, ...] = (
     "is_turf",
     "is_dirt",
     "is_jump",
+    "race_class_level",
+    "class_change",
+    "is_class_upgrade",
     "gate",
     "horse_number",
     "gate_ratio",
@@ -100,6 +119,8 @@ NUMERIC_FEATURES: tuple[str, ...] = (
     "weight_diff",
     "body_weight_diff_abs",
     "impost",
+    "impost_diff_from_prev",
+    "impost_diff_from_race_mean",
     "cushion",
     # 過去走特徴量（date < current_date のみ）
     "career_starts",
@@ -133,9 +154,41 @@ NUMERIC_FEATURES: tuple[str, ...] = (
     "prev1_win_odds",
     "prev_front_runner_flag",
     "surface_change",
-    # 騎手・乗り替わり・調教師・血統 Point-in-Time 統計
+    # 新視点1: 継続騎乗回数（4戦連続以上含む）・騎手コンビ統計
     "jockey_change_flag",
     "ride_streak_count",
+    "ride_streak_ge4_flag",
+    "jockey_horse_total_rides",
+    "jockey_horse_place_rate",
+    # 新視点2: 未勝利戦におけるキャリア1戦（新馬帰り）の過剰人気リスク・着順vsタイム乖離
+    "is_maiden_career1",
+    "is_maiden_from_debut",
+    "maiden_c1_prev_margin_sec",
+    "maiden_c1_speed_vs_field",
+    "maiden_c1_overrated_risk",
+    "prev1_finish_vs_speed_gap",
+    # 新視点3: 海外帰り初戦の判別（特にG1直行）
+    "is_return_from_overseas",
+    "is_overseas_return_to_g1",
+    "days_since_overseas",
+    "overseas_career_starts",
+    # 調教基準タイム比較（場所 × コース × クラス別 6F〜1F、Point-in-Time）
+    "train_6f_time",
+    "train_4f_time",
+    "train_1f_time",
+    "train_6f_diff_vs_bench",
+    "train_5f_diff_vs_bench",
+    "train_4f_diff_vs_bench",
+    "train_3f_diff_vs_bench",
+    "train_2f_diff_vs_bench",
+    "train_1f_diff_vs_bench",
+    "train_bench_zscore",
+    "train_accel_lap",
+    "train_workout_count_14d",
+    "train_days_before",
+    "train_bench_zscore_rank_in_race",
+    "train_bench_zscore_diff_from_top",
+    # 騎手・調教師・血統 Point-in-Time 統計
     "jockey_pit_starts",
     "jockey_pit_win_rate",
     "jockey_pit_place_rate",
@@ -177,16 +230,81 @@ _GOING_ADD = {"良": 0.0, "稍重": 0.7, "重": 1.5, "不良": 2.4}
 _PRIOR_WIN = 0.075
 _PRIOR_PLACE = 0.23
 
+RACE_CLASS_LEVEL_MAP: dict[str, int] = {
+    "新馬": 0,
+    "未勝利": 1,
+    "1勝": 2,
+    "1勝クラス": 2,
+    "2勝": 3,
+    "2勝クラス": 3,
+    "3勝": 4,
+    "3勝クラス": 4,
+    "OP": 5,
+    "オープン": 5,
+    "G3": 6,
+    "G2": 7,
+    "重賞": 7,
+    "G1": 8,
+}
+
+
+def canonical_race_class(val: Any) -> str:
+    s = str(val or "").strip()
+    if s in ("新馬", "未勝利", "1勝", "2勝", "3勝", "OP", "G3", "G2", "G1", "重賞"):
+        return s
+    if "新馬" in s:
+        return "新馬"
+    if "未勝利" in s or "未出走" in s:
+        return "未勝利"
+    if "1勝" in s:
+        return "1勝"
+    if "2勝" in s:
+        return "2勝"
+    if "3勝" in s:
+        return "3勝"
+    if "G1" in s or "GⅠ" in s:
+        return "G1"
+    if "G2" in s or "GⅡ" in s:
+        return "G2"
+    if "G3" in s or "GⅢ" in s:
+        return "G3"
+    if "OP" in s or "オープン" in s:
+        return "OP"
+    return "欠損"
+
 
 def speed_index_from_clock(distance: float, surface: str, going: str, finish_time_sec: float | None) -> float:
-    """既存 time.ts / import_jravan.py と同一の独自スピード指数計算（欠損時は NaN）。"""
+    """既存 time.ts / import_jravan.py と同一の独自スピード指数計算（欠損・異常時は NaN）。"""
     if finish_time_sec is None or not math.isfinite(finish_time_sec) or finish_time_sec <= 0 or distance <= 0:
+        return float("nan")
+    # 異常タイムを排除 (距離に対してあり得ない短時間・長時間)
+    min_sec = distance / 20.0
+    max_sec = distance / 9.5
+    if finish_time_sec < min_sec or finish_time_sec > max_sec:
         return float("nan")
     speed = 16.7 if surface == "芝" else 15.8 if surface == "ダート" else 14.0
     par = distance / speed + _GOING_ADD.get(going, 0.0)
     scale = (2000.0 / distance) * 15.0
     raw = 80.0 - (finish_time_sec - par) * scale
     return float(round(max(1.0, min(120.0, raw))))
+
+
+def compute_pci(finish_time_sec: float | None, last_3f: float | None, distance: float) -> float | None:
+    if (
+        finish_time_sec is None
+        or last_3f is None
+        or not math.isfinite(finish_time_sec)
+        or not math.isfinite(last_3f)
+        or distance <= 600
+        or last_3f <= 20.0
+        or last_3f >= 60.0
+        or finish_time_sec <= last_3f
+    ):
+        return None
+    val = (((finish_time_sec - last_3f) / (distance - 600.0)) * 600.0 / last_3f) * 50.0
+    if not (15.0 <= val <= 95.0):
+        return None
+    return round(val, 1)
 
 
 def _bayes(hits: int, starts: int, prior: float, weight: float) -> float:
@@ -223,7 +341,6 @@ def _distance_change_5cat(diff: float | None) -> str:
 
 
 def _score_of(starts: int, wins: int, places: int, place_ret: float) -> float:
-    """既存 card.ts の scoreOf と同等の Point-in-Time スコア。"""
     if starts == 0:
         return 50.0
     win_rate = (wins / starts) * 100.0
@@ -262,15 +379,67 @@ def _add_stat(bucket: dict[Any, list[float]], key: Any, finish: int, place_odds:
             arr[3] += place_odds * 100.0
 
 
-def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
+def _norm_jockey(name: str) -> str:
+    return str(name or "").replace(" ", "").replace("\u3000", "").replace("．", ".").strip()
+
+
+def _build_overseas_index(
+    overseas_df: pd.DataFrame | None,
+) -> tuple[dict[str, list[int]], dict[str, list[int]]]:
+    """blood_id / horse_name -> sorted list of overseas race date ordinals."""
+    by_bid: dict[str, list[int]] = defaultdict(list)
+    by_name: dict[str, list[int]] = defaultdict(list)
+    if overseas_df is None or overseas_df.empty:
+        return by_bid, by_name
+    for row in overseas_df.itertuples(index=False):
+        d = str(getattr(row, "date", "") or "")[:10]
+        if len(d) != 10:
+            continue
+        try:
+            ord_d = dt_date.fromisoformat(d).toordinal()
+        except ValueError:
+            continue
+        bid = str(getattr(row, "blood_id", "") or "").strip()
+        hname = str(getattr(row, "horse", "") or "").strip()
+        if bid and bid.strip("0"):
+            by_bid[bid].append(ord_d)
+        if hname:
+            by_name[hname].append(ord_d)
+    for k in by_bid:
+        by_bid[k] = sorted(set(by_bid[k]))
+    for k in by_name:
+        by_name[k] = sorted(set(by_name[k]))
+    return by_bid, by_name
+
+
+def build_feature_dataframe(
+    raw: pd.DataFrame,
+    workouts_df: pd.DataFrame | None = None,
+    overseas_df: pd.DataFrame | None = None,
+    export_benchmarks_path: Path | None = None,
+    auto_load_external: bool = True,
+) -> pd.DataFrame:
     """
     raw_race_entries からリークなし時系列学習用 DataFrame を構築する。
     同一日付内の全レースは「前日まで（date < current_date）」の情報のみで特徴量を計算し、
-    その日の全レース処理後に履歴辞書へ反映する。
+    その日の全レース処理後に履歴辞書・調教基準タイム辞書へ反映する。
     """
     df = raw.copy()
     df["id"] = df["id"].astype(str)
     df["date"] = df["date"].astype(str).str.slice(0, 10)
+    if "blood_id" not in df.columns:
+        df["blood_id"] = ""
+    df["blood_id"] = df["blood_id"].fillna("").astype(str).str.strip()
+    if "jockey_code" not in df.columns:
+        df["jockey_code"] = ""
+    df["jockey_code"] = df["jockey_code"].fillna("").astype(str).str.strip()
+
+    # Auto-load workouts / overseas if full-size dataset & not explicitly provided
+    if auto_load_external and len(df) >= 100:
+        if workouts_df is None and WORKOUTS_PATH.exists():
+            workouts_df = pd.read_parquet(WORKOUTS_PATH)
+        if overseas_df is None and OVERSEAS_PATH.exists():
+            overseas_df = pd.read_parquet(OVERSEAS_PATH)
 
     # id: YYYYMMDD-VV-RR-NN から race_key, race_no, horse_number を抽出
     parts = df["id"].str.split("-", expand=True)
@@ -310,8 +479,12 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     df["weight_diff"] = np.where(bw > 0, wd, np.nan).astype("float32")
     df["body_weight_diff_abs"] = np.abs(df["weight_diff"]).astype("float32")
     df["cushion"] = pd.to_numeric(df["cushion"], errors="coerce").astype("float32")
-    df["impost"] = np.nan  # race_entries には列未存在のため欠損管理
-    df["impost"] = df["impost"].astype("float32")
+
+    if "impost" in df.columns:
+        imp_raw = pd.to_numeric(df["impost"], errors="coerce")
+        df["impost"] = np.where((imp_raw >= 40.0) & (imp_raw <= 70.0), imp_raw, np.nan).astype("float32")
+    else:
+        df["impost"] = np.full(len(df), np.nan, dtype="float32")
 
     fallback_name = df["venue"].astype(str) + df["surface"].astype(str) + df["distance"].astype(str)
     df["is_named_race"] = (df["race_name"].astype(str) != fallback_name).astype("int8")
@@ -319,12 +492,19 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     df["is_dirt"] = (df["surface"] == "ダート").astype("int8")
     df["is_jump"] = (df["surface"] == "障害").astype("int8")
 
-    for col in ("loop", "course_code", "race_class", "track_condition", "sex", "sire_line", "broodmare_sire_line", "farm", "center", "owner"):
+    # 正確なクラス正規化と数値レベル
+    df["race_class"] = df["race_class"].map(canonical_race_class).astype(str)
+    df["race_class_level"] = df["race_class"].map(lambda c: RACE_CLASS_LEVEL_MAP.get(c, -1)).astype("float32")
+    df.loc[df["race_class_level"] < 0, "race_class_level"] = np.nan
+
+    for col in ("loop", "course_code", "track_condition", "sex", "sire_line", "broodmare_sire_line", "farm", "center", "owner"):
         df[col] = df[col].fillna("欠損").replace("", "欠損").astype(str)
 
-    # --- 1) レース単位の勝ち馬タイム事前計算（過去走の prev1_margin_sec 算出にのみ使う） ---
+    # --- 1) レース単位の勝ち馬タイム・RPCI 事前計算（過去走の prev1_margin_sec / prev1_rpci 算出にのみ使う） ---
     ft = pd.to_numeric(df["finish_time_sec"], errors="coerce")
-    df["_ft_clean"] = np.where(ft > 0, ft, np.nan)
+    dist_num = pd.to_numeric(df["distance"], errors="coerce").fillna(0)
+    plausible_ft = (ft > 0) & (ft >= dist_num / 20.0) & (ft <= dist_num / 9.5)
+    df["_ft_clean"] = np.where(plausible_ft, ft, np.nan)
     winner_ft_map = (
         df[finish_num == 1]
         .dropna(subset=["_ft_clean"])
@@ -339,26 +519,59 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
         .min()
         .to_dict()
     )
+    # 勝ち馬の RPCI (finish_time_sec + last_3f から再計算して欠損を極小化)
+    l3_raw = pd.to_numeric(df["last_3f"], errors="coerce")
+    win_mask = (finish_num == 1) & df["_ft_clean"].notna()
+    winner_rpci_map: dict[str, float] = {}
+    for rk_v, ft_v, l3_v, d_v in zip(
+        df.loc[win_mask, "race_key"].tolist(),
+        df.loc[win_mask, "_ft_clean"].tolist(),
+        l3_raw.loc[win_mask].tolist(),
+        dist_num.loc[win_mask].tolist(),
+    ):
+        if rk_v in winner_rpci_map:
+            continue
+        rp = compute_pci(float(ft_v), float(l3_v) if pd.notna(l3_v) else None, float(d_v))
+        if rp is not None:
+            winner_rpci_map[rk_v] = rp
+
+    # --- 1.5) 調教・海外遠征インデックス構築 ---
+    workout_index = build_workout_index(workouts_df) if workouts_df is not None and not workouts_df.empty else {}
+    ov_by_bid, ov_by_name = _build_overseas_index(overseas_df)
+    # horse_name -> blood_id fallback map (strictly filled as horses appear chronologically, or known from raw)
+    known_horse_to_bid: dict[str, str] = {}
 
     # --- 2) 時系列 Point-in-Time 特徴量構築（日付単位で厳密更新） ---
     n = len(df)
     dates_arr = df["date"].to_numpy()
     date_objs = [dt_date.fromisoformat(d) for d in dates_arr]
+    date_ords = [d.toordinal() for d in date_objs]
     horses_arr = df["horse"].astype(str).to_numpy()
+    bids_arr = df["blood_id"].astype(str).to_numpy()
     jockeys_arr = df["jockey"].astype(str).to_numpy()
+    jockey_norm_arr = [_norm_jockey(j) for j in jockeys_arr]
+    jcodes_arr = df["jockey_code"].astype(str).to_numpy()
     trainers_arr = df["trainer"].astype(str).to_numpy()
     sires_arr = df["sire"].astype(str).to_numpy()
     bms_arr = df["broodmare_sire"].astype(str).to_numpy()
     venues_arr = df["venue"].astype(str).to_numpy()
     surfaces_arr = df["surface"].astype(str).to_numpy()
-    distances_arr = pd.to_numeric(df["distance"], errors="coerce").fillna(0).astype("int32").to_numpy()
+    distances_arr = dist_num.astype("int32").to_numpy()
     goings_arr = df["track_condition"].astype(str).to_numpy()
+    classes_arr = df["race_class"].astype(str).to_numpy()
+    class_lvl_arr = df["race_class_level"].to_numpy()
     gates_arr = pd.to_numeric(df["gate"], errors="coerce").fillna(0).astype("int8").to_numpy()
+    impost_arr = df["impost"].to_numpy()
     styles_post_arr = df["running_style"].fillna("").astype(str).to_numpy()
-    last3f_post_arr = pd.to_numeric(df["last_3f"], errors="coerce").to_numpy()
+    last3f_post_arr = l3_raw.to_numpy()
     pci_post_arr = pd.to_numeric(df["pci"], errors="coerce").to_numpy()
     rpci_post_arr = pd.to_numeric(df["rpci"], errors="coerce").to_numpy()
     spidx_post_arr = pd.to_numeric(df["speed_index"], errors="coerce").to_numpy()
+    margin_code_arr = (
+        pd.to_numeric(df["margin_code_sec"], errors="coerce").to_numpy()
+        if "margin_code_sec" in df.columns
+        else np.full(n, np.nan, dtype="float32")
+    )
     ft_arr = df["_ft_clean"].to_numpy()
     pop_clean_arr = df["popularity_clean"].to_numpy()
     odds_clean_arr = df["win_odds_clean"].to_numpy()
@@ -366,9 +579,14 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     place_odds_arr = pd.to_numeric(df["place_odds"], errors="coerce").fillna(0.0).to_numpy()
     race_keys_arr = df["race_key"].to_numpy()
 
-    # 出力配列（数値）
     nan_f = lambda: np.full(n, np.nan, dtype="float32")
     zero_i = lambda: np.zeros(n, dtype="int32")
+    zero_i8 = lambda: np.zeros(n, dtype="int8")
+
+    # 出力配列
+    class_change = nan_f()
+    is_class_upgrade = zero_i8()
+    impost_diff_from_prev = nan_f()
 
     career_starts = zero_i()
     career_wins = zero_i()
@@ -401,10 +619,43 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     prev1_popularity = nan_f()
     prev1_win_odds = nan_f()
     prev_front_runner_flag = nan_f()
-    surface_change = np.zeros(n, dtype="int8")
+    surface_change = zero_i8()
 
+    # 新視点1: 継続騎乗
     jockey_change_flag = nan_f()
     ride_streak_count = zero_i()
+    ride_streak_ge4_flag = zero_i8()
+    jockey_horse_total_rides = zero_i()
+    jockey_horse_place_rate = nan_f()
+
+    # 新視点2: 未勝利1戦馬
+    is_maiden_career1 = zero_i8()
+    is_maiden_from_debut = zero_i8()
+    maiden_c1_prev_margin_sec = nan_f()
+
+    # 新視点3: 海外帰り初戦
+    is_return_from_overseas = zero_i8()
+    is_overseas_return_to_g1 = zero_i8()
+    days_since_overseas = nan_f()
+    overseas_career_starts = zero_i()
+
+    # 調教基準タイム比較
+    train_course_type_out = ["欠損"] * n
+    train_6f_time = nan_f()
+    train_4f_time = nan_f()
+    train_1f_time = nan_f()
+    train_6f_diff_vs_bench = nan_f()
+    train_5f_diff_vs_bench = nan_f()
+    train_4f_diff_vs_bench = nan_f()
+    train_3f_diff_vs_bench = nan_f()
+    train_2f_diff_vs_bench = nan_f()
+    train_1f_diff_vs_bench = nan_f()
+    train_bench_zscore = nan_f()
+    train_accel_lap = nan_f()
+    train_workout_count_14d = zero_i()
+    train_days_before = nan_f()
+
+    # 既存PIT統計
     jockey_pit_starts = zero_i()
     jockey_pit_win_rate = nan_f()
     jockey_pit_place_rate = nan_f()
@@ -435,6 +686,8 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     # 履歴ストア（厳密に前日以前 date < current_date のみ蓄積）
     horse_hist: dict[str, list[dict[str, Any]]] = defaultdict(list)
     horse_best_course: dict[tuple[str, str, str, int], tuple[float, float]] = {}
+    jockey_horse_stats: dict[tuple[str, str], list[int]] = {}
+    train_bench = OnlineTrainingBenchmarks()
 
     jockey_stats: dict[str, list[float]] = {}
     jockey_track_stats: dict[tuple[str, str, str], list[float]] = {}
@@ -457,15 +710,19 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
     while idx < n:
         cur_date = dates_arr[idx]
         cur_date_obj = date_objs[idx]
+        cur_ord = date_ords[idx]
         day_end = idx
         while day_end < n and dates_arr[day_end] == cur_date:
             day_end += 1
 
-        # (A) 当日の全行に対し、昨日以前（date < cur_date）の状態だけから特徴量を算出
-        day_records_to_commit: list[tuple[int, dict[str, Any]]] = []
+        day_records_to_commit: list[tuple[int, dict[str, Any], dict[str, Any] | None]] = []
         for i in range(idx, day_end):
             horse = horses_arr[i]
+            bid = bids_arr[i] or known_horse_to_bid.get(horse, "")
+            horse_key = horse  # horse name is consistent across raw & upcoming_races
             jockey = jockeys_arr[i]
+            j_norm = jockey_norm_arr[i]
+            j_id = jcodes_arr[i] if jcodes_arr[i] and jcodes_arr[i].strip("0") else j_norm
             trainer = trainers_arr[i]
             sire = sires_arr[i]
             bms = bms_arr[i]
@@ -473,8 +730,20 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
             surface = surfaces_arr[i]
             dist = int(distances_arr[i])
             gate = int(gates_arr[i])
+            r_class = classes_arr[i]
+            c_lvl = float(class_lvl_arr[i]) if math.isfinite(class_lvl_arr[i]) else None
+            imp_val = float(impost_arr[i]) if math.isfinite(impost_arr[i]) else None
 
-            hist = horse_hist.get(horse)
+            # --- 海外遠征履歴（date < cur_date のみ） ---
+            ov_ords = ov_by_bid.get(bid) if bid else None
+            if not ov_ords:
+                ov_ords = ov_by_name.get(horse)
+            prior_ov_ords = [o for o in ov_ords if o < cur_ord] if ov_ords else []
+            ov_cnt = len(prior_ov_ords)
+            overseas_career_starts[i] = ov_cnt
+            latest_ov_ord = prior_ov_ords[-1] if prior_ov_ords else None
+
+            hist = horse_hist.get(horse_key)
             if hist:
                 c_starts = len(hist)
                 c_wins = sum(1 for h in hist if h["finish"] == 1)
@@ -508,7 +777,25 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
                 dist_cat = _distance_change_5cat(d_diff)
                 dist_change_5cat_out[i] = dist_cat
 
-                days = float((cur_date_obj - p1["date_obj"]).days)
+                # クラス昇降・斤量増減
+                if c_lvl is not None and p1["class_lvl"] is not None:
+                    cc = c_lvl - p1["class_lvl"]
+                    class_change[i] = cc
+                    is_class_upgrade[i] = 1 if cc > 0 else 0
+                if imp_val is not None and p1["impost"] is not None:
+                    impost_diff_from_prev[i] = imp_val - p1["impost"]
+
+                # 海外帰り初戦チェック (最後のJRA出走より後に海外出走があるか)
+                if latest_ov_ord is not None and latest_ov_ord > p1["date_ord"]:
+                    is_return_from_overseas[i] = 1
+                    if r_class == "G1":
+                        is_overseas_return_to_g1[i] = 1
+                    ov_gap = float(cur_ord - latest_ov_ord)
+                    days_since_overseas[i] = ov_gap
+                    days = ov_gap
+                else:
+                    days = float(cur_ord - p1["date_ord"])
+
                 days_since_prev[i] = days
                 rot_cat = _rotation_5cat(days)
                 rotation_5cat_out[i] = rot_cat
@@ -541,26 +828,79 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
                     prev1_win_odds[i] = p1["win_odds"]
                 surface_change[i] = 1 if p1["surface"] != surface else 0
 
-                jc = 1.0 if p1["jockey"] != jockey else 0.0
+                # 新視点1: 継続騎乗回数（同一騎手が何戦連続で騎乗しているか）
+                same_as_prev = (p1["j_id"] == j_id) or (p1["j_norm"] == j_norm and bool(j_norm))
+                jc = 0.0 if same_as_prev else 1.0
                 jockey_change_flag[i] = jc
                 if jc == 1.0:
                     streak = 1
                 else:
                     same = 0
                     for h in reversed(hist):
-                        if h["jockey"] != jockey:
+                        if not ((h["j_id"] == j_id) or (h["j_norm"] == j_norm and bool(j_norm))):
                             break
                         same += 1
                     streak = same + 1
                 ride_streak_count[i] = streak
+                ride_streak_ge4_flag[i] = 1 if streak >= 4 else 0
+
+                # 新視点2: 未勝利戦におけるキャリア1戦（新馬帰り）
+                if r_class == "未勝利" and c_starts == 1:
+                    is_maiden_career1[i] = 1
+                    if p1["race_class"] == "新馬":
+                        is_maiden_from_debut[i] = 1
+                    if p1["margin_sec"] is not None:
+                        maiden_c1_prev_margin_sec[i] = p1["margin_sec"]
             else:
                 career_win_rate_bayes[i] = _PRIOR_WIN
                 career_place_rate_bayes[i] = _PRIOR_PLACE
                 dist_cat = "初出走・不明"
                 rot_cat = "初出走・不明"
                 ride_streak_count[i] = 1
+                if latest_ov_ord is not None:
+                    is_return_from_overseas[i] = 1
+                    if r_class == "G1":
+                        is_overseas_return_to_g1[i] = 1
+                    ov_gap = float(cur_ord - latest_ov_ord)
+                    days_since_overseas[i] = ov_gap
+                    days_since_prev[i] = ov_gap
+                    rot_cat = _rotation_5cat(ov_gap)
+                    rotation_5cat_out[i] = rot_cat
 
-            best_c = horse_best_course.get((horse, venue, surface, dist))
+            # 騎手×馬の通算コンビ成績 (PIT)
+            jh_stat = jockey_horse_stats.get((j_norm, horse_key))
+            if jh_stat:
+                jockey_horse_total_rides[i] = jh_stat[0]
+                jockey_horse_place_rate[i] = jh_stat[1] / jh_stat[0]
+
+            # --- 調教基準タイム比較（date < cur_date の最終追切 & PIT基準タイム） ---
+            final_wo: dict[str, Any] | None = None
+            if bid and workout_index:
+                wo_list = workout_index.get(bid)
+                if wo_list:
+                    final_wo, cnt14, d_bef = select_final_workout(wo_list, cur_ord)
+                    train_workout_count_14d[i] = cnt14
+                    if final_wo is not None:
+                        train_course_type_out[i] = f"{final_wo['location']}_{final_wo['course']}"
+                        if final_wo["t6f"] is not None:
+                            train_6f_time[i] = final_wo["t6f"]
+                        if final_wo["t4f"] is not None:
+                            train_4f_time[i] = final_wo["t4f"]
+                        if final_wo["t1f"] is not None:
+                            train_1f_time[i] = final_wo["t1f"]
+                        if d_bef is not None:
+                            train_days_before[i] = float(d_bef)
+                        comp = train_bench.compare(final_wo, r_class)
+                        train_6f_diff_vs_bench[i] = comp["t6f_diff"]
+                        train_5f_diff_vs_bench[i] = comp["t5f_diff"]
+                        train_4f_diff_vs_bench[i] = comp["t4f_diff"]
+                        train_3f_diff_vs_bench[i] = comp["t3f_diff"]
+                        train_2f_diff_vs_bench[i] = comp["t2f_diff"]
+                        train_1f_diff_vs_bench[i] = comp["t1f_diff"]
+                        train_bench_zscore[i] = comp["zscore"]
+                        train_accel_lap[i] = comp["accel_lap"]
+
+            best_c = horse_best_course.get((horse_key, venue, surface, dist))
             if best_c is not None:
                 best_course_time_sec[i] = best_c[0]
                 best_course_speed_index[i] = best_c[1]
@@ -614,8 +954,9 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
             # 既存 card.ts 準拠の Point-in-Time ベースラインスコア
             blood_s = _blended_score(scs, ss)
             rider_s = _blended_score(jts, js)
-            streak_bucket = min(3, int(ride_streak_count[i]))
-            st_s = _score_of(*(int(x) for x in streak_stats.get(streak_bucket, _EMPTY)[:3]), streak_stats.get(streak_bucket, _EMPTY)[3])
+            streak_bucket = min(4, int(ride_streak_count[i]))
+            st_arr = streak_stats.get(streak_bucket, _EMPTY)
+            st_s = _score_of(int(st_arr[0]), int(st_arr[1]), int(st_arr[2]), st_arr[3])
             rider_total = rider_s * 0.7 + st_s * 0.3
             gate_s = _blended_score(cgs, tgs)
             style_s = _blended_score(css, tss)
@@ -639,9 +980,24 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
             fin = int(finish_arr[i])
             ft_val = float(ft_arr[i]) if math.isfinite(ft_arr[i]) else None
             going = goings_arr[i]
-            sp_val = float(spidx_post_arr[i]) if math.isfinite(spidx_post_arr[i]) and 1 < spidx_post_arr[i] <= 120 else speed_index_from_clock(dist, surface, going, ft_val)
-
+            sp_val = (
+                float(spidx_post_arr[i])
+                if math.isfinite(spidx_post_arr[i]) and 1 < spidx_post_arr[i] <= 120
+                else speed_index_from_clock(dist, surface, going, ft_val)
+            )
+            l3_val = float(last3f_post_arr[i]) if math.isfinite(last3f_post_arr[i]) and 20.0 <= last3f_post_arr[i] <= 60.0 else None
+            pci_val = (
+                float(pci_post_arr[i])
+                if math.isfinite(pci_post_arr[i]) and 15.0 <= pci_post_arr[i] <= 95.0
+                else compute_pci(ft_val, l3_val, dist)
+            )
             rk = race_keys_arr[i]
+            rpci_val = (
+                float(rpci_post_arr[i])
+                if math.isfinite(rpci_post_arr[i]) and 15.0 <= rpci_post_arr[i] <= 95.0
+                else winner_rpci_map.get(rk)
+            )
+
             margin: float | None = None
             if ft_val is not None:
                 if fin == 1:
@@ -652,15 +1008,24 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
                     w_ft = winner_ft_map.get(rk)
                     if w_ft is not None:
                         margin = round(max(0.0, ft_val - w_ft), 1)
+            if margin is None and math.isfinite(margin_code_arr[i]):
+                margin = round(max(0.0, float(margin_code_arr[i])), 1)
 
             rec = {
                 "date": cur_date,
                 "date_obj": cur_date_obj,
+                "date_ord": cur_ord,
+                "blood_id": bid,
                 "venue": venue,
                 "surface": surface,
                 "distance": dist,
                 "going": going,
+                "race_class": r_class,
+                "class_lvl": c_lvl,
+                "impost": imp_val,
                 "jockey": jockey,
+                "j_norm": j_norm,
+                "j_id": j_id,
                 "trainer": trainer,
                 "sire": sire,
                 "bms": bms,
@@ -670,28 +1035,47 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
                 "ft": ft_val,
                 "speed_index": sp_val,
                 "margin_sec": margin,
-                "last3f": float(last3f_post_arr[i]) if math.isfinite(last3f_post_arr[i]) and last3f_post_arr[i] > 0 else None,
-                "pci": float(pci_post_arr[i]) if math.isfinite(pci_post_arr[i]) and 5 < pci_post_arr[i] < 100 else None,
-                "rpci": float(rpci_post_arr[i]) if math.isfinite(rpci_post_arr[i]) and 5 < rpci_post_arr[i] < 100 else None,
+                "last3f": l3_val,
+                "pci": pci_val,
+                "rpci": rpci_val,
                 "style": styles_post_arr[i] if styles_post_arr[i] in ("逃げ", "先行", "差し", "追込") else "",
                 "popularity": float(pop_clean_arr[i]) if math.isfinite(pop_clean_arr[i]) else None,
                 "win_odds": float(odds_clean_arr[i]) if math.isfinite(odds_clean_arr[i]) else None,
                 "days": float(days_since_prev[i]) if math.isfinite(days_since_prev[i]) else None,
                 "rot_cat": rot_cat,
                 "dist_cat": dist_cat,
-                "streak_bucket": min(3, int(ride_streak_count[i])),
+                "streak_bucket": streak_bucket,
                 "prev_style": p_style,
                 "prev_fin": int(prev1_finish[i]) if math.isfinite(prev1_finish[i]) else None,
             }
-            day_records_to_commit.append((i, rec))
+            day_records_to_commit.append((i, rec, final_wo))
 
-        # (B) 同日の全レース終了後に初めて履歴辞書へコミット（同日リークゼロ）
-        for _i, rec in day_records_to_commit:
+        # (B) 同日の全レース終了後に初めて履歴辞書・調教基準辞書へコミット（同日リークゼロ）
+        for _i, rec, wo in day_records_to_commit:
             fin = rec["finish"]
             po = rec["place_odds"]
-            horse_hist[horses_arr[_i]].append(rec)
+            h_name = horses_arr[_i]
+            if rec["blood_id"] and h_name:
+                known_horse_to_bid[h_name] = rec["blood_id"]
+            if wo is not None:
+                train_bench.update(wo, rec["race_class"])
+
+            # 推論用の仮想行 (finish >= 99) は確定履歴へコミットしない
+            if fin >= 90:
+                continue
+
+            horse_hist[h_name].append(rec)
+            jh_key = (rec["j_norm"], h_name)
+            jh_arr = jockey_horse_stats.get(jh_key)
+            if jh_arr is None:
+                jockey_horse_stats[jh_key] = [1, 1 if fin <= 3 else 0]
+            else:
+                jh_arr[0] += 1
+                if fin <= 3:
+                    jh_arr[1] += 1
+
             if rec["ft"] is not None and math.isfinite(rec["speed_index"]):
-                ck = (horses_arr[_i], rec["venue"], rec["surface"], rec["distance"])
+                ck = (h_name, rec["venue"], rec["surface"], rec["distance"])
                 cur_best = horse_best_course.get(ck)
                 if cur_best is None or rec["ft"] < cur_best[0]:
                     horse_best_course[ck] = (rec["ft"], rec["speed_index"])
@@ -717,83 +1101,145 @@ def build_feature_dataframe(raw: pd.DataFrame) -> pd.DataFrame:
 
         idx = day_end
 
-    # DataFrame へ格納
-    df["prev1_date"] = prev1_date_out
-    df["prev1_running_style"] = prev1_style_out
-    df["rotation_5cat"] = rotation_5cat_out
-    df["distance_change_5cat"] = dist_change_5cat_out
+    if export_benchmarks_path is not None:
+        export_benchmarks_path.parent.mkdir(parents=True, exist_ok=True)
+        export_benchmarks_path.write_text(
+            json.dumps(train_bench.export_table(), ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
-    df["career_starts"] = career_starts
-    df["career_wins"] = career_wins
-    df["career_places"] = career_places
-    df["career_win_rate_bayes"] = career_win_rate_bayes
-    df["career_place_rate_bayes"] = career_place_rate_bayes
-    df["prev1_finish"] = prev1_finish
-    df["prev2_finish"] = prev2_finish
-    df["prev3_finish"] = prev3_finish
-    df["prev3_avg_finish"] = prev3_avg_finish
-    df["prev3_best_finish"] = prev3_best_finish
-    df["prev5_place_rate"] = prev5_place_rate
-    df["prev1_margin_sec"] = prev1_margin_sec
-    df["prev1_distance"] = prev1_distance
-    df["distance_diff"] = distance_diff
-    df["abs_distance_diff"] = abs_distance_diff
-    df["days_since_prev"] = days_since_prev
-    df["layoff_starts"] = layoff_starts
-    df["layoff_places"] = layoff_places
-    df["layoff_place_rate"] = layoff_place_rate
-    df["prev1_speed_index"] = prev1_speed_index
-    df["prev3_best_speed_index"] = prev3_best_speed_index
-    df["prev3_avg_speed_index"] = prev3_avg_speed_index
-    df["best_course_time_sec"] = best_course_time_sec
-    df["best_course_speed_index"] = best_course_speed_index
-    df["prev1_last3f"] = prev1_last3f
-    df["prev1_pci"] = prev1_pci
-    df["prev1_rpci"] = prev1_rpci
-    df["prev1_popularity"] = prev1_popularity
-    df["prev1_win_odds"] = prev1_win_odds
-    df["prev_front_runner_flag"] = prev_front_runner_flag
-    df["surface_change"] = surface_change
-
-    df["jockey_change_flag"] = jockey_change_flag
-    df["ride_streak_count"] = ride_streak_count
-    df["jockey_pit_starts"] = jockey_pit_starts
-    df["jockey_pit_win_rate"] = jockey_pit_win_rate
-    df["jockey_pit_place_rate"] = jockey_pit_place_rate
-    df["jockey_track_pit_starts"] = jockey_track_pit_starts
-    df["jockey_track_pit_win_rate"] = jockey_track_pit_win_rate
-    df["jockey_track_pit_place_rate"] = jockey_track_pit_place_rate
-    df["trainer_pit_starts"] = trainer_pit_starts
-    df["trainer_pit_win_rate"] = trainer_pit_win_rate
-    df["trainer_pit_place_rate"] = trainer_pit_place_rate
-    df["sire_pit_starts"] = sire_pit_starts
-    df["sire_pit_win_rate"] = sire_pit_win_rate
-    df["sire_pit_place_rate"] = sire_pit_place_rate
-    df["sire_course_pit_win_rate"] = sire_course_pit_win_rate
-    df["sire_course_pit_place_rate"] = sire_course_pit_place_rate
-    df["bms_pit_win_rate"] = bms_pit_win_rate
-    df["bms_pit_place_rate"] = bms_pit_place_rate
-    df["course_gate_pit_win_rate"] = course_gate_pit_win_rate
-    df["course_gate_pit_place_rate"] = course_gate_pit_place_rate
-    df["course_style_pit_win_rate"] = course_style_pit_win_rate
-    df["course_style_pit_place_rate"] = course_style_pit_place_rate
-    df["suitei_pit_base_score"] = suitei_pit_base_score
+    # DataFrame へ一括格納（断片化防止・高速化）
+    new_cols_df = pd.DataFrame(
+        {
+            "prev1_date": prev1_date_out,
+            "prev1_running_style": prev1_style_out,
+            "rotation_5cat": rotation_5cat_out,
+            "distance_change_5cat": dist_change_5cat_out,
+            "train_course_type": train_course_type_out,
+            "class_change": class_change,
+            "is_class_upgrade": is_class_upgrade,
+            "impost_diff_from_prev": impost_diff_from_prev,
+            "career_starts": career_starts,
+            "career_wins": career_wins,
+            "career_places": career_places,
+            "career_win_rate_bayes": career_win_rate_bayes,
+            "career_place_rate_bayes": career_place_rate_bayes,
+            "prev1_finish": prev1_finish,
+            "prev2_finish": prev2_finish,
+            "prev3_finish": prev3_finish,
+            "prev3_avg_finish": prev3_avg_finish,
+            "prev3_best_finish": prev3_best_finish,
+            "prev5_place_rate": prev5_place_rate,
+            "prev1_margin_sec": prev1_margin_sec,
+            "prev1_distance": prev1_distance,
+            "distance_diff": distance_diff,
+            "abs_distance_diff": abs_distance_diff,
+            "days_since_prev": days_since_prev,
+            "layoff_starts": layoff_starts,
+            "layoff_places": layoff_places,
+            "layoff_place_rate": layoff_place_rate,
+            "prev1_speed_index": prev1_speed_index,
+            "prev3_best_speed_index": prev3_best_speed_index,
+            "prev3_avg_speed_index": prev3_avg_speed_index,
+            "best_course_time_sec": best_course_time_sec,
+            "best_course_speed_index": best_course_speed_index,
+            "prev1_last3f": prev1_last3f,
+            "prev1_pci": prev1_pci,
+            "prev1_rpci": prev1_rpci,
+            "prev1_popularity": prev1_popularity,
+            "prev1_win_odds": prev1_win_odds,
+            "prev_front_runner_flag": prev_front_runner_flag,
+            "surface_change": surface_change,
+            "jockey_change_flag": jockey_change_flag,
+            "ride_streak_count": ride_streak_count,
+            "ride_streak_ge4_flag": ride_streak_ge4_flag,
+            "jockey_horse_total_rides": jockey_horse_total_rides,
+            "jockey_horse_place_rate": jockey_horse_place_rate,
+            "is_maiden_career1": is_maiden_career1,
+            "is_maiden_from_debut": is_maiden_from_debut,
+            "maiden_c1_prev_margin_sec": maiden_c1_prev_margin_sec,
+            "is_return_from_overseas": is_return_from_overseas,
+            "is_overseas_return_to_g1": is_overseas_return_to_g1,
+            "days_since_overseas": days_since_overseas,
+            "overseas_career_starts": overseas_career_starts,
+            "train_6f_time": train_6f_time,
+            "train_4f_time": train_4f_time,
+            "train_1f_time": train_1f_time,
+            "train_6f_diff_vs_bench": train_6f_diff_vs_bench,
+            "train_5f_diff_vs_bench": train_5f_diff_vs_bench,
+            "train_4f_diff_vs_bench": train_4f_diff_vs_bench,
+            "train_3f_diff_vs_bench": train_3f_diff_vs_bench,
+            "train_2f_diff_vs_bench": train_2f_diff_vs_bench,
+            "train_1f_diff_vs_bench": train_1f_diff_vs_bench,
+            "train_bench_zscore": train_bench_zscore,
+            "train_accel_lap": train_accel_lap,
+            "train_workout_count_14d": train_workout_count_14d,
+            "train_days_before": train_days_before,
+            "jockey_pit_starts": jockey_pit_starts,
+            "jockey_pit_win_rate": jockey_pit_win_rate,
+            "jockey_pit_place_rate": jockey_pit_place_rate,
+            "jockey_track_pit_starts": jockey_track_pit_starts,
+            "jockey_track_pit_win_rate": jockey_track_pit_win_rate,
+            "jockey_track_pit_place_rate": jockey_track_pit_place_rate,
+            "trainer_pit_starts": trainer_pit_starts,
+            "trainer_pit_win_rate": trainer_pit_win_rate,
+            "trainer_pit_place_rate": trainer_pit_place_rate,
+            "sire_pit_starts": sire_pit_starts,
+            "sire_pit_win_rate": sire_pit_win_rate,
+            "sire_pit_place_rate": sire_pit_place_rate,
+            "sire_course_pit_win_rate": sire_course_pit_win_rate,
+            "sire_course_pit_place_rate": sire_course_pit_place_rate,
+            "bms_pit_win_rate": bms_pit_win_rate,
+            "bms_pit_place_rate": bms_pit_place_rate,
+            "course_gate_pit_win_rate": course_gate_pit_win_rate,
+            "course_gate_pit_place_rate": course_gate_pit_place_rate,
+            "course_style_pit_win_rate": course_style_pit_win_rate,
+            "course_style_pit_place_rate": course_style_pit_place_rate,
+            "suitei_pit_base_score": suitei_pit_base_score,
+        },
+        index=df.index,
+    )
+    df = pd.concat([df.drop(columns=[c for c in new_cols_df.columns if c in df.columns], errors="ignore"), new_cols_df], axis=1)
 
     # --- 3) レース内相対特徴量（発走前特徴量のみから算出） ---
     grp = df.groupby("race_key", sort=False)
-    df["prev1_speed_rank_in_race"] = grp["prev1_speed_index"].rank(ascending=False, method="min").astype("float32")
+    race_mean_impost = grp["impost"].transform("mean")
+    prev1_speed_rank = grp["prev1_speed_index"].rank(ascending=False, method="min").astype("float32")
+    prev1_fin_rank = grp["prev1_finish"].rank(ascending=True, method="min")
     top_speed = grp["prev1_speed_index"].transform("max")
     mean_speed = grp["prev1_speed_index"].transform("mean")
+    median_speed = grp["prev1_speed_index"].transform("median")
     std_speed = grp["prev1_speed_index"].transform("std").replace(0, np.nan)
-    df["prev1_speed_diff_from_top"] = (top_speed - df["prev1_speed_index"]).astype("float32")
-    df["prev1_speed_z_in_race"] = ((df["prev1_speed_index"] - mean_speed) / std_speed).astype("float32")
-    df["best_course_time_rank_in_race"] = grp["best_course_time_sec"].rank(ascending=True, method="min").astype("float32")
-    df["jockey_pit_win_rate_rank_in_race"] = grp["jockey_pit_win_rate"].rank(ascending=False, method="min").astype("float32")
-    df["sire_pit_win_rate_rank_in_race"] = grp["sire_pit_win_rate"].rank(ascending=False, method="min").astype("float32")
-    df["career_win_rate_rank_in_race"] = grp["career_win_rate_bayes"].rank(ascending=False, method="min").astype("float32")
-    df["field_front_runner_count"] = grp["prev_front_runner_flag"].transform("sum").astype("float32")
-    df["field_front_runner_ratio"] = (df["field_front_runner_count"] / df["actual_field_size"].clip(lower=1)).astype("float32")
-    df["field_valid_speed_count"] = grp["prev1_speed_index"].transform("count").astype("int16")
+    sp_vs_med = df["prev1_speed_index"] - median_speed
+    m_c1 = df["is_maiden_career1"] == 1
+    fin_appeal = np.clip(6.0 - df["prev1_finish"].fillna(10.0), 0.0, 5.0)
+    slow_penalty = np.clip(-sp_vs_med.fillna(0.0), 0.0, 30.0) / 5.0
+    margin_penalty = np.clip(df["prev1_margin_sec"].fillna(0.0) - 0.2, 0.0, 3.0) * 2.0
+    top_tr = grp["train_bench_zscore"].transform("max")
+    ff_count = grp["prev_front_runner_flag"].transform("sum").astype("float32")
+
+    rel_cols_df = pd.DataFrame(
+        {
+            "impost_diff_from_race_mean": (df["impost"] - race_mean_impost).astype("float32"),
+            "prev1_speed_rank_in_race": prev1_speed_rank,
+            "prev1_finish_vs_speed_gap": (prev1_speed_rank - prev1_fin_rank).astype("float32"),
+            "prev1_speed_diff_from_top": (top_speed - df["prev1_speed_index"]).astype("float32"),
+            "prev1_speed_z_in_race": ((df["prev1_speed_index"] - mean_speed) / std_speed).astype("float32"),
+            "maiden_c1_speed_vs_field": np.where(m_c1, sp_vs_med, np.nan).astype("float32"),
+            "maiden_c1_overrated_risk": np.where(m_c1, fin_appeal * (slow_penalty + margin_penalty), 0.0).astype("float32"),
+            "train_bench_zscore_rank_in_race": grp["train_bench_zscore"].rank(ascending=False, method="min").astype("float32"),
+            "train_bench_zscore_diff_from_top": (top_tr - df["train_bench_zscore"]).astype("float32"),
+            "best_course_time_rank_in_race": grp["best_course_time_sec"].rank(ascending=True, method="min").astype("float32"),
+            "jockey_pit_win_rate_rank_in_race": grp["jockey_pit_win_rate"].rank(ascending=False, method="min").astype("float32"),
+            "sire_pit_win_rate_rank_in_race": grp["sire_pit_win_rate"].rank(ascending=False, method="min").astype("float32"),
+            "career_win_rate_rank_in_race": grp["career_win_rate_bayes"].rank(ascending=False, method="min").astype("float32"),
+            "field_front_runner_count": ff_count,
+            "field_front_runner_ratio": (ff_count / df["actual_field_size"].clip(lower=1)).astype("float32"),
+            "field_valid_speed_count": grp["prev1_speed_index"].transform("count").astype("int16"),
+        },
+        index=df.index,
+    )
+    df = pd.concat([df, rel_cols_df], axis=1)
 
     # クリーンな出力列順（メタ・ターゲット・市場・特徴量＋事後評価用列）
     keep_cols = list(

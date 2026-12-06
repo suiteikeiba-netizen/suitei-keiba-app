@@ -25,7 +25,9 @@ from predict_upcoming import (  # noqa: E402
 
 def test_parse_class_and_has_real_market_odds() -> None:
     assert parse_race_class_from_label("10:05 2歳未勝利") == "未勝利"
-    assert parse_race_class_from_label("15:40 チャンピオンズC G1") == "重賞"
+    assert parse_race_class_from_label("15:40 チャンピオンズC G1") == "G1"
+    assert parse_race_class_from_label("15:35 阪神C || 3歳以上 オープン || 内 || 晴 || B") == "G2"
+    assert parse_race_class_from_label("15:25 ターコイズS || 3歳以上 オープン || 外 || 晴 || C") == "G3"
     assert parse_race_class_from_label("11:10 2歳新馬") == "新馬"
 
     fake_df = pd.DataFrame(

@@ -304,12 +304,12 @@ def owner_type(name: str) -> str:
 
 def race_class(grade: str, conditions: list[str], name: str) -> str:
     # A G1 / B G2 / C G3 / F J.G1 / G J.G2 / H J.G3。L とグレードなしは平場側。
-    if grade in "ABCFGH":
+    if grade and grade in "ABCFGH":
         return STAKES_CLASS
     joined = " ".join(conditions) + name
     if "701" in conditions or "新馬" in name:
         return "新馬"
-    if "703" in conditions or "未勝利" in name:
+    if "702" in conditions or "703" in conditions or "未勝利" in name or "未出走" in name:
         return "未勝利"
     if "005" in conditions or "1勝" in joined or "５００万" in name or "500万" in name:
         return "1勝"
@@ -557,7 +557,7 @@ def impost_of(raw: bytes) -> float:
 
 def course_letter(raw: str) -> str:
     letter = raw.strip()[:1].upper()
-    return letter if letter in "ABCD" else "A"
+    return letter if letter and letter in "ABCD" else "A"
 
 
 def wh_weight(raw: bytes, base: int) -> tuple[int | None, int | None]:

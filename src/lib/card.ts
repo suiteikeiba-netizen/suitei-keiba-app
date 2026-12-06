@@ -468,6 +468,29 @@ export function evaluateRace(
   for (const item of aiPrediction?.horses ?? []) {
     aiByNumber.set(item.horseNumber, item)
   }
+  const raceMetaObj = aiPrediction?.racePrediction?.metadata ?? {}
+  const trainingByHorse =
+    raceMetaObj.trainingByHorse && typeof raceMetaObj.trainingByHorse === "object"
+      ? (raceMetaObj.trainingByHorse as Record<
+          string,
+          { bonus?: number; tag?: string; grade?: string; summary?: string }
+        >)
+      : {}
+  const overseasSet = new Set<number>(
+    Array.isArray(raceMetaObj.overseasReturnHorses)
+      ? (raceMetaObj.overseasReturnHorses as unknown[]).map(Number).filter(Number.isFinite)
+      : []
+  )
+  const maidenTrapSet = new Set<number>(
+    Array.isArray(raceMetaObj.maidenTrapHorses)
+      ? (raceMetaObj.maidenTrapHorses as unknown[]).map(Number).filter(Number.isFinite)
+      : []
+  )
+  const streak4Set = new Set<number>(
+    Array.isArray(raceMetaObj.rideStreak4Horses)
+      ? (raceMetaObj.rideStreak4Horses as unknown[]).map(Number).filter(Number.isFinite)
+      : []
+  )
   const hasAi = race.horses.some((horse) => {
     if (horse.scratched) return false
     const ai = aiByNumber.get(horse.number)
@@ -484,13 +507,52 @@ export function evaluateRace(
     if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
       return { horse, evaluation: legacy }
     }
+    const trainInfo = trainingByHorse[String(horse.number)]
+    const trainBonus =
+      trainInfo && typeof trainInfo.bonus === "number" && Number.isFinite(trainInfo.bonus)
+        ? clamp(trainInfo.bonus, -4, 4)
+        : 0
+    const isOverseasReturn = overseasSet.has(horse.number)
+    const isMaidenTrap = maidenTrapSet.has(horse.number)
+    const isStreak4 = streak4Set.has(horse.number)
+    const extraAdj =
+      trainBonus +
+      (isOverseasReturn ? -2 : 0) +
+      (isMaidenTrap && hasPopularity && horse.popularity > 0 && horse.popularity <= 3 ? -3 : 0) +
+      (isStreak4 ? 1 : 0)
+
     const probScore = aiProbToScore(ai.aiWinProb)
-    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race), 20, 100)
-    // 新AIの勝率（7割）＋ コース適性や買い条件の加点（3割）
+    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race) + extraAdj, 20, 100)
+    // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）
     const score = Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100))
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
+
+    const extraTags: string[] = []
+    if (trainInfo?.tag) extraTags.push(trainInfo.tag)
+    if (isOverseasReturn) extraTags.push("海外帰り初戦")
+    if (isStreak4 && !legacy.tags.includes("継続好走")) extraTags.push("4戦連続騎乗")
+    const mergedTags =
+      extraTags.length > 0
+        ? [
+            ...extraTags,
+            ...legacy.tags.filter((t) => t !== "突出材料なし" && !extraTags.includes(t)),
+          ].slice(0, 4)
+        : legacy.tags
+    const extraNotes: string[] = []
+    if (trainInfo?.summary) {
+      const sign = trainBonus > 0 ? `+${trainBonus}` : String(trainBonus)
+      extraNotes.push(` / 調教 ${trainInfo.summary}（${trainInfo.grade ?? "標準"}${trainBonus !== 0 ? ` ${sign}` : ""}）`)
+    }
+    if (isOverseasReturn) {
+      extraNotes.push(" / 海外帰り初戦（遠征疲労リスク考慮）")
+    }
+    const nextRotation =
+      extraNotes.length > 0
+        ? { ...legacy.rotation, note: `${legacy.rotation.note}${extraNotes.join("")}` }
+        : legacy.rotation
+
     return {
       horse,
       evaluation: {
@@ -498,6 +560,8 @@ export function evaluateRace(
         score,
         rank,
         badge,
+        tags: mergedTags,
+        rotation: nextRotation,
       },
     }
   })

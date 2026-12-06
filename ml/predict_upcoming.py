@@ -39,10 +39,16 @@ if str(ML_DIR) not in sys.path:
 from calibrator_model import clip_prob, logit_prob  # noqa: E402
 from compare_models import _blend_raw_prob  # noqa: E402
 from expected_value import compute_expected_value_frame  # noqa: E402
-from features import build_feature_dataframe  # noqa: E402
+from features import FEATURE_VERSION, OVERSEAS_PATH, build_feature_dataframe  # noqa: E402
 from metrics import build_race_prediction_frame  # noqa: E402
 from train_catboost import prepare_catboost_matrix  # noqa: E402
 from train_lgbm import prepare_matrix  # noqa: E402
+from training_benchmarks import (  # noqa: E402
+    BENCHMARKS_PATH,
+    WORKOUTS_PATH,
+    benchmark_class_group,
+    evaluate_training_badge,
+)
 from upset_features import (  # noqa: E402
     UPSET_FEATURE_COLUMNS,
     UPSET_NO_ODDS_FEATURE_COLUMNS,
@@ -88,13 +94,29 @@ def load_env_local(env_path: Path | None = None) -> dict[str, str]:
 
 def parse_race_class_from_label(race_label: str) -> str:
     label = str(race_label or "")
+    parts = [p.strip() for p in label.split("||")]
+    grade = parts[4] if len(parts) >= 5 else ""
+    if grade in ("A", "F"):
+        return "G1"
+    if grade in ("B", "G"):
+        return "G2"
+    if grade in ("C", "H"):
+        return "G3"
+    if any(tok in label for tok in ("G1", "GⅠ")):
+        return "G1"
+    if any(tok in label for tok in ("G2", "GⅡ")):
+        return "G2"
+    if any(tok in label for tok in ("G3", "GⅢ")):
+        return "G3"
     for key in ("新馬", "未勝利", "1勝", "2勝", "3勝"):
         if key in label:
             return key
-    if any(tok in label for tok in ("G1", "G2", "G3", "GⅠ", "GⅡ", "GⅢ", "重賞")):
-        return "重賞"
-    if any(tok in label for tok in ("OP", "オープン", "(L)")):
+    if "未出走" in label:
+        return "未勝利"
+    if grade == "L" or any(tok in label for tok in ("OP", "オープン", "(L)")):
         return "OP"
+    if "重賞" in label:
+        return "G3"
     return "欠損"
 
 
@@ -172,10 +194,16 @@ def fetch_upcoming_races_from_supabase(
 
 
 def _build_lookup_maps(hist_raw: pd.DataFrame) -> dict[str, dict[str, str]]:
-    """Latest known sire_line / bms / farm / center / owner per horse and sire."""
+    """Latest known blood_id / sire_line / bms / farm / center / owner per horse and sire."""
     h_tail = hist_raw.drop_duplicates(subset=["horse"], keep="last")
     s_tail = hist_raw.drop_duplicates(subset=["sire"], keep="last")
+    blood_map = (
+        dict(zip(h_tail["horse"], h_tail["blood_id"].fillna("").astype(str)))
+        if "blood_id" in h_tail.columns
+        else {}
+    )
     return {
+        "horse_blood_id": blood_map,
         "horse_bms": dict(zip(h_tail["horse"], h_tail["broodmare_sire"].fillna("欠損"))),
         "horse_bms_line": dict(zip(h_tail["horse"], h_tail["broodmare_sire_line"].fillna("欠損"))),
         "horse_farm": dict(zip(h_tail["horse"], h_tail["farm"].fillna("欠損"))),
@@ -231,10 +259,13 @@ def map_upcoming_to_raw_rows(
         bw_val = float(bw) if bw is not None and pd.notna(bw) and float(bw) > 0 else np.nan
         wd_val = float(wd) if pd.notna(bw_val) and wd is not None and pd.notna(wd) else np.nan
 
+        impost_raw = row.get("impost")
+        impost_val = float(impost_raw) if impost_raw is not None and pd.notna(impost_raw) and float(impost_raw) > 0 else np.nan
         horse_name = str(row["horse"])
         sire_name = str(row.get("sire") or "欠損")
         race_label = str(row.get("race_label") or "")
-        race_name = race_label.split(" ", 1)[1] if " " in race_label else race_label
+        head_label = race_label.split("||")[0].strip()
+        race_name = head_label.split(" ", 1)[1] if " " in head_label else head_label
 
         mapped_rows.append(
             {
@@ -242,6 +273,7 @@ def map_upcoming_to_raw_rows(
                 "date": rdate,
                 "race_name": race_name,
                 "horse": horse_name,
+                "blood_id": str(row.get("blood_id") or lookups["horse_blood_id"].get(horse_name, "")),
                 "venue": venue,
                 "surface": surface,
                 "distance": int(row["distance"]),
@@ -260,7 +292,9 @@ def map_upcoming_to_raw_rows(
                 "age": int(row.get("age") or 3),
                 "body_weight": bw_val,
                 "weight_diff": wd_val,
+                "impost": impost_val,
                 "jockey": str(row.get("jockey") or ""),
+                "jockey_code": str(row.get("jockey_code") or ""),
                 "trainer": str(row.get("trainer") or ""),
                 "center": lookups["horse_center"].get(horse_name, "美浦"),
                 "owner": lookups["horse_owner"].get(horse_name, "個人"),
@@ -453,12 +487,49 @@ def predict_upcoming_races(
     upset_tiers = assign_upset_tier(upset_scores, low_upper, high_lower)
 
     now_iso = datetime.now(timezone.utc).isoformat()
+    # Build per-race training benchmark badges & viewpoint flags (no emojis!)
+    training_meta_by_race: dict[str, dict[str, Any]] = {}
+    overseas_by_race: dict[str, list[int]] = {}
+    maiden_trap_by_race: dict[str, list[int]] = {}
+    streak4_by_race: dict[str, list[int]] = {}
+    for _, fh in feat_up.iterrows():
+        rk_val = str(fh["race_key"])
+        hno_val = int(fh["horse_number"])
+        z_val = fh.get("train_bench_zscore")
+        ct_val = str(fh.get("train_course_type") or "欠損")
+        if pd.notna(z_val) and np.isfinite(float(z_val)) and ct_val != "欠損" and "_" in ct_val:
+            loc_s, crs_s = ct_val.split("_", 1)
+            wo_mock = {
+                "location": loc_s,
+                "course": crs_s,
+                "date": str(fh["date"]),
+                "t6f": float(fh["train_6f_time"]) if pd.notna(fh.get("train_6f_time")) else None,
+                "t4f": float(fh["train_4f_time"]) if pd.notna(fh.get("train_4f_time")) else None,
+                "t1f": float(fh["train_1f_time"]) if pd.notna(fh.get("train_1f_time")) else None,
+            }
+            comp_mock = {
+                "t4f_diff": float(fh["train_4f_diff_vs_bench"]) if pd.notna(fh.get("train_4f_diff_vs_bench")) else float("nan"),
+                "t1f_diff": float(fh["train_1f_diff_vs_bench"]) if pd.notna(fh.get("train_1f_diff_vs_bench")) else float("nan"),
+                "zscore": float(z_val),
+                "accel_lap": float(fh["train_accel_lap"]) if pd.notna(fh.get("train_accel_lap")) else float("nan"),
+            }
+            badge = evaluate_training_badge(wo_mock, comp_mock, str(fh.get("race_class") or ""))
+            if badge:
+                training_meta_by_race.setdefault(rk_val, {})[str(hno_val)] = badge
+        if int(fh.get("is_return_from_overseas") or 0) == 1:
+            overseas_by_race.setdefault(rk_val, []).append(hno_val)
+        if int(fh.get("is_maiden_career1") or 0) == 1 and float(fh.get("maiden_c1_overrated_risk") or 0.0) >= 3.0:
+            maiden_trap_by_race.setdefault(rk_val, []).append(hno_val)
+        if int(fh.get("ride_streak_ge4_flag") or 0) == 1:
+            streak4_by_race.setdefault(rk_val, []).append(hno_val)
+
     race_records: list[dict[str, Any]] = []
     for i, r in race_feats.iterrows():
+        rk_str = str(r["race_key"])
         race_records.append(
             {
                 "race_id": str(r["orig_race_id"]),
-                "race_key": str(r["race_key"]),
+                "race_key": rk_str,
                 "race_date": str(r["race_date"]),
                 "venue": str(r["venue"]),
                 "race_no": int(r["race_no"]),
@@ -478,6 +549,10 @@ def predict_upcoming_races(
                     "ai_effective_contenders": round(float(r["ai_effective_contenders"]), 3),
                     "pace_pressure_index": round(float(r["pace_pressure_index"]), 4),
                     "ai_market_top1_match": bool(r["ai_market_top1_match"] == 1) if pd.notna(r["ai_market_top1_match"]) else None,
+                    "trainingByHorse": training_meta_by_race.get(rk_str, {}),
+                    "overseasReturnHorses": overseas_by_race.get(rk_str, []),
+                    "maidenTrapHorses": maiden_trap_by_race.get(rk_str, []),
+                    "rideStreak4Horses": streak4_by_race.get(rk_str, []),
                 },
                 "predicted_at": now_iso,
             }

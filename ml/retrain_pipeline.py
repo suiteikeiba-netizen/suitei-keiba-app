@@ -39,12 +39,13 @@ from calibrate import select_best_method_on_calib  # noqa: E402
 from calibrator_model import fit_calibrator  # noqa: E402
 from compare_models import _blend_raw_prob, select_blend_weight_on_calib  # noqa: E402
 from export_supabase import JRA_VENUES, SELECT_COLUMNS  # noqa: E402
-from features import build_feature_dataframe  # noqa: E402
+from features import FEATURE_VERSION, build_feature_dataframe  # noqa: E402
 from metrics import build_race_prediction_frame, evaluate_binary_probabilities, evaluate_race_ranking  # noqa: E402
 from predict_upcoming import _upsert_supabase_table, build_model_runs_records, load_env_local  # noqa: E402
 from splits import SplitBoundaries, make_time_splits  # noqa: E402
 from train_catboost import prepare_catboost_matrix  # noqa: E402
 from train_lgbm import prepare_matrix  # noqa: E402
+from training_benchmarks import BENCHMARKS_PATH  # noqa: E402
 
 RAW_DATA_PATH = ML_DIR / "data" / "raw_race_entries.parquet"
 DATASET_PATH = ML_DIR / "data" / "dataset.parquet"
@@ -296,7 +297,7 @@ def run_challenger_retrain(
         "algorithm": f"Ensemble(LightGBM({best_w:.1f})+CatBoost({1-best_w:.1f}))",
         "role": "win_probability",
         "is_active": gate["promoted"],
-        "feature_version": "pit_features_v1",
+        "feature_version": FEATURE_VERSION,
         "calibration_version": calibrator.calibration_version,
         "training_started_at": started_at,
         "training_completed_at": completed_at,
@@ -364,7 +365,7 @@ def main() -> int:
         stats = incremental_refresh_raw_entries(env)
         print("Incremental history refresh:", json.dumps(stats, ensure_ascii=False))
         raw_df = pd.read_parquet(RAW_DATA_PATH)
-        feat_df = build_feature_dataframe(raw_df)
+        feat_df = build_feature_dataframe(raw_df, export_benchmarks_path=BENCHMARKS_PATH)
         feat_df.to_parquet(DATASET_PATH, index=False)
         print(f"Rebuilt dataset.parquet: {len(feat_df):,} rows -> {DATASET_PATH}")
 

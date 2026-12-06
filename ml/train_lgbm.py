@@ -26,17 +26,16 @@ ML_DIR = Path(__file__).resolve().parent
 if str(ML_DIR) not in sys.path:
     sys.path.insert(0, str(ML_DIR))
 
-from features import CATEGORICAL_FEATURES, FEATURE_COLUMNS, NUMERIC_FEATURES, POST_RACE_LEAK_COLUMNS
+from features import CATEGORICAL_FEATURES, FEATURE_COLUMNS, FEATURE_VERSION, NUMERIC_FEATURES, POST_RACE_LEAK_COLUMNS
 from metrics import build_race_prediction_frame, evaluate_binary_probabilities, evaluate_race_ranking
 from splits import SplitBoundaries, make_time_splits
 
 MODEL_VERSION = "lgbm_win_v1"
-FEATURE_VERSION = "pit_features_v1"
 DATA_PATH = ML_DIR / "data" / "dataset.parquet"
 ARTIFACT_DIR = ML_DIR / "artifacts" / MODEL_VERSION
 
 # 過去データで全行欠損の列（学習特徴量からは除外し、欠損仕様として記録）
-ALL_MISSING_IN_HISTORY = ("impost", "cushion")
+ALL_MISSING_IN_HISTORY = ("cushion",)
 
 
 def prepare_matrix(

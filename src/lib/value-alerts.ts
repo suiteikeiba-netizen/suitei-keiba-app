@@ -176,13 +176,19 @@ export function detectValueAlerts(
   }
 
   // 6. 乗り替わり・継続騎乗バイアス
-  if (horse.rideStreak.includes("継続") && ((prevFinish !== null && prevFinish <= 5) || winOdds >= 6.0)) {
+  if (
+    (horse.rideStreak.includes("継続") || horse.rideStreak === "3〜4戦目" || horse.rideStreak === "5戦目以上") &&
+    ((prevFinish !== null && prevFinish <= 5) || winOdds >= 6.0)
+  ) {
+    const streakText = horse.rideStreak === "5戦目以上" || horse.rideStreak === "3〜4戦目"
+      ? "長期継続騎乗・勝負気配"
+      : "継続騎乗・勝負気配"
     buys.push({
       type: "buy",
-      text: "継続騎乗・勝負気配",
-      detail: `${jockey}騎手が連続騎乗。手の内に入れており勝負気配が高い`,
+      text: streakText,
+      detail: `${jockey}騎手が連続騎乗（${horse.rideStreak}）。手の内に入れており勝負気配が高い`,
       target: "jockey",
-      score: 108,
+      score: horse.rideStreak === "5戦目以上" ? 111 : 108,
     })
   } else if (horse.rideStreak === "テン乗り" && pop !== null && pop <= 2 && (speedRank === null || speedRank >= 4)) {
     fades.push({
@@ -191,6 +197,26 @@ export function detectValueAlerts(
       detail: `初騎乗（テン乗り）で上位人気に支持されているが過大評価の懸念あり`,
       target: "jockey",
       score: 54,
+    })
+  }
+
+  // 6.5. 未勝利戦におけるキャリア1戦（新馬帰り）の時計裏付け薄い過剰人気警戒
+  const isMaidenRace =
+    (race.raceCondition ?? "").includes("未勝利") || race.raceName.includes("未勝利")
+  if (
+    isMaidenRace &&
+    pop !== null &&
+    pop <= 3 &&
+    prevFinish !== null &&
+    prevFinish <= 5 &&
+    ((speedRank !== null && speedRank >= 6) || (prevMarginSec !== null && prevMarginSec >= 0.7))
+  ) {
+    fades.push({
+      type: "fade",
+      text: "未勝利戦・時計裏付け薄",
+      detail: "前走の着順は悪くないが走破時計や着差の裏付けが弱く、上位人気での過剰評価に注意",
+      target: "course",
+      score: 46,
     })
   }
 
