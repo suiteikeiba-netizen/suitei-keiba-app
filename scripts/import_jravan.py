@@ -2177,8 +2177,8 @@ def hr_race_id(raw: bytes) -> str:
     return f"{year}-{mmdd[:2]}-{mmdd[2:]}|{venue}|{race_no}"
 
 
-def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict[str, list[dict]]:
-    """当日の HR だけを別セッションで読む。馬体重の JVOpen が閉じたあとで呼ぶ。"""
+def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> tuple[dict[str, list[dict]], dict[str, list[dict]]]:
+    """当日の HR と確定 SE を別セッションで読む。馬体重の JVOpen が閉じたあとで呼ぶ。"""
     try:
         import win32com.client
     except ImportError as error:
@@ -2187,7 +2187,8 @@ def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict
     init_code = jv.JVInit("UNKNOWN")
     if init_code != 0:
         raise RuntimeError(f"払戻の JVInit が失敗しました（コード {init_code}）。")
-    found: dict[str, list[dict]] = {}
+    found_tickets: dict[str, list[dict]] = {}
+    bundle = Bundle()
     try:
         res = jv.JVOpen("RACE", f"{open_from}000000", 1, 0, 0, "")
         if isinstance(res, tuple):
@@ -2196,7 +2197,7 @@ def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict
             opened = res
         if opened == -1:
             print("確定払戻の JVOpen(RACE) に該当データはありません。")
-            return found
+            return found_tickets, {}
         if opened != 0:
             raise RuntimeError(f"確定払戻の JVOpen(RACE) が失敗しました（コード {opened}）。")
         while True:
@@ -2213,7 +2214,8 @@ def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict
             if code < 0:
                 raise RuntimeError(f"確定払戻の JVRead が失敗しました（コード {code}）。")
             text = buff if isinstance(buff, str) else str(buff or "")
-            if text[:2] != "HR":
+            kind = text[:2]
+            if kind not in ("HR", "SE"):
                 continue
             raw = jv_text_to_bytes(text, code)
             if len(raw) < 19:
@@ -2221,20 +2223,24 @@ def read_confirmed_payouts(open_from: str, race_from: str, to_date: str) -> dict
             ymd = text_of(strip_newline(raw), 12, 8)
             if ymd.isdigit() and (ymd < race_from or (to_date and ymd > to_date)):
                 continue
-            race_id = hr_race_id(raw)
-            tickets = read_hr_tickets(raw)
-            if race_id and tickets:
-                found[race_id] = tickets
+            if kind == "HR":
+                race_id = hr_race_id(raw)
+                tickets = read_hr_tickets(raw)
+                if race_id and tickets:
+                    found_tickets[race_id] = tickets
+            elif kind == "SE":
+                bundle.add_se(strip_newline(raw))
     finally:
         jv.JVClose()
-    return found
+    return found_tickets, confirmed_results_from_bundle(bundle)
 
 
 def saved_payout(value: object) -> bool:
     if not isinstance(value, dict):
         return False
     tickets = value.get("tickets")
-    return isinstance(tickets, list) and len(tickets) > 0
+    results = value.get("results")
+    return isinstance(tickets, list) and len(tickets) > 0 and isinstance(results, list) and len(results) > 0
 
 
 def pending_payout_races(env: dict[str, str], start: str, end: str) -> set[str]:
@@ -2268,13 +2274,52 @@ def pending_payout_races(env: dict[str, str], start: str, end: str) -> set[str]:
     return races - done
 
 
-def patch_payouts(env: dict[str, str], race_id: str, tickets: list[dict]) -> None:
+def confirmed_results_from_bundle(bundle: Bundle) -> dict[str, list[dict]]:
+    """確定済みの SE (bundle.runners) から、レースごとの確定着順・タイム・人気を組み立てる。"""
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for runner in bundle.runners.values():
+        finish = int(runner.get("finish") or 0)
+        if finish <= 0:
+            continue
+        race_key = runner.get("race_key")
+        if not isinstance(race_key, tuple) or len(race_key) != 4:
+            continue
+        year, mmdd, venue_code, race_no = race_key
+        venue = VENUES.get(str(venue_code), "")
+        if len(str(year)) != 4 or len(str(mmdd)) != 4 or not venue or int(race_no or 0) <= 0:
+            continue
+        race_id = f"{year}-{str(mmdd)[:2]}-{str(mmdd)[2:]}|{venue}|{int(race_no)}"
+        grouped[race_id].append(
+            {
+                "finish": finish,
+                "number": int(runner.get("umaban") or 0),
+                "gate": min(max(int(runner.get("gate") or 1), 1), 8),
+                "name": str(runner.get("horse") or "").strip(),
+                "timeSec": runner.get("finish_time_sec"),
+                "popularity": int(runner.get("popularity") or 0) or None,
+                "winOdds": float(runner.get("win_odds") or 0.0) or None,
+            }
+        )
+    for race_id, items in grouped.items():
+        items.sort(key=lambda item: (item["finish"], item["number"]))
+    return dict(grouped)
+
+
+def patch_payouts(
+    env: dict[str, str],
+    race_id: str,
+    tickets: list[dict],
+    results: list[dict] | None = None,
+) -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     quoted = urllib.parse.quote(race_id, safe="")
+    body: dict[str, object] = {"tickets": tickets}
+    if results:
+        body["results"] = results
     request = urllib.request.Request(
-        f"{url}/rest/v1/upcoming_races?race_id=eq.{quoted}&payouts=is.null",
-        data=json.dumps({"payouts": {"tickets": tickets}}, ensure_ascii=False).encode("utf-8"),
+        f"{url}/rest/v1/upcoming_races?race_id=eq.{quoted}",
+        data=json.dumps({"payouts": body}, ensure_ascii=False).encode("utf-8"),
         headers={
             "apikey": key,
             "Authorization": f"Bearer {key}",
@@ -2299,15 +2344,16 @@ def save_confirmed_payouts(open_from: str, race_from: str, race_to: str, env: di
     if not pending:
         print("確定払戻の未保存レースはありません。")
         return
-    found = read_confirmed_payouts(open_from, race_from, race_to)
+    found_tickets, found_results = read_confirmed_payouts(open_from, race_from, race_to)
     updated = 0
     for race_id in sorted(pending):
-        tickets = found.get(race_id) or []
-        if not tickets:
+        tickets = found_tickets.get(race_id) or []
+        results = found_results.get(race_id) or []
+        if not tickets and not results:
             continue
-        patch_payouts(env, race_id, tickets)
+        patch_payouts(env, race_id, tickets, results if results else None)
         updated += 1
-    print(f"確定払戻を {updated} レース保存しました。")
+    print(f"確定着順・払戻を {updated} レース保存しました。")
 
 
 def service_key(env: dict[str, str]) -> str:
@@ -2691,17 +2737,23 @@ def save_live_results(bundle: Bundle, env: dict[str, str]) -> None:
         except Exception as error:
             print(f"race_payouts への確定払戻登録はスキップしました（{error}）。")
 
-    # 2. upcoming_races の payouts 列（出走表画面の確定配当）
-    if bundle.confirmed_tickets:
+    # 2. upcoming_races の payouts 列（出走表画面の確定配当・確定着順）
+    confirmed_results = confirmed_results_from_bundle(bundle)
+    target_race_ids = sorted(set(bundle.confirmed_tickets.keys()) | set(confirmed_results.keys()))
+    if target_race_ids:
         updated_tickets = 0
-        for race_id, tickets in bundle.confirmed_tickets.items():
+        for race_id in target_race_ids:
+            tickets = bundle.confirmed_tickets.get(race_id) or []
+            results = confirmed_results.get(race_id) or []
+            if not tickets and not results:
+                continue
             try:
-                patch_payouts(env, race_id, tickets)
+                patch_payouts(env, race_id, tickets, results if results else None)
                 updated_tickets += 1
             except Exception:
                 pass
         if updated_tickets > 0:
-            print(f"出走表の確定払戻を {updated_tickets} レース分 upcoming_races に反映しました。")
+            print(f"出走表の確定着順・払戻を {updated_tickets} レース分 upcoming_races に反映しました。")
 
     # 3. race_entries テーブル（確定着順・走破タイムなどを回収率集計用に保存）
     if bundle.runners:

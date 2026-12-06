@@ -308,6 +308,25 @@ function formatWeatherAndTrack(
   return race.weather ? `天候:${race.weather} / ${trackLabel}` : trackLabel
 }
 
+function FinishBadge({ finish }: { finish: number }) {
+  return (
+    <span
+      className={cn(
+        "ml-1.5 inline-flex h-4 shrink-0 items-center rounded px-1.5 text-[10px] leading-none font-bold tabular-nums align-middle",
+        finish === 1
+          ? "bg-[#F3E2A8] text-[#1C1408]"
+          : finish === 2
+            ? "bg-[#D8DCE2] text-[#1C1408]"
+            : finish === 3
+              ? "bg-[#D6A574] text-[#1C1408]"
+              : "bg-[#10241C] text-[#C9C2B0] ring-1 ring-white/15"
+      )}
+    >
+      {finish}着
+    </span>
+  )
+}
+
 function CourseBadge({ surface, distance }: { surface: Surface; distance: number }) {
   return (
     <span className={cn("inline-flex h-6 shrink-0 items-center rounded-md px-1.5 text-[11px] leading-none font-medium whitespace-nowrap md:text-xs", SURFACE_CLASS[surface])}>
@@ -539,6 +558,13 @@ export function CardBoard({
     return map
   }, [currentAiBundle])
   const hasPopularity = useMemo(() => (race ? hasPopularityData(race.horses) : false), [race])
+  const finishByNumber = useMemo(() => {
+    const map = new Map<number, number>()
+    for (const item of race?.results ?? []) {
+      map.set(item.number, item.finish)
+    }
+    return map
+  }, [race])
 
   type RaceApiPayload = {
     race: UpcomingRace | null
@@ -1218,6 +1244,7 @@ export function CardBoard({
             const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
             const aiHorse = aiByNumber.get(horse.number) ?? null
             const mark = raceMarks[String(horse.number)] ?? ""
+            const confirmedFinish = finishByNumber.get(horse.number) ?? null
             const hasValidOdds = horse.winOdds > 0
             return (
               <div
@@ -1255,6 +1282,7 @@ export function CardBoard({
                       className="min-w-0 text-left text-[15px] leading-snug font-bold text-[#F7F4EA] underline decoration-[#C4A15A]/45 underline-offset-2"
                     >
                       <span className="break-words">{horse.name}</span>
+                      {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                       {horse.scratched ? <span className="ml-1.5 text-xs font-normal text-rose-300">(取消)</span> : null}
                     </button>
                     <div className="shrink-0 text-right leading-tight">
@@ -1410,6 +1438,7 @@ export function CardBoard({
               {rows.map(({ horse, evaluation }) => {
                 const open = openNumber === horse.number
                 const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
+                const confirmedFinish = finishByNumber.get(horse.number) ?? null
                 return (
                   <Fragment key={horse.number}>
                     <tr
@@ -1440,6 +1469,7 @@ export function CardBoard({
                             }}
                           >
                             {horse.name}
+                            {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                           </button>
                           {alerts.length > 0 ? (
                             <div className="flex flex-wrap items-center gap-1">
@@ -1620,7 +1650,15 @@ export function CardBoard({
           }
         />
       ) : null}
-      {race ? <ConfirmedPayouts tickets={race.payouts} /> : null}
+      {race ? (
+        <ConfirmedPayouts
+          tickets={race.payouts}
+          results={race.results}
+          horses={race.horses}
+          forecast={forecast}
+          userMarks={raceMarks}
+        />
+      ) : null}
       {race && diagnosis && graded ? (
         <RaceBoard
           key={`board-${race.id}`}

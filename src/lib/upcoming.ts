@@ -102,6 +102,8 @@ export type UpcomingRace = {
   moisture: number | null
   /** 確定払戻。未確定は null。 */
   payouts: ConfirmedPayout[] | null
+  /** 確定着順・タイム。未確定は null。 */
+  results?: ConfirmedResult[] | null
   /** サマリー取得時の頭数（horsesが空配列でも頭数表示できるようにする） */
   horseCount?: number
   horses: UpcomingHorse[]
@@ -115,6 +117,54 @@ export type ConfirmedPayout = {
   combo: string
   payout: number
   popularity: number | null
+}
+
+export type ConfirmedResult = {
+  finish: number
+  number: number
+  gate: number
+  name: string
+  timeSec: number | null
+  popularity: number | null
+  winOdds: number | null
+}
+
+/** 確定した着順だけ返す。空や未確定は null。 */
+export function confirmedResultsOf(value: unknown): ConfirmedResult[] | null {
+  if (!value || typeof value !== "object") return null
+  const results = (value as { results?: unknown }).results
+  if (!Array.isArray(results)) return null
+  const rows: ConfirmedResult[] = []
+  for (const item of results) {
+    if (!item || typeof item !== "object") continue
+    const row = item as {
+      finish?: unknown
+      number?: unknown
+      gate?: unknown
+      name?: unknown
+      timeSec?: unknown
+      popularity?: unknown
+      winOdds?: unknown
+    }
+    const finish = Number(row.finish)
+    const number = Number(row.number)
+    if (!Number.isFinite(finish) || finish <= 0 || !Number.isFinite(number) || number <= 0) continue
+    const gate = Number(row.gate)
+    const timeSec = row.timeSec === null || row.timeSec === undefined || row.timeSec === "" ? null : Number(row.timeSec)
+    const popularity = row.popularity === null || row.popularity === undefined || row.popularity === "" ? null : Number(row.popularity)
+    const winOdds = row.winOdds === null || row.winOdds === undefined || row.winOdds === "" ? null : Number(row.winOdds)
+    rows.push({
+      finish,
+      number,
+      gate: Number.isFinite(gate) && gate >= 1 && gate <= 8 ? gate : 1,
+      name: typeof row.name === "string" ? row.name.trim() : "",
+      timeSec: timeSec !== null && Number.isFinite(timeSec) && timeSec > 0 ? timeSec : null,
+      popularity: popularity !== null && Number.isFinite(popularity) && popularity > 0 ? popularity : null,
+      winOdds: winOdds !== null && Number.isFinite(winOdds) && winOdds > 0 ? winOdds : null,
+    })
+  }
+  rows.sort((a, b) => a.finish - b.finish || a.number - b.number)
+  return rows.length > 0 ? rows : null
 }
 
 /** 確定した払戻だけ返す。空や未確定は null。 */
@@ -324,6 +374,7 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       cushionValue: optionalNum(row, "cushion_value"),
       moisture: optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content"),
       payouts: null,
+      results: null,
       horses: [],
     }
     if (!race.goingTurf) race.goingTurf = goingOf(text(row, "going_turf"))
@@ -331,6 +382,7 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
     if (race.cushionValue === null) race.cushionValue = optionalNum(row, "cushion_value")
     if (race.moisture === null) race.moisture = optionalNum(row, "moisture") ?? optionalNum(row, "moisture_content")
     if (!race.payouts) race.payouts = confirmedPayoutsOf(row.payouts)
+    if (!race.results) race.results = confirmedResultsOf(row.payouts)
     race.horses.push({
       gate: num(row, "gate"),
       number: num(row, "horse_number"),

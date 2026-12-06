@@ -97,6 +97,8 @@ const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 function summariesFromFullRaces(fullRaces: UpcomingRace[]): UpcomingRace[] {
   return fullRaces.map((race) => ({
     ...race,
+    payouts: null,
+    results: null,
     horseCount: race.horses.length,
     horses: [],
   }))
