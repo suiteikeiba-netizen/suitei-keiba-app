@@ -470,6 +470,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     view === "course" ||
     (view === "jockey" && (Boolean(jockeyName) || fromCard || inLabSubpage))
 
+  const isHomeView = view !== "racecard" && !showSubpageNav
+
   const subpageTitle = isTop10Open
     ? "注目馬10選"
     : view === "jockey"
@@ -681,7 +683,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             }
           />
         ) : null}
-        {view !== "racecard" ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
+        {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
       </main>
       <SiteFooter />
       <button
