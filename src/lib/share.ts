@@ -40,7 +40,7 @@ function boardShareText(raceName: string, url: string) {
   const compose = (name: string, withTag: boolean) => {
     const tags = withTag && tag ? `#競馬予想 #${tag} #翠蹄` : `#競馬予想 #翠蹄`
     const title = name ? `【${name} 予想掲示板】` : "【予想掲示板】"
-    return `${title}\nAI全頭評価＆みんなの注目馬を公開中🏇\n予想の投稿も募集中！👇\n\n${url}\n${tags}`
+    return `${title}\nAI全頭評価＆みんなの注目馬を公開中\n予想の投稿も募集中！\n\n${url}\n${tags}`
   }
   const full = compose(raceName, true)
   if (xCount(full, url) <= limit) return full
