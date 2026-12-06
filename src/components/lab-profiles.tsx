@@ -245,6 +245,7 @@ function Hero({ summary }: { summary: Summary }) {
 
 function DashboardCard({
   title,
+  titleAction,
   subtitle,
   tabs,
   activeTab,
@@ -253,6 +254,7 @@ function DashboardCard({
   children,
 }: {
   title: string
+  titleAction?: ReactNode
   subtitle?: ReactNode
   tabs?: { id: string; label: string; badge?: number }[]
   activeTab?: string
@@ -269,7 +271,14 @@ function DashboardCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-[#2A4A3D]/80 pb-3">
         <div className="min-w-0">
-          <h3 className="font-heading text-base font-bold tracking-wide text-[#F3F5F4] sm:text-[17px]">{title}</h3>
+          {titleAction ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="font-heading text-base font-bold tracking-wide text-[#F3F5F4] sm:text-[17px]">{title}</h3>
+              {titleAction}
+            </div>
+          ) : (
+            <h3 className="font-heading text-base font-bold tracking-wide text-[#F3F5F4] sm:text-[17px]">{title}</h3>
+          )}
           {subtitle ? <div className="mt-1">{subtitle}</div> : null}
         </div>
         {tabs && tabs.length > 0 && onTabChange ? (
@@ -1171,6 +1180,7 @@ export function JockeyLab({
   const [namesLoaded, setNamesLoaded] = useState(false)
   const [namesLoading, setNamesLoading] = useState(false)
   const [namesError, setNamesError] = useState("")
+  const [searchHelpOpen, setSearchHelpOpen] = useState(false)
   const [section, setSection] = useState<DashboardSection>("all")
   const [state, setState] = useState<{
     key: string
@@ -1291,13 +1301,30 @@ export function JockeyLab({
   const searchPanel = (
     <DashboardCard
       title="コース・騎手検索"
+      titleAction={
+        <button
+          type="button"
+          aria-expanded={searchHelpOpen}
+          onClick={() => setSearchHelpOpen((prev) => !prev)}
+          className={cn(
+            "inline-flex cursor-pointer items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold transition-colors",
+            searchHelpOpen
+              ? "border-[#F5E6C4]/60 bg-[#F5E6C4]/15 text-[#F5E6C4]"
+              : "border-[#2A4A3D] bg-[#0D1F18] text-[#94A89F] hover:border-[#F5E6C4]/45 hover:text-[#F5E6C4]"
+          )}
+        >
+          ？ 説明
+        </button>
+      }
       subtitle={
-        <p className="text-xs leading-5 text-[#94A89F]">
-          騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。
-        </p>
+        searchHelpOpen ? (
+          <p className="text-xs leading-5 text-[#94A89F]">
+            騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。
+          </p>
+        ) : undefined
       }
     >
-      <div className="space-y-4">
+      <div className="space-y-3">
         <NameSuggest
           field="jockeys"
           label="騎手"
@@ -1313,23 +1340,6 @@ export function JockeyLab({
           }}
         />
         {namesError ? <p className="text-sm text-[#F59E0B]">{namesError}</p> : null}
-        {!name ? (
-          <p className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-6 text-center text-sm text-[#94A89F]">
-            騎手を選ぶと、過去5年の通算とコース別の回収率を表示します。
-          </p>
-        ) : null}
-        {switchLab ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2A4A3D] bg-[#13261E] px-3.5 py-3">
-            <p className="text-xs text-[#94A89F]">札幌・函館など全競馬場のコース一覧から分析したい場合</p>
-            <button
-              type="button"
-              onClick={() => switchLab("course")}
-              className="inline-flex min-h-9 shrink-0 cursor-pointer items-center rounded-full bg-[#F5E6C4] px-3.5 text-xs font-bold text-[#0D1F18] transition-opacity hover:opacity-90"
-            >
-              全コース一覧を開く →
-            </button>
-          </div>
-        ) : null}
       </div>
     </DashboardCard>
   )
