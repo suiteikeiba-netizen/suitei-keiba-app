@@ -758,7 +758,9 @@ def _upsert_supabase_table(
     table: str,
     rows: list[dict[str, Any]],
     on_conflict: str,
-    chunk_size: int = 300,
+    chunk_size: int = 150,
+    timeout: int = 60,
+    max_retries: int = 3,
 ) -> tuple[bool, str]:
     if not rows:
         return True, "0 rows"
@@ -767,34 +769,51 @@ def _upsert_supabase_table(
     endpoint = f"{url}/rest/v1/{table}?on_conflict={urllib.parse.quote(on_conflict)}"
     for i in range(0, len(rows), chunk_size):
         batch = rows[i : i + chunk_size]
-        req = urllib.request.Request(
-            endpoint,
-            data=json.dumps(batch, ensure_ascii=False).encode("utf-8"),
-            method="POST",
-            headers={
-                "apikey": key,
-                "Authorization": f"Bearer {key}",
-                "Content-Type": "application/json",
-                "Prefer": "resolution=merge-duplicates,return=minimal",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=20):
-                pass
-        except urllib.error.HTTPError as e:
-            body = e.read().decode("utf-8", errors="ignore")
-            return False, f"HTTP {e.code}: {body}"
+        payload_bytes = json.dumps(batch, ensure_ascii=False).encode("utf-8")
+        last_err: str | None = None
+        for attempt in range(1, max_retries + 1):
+            req = urllib.request.Request(
+                endpoint,
+                data=payload_bytes,
+                method="POST",
+                headers={
+                    "apikey": key,
+                    "Authorization": f"Bearer {key}",
+                    "Content-Type": "application/json",
+                    "Prefer": "resolution=merge-duplicates,return=minimal",
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout):
+                    last_err = None
+                    break
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", errors="ignore")
+                if e.code >= 500 and attempt < max_retries:
+                    last_err = f"HTTP {e.code}: {body}"
+                    time.sleep(2 * attempt)
+                    continue
+                return False, f"HTTP {e.code}: {body}"
+            except (TimeoutError, urllib.error.URLError, OSError) as e:
+                last_err = f"{type(e).__name__}: {e}"
+                if attempt < max_retries:
+                    time.sleep(2 * attempt)
+                    continue
+        if last_err is not None:
+            return False, last_err
     return True, f"upserted {len(rows)} rows"
 
 
 def sync_predictions_to_supabase(payload: dict[str, Any], env: dict[str, str]) -> dict[str, str]:
     results: dict[str, str] = {}
-    for table, key_col, conflict in (
-        ("ai_model_runs", "models", "model_version"),
-        ("ai_race_predictions", "races", "race_id"),
-        ("ai_horse_predictions", "horses", "id"),
+    for table, key_col, conflict, chunk_size in (
+        ("ai_model_runs", "models", "model_version", 100),
+        ("ai_race_predictions", "races", "race_id", 40),
+        ("ai_horse_predictions", "horses", "id", 200),
     ):
-        ok, msg = _upsert_supabase_table(env, table, payload[key_col], conflict)
+        ok, msg = _upsert_supabase_table(
+            env, table, payload[key_col], conflict, chunk_size=chunk_size
+        )
         results[table] = msg if ok else f"SKIPPED ({msg})"
     return results
 
