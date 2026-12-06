@@ -970,7 +970,7 @@ export function CardBoard({
             const alerts = race ? detectValueAlerts(horse, race, race.horses) : []
             const aiHorse = aiByNumber.get(horse.number) ?? null
             const mark = raceMarks[String(horse.number)] ?? ""
-            const hasValidOdds = hasPopularity && horse.winOdds > 0
+            const hasValidOdds = horse.winOdds > 0
             return (
               <div
                 key={horse.number}

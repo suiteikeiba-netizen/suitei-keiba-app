@@ -883,6 +883,8 @@ class Bundle:
         """速報オッズ(0B31 O1): 馬番別の単勝オッズ・人気順を保持する。未発売/取消の無効値は無視。"""
         if text_of(raw, 3, 1) in {"0", "9"}:
             return
+        if text_of(raw, 40, 1) in {"0", "1"}:
+            return
         race_id = race_id_of(raw)
         if not race_id:
             return
@@ -894,7 +896,7 @@ class Bundle:
             if number <= 0:
                 continue
             odds_raw = int_of(raw, base + 2, 4)
-            if odds_raw is None or odds_raw <= 0 or odds_raw >= 9999:
+            if odds_raw is None or odds_raw <= 0:
                 continue
             popularity = int_of(raw, base + 6, 2) or 0
             self.odds[f"{race_id}-{number}"] = {
@@ -1759,28 +1761,35 @@ def fetch_realtime_o1_odds(jv: object, bundle: Bundle, race_keys: list[str]) -> 
     """JV-Link 0B31 (単複オッズ O1) をレース単位で取得し bundle.odds へ格納する。"""
     loaded_races = 0
     for rkey in race_keys:
-        opened = jv.JVRTOpen("0B31", rkey)
-        if opened != 0:
+        try:
+            opened = jv.JVRTOpen("0B31", rkey)
+            if opened != 0:
+                jv.JVClose()
+                continue
+            while True:
+                r = jv.JVRead("", 110000, "")
+                code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+                if code == 0:
+                    break
+                if code == -1:
+                    jv.JVSkip()
+                    continue
+                if code == -3:
+                    time.sleep(0.15)
+                    continue
+                if code < 0:
+                    break
+                text = buff if isinstance(buff, str) else str(buff or "")
+                if text[:2] == "O1":
+                    bundle.add_bytes(jv_text_to_bytes(text, code))
+                    loaded_races += 1
             jv.JVClose()
+        except Exception:
+            try:
+                jv.JVClose()
+            except Exception:
+                pass
             continue
-        while True:
-            r = jv.JVRead("", 110000, "")
-            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
-            if code == 0:
-                break
-            if code == -1:
-                jv.JVSkip()
-                continue
-            if code == -3:
-                time.sleep(0.15)
-                continue
-            if code < 0:
-                break
-            text = buff if isinstance(buff, str) else str(buff or "")
-            if text[:2] == "O1":
-                bundle.add_bytes(jv_text_to_bytes(text, code))
-                loaded_races += 1
-        jv.JVClose()
     if loaded_races > 0:
         print(f"0B31 単勝オッズ: {loaded_races} レース / {len(bundle.odds)} 頭分を取得しました。")
     return loaded_races
