@@ -10,7 +10,7 @@ import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import type { RacePayout } from "@/lib/expectancy-roi"
+import type { AiTicketRace, RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import type { UpcomingRace } from "@/lib/upcoming"
@@ -152,6 +152,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     days?: SpotlightDayResult[]
     entries?: RaceEntry[]
     races?: UpcomingRace[]
+  } | null>(null)
+  const [roiRecords, setRoiRecords] = useState<{
+    top10Records: Top10RoiRecord[]
+    ticketRaces: AiTicketRace[]
   } | null>(null)
   const prefetchedCardRef = useRef(false)
 
@@ -366,6 +370,23 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [cardBundle, commentsFast])
 
   useEffect(() => {
+    if (holdHeavy) return
+    let cancel = false
+    cachedJson<{ top10Records?: Top10RoiRecord[]; ticketRaces?: AiTicketRace[] }>("/api/card?part=roi", "low")
+      .then((data) => {
+        if (cancel) return
+        setRoiRecords({
+          top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
+          ticketRaces: Array.isArray(data.ticketRaces) ? data.ticketRaces : [],
+        })
+      })
+      .catch(() => {})
+    return () => {
+      cancel = true
+    }
+  }, [holdHeavy])
+
+  useEffect(() => {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
     cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>("/api/card?part=spotlight")
@@ -518,6 +539,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               entries={cardBundle?.entries ?? []}
               scoreEntries={cardBundle?.scoreEntries}
               payouts={cardBundle?.payouts ?? []}
+              ticketRoiRaces={roiRecords?.ticketRaces}
               races={boardRaces}
               initialRace={cardBundle?.initialRace ?? fastBoard?.race ?? null}
               initialAnalysis={cardBundle?.initialAnalysis ?? fastBoard?.analysis ?? null}
@@ -585,7 +607,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             }
           />
         ) : null}
-        {view !== "racecard" ? <RoiChart entries={[]} /> : null}
+        {view !== "racecard" ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
       </main>
       <SiteFooter />
       <button

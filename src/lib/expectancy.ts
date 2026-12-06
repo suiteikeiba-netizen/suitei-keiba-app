@@ -12,6 +12,12 @@ export type ExpectancyPick = {
   rank: CardRank
   score: number
   reasons: string
+  /** 結果確定後の着順（未確定は null/undefined） */
+  finish?: number | null
+  /** 結果確定後の単勝払戻金（円・未的中は 0・未確定は null/undefined） */
+  winPayout?: number | null
+  /** 結果確定後の複勝払戻金（円・未的中は 0・未確定は null/undefined） */
+  placePayout?: number | null
 }
 
 const RANK_ORDER: Record<CardRank, number> = { S: 0, A: 1, B: 2, C: 3 }

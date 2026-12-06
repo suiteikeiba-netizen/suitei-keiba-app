@@ -240,11 +240,11 @@ export function ConfirmedPayouts({
         <div>
           <p className="mb-1.5 text-[11px] font-semibold tracking-[0.08em] text-[#C9C2B0]">確定払戻金</p>
           <div className="overflow-hidden rounded-lg border border-[#C4A15A]/25 bg-[#091510]">
-            <div className="grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3.25rem] gap-x-2 border-b border-[#F3E2A8]/15 bg-[#10241C] px-2.5 py-1.5 text-[10px] font-medium text-[#C9C2B0] sm:px-3">
-              <span>券種</span>
+            <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_minmax(4.25rem,auto)] gap-x-2 border-b border-[#F3E2A8]/15 bg-[#10241C] px-2.5 py-1.5 text-[10px] font-medium text-[#C9C2B0] sm:px-3">
+              <span className="whitespace-nowrap">券種</span>
               <span>組番</span>
-              <span className="text-right">払戻金</span>
-              <span className="text-right">人気</span>
+              <span className="whitespace-nowrap text-right">払戻金</span>
+              <span className="whitespace-nowrap text-right">人気</span>
             </div>
             <ul className="divide-y divide-[#F3E2A8]/12">
               {safeTickets.map((item, index) => {
@@ -253,11 +253,11 @@ export function ConfirmedPayouts({
                   <li
                     key={`${item.type}-${item.combo}-${index}`}
                     className={cn(
-                      "grid grid-cols-[3.5rem_minmax(0,1fr)_5.5rem_3.25rem] items-baseline gap-x-2 px-2.5 py-1.5 text-xs sm:px-3",
+                      "grid grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_minmax(4.25rem,auto)] items-baseline gap-x-2 px-2.5 py-1.5 text-xs sm:px-3",
                       isPlanHit && "bg-[#2A200C]/65"
                     )}
                   >
-                    <span className="font-semibold text-[#F3E2A8]">{item.type}</span>
+                    <span className="whitespace-nowrap font-semibold text-[#F3E2A8]">{item.type}</span>
                     <span className="truncate font-medium tabular-nums text-[#F7F4EA]">
                       {item.combo}
                       {isPlanHit ? (
@@ -266,10 +266,10 @@ export function ConfirmedPayouts({
                         </span>
                       ) : null}
                     </span>
-                    <span className="text-right font-bold tabular-nums text-[#F7F4EA]">
+                    <span className="whitespace-nowrap text-right font-bold tabular-nums text-[#F7F4EA]">
                       {item.payout.toLocaleString("ja-JP")}円
                     </span>
-                    <span className="text-right tabular-nums text-[#C9C2B0]">
+                    <span className="whitespace-nowrap text-right tabular-nums text-[#C9C2B0]">
                       {item.popularity ? `${item.popularity}人気` : "—"}
                     </span>
                   </li>

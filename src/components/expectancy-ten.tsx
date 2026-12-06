@@ -35,6 +35,22 @@ export function ExpectancyTen({
     [entries, precomputedPicks, races]
   )
   const [notice, setNotice] = useState("")
+  const dayResultStats = useMemo(() => {
+    const settled = picks.filter((p) => typeof p.finish === "number" && p.finish > 0)
+    if (settled.length === 0) return null
+    const wins = settled.filter((p) => p.finish === 1).length
+    const places = settled.filter((p) => (p.finish ?? 99) <= 3).length
+    const winReturn = settled.reduce((sum, p) => sum + (p.finish === 1 ? (p.winPayout ?? 0) : 0), 0)
+    const placeReturn = settled.reduce((sum, p) => sum + ((p.finish ?? 99) <= 3 ? (p.placePayout ?? 0) : 0), 0)
+    const stake = settled.length * 100
+    return {
+      settled: settled.length,
+      wins,
+      places,
+      winRoi: stake ? (winReturn / stake) * 100 : 0,
+      placeRoi: stake ? (placeReturn / stake) * 100 : 0,
+    }
+  }, [picks])
 
   async function copyCaption() {
     const text = expectancyCaption(dateLabel, picks)
@@ -81,31 +97,76 @@ export function ExpectancyTen({
           </div>
         </div>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
+        {dayResultStats ? (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#C4A15A]/30 bg-[#0E1C16] px-3 py-2 text-[11px] text-[#E6E2D8] tabular-nums">
+            <span className="font-semibold text-[#F3E2A8]">確定 {dayResultStats.settled}頭</span>
+            <span>1着 {dayResultStats.wins}頭 · 複勝的中 {dayResultStats.places}頭</span>
+            <span>単勝回収 {dayResultStats.winRoi.toFixed(1)}%</span>
+            <span>複勝回収 {dayResultStats.placeRoi.toFixed(1)}%</span>
+          </div>
+        ) : null}
       </div>
       {picks.length > 0 ? (
         <ol className="border-t border-foreground/10">
-          {picks.map((pick) => (
-            <li key={`${pick.venue}-${pick.raceNo}-${pick.number}`} className="flex items-center gap-3 border-b border-foreground/8 px-4 py-2.5 last:border-b-0 sm:px-5">
-              <span
-                className={cn(
-                  "grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold",
-                  pick.place <= 3 ? "bg-[#e4c56a] text-[#3d2d0c]" : "bg-[oklch(0.32_0.055_163)] text-white"
-                )}
-              >
-                {pick.place}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="text-[11px] font-medium text-[#8a6a24]">
-                  {pick.venue}
-                  {pick.raceNo}R · {pick.number}番
-                </p>
-                <p className="truncate text-sm font-semibold">{pick.name}</p>
-                <p className="truncate text-[11px] text-muted-foreground">{pick.reasons}</p>
-              </div>
-              <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold", RANK_CLASS[pick.rank])}>{pick.rank}</span>
-              <span className="w-8 shrink-0 text-right font-heading text-lg tabular-nums">{pick.score}</span>
-            </li>
-          ))}
+          {picks.map((pick) => {
+            const finish = typeof pick.finish === "number" && pick.finish > 0 ? pick.finish : null
+            const winPay = typeof pick.winPayout === "number" ? pick.winPayout : 0
+            const placePay = typeof pick.placePayout === "number" ? pick.placePayout : 0
+            return (
+              <li key={`${pick.venue}-${pick.raceNo}-${pick.number}`} className="flex items-center gap-3 border-b border-foreground/8 px-4 py-2.5 last:border-b-0 sm:px-5">
+                <span
+                  className={cn(
+                    "grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold",
+                    pick.place <= 3 ? "bg-[#e4c56a] text-[#3d2d0c]" : "bg-[oklch(0.32_0.055_163)] text-white"
+                  )}
+                >
+                  {pick.place}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-medium text-[#8a6a24]">
+                    {pick.venue}
+                    {pick.raceNo}R · {pick.number}番
+                  </p>
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                    <span className="truncate">{pick.name}</span>
+                    {finish !== null ? (
+                      <span
+                        className={cn(
+                          "inline-flex h-4 shrink-0 items-center rounded px-1.5 text-[10px] leading-none font-bold tabular-nums",
+                          finish === 1
+                            ? "bg-[#F3E2A8] text-[#1C1408]"
+                            : finish === 2
+                              ? "bg-[#D8DCE2] text-[#1C1408]"
+                              : finish === 3
+                                ? "bg-[#D6A574] text-[#1C1408]"
+                                : "bg-[#10241C] text-[#C9C2B0] ring-1 ring-white/15"
+                        )}
+                      >
+                        {finish}着
+                      </span>
+                    ) : null}
+                  </p>
+                  <p className="truncate text-[11px] text-muted-foreground">{pick.reasons}</p>
+                  {finish !== null && (winPay > 0 || placePay > 0) ? (
+                    <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
+                      {winPay > 0 ? (
+                        <span className="rounded border border-[#F3E2A8]/60 bg-[#2A200C] px-1.5 py-0.5 text-[#F3E2A8]">
+                          単勝的中 {winPay.toLocaleString("ja-JP")}円
+                        </span>
+                      ) : null}
+                      {placePay > 0 ? (
+                        <span className="rounded border border-emerald-400/45 bg-emerald-950/80 px-1.5 py-0.5 text-emerald-200">
+                          複勝的中 {placePay.toLocaleString("ja-JP")}円
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </div>
+                <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold", RANK_CLASS[pick.rank])}>{pick.rank}</span>
+                <span className="w-8 shrink-0 text-right font-heading text-lg tabular-nums">{pick.score}</span>
+              </li>
+            )
+          })}
         </ol>
       ) : (
         <p className="border-t border-foreground/10 px-4 py-4 text-sm text-muted-foreground sm:px-5">この開催日の注目馬はまだありません</p>

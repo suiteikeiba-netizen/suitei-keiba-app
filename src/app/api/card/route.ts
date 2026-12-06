@@ -4,6 +4,7 @@ import { attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { loadRaceScoreEntries, loadScoreEntriesForRaces } from "@/lib/race-entries"
+import { loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
   loadUpcomingRaceRaw,
@@ -114,6 +115,15 @@ export async function GET(request: Request) {
 
   if (part === "spotlight") {
     const body = await cachedSpotlight()
+    return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
+  }
+
+  if (part === "roi") {
+    const body = await loadRoiRecords().catch(() => ({
+      fromDate: "2026-12-06",
+      top10Records: [],
+      ticketRaces: [],
+    }))
     return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 

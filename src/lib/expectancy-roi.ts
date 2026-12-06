@@ -4,7 +4,7 @@ import { isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 
 /** 公開後の実績として数える最初の日。これより前のレースは採点の材料にだけ使い、回収率には入れない。 */
-export const SERVICE_START = "2026-12-01"
+export const SERVICE_START = "2026-12-06"
 const ROI_FIRST_YEAR = 2026
 const ROI_KEEP_YEARS = 5
 
@@ -18,7 +18,7 @@ export function retainedRoiYears(asOf = todayInTokyo()) {
   return years
 }
 
-/** 回収率に残す最初の日。2026-12-01 と、実行日から5年前の遅い方。 */
+/** 回収率に残す最初の日。2026-12-06 と、実行日から5年前の遅い方。 */
 export function retainedRoiFrom(asOf = todayInTokyo()) {
   const byAge = yearsAgo(asOf, ROI_KEEP_YEARS)
   return byAge > SERVICE_START ? byAge : SERVICE_START
@@ -286,7 +286,7 @@ export function historicalExpectancyStarts(entries: RaceEntry[], asOf = todayInT
 }
 
 /** 固定買い目の回収率に入れる最初の日。これより前は印の材料にだけ使う。 */
-export const TICKET_START = "2026-12-01"
+export const TICKET_START = "2026-12-06"
 
 export const AI_TICKETS = ["単勝", "複勝", "馬連", "馬単", "3連複", "3連単"] as const
 export type AiTicketName = (typeof AI_TICKETS)[number]
@@ -511,6 +511,57 @@ export function summarizeAiTicket(races: AiTicketRace[], name: AiTicketName, yea
     hits,
     hitRate: count ? (hits / count) * 100 : 0,
     roi: count ? (returned / (count * AI_TICKET_STAKE[name])) * 100 : 0,
+  }
+}
+
+export type Top10RoiRecord = {
+  date: string
+  finish: number
+  winPayout: number
+  placePayout: number
+}
+
+/** 確定済みの注目馬10選レコード（2026-12-06以降）から年・月ごとの成績・回収率を集計する。 */
+export function summarizeTop10Records(records: Top10RoiRecord[], year: string, month: number): Summary {
+  let starts = 0
+  let wins = 0
+  let seconds = 0
+  let thirds = 0
+  let winReturn = 0
+  let placeReturn = 0
+  for (const item of records) {
+    if (item.date < SERVICE_START) continue
+    if (year !== "all" && item.date.slice(0, 4) !== year) continue
+    if (month !== 0 && Number(item.date.slice(5, 7)) !== month) continue
+    if (item.finish <= 0) continue
+    starts += 1
+    if (item.finish === 1) {
+      wins += 1
+      winReturn += Math.max(0, item.winPayout)
+    } else if (item.finish === 2) {
+      seconds += 1
+    } else if (item.finish === 3) {
+      thirds += 1
+    }
+    if (item.finish <= 3) {
+      placeReturn += Math.max(0, item.placePayout)
+    }
+  }
+  const stake = starts * 100
+  const places = wins + seconds + thirds
+  return {
+    starts,
+    wins,
+    seconds,
+    thirds,
+    outs: Math.max(0, starts - places),
+    winRate: starts ? (wins / starts) * 100 : 0,
+    exactaRate: starts ? ((wins + seconds) / starts) * 100 : 0,
+    showRate: starts ? (places / starts) * 100 : 0,
+    winRoi: stake ? (winReturn / stake) * 100 : 0,
+    placeRoi: stake ? (placeReturn / stake) * 100 : 0,
+    avgWinPayout: wins ? winReturn / wins : 0,
+    avgPlacePayout: places ? placeReturn / places : 0,
   }
 }
 

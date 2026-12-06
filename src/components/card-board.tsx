@@ -13,7 +13,7 @@ import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
-import type { RacePayout } from "@/lib/expectancy-roi"
+import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast, selectMarks } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildTweetHref } from "@/lib/share"
@@ -442,6 +442,7 @@ export function CardBoard({
   entries,
   scoreEntries,
   payouts,
+  ticketRoiRaces,
   races,
   initialRace = null,
   initialAnalysis = null,
@@ -458,6 +459,7 @@ export function CardBoard({
   /** 総合スコア用。回収率グラフは entries のまま。 */
   scoreEntries?: RaceEntry[]
   payouts: RacePayout[]
+  ticketRoiRaces?: AiTicketRace[]
   races: UpcomingRace[]
   initialRace?: UpcomingRace | null
   initialAnalysis?: ComputedRaceAnalysis | null
@@ -1149,7 +1151,7 @@ export function CardBoard({
             })}
           </div>
         </div>
-        <TicketRoiChart entries={entries} payouts={payouts} />
+        <TicketRoiChart entries={entries} payouts={payouts} precomputedRaces={ticketRoiRaces} />
       </>
       )}
 

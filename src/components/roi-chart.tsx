@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { ScrollHint } from "@/components/section-mark"
-import { expectancySummary, historicalExpectancyStarts, retainedRoiYears } from "@/lib/expectancy-roi"
+import { expectancySummary, historicalExpectancyStarts, retainedRoiYears, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -47,16 +47,28 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
   )
 }
 
-export function RoiChart({ entries }: { entries: RaceEntry[] }) {
+export function RoiChart({
+  entries,
+  records,
+}: {
+  entries: RaceEntry[]
+  records?: Top10RoiRecord[]
+}) {
   const [asOf, setAsOf] = useState<string | null>(null)
   useEffect(() => {
     setAsOf(todayInTokyo())
   }, [])
-  const starts = useMemo(() => (asOf ? historicalExpectancyStarts(entries, asOf) : []), [asOf, entries])
+  const starts = useMemo(
+    () => (records ? [] : asOf ? historicalExpectancyStarts(entries, asOf) : []),
+    [asOf, entries, records]
+  )
   const years = useMemo(() => (asOf ? retainedRoiYears(asOf) : ["2026"]), [asOf])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
-  const summary = useMemo(() => expectancySummary(starts, year, month), [starts, year, month])
+  const summary = useMemo(
+    () => (records ? summarizeTop10Records(records, year, month) : expectancySummary(starts, year, month)),
+    [month, records, starts, year]
+  )
   const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
 
   return (
@@ -66,7 +78,7 @@ export function RoiChart({ entries }: { entries: RaceEntry[] }) {
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          2026年12月以降の各開催日で選んだ注目馬10選の回収率（直近5年分まで保持）です
+          2026年12月6日以降の各開催日で選んだ注目馬10選の回収率（直近5年分まで保持）です
         </p>
       </div>
       <div className="space-y-4">

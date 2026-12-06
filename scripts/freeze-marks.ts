@@ -9,7 +9,7 @@ import { topExpectancy } from "../src/lib/expectancy"
 import type { RaceEntry } from "../src/lib/types"
 import { racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
-const LOG_START = "2026-12-01"
+const LOG_START = "2026-12-06"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
 function envValue(name: string) {

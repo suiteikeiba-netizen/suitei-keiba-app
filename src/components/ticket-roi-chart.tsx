@@ -7,6 +7,7 @@ import {
   expectancyYears,
   summarizeAiTicket,
   type AiTicketName,
+  type AiTicketRace,
   type AiTicketSummary,
   type RacePayout,
 } from "@/lib/expectancy-roi"
@@ -99,8 +100,19 @@ function Gauge({
   )
 }
 
-export function TicketRoiChart({ entries, payouts }: { entries: RaceEntry[]; payouts: RacePayout[] }) {
-  const races = useMemo(() => aiTicketRaces(entries, payouts), [entries, payouts])
+export function TicketRoiChart({
+  entries,
+  payouts,
+  precomputedRaces,
+}: {
+  entries: RaceEntry[]
+  payouts: RacePayout[]
+  precomputedRaces?: AiTicketRace[]
+}) {
+  const races = useMemo(
+    () => (precomputedRaces ? precomputedRaces : aiTicketRaces(entries, payouts)),
+    [entries, payouts, precomputedRaces]
+  )
   const years = useMemo(() => expectancyYears(races), [races])
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
@@ -121,7 +133,7 @@ export function TicketRoiChart({ entries, payouts }: { entries: RaceEntry[]; pay
           AI算出買い目の回収率実績
         </h2>
         <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
-          2026年12月以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定のフォーメーション（各100円）を購入した場合のJRA確定払戻金から集計しています。
+          2026年12月6日以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定のフォーメーション（各100円）を購入した場合のJRA確定払戻金から集計しています。
         </p>
       </div>
       <div className="space-y-4">
