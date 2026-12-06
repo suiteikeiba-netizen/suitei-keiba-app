@@ -738,11 +738,17 @@ function listedCourse(course: { venue: string; surface: string; distance: number
   )
 }
 
+function surfaceOrder(surface: string) {
+  if (surface === "芝") return 0
+  if (surface === "ダート") return 1
+  return 2
+}
+
 function surfaceChip(surface: string, selected: boolean) {
   if (surface === "ダート") {
     return selected
       ? "bg-orange-700 text-orange-50 ring-2 ring-[#F5E6C4]"
-      : "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/45 hover:bg-orange-900/70"
+      : "bg-orange-950/80 text-orange-50 ring-1 ring-orange-300/45 hover:bg-orange-900/80"
   }
   if (surface === "障害") {
     return selected
@@ -751,7 +757,7 @@ function surfaceChip(surface: string, selected: boolean) {
   }
   return selected
     ? "bg-emerald-600 text-emerald-50 ring-2 ring-[#F5E6C4]"
-    : "bg-[#1A3329] text-emerald-100 ring-1 ring-emerald-400/40 hover:bg-[#224135]"
+    : "bg-emerald-950/80 text-emerald-50 ring-1 ring-emerald-400/45 hover:bg-emerald-900/80"
 }
 
 function CourseChips({
@@ -763,42 +769,111 @@ function CourseChips({
   selected: string
   onSelect: (key: string) => void
 }) {
+  const catalogOrder = COURSE_CATALOG.map((item) => item.venue)
+  const venueSet = new Set(courses.map((course) => course.venue))
+  const venues = [
+    ...catalogOrder.filter((venue) => venueSet.has(venue)),
+    ...[...venueSet].filter((venue) => !(catalogOrder as readonly string[]).includes(venue)),
+  ]
+
+  const selectedVenue = courses.find((course) => course.key === selected)?.venue ?? ""
+  const [pickedVenue, setPickedVenue] = useState(selectedVenue)
+  const [lastSelected, setLastSelected] = useState(selected)
+  if (lastSelected !== selected) {
+    setLastSelected(selected)
+    setPickedVenue(selectedVenue)
+  }
+
+  const activeVenue = venues.includes(pickedVenue) ? pickedVenue : ""
+  const venueCourses = activeVenue
+    ? courses
+        .filter((course) => course.venue === activeVenue)
+        .sort((a, b) => surfaceOrder(a.surface) - surfaceOrder(b.surface) || a.distance - b.distance)
+    : []
+
   return (
-    <div className="rounded-2xl border border-[#2A4A3D] bg-[#0D1F18]/85 px-2.5 py-2">
-      <div className="chip-scroll flex gap-2 overflow-x-auto pb-1" aria-label="コースを切り替える">
+    <section
+      aria-label="コースを切り替える"
+      className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3 sm:p-4"
+    >
+      <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <button
           type="button"
-          aria-pressed={selected === ""}
-          onClick={() => onSelect("")}
+          aria-pressed={selected === "" && activeVenue === ""}
+          onClick={() => {
+            setPickedVenue("")
+            if (selected !== "") onSelect("")
+          }}
           className={cn(
-            "sticky left-0 z-10 shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition-colors sm:text-sm",
-            selected === ""
-              ? "bg-[#F5E6C4] text-[#0D1F18]"
-              : "border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] hover:bg-[#234236]"
+            "min-h-9 cursor-pointer rounded-full px-3 py-1.5 text-xs transition-colors active:translate-y-px sm:min-h-10 sm:px-3.5 sm:text-sm",
+            selected === "" && activeVenue === ""
+              ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+              : "border border-[#2A4A3D] bg-[#13261E] font-semibold text-[#F5E6C4] hover:border-[#F5E6C4]/45 hover:bg-[#234236]"
           )}
         >
           全コース（通算）
         </button>
-        {courses.map((course) => {
-          const on = selected === course.key
+        {venues.map((venue) => {
+          const isOpen = activeVenue === venue
+          const hasSelectedCourse = selectedVenue === venue
           return (
             <button
-              key={course.key}
+              key={venue}
               type="button"
-              aria-pressed={on}
-              onClick={() => onSelect(course.key)}
+              aria-expanded={isOpen}
+              onClick={() => setPickedVenue((current) => (current === venue && !hasSelectedCourse ? "" : venue))}
               className={cn(
-                "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs font-bold transition-colors sm:text-sm",
-                surfaceChip(course.surface, on)
+                "min-h-9 cursor-pointer rounded-full px-3 py-1.5 text-xs transition-colors active:translate-y-px sm:min-h-10 sm:px-3.5 sm:text-sm",
+                isOpen
+                  ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                  : hasSelectedCourse
+                    ? "border border-[#F5E6C4]/65 bg-[#234236] font-bold text-[#F5E6C4]"
+                    : "border border-[#2A4A3D] bg-[#13261E] font-medium text-[#F3F5F4] hover:border-[#F5E6C4]/40 hover:bg-[#234236]"
               )}
             >
-              {courseLabel(course.venue, course.surface, course.distance)}
-              <span className="ml-1.5 text-[11px] font-medium tabular-nums opacity-85">{course.summary.starts}走</span>
+              {venue}
             </button>
           )
         })}
       </div>
-    </div>
+
+      {activeVenue ? (
+        <div className="mt-3 border-t border-[#2A4A3D]/80 pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[#F3F5F4] sm:text-sm">
+              <span aria-hidden className="h-3.5 w-1 rounded-full bg-[#F5E6C4]" />
+              {activeVenue}の騎乗コース
+            </p>
+            <span className="text-[11px] tabular-nums text-[#94A89F]">{venueCourses.length}コース</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5">
+            {venueCourses.map((course) => {
+              const on = selected === course.key
+              return (
+                <button
+                  key={course.key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onSelect(course.key)}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center leading-tight tabular-nums transition-colors active:translate-y-px sm:min-h-12 sm:flex-row sm:gap-1 sm:px-2",
+                    surfaceChip(course.surface, on)
+                  )}
+                >
+                  <span className="text-xs font-bold sm:text-sm">
+                    {surfaceShort(course.surface)}
+                    {course.distance}
+                  </span>
+                  <span className="text-[10px] font-medium opacity-85 sm:text-[11px]">
+                    ({course.summary.starts}走)
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      ) : null}
+    </section>
   )
 }
 
@@ -1372,6 +1447,7 @@ export function JockeyLab({
               ) : activeSlice ? (
                 <div className="space-y-4">
                   <CourseChips
+                    key={name}
                     courses={ready.courses.filter(listedCourse)}
                     selected={selected && listedCourse(selected) ? selected.key : ""}
                     onSelect={onCourse}
