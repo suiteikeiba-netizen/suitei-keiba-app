@@ -205,6 +205,14 @@ const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
   { id: "search", label: "コース・騎手検索", short: "コース・騎手検索" },
 ]
 
+const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
+  { id: "all", label: "すべて" },
+  { id: "summary", label: "概要・狙い目" },
+  { id: "course_trend", label: "コース・枠・脚質" },
+  { id: "rotation", label: "馬体・年別" },
+  { id: "jockey_sire", label: "騎手・血統" },
+]
+
 function Hero({ summary }: { summary: Summary }) {
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -816,10 +824,36 @@ function DashboardShell({
   children: ReactNode
 }) {
   const shellRef = useRef<HTMLDivElement>(null)
+  const mobileDropdownRef = useRef<HTMLDivElement>(null)
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const switchLab = useLabSwitchHandler()
+  const isMobileMenuOpen = showAnalysisNav && mobileMenuOpen
+  const activeMobileItem =
+    MOBILE_NAV_ITEMS.find((item) => item.id === section) ??
+    NAV_ITEMS.find((item) => item.id === section) ??
+    MOBILE_NAV_ITEMS[0]
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return
+    function onPointerDown(event: PointerEvent) {
+      if (mobileDropdownRef.current && !mobileDropdownRef.current.contains(event.target as Node)) {
+        setMobileMenuOpen(false)
+      }
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") setMobileMenuOpen(false)
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    document.addEventListener("keydown", onKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown)
+      document.removeEventListener("keydown", onKeyDown)
+    }
+  }, [isMobileMenuOpen])
 
   function pickSection(next: DashboardSection) {
     onSectionChange(next)
+    setMobileMenuOpen(false)
     const shell = shellRef.current
     if (shell && shell.getBoundingClientRect().top < 48) {
       shell.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -988,34 +1022,93 @@ function DashboardShell({
           </div>
         </header>
 
-        {/* スマホ用追従ナビバー（クイックタグ・1023px以下・詳細データ表示時のみ） */}
+        {/* スマホ用追従ナビバー（ドロップダウン切替・1023px以下・詳細データ表示時のみ） */}
         {showAnalysisNav ? (
           <div className="sticky top-11 z-30 border-b border-[#2A4A3D] bg-[#0D1F18]/95 px-3 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] backdrop-blur-md lg:hidden">
-            <div
-              className="chip-scroll flex items-center gap-1.5 overflow-x-auto py-0.5"
-              role="tablist"
-              aria-label="クイックカテゴリ切替"
-            >
-              {NAV_ITEMS.filter((item) => item.id !== "search").map((item) => {
-                const active = section === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => pickSection(item.id)}
-                    className={cn(
-                      "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
-                      active
-                        ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-                        : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F] hover:text-[#F3F5F4]"
-                    )}
-                  >
-                    {item.short}
-                  </button>
-                )
-              })}
+            <div ref={mobileDropdownRef} className="relative">
+              <button
+                type="button"
+                aria-haspopup="listbox"
+                aria-expanded={isMobileMenuOpen}
+                aria-controls="mobile-section-menu"
+                onClick={() => setMobileMenuOpen((prev) => !prev)}
+                className={cn(
+                  "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-[#1A3329] px-3.5 text-left transition-colors",
+                  isMobileMenuOpen
+                    ? "border-[#F5E6C4] ring-1 ring-[#F5E6C4]/35"
+                    : "border-[#F5E6C4]/55 hover:border-[#F5E6C4] hover:bg-[#213E32]"
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <NavIcon id={activeMobileItem.id} className="size-4 shrink-0 text-[#F5E6C4]" />
+                  <span className="truncate text-sm">
+                    <span className="text-xs font-medium text-[#94A89F]">表示項目：</span>
+                    <span className="font-bold text-[#F5E6C4]">{activeMobileItem.label}</span>
+                  </span>
+                </span>
+                <svg
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden
+                  className={cn(
+                    "size-4 shrink-0 text-[#F5E6C4] transition-transform duration-150",
+                    isMobileMenuOpen && "rotate-180"
+                  )}
+                >
+                  <path d="M5.5 7.5L10 12l4.5-4.5" />
+                </svg>
+              </button>
+
+              {isMobileMenuOpen ? (
+                <div
+                  id="mobile-section-menu"
+                  role="listbox"
+                  aria-label="表示項目を選択"
+                  className="absolute inset-x-0 top-full z-40 mt-1.5 space-y-1 overflow-hidden rounded-xl border border-[#F5E6C4]/45 bg-[#0D1F18] p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.5)]"
+                >
+                  {MOBILE_NAV_ITEMS.map((item) => {
+                    const active = section === item.id
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onClick={() => pickSection(item.id)}
+                        className={cn(
+                          "flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
+                          active
+                            ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
+                            : "font-medium text-[#F3F5F4] hover:bg-[#1A3329]"
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <NavIcon id={item.id} className="size-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {active ? (
+                          <svg
+                            viewBox="0 0 20 20"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={2.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            aria-hidden
+                            className="size-4 shrink-0"
+                          >
+                            <path d="M4.5 10.5l3.5 3.5 7.5-8" />
+                          </svg>
+                        ) : null}
+                      </button>
+                    )
+                  })}
+                </div>
+              ) : null}
             </div>
           </div>
         ) : null}
