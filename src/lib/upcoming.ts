@@ -78,6 +78,14 @@ export type UpcomingRace = {
   /** `HH:MM`。列を増やさず race_label の先頭から読む。 */
   postTime: string
   raceName: string
+  /** 年齢・クラス・重量条件（例: `2歳 新馬・馬齢` / `3歳以上 3勝クラス・ハンデ`）。 */
+  raceCondition?: string
+  /** コース内外回り（`内` / `外` / null）。 */
+  courseLoop?: "内" | "外" | null
+  /** 天候（例: `晴` / `曇` / `小雨`）。 */
+  weather?: string | null
+  /** JRA-VAN グレードコード（A:G1, B:G2, C:G3, F:J・G1, G:J・G2, H:J・G3, L:L, E:特別）。 */
+  gradeCode?: string
   venue: Venue
   raceNo: number
   surface: Surface
@@ -136,16 +144,42 @@ export function confirmedPayoutsOf(value: unknown): ConfirmedPayout[] | null {
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"]
 
-/** race_id `YYYY-MM-DD|競馬場|レース番号` と race_label `HH:MM レース名` を画面用に分ける。 */
+/**
+ * race_id `YYYY-MM-DD|競馬場|レース番号` と
+ * race_label `HH:MM レース名` または `HH:MM レース名 || 条件 || 内外 || 天候 || グレード`
+ * を画面用に分ける。旧形式とも完全互換。
+ */
 export function raceMeta(id: string, label: string) {
   const meetingDate = /^(\d{4}-\d{2}-\d{2})\|/.exec(id)?.[1] ?? ""
-  const timed = /^(\d{1,2}:\d{2})\s+(.+)$/.exec(label.trim())
-  if (!timed) return { meetingDate, postTime: "", raceName: label }
+  const parts = label.split("||").map((part) => part.trim())
+  const head = parts[0] ?? ""
+  const raceCondition = parts[1] ?? ""
+  const rawLoop = parts[2] ?? ""
+  const courseLoop: "内" | "外" | null = rawLoop === "内" || rawLoop === "外" ? rawLoop : null
+  const weather = parts[3] || null
+  const gradeCode = parts[4] ?? ""
+
+  const timed = /^(\d{1,2}:\d{2})\s+(.+)$/.exec(head)
+  if (!timed) {
+    return {
+      meetingDate,
+      postTime: "",
+      raceName: head,
+      raceCondition,
+      courseLoop,
+      weather,
+      gradeCode,
+    }
+  }
   const [hour, minute] = timed[1].split(":")
   return {
     meetingDate,
     postTime: `${hour.padStart(2, "0")}:${minute}`,
     raceName: timed[2],
+    raceCondition,
+    courseLoop,
+    weather,
+    gradeCode,
   }
 }
 
@@ -275,6 +309,10 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       meetingDate: meta.meetingDate,
       postTime: meta.postTime,
       raceName: meta.raceName,
+      raceCondition: meta.raceCondition || undefined,
+      courseLoop: meta.courseLoop,
+      weather: meta.weather,
+      gradeCode: meta.gradeCode || undefined,
       venue: text(row, "venue") as Venue,
       raceNo: num(row, "race_no"),
       surface: text(row, "surface") as Surface,

@@ -240,29 +240,72 @@ function scrollToBoardForm() {
   window.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
 }
 
-/** 出走表ヘッダー用。重賞は現状のグレード、それ以外はレース名の条件表記を短くする。 */
-function headerClassLabel(raceName: string) {
-  const grade = raceGradeLabel(raceName)
-  if (grade) return grade
-  const name = raceName.normalize("NFKC").replace(/\s+/g, "")
-  if (/リステッド|Listed|[（(]L[）)]/i.test(name)) return "(L)"
-  if (/新馬|メイクデビュー/.test(name)) return "(新馬)"
-  if (name.includes("未勝利")) return "(未勝利)"
-  if (/3勝|1600万/.test(name)) return "(3勝クラス)"
-  if (/2勝|1000万/.test(name)) return "(2勝クラス)"
-  if (/1勝|500万/.test(name)) return "(1勝クラス)"
-  if (/オープン|[（(]OP[）)]|(?:^|[^A-Z])OP(?:[^A-Z]|$)/.test(name)) return "(OP)"
+/** 出走表ヘッダー用。重賞・リステッド・特別戦・新馬のクラス表記をわかりやすく返す（見出し名と重複する一般戦クラス名は省く）。 */
+function headerClassLabel(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  const gradeCode = (race.gradeCode ?? "").trim().toUpperCase()
+  if (gradeCode === "A") return "(G1)"
+  if (gradeCode === "B") return "(G2)"
+  if (gradeCode === "C") return "(G3)"
+  if (gradeCode === "F") return "(J・G1)"
+  if (gradeCode === "G") return "(J・G2)"
+  if (gradeCode === "H") return "(J・G3)"
+  if (gradeCode === "L") return "(L)"
+
+  const grade = raceGradeLabel(race.raceName)
+  if (grade) {
+    return grade.replace("GⅠ", "G1").replace("GⅡ", "G2").replace("GⅢ", "G3")
+  }
+
+  const name = race.raceName.normalize("NFKC").replace(/\s+/g, "")
+  const cond = (race.raceCondition ?? "").normalize("NFKC").replace(/\s+/g, "")
+  const source = `${name} ${cond}`
+
+  if (/リステッド|Listed|[（(]L[）)]/i.test(source)) return "(L)"
+  if (/新馬|メイクデビュー/.test(source)) {
+    return name.includes("新馬") ? "" : "(新馬)"
+  }
+  if (source.includes("未勝利")) {
+    return name.includes("未勝利") ? "" : "(未勝利)"
+  }
+  if (/3勝|1600万/.test(source)) {
+    return name.includes("3勝") ? "" : "(3勝クラス)"
+  }
+  if (/2勝|1000万/.test(source)) {
+    return name.includes("2勝") ? "" : "(2勝クラス)"
+  }
+  if (/1勝|500万/.test(source)) {
+    return name.includes("1勝") ? "" : "(1勝クラス)"
+  }
+  if (/オープン|[（(]OP[）)]|(?:^|[^A-Z])OP(?:[^A-Z]|$)/.test(source)) {
+    return name.includes("オープン") ? "" : "(OP)"
+  }
   return ""
 }
 
-function GradeBadge({ raceName }: { raceName: string }) {
-  const label = headerClassLabel(raceName)
+function GradeBadge({ race }: { race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode"> }) {
+  const label = headerClassLabel(race)
   if (!label) return null
   return (
     <span className="shrink-0 rounded-md bg-[#10241C] px-1.5 py-0.5 text-[11px] leading-none font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/40">
       {label}
     </span>
   )
+}
+
+/** コース・回り・内外回り（例: `阪神 芝1600m (右・外)` / `中京 ダート1800m (左)`） */
+function formatCourseWithTurn(race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "direction" | "courseLoop">) {
+  const turn = race.courseLoop ? `${race.direction}・${race.courseLoop}` : race.direction
+  const suffix = turn ? ` (${turn})` : ""
+  return `${race.venue} ${race.surface}${race.distance}m${suffix}`
+}
+
+/** 天候・馬場状態（例: `天候:小雨 / 芝:重`） */
+function formatWeatherAndTrack(
+  race: Pick<UpcomingRace, "surface" | "trackCondition" | "goingTurf" | "goingDirt" | "cushionValue" | "moisture" | "weather">
+) {
+  const track = formatTrack(race)
+  const trackLabel = `${race.surface}:${track}`
+  return race.weather ? `天候:${race.weather} / ${trackLabel}` : trackLabel
 }
 
 function CourseBadge({ surface, distance }: { surface: Surface; distance: number }) {
@@ -882,13 +925,22 @@ export function CardBoard({
             label="レース番号（上部）"
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-            <div className="min-w-0">
-              <p className="flex min-w-0 items-baseline gap-1.5 font-heading text-lg">
-                <span className="shrink-0">{race.raceNo}R {race.postTime}</span>
-                <span className="min-w-0 truncate">{race.raceName}</span>
-                <GradeBadge raceName={race.raceName} />
+            <div className="min-w-0 space-y-1">
+              <p className="flex min-w-0 flex-wrap items-baseline gap-x-1.5 gap-y-1 font-heading text-lg leading-snug">
+                <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
+                <span className="min-w-0 font-bold break-words">{race.raceName}</span>
+                <GradeBadge race={race} />
               </p>
-              <p className="text-xs leading-5 text-muted-foreground">
+              {race.raceCondition ? (
+                <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5">
+                  <span className="font-semibold text-[#F3E2A8]">{race.raceCondition}</span>
+                  <span aria-hidden className="text-white/35">/</span>
+                  <span className="text-muted-foreground">
+                    {meetingDateLabel(race.meetingDate)} · {race.horses.length}頭
+                  </span>
+                </p>
+              ) : null}
+              <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5 text-muted-foreground">
                 <button
                   type="button"
                   onClick={() => onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })}
@@ -897,12 +949,22 @@ export function CardBoard({
                     race.surface === "ダート" ? "text-orange-200" : race.surface === "芝" ? "text-emerald-200" : "text-[#F3E2A8]"
                   )}
                 >
-                  {race.venue} {race.surface}{race.distance}m
+                  {formatCourseWithTurn(race)}
                 </button>
-                {` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭 · ${formatTrack(race)}`}
-                {source === "database"
-                  ? ` · 過去データ参照 ${referenceCount} 走`
-                  : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
+                {race.postTime ? (
+                  <>
+                    <span aria-hidden className="text-white/35">/</span>
+                    <span className="tabular-nums text-[#E8E4D8]">発走 {race.postTime}</span>
+                  </>
+                ) : null}
+                <span aria-hidden className="text-white/35">/</span>
+                <span>{formatWeatherAndTrack(race)}</span>
+                {!race.raceCondition ? <span>{` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭`}</span> : null}
+                <span>
+                  {source === "database"
+                    ? ` · 過去データ参照 ${referenceCount} 走`
+                    : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
+                </span>
               </p>
               {graded ? (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -1036,11 +1098,14 @@ export function CardBoard({
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="min-w-0 truncate text-sm font-medium">{item.raceName}</span>
-                      <GradeBadge raceName={item.raceName} />
+                      <GradeBadge race={item} />
                     </span>
-                    <span className="mt-0.5 flex min-w-0 items-center gap-1.5 md:hidden">
+                    <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
                       <span className="text-[11px] tabular-nums text-muted-foreground">{item.horseCount ?? item.horses.length}頭</span>
+                      {item.raceCondition ? (
+                        <span className="truncate text-[11px] text-[#D6D0C2]">{item.raceCondition}</span>
+                      ) : null}
                     </span>
                   </span>
                   <span className="hidden min-w-0 items-center gap-2 md:flex">
@@ -1077,14 +1142,28 @@ export function CardBoard({
       {race ? (
       <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-5">
-          <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-center gap-2 md:flex-[1_1_auto]">
-            <span aria-hidden className="h-5 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
-            <p className="flex min-w-0 flex-1 items-center gap-1.5 font-heading text-base leading-none sm:text-lg">
-              <span className="shrink-0">{race.raceNo}R</span>
-              <span className="min-w-0 truncate">{race.raceName}</span>
-              <GradeBadge raceName={race.raceName} />
-            </p>
-            <span className={infoBadgeClass}>{race.horses.length}頭</span>
+          <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-start gap-2.5 md:flex-[1_1_auto]">
+            <span aria-hidden className="mt-0.5 h-10 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-heading text-base leading-snug sm:text-lg">
+                  <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
+                  <span className="min-w-0 font-bold break-words">{race.raceName}</span>
+                  <GradeBadge race={race} />
+                </p>
+                <span className={cn(infoBadgeClass, "shrink-0")}>{race.horses.length}頭</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-[#D6D0C2] sm:text-xs">
+                {race.raceCondition ? (
+                  <span className="font-semibold text-[#F3E2A8]">{race.raceCondition}</span>
+                ) : null}
+                <span>
+                  {formatCourseWithTurn(race)}
+                  {race.postTime ? ` / 発走 ${race.postTime}` : ""}
+                </span>
+                <span className="text-muted-foreground">{formatWeatherAndTrack(race)}</span>
+              </div>
+            </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
             <p className="max-w-full text-[11px] leading-5 whitespace-normal text-[#E6E2D8] md:whitespace-nowrap">

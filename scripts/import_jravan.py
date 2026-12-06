@@ -96,6 +96,25 @@ TRACKS = {
 }
 
 BABA = {"1": "良", "2": "稍重", "3": "重", "4": "不良"}
+TENKO = {"1": "晴", "2": "曇", "3": "雨", "4": "小雨", "5": "雪", "6": "小雪"}
+SYUBETU = {
+    "11": "2歳",
+    "12": "3歳",
+    "13": "3歳以上",
+    "14": "4歳以上",
+    "18": "障害3歳以上",
+    "19": "障害4歳以上",
+}
+JYOKEN = {
+    "701": "新馬",
+    "702": "未出走",
+    "703": "未勝利",
+    "005": "1勝クラス",
+    "010": "2勝クラス",
+    "016": "3勝クラス",
+    "999": "オープン",
+}
+JYURYO = {"1": "ハンデ", "2": "別定", "3": "馬齢", "4": "定量"}
 SEXES = {"1": "牡", "2": "牝", "3": "セン"}
 CENTERS = {"1": "美浦", "2": "栗東"}
 STYLES = {"1": "逃げ", "2": "先行", "3": "差し", "4": "追込"}
@@ -665,6 +684,12 @@ class Bundle:
         if surface == "ダート":
             baba_code = text_of(raw, 890, 1) or baba_code
         conditions = [text_of(raw, pos, 3) for pos in (623, 626, 629, 632, 635)]
+        grade_code = text_of(raw, 615, 1)
+        syubetu_code = text_of(raw, 617, 2)
+        kigo_code = text_of(raw, 619, 3)
+        jyuryo_code = text_of(raw, 622, 1)
+        cond_code = next((c for c in reversed(conditions) if c and c != "000"), "")
+        weather = TENKO.get(text_of(raw, 888, 1), "")
         name = text_of(raw, 33, 60) or text_of(raw, 573, 20)
         self.races[key] = {
             "date": f"{year}-{mmdd[:2]}-{mmdd[2:4]}" if len(year) == 4 and len(mmdd) == 4 else "",
@@ -678,7 +703,13 @@ class Bundle:
             "loop": loop,
             "distance": int_of(raw, 698, 4) or 0,
             "course_code": course_letter(text_of(raw, 710, 2)),
-            "race_class": race_class(text_of(raw, 615, 1), conditions, name),
+            "race_class": race_class(grade_code, conditions, name),
+            "grade_code": grade_code,
+            "syubetu_code": syubetu_code,
+            "kigo_code": kigo_code,
+            "jyuryo_code": jyuryo_code,
+            "cond_code": cond_code,
+            "weather": weather,
             "post_time": post_time_of(raw),
             "field_size": int_of(raw, 884, 2) or int_of(raw, 882, 2) or 0,
             "track_condition": BABA.get(baba_code, "良"),
@@ -834,17 +865,21 @@ class Bundle:
             }
 
     def add_we(self, raw: bytes) -> None:
-        """天候・馬場。変更が天候だけのときは馬場コードが初期値なので上書きしない。"""
+        """天候・馬場。変更区分に応じて最新天候と馬場を保持する。"""
         if text_of(raw, 3, 1) in {"0", "9"}:
             return
         when = meeting_of(raw)
-        if not when or text_of(raw, 34, 1) == "2":
+        if not when:
             return
-        turf = BABA.get(text_of(raw, 36, 1))
-        dirt = BABA.get(text_of(raw, 37, 1))
-        if not turf and not dirt:
+        chg = text_of(raw, 34, 1)
+        weather = TENKO.get(text_of(raw, 35, 1))
+        turf = BABA.get(text_of(raw, 36, 1)) if chg != "2" else None
+        dirt = BABA.get(text_of(raw, 37, 1)) if chg != "2" else None
+        if not weather and not turf and not dirt:
             return
-        current = self.goings.get(when, {"going_turf": None, "going_dirt": None})
+        current = self.goings.get(when, {"going_turf": None, "going_dirt": None, "weather": None})
+        if weather:
+            current["weather"] = weather
         if turf:
             current["going_turf"] = turf
         if dirt:
@@ -975,6 +1010,52 @@ def fit_numeric(row: dict) -> None:
             row[key] = 0.0
 
 
+def build_upcoming_race_label(race: dict, latest_weather: str | None = None) -> str:
+    """出走表見出し用の race_label を組み立てる。
+    形式: `HH:MM レース名 || 年齢・クラス・重量条件 || 内外回り || 天候 || グレード`
+    既存の `HH:MM レース名` と互換性を保ちつつ、追加メタを || 区切りで渡す。
+    """
+    venue = str(race.get("venue") or "")
+    syubetu = SYUBETU.get(str(race.get("syubetu_code") or ""), "")
+    cond_code = str(race.get("cond_code") or "")
+    jyoken = JYOKEN.get(cond_code, "")
+    jyuryo = JYURYO.get(str(race.get("jyuryo_code") or ""), "")
+    kigo = str(race.get("kigo_code") or "")
+    filly_only = len(kigo) >= 2 and kigo[1] == "2"
+
+    raw_name = str(race.get("race_name") or "").strip()
+    if raw_name:
+        display_name = raw_name
+    elif cond_code == "701" and venue:
+        display_name = f"メイクデビュー{venue}"
+    elif syubetu or jyoken:
+        display_name = f"{syubetu}{jyoken}"
+    else:
+        display_name = f"{venue}{race.get('surface', '')}{race.get('distance', '')}"
+
+    cond_parts: list[str] = []
+    if jyoken:
+        cond_parts.append(jyoken)
+    if filly_only:
+        cond_parts.append("牝")
+    if jyuryo:
+        cond_parts.append(jyuryo)
+    cond_tail = "・".join(cond_parts)
+    if syubetu and cond_tail:
+        condition_text = f"{syubetu} {cond_tail}"
+    else:
+        condition_text = syubetu or cond_tail
+
+    loop = str(race.get("loop") or "")
+    weather = str(latest_weather or race.get("weather") or "")
+    grade = str(race.get("grade_code") or "").strip()
+    post = str(race.get("post_time") or "").strip()
+    head = f"{post} {display_name}".strip()
+    if condition_text or loop or weather or grade:
+        return f"{head} || {condition_text} || {loop} || {weather} || {grade}".rstrip()
+    return head
+
+
 def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
     """着順の無い SE を出馬表にする。中央10場だけ。id は race_id-馬番。"""
     rows: list[dict] = []
@@ -986,9 +1067,8 @@ def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
         race_no = int(race["race_no"])
         number = int(runner["umaban"])
         race_id = f"{race['date']}|{venue}|{race_no}"
-        name = race.get("race_name") or f"{venue}{race['surface']}{race['distance']}"
-        post = race.get("post_time") or ""
-        label = f"{post} {name}".strip()
+        going_info = bundle.goings.get((race["date"], venue), {})
+        label = build_upcoming_race_label(race, going_info.get("weather"))
         master = bundle.horses.get(runner["blood_id"], {})
         rows.append(
             {
@@ -2562,6 +2642,14 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
             if live:
                 row["track_condition"] = live
                 changed = True
+            live_weather = going.get("weather")
+            if live_weather:
+                current_label = str(row.get("race_label") or "")
+                parts = [p.strip() for p in current_label.split("||")]
+                if len(parts) >= 4 and parts[3] != live_weather:
+                    parts[3] = live_weather
+                    row["race_label"] = " || ".join(parts).rstrip()
+                    changed = True
         odds_info = bundle.odds.get(horse_id)
         if odds_info:
             if odds_info["win_odds"] > 0:
