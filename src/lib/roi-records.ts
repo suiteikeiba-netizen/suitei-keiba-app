@@ -161,7 +161,7 @@ function extractHorseNumberFromEntryId(id: string): number {
 }
 
 /**
- * 2026年12月6日以降の確定レースについて、
+ * 2026年12月12日以降の確定レースについて、
  * ・「高期待値・注目馬10選の回収率実績」
  * ・「AI算出買い目の回収率実績」
  * の両方をサーバー側で軽量集計して返す（60秒キャッシュ）。
@@ -254,7 +254,7 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
       }
     }
 
-    // 3. ai_mark_logs から top10Records と ticketRaces を集計（2026-12-06以降のみ）
+    // 3. ai_mark_logs から top10Records と ticketRaces を集計（2026-12-12以降のみ）
     const top10Records: Top10RoiRecord[] = []
     const ticketRaces: AiTicketRace[] = []
 
@@ -334,7 +334,7 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
 }
 
 /**
- * 指定された開催日（2026-12-06以降）の発走前固定「注目馬10選」を ai_mark_logs から読み込む。
+ * 指定された開催日（2026-12-12以降）の発走前固定「注目馬10選」を ai_mark_logs から読み込む。
  * 取得できた日は、確定済みの着順・単勝払戻・複勝払戻を合わせて返す。
  */
 export async function loadFrozenTop10ForDates(

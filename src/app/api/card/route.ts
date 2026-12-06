@@ -1,5 +1,6 @@
 import { connection } from "next/server"
 import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
+import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
@@ -43,7 +44,7 @@ async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace): Promise<Rac
     loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null),
   ])
   const race = enrichedList[0] ? { ...enrichedList[0], horseCount: enrichedList[0].horses.length } : rawRace
-  const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo())
+  const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo(), aiPrediction)
   const data: RacePayload = { race, analysis, aiPrediction }
   computedRaceCache.set(race.id, { at: Date.now(), data })
   return data
@@ -102,8 +103,8 @@ export async function GET(request: Request) {
       .sort((a, b) => a.raceNo - b.raceNo)
       .map((race) => {
         const scoreEntries = scoreMap.get(race.id) ?? []
-        const analysis = computeRaceAnalysis(race, scoreEntries, asOf)
         const aiPrediction = aiByRaceId.get(race.id) ?? null
+        const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction)
         const payload: RacePayload = { race, analysis, aiPrediction }
         computedRaceCache.set(race.id, { at: stamped, data: payload })
         return payload
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
 
   if (part === "roi") {
     const body = await loadRoiRecords().catch(() => ({
-      fromDate: "2026-12-06",
+      fromDate: SERVICE_START,
       top10Records: [],
       ticketRaces: [],
     }))

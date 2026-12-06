@@ -1,12 +1,15 @@
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { sameJockeyName } from "@/lib/jockey-name"
 import { isLowRecovery, summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { detectValueAlerts } from "@/lib/value-alerts"
 
 export type CardRank = "S" | "A" | "B" | "C"
 export type ValueBadge =
   | "軸候補"
+  | "妙味特注"
   | "単勝妙味あり"
   | "複勝妙味あり"
   | "人気ほどの裏付け薄"
@@ -438,11 +441,85 @@ function previousScore(horse: UpcomingHorse, entries: RaceEntry[]) {
   return simpleFactor(entries.filter(bucket), `前走${horse.prevFinish}着付近`)
 }
 
-export function evaluateRace(race: UpcomingRace, entries: RaceEntry[]) {
-  const rows = race.horses.map((horse) => ({
-    horse,
-    evaluation: evaluateHorse(horse, race, entries),
-  }))
+export const MAX_HONMEI_ODDS = 50.0
+const VALUE_SPECIAL_MIN_ODDS = 10.0
+
+function aiProbToScore(prob: number) {
+  return clamp(32 + Math.sqrt(Math.max(0, prob)) * 100, 20, 98)
+}
+
+function alertPoints(horse: UpcomingHorse, race: UpcomingRace) {
+  const alerts = detectValueAlerts(horse, race, race.horses)
+  let buyBonus = 0
+  let fadePenalty = 0
+  for (const alert of alerts) {
+    if (alert.type === "buy") buyBonus += 6
+    else fadePenalty += 6
+  }
+  return clamp(Math.min(12, buyBonus) - Math.min(12, fadePenalty), -12, 12)
+}
+
+export function evaluateRace(
+  race: UpcomingRace,
+  entries: RaceEntry[],
+  aiPrediction?: RaceAiPredictionBundle | null
+) {
+  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
+  for (const item of aiPrediction?.horses ?? []) {
+    aiByNumber.set(item.horseNumber, item)
+  }
+  const hasAi = race.horses.some((horse) => {
+    if (horse.scratched) return false
+    const ai = aiByNumber.get(horse.number)
+    return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
+  })
+  const hasPopularity = hasPopularityData(race.horses)
+
+  const rows = race.horses.map((horse) => {
+    const legacy = evaluateHorse(horse, race, entries)
+    if (!hasAi || horse.scratched) {
+      return { horse, evaluation: legacy }
+    }
+    const ai = aiByNumber.get(horse.number)
+    if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
+      return { horse, evaluation: legacy }
+    }
+    const probScore = aiProbToScore(ai.aiWinProb)
+    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race), 20, 100)
+    // 新AIの勝率（7割）＋ コース適性や買い条件の加点（3割）
+    const score = Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100))
+    const rank = rankOf(score)
+    const placeLean = (legacy.course.score + legacy.rotation.score) / 2
+    const badge = badgeOf(score, horse, placeLean, hasPopularity)
+    return {
+      horse,
+      evaluation: {
+        ...legacy,
+        score,
+        rank,
+        badge,
+      },
+    }
+  })
+
+  const rankedActive = rows
+    .filter((row) => !row.horse.scratched)
+    .sort((a, b) => {
+      const scoreDiff = b.evaluation.score - a.evaluation.score
+      if (scoreDiff !== 0) return scoreDiff
+      const probA = aiByNumber.get(a.horse.number)?.aiWinProb ?? 0
+      const probB = aiByNumber.get(b.horse.number)?.aiWinProb ?? 0
+      if (probB !== probA) return probB - probA
+      const baseDiff = b.evaluation.baseScore - a.evaluation.baseScore
+      if (baseDiff !== 0) return baseDiff
+      return a.horse.number - b.horse.number
+    })
+
+  const evalRankByNumber = new Map<number, number>()
+  rankedActive.forEach((row, idx) => {
+    evalRankByNumber.set(row.horse.number, idx + 1)
+  })
+
   const top5Base = new Set(
     rows
       .filter((row) => !row.horse.scratched)
@@ -454,15 +531,42 @@ export function evaluateRace(race: UpcomingRace, entries: RaceEntry[]) {
       )
       .slice(0, 5)
   )
+
   return rows.map((row) => {
-    if (row.horse.scratched || top5Base.has(row) || row.evaluation.badge !== "軸候補") return row
-    const cappedWinOdds = Math.min(MAX_ODDS_FOR_VALUE, Math.max(0, row.horse.winOdds))
-    const fallbackBadge: ValueBadge = cappedWinOdds >= 8 ? "単勝妙味あり" : "様子見"
+    if (row.horse.scratched) return row
+    const evalRank = evalRankByNumber.get(row.horse.number) ?? 99
+    const ai = aiByNumber.get(row.horse.number)
+    const aiWinRank = ai?.aiWinRank ?? null
+    const winOdds = row.horse.winOdds
+    const isLongshot = winOdds >= MAX_HONMEI_ODDS
+    const isValueSpecial =
+      winOdds >= VALUE_SPECIAL_MIN_ODDS &&
+      winOdds < MAX_HONMEI_ODDS &&
+      (evalRank <= 2 || (aiWinRank !== null && aiWinRank <= 2))
+
+    let nextBadge: ValueBadge = row.evaluation.badge
+    let nextTags = row.evaluation.tags
+
+    if (isValueSpecial) {
+      nextBadge = "妙味特注"
+      const filtered = nextTags.filter((tag) => tag !== "突出材料なし" && tag !== "妙味特注")
+      nextTags = ["妙味特注", ...filtered].slice(0, 4)
+    } else if (isLongshot && nextBadge === "軸候補") {
+      nextBadge = "様子見"
+    } else if (!hasAi && !top5Base.has(row) && nextBadge === "軸候補") {
+      const cappedWinOdds = Math.min(MAX_ODDS_FOR_VALUE, Math.max(0, winOdds))
+      nextBadge = cappedWinOdds >= 8 ? "単勝妙味あり" : "様子見"
+    } else if (hasAi && !isLongshot && evalRank <= 2 && row.evaluation.score >= 72 && nextBadge !== "軸候補") {
+      nextBadge = "軸候補"
+    }
+
+    if (nextBadge === row.evaluation.badge && nextTags === row.evaluation.tags) return row
     return {
       ...row,
       evaluation: {
         ...row.evaluation,
-        badge: fallbackBadge,
+        badge: nextBadge,
+        tags: nextTags,
       },
     }
   })

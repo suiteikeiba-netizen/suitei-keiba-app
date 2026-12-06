@@ -1,7 +1,6 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ScrollHint } from "@/components/section-mark"
 import { expectancySummary, historicalExpectancyStarts, retainedRoiYears, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
@@ -78,41 +77,36 @@ export function RoiChart({
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
-          2026年12月6日以降の各開催日で選んだ注目馬10選の回収率（直近5年分まで保持）です
+          2026年12月12日以降のレースを対象に、新AIモデルで選んだ注目馬10選の実績を集計します（直近5年分まで保持）。
         </p>
       </div>
       <div className="space-y-4">
-        <div className="space-y-2">
-          <div className="flex justify-end md:hidden">
-            <ScrollHint />
-          </div>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="年">
+        <div className="flex flex-wrap gap-1.5" aria-label="年">
+          <button
+            type="button"
+            aria-pressed={year === "all"}
+            onClick={() => setYear("all")}
+            className={cn(
+              "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap",
+              year === "all" ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
+            )}
+          >
+            全期間
+          </button>
+          {years.map((item) => (
             <button
+              key={item}
               type="button"
-              aria-pressed={year === "all"}
-              onClick={() => setYear("all")}
+              aria-pressed={year === item}
+              onClick={() => setYear(item)}
               className={cn(
-                "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap",
-                year === "all" ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
+                "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap tabular-nums",
+                year === item ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
               )}
             >
-              全期間
+              {item}年
             </button>
-            {years.map((item) => (
-              <button
-                key={item}
-                type="button"
-                aria-pressed={year === item}
-                onClick={() => setYear(item)}
-                className={cn(
-                  "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap tabular-nums",
-                  year === item ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
-                )}
-              >
-                {item}年
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
         <label className="block">
           <span className="relative block w-full sm:max-w-56">
@@ -134,23 +128,31 @@ export function RoiChart({
             </span>
           </span>
         </label>
-        <div className="grid grid-cols-2 gap-3 sm:gap-6">
-          <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
-          <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
-        </div>
-        <p className="text-center text-sm leading-6 text-muted-foreground">
-          {period}
-          <span className="mx-1.5 text-foreground/30">·</span>
-          対象
-          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.starts}</span>
-          走
-          <span className="mx-1.5 text-foreground/30">·</span>
-          勝率
-          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.winRate.toFixed(1)}%</span>
-          <span className="mx-1.5 text-foreground/30">·</span>
-          複勝率
-          <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.showRate.toFixed(1)}%</span>
-        </p>
+        {summary.starts === 0 ? (
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
+          </p>
+        ) : (
+          <>
+            <div className="grid grid-cols-2 gap-3 sm:gap-6">
+              <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
+              <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
+            </div>
+            <p className="text-center text-sm leading-6 text-muted-foreground">
+              {period}
+              <span className="mx-1.5 text-foreground/30">·</span>
+              対象
+              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.starts}</span>
+              走
+              <span className="mx-1.5 text-foreground/30">·</span>
+              勝率
+              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.winRate.toFixed(1)}%</span>
+              <span className="mx-1.5 text-foreground/30">·</span>
+              複勝率
+              <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.showRate.toFixed(1)}%</span>
+            </p>
+          </>
+        )}
       </div>
     </section>
   )

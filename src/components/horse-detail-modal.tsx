@@ -19,6 +19,7 @@ const RANK_CLASS: Record<CardRank, string> = {
 
 const BADGE_CLASS: Record<ValueBadge, string> = {
   軸候補: "bg-primary text-primary-foreground",
+  妙味特注: "bg-[#2A200C] text-[#F3E2A8] ring-1 ring-[#C4A15A]/60",
   単勝妙味あり: "bg-profit text-profit-foreground",
   複勝妙味あり: "bg-accent text-accent-foreground",
   人気ほどの裏付け薄: "bg-destructive/10 text-destructive",

@@ -133,7 +133,7 @@ export function TicketRoiChart({
           AI算出買い目の回収率実績
         </h2>
         <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
-          2026年12月6日以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定の固定買い目（各1点100円）を購入した場合のJRA確定払戻金から自動集計しています。
+          2026年12月12日以降のレースを対象に、新AIモデルの推奨印（6頭）に基づく固定買い目の回収率実績を集計します。レース前時点のデータのみで算出した印をもとに、所定の固定買い目（各1点100円）を購入した場合のJRA確定払戻金から自動集計しています。
         </p>
         <div>
           <button
@@ -182,7 +182,7 @@ export function TicketRoiChart({
                 </div>
               </dl>
               <p className="text-[11px] leading-4 text-muted-foreground">
-                ※ 2026年12月6日以降の確定レースが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
+                ※ 2026年12月12日以降の確定レースが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
               </p>
             </div>
           ) : null}
@@ -254,7 +254,9 @@ export function TicketRoiChart({
           ))}
         </div>
         {counted === 0 ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">{period}に集計できる実績がありません。</p>
+          <p className="py-8 text-center text-sm text-muted-foreground">
+            {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
+          </p>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-3 sm:gap-6">

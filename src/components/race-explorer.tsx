@@ -564,7 +564,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               ※ AIスコアの算出・当日自動更新について ▾
             </summary>
             <p className="mt-1.5 text-[11px] leading-relaxed text-[#9AA59C]">
-              AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映してリアルタイムで自動再計算されます。
+              新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映してリアルタイムで自動再計算されます。
             </p>
           </details>
           {isTop10Open ? (

@@ -1,3 +1,4 @@
+import { loadAiPredictionsForDate, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { topExpectancyByRace, type ExpectancyPick } from "@/lib/expectancy"
 import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
@@ -65,9 +66,9 @@ let spotlightCache: SpotlightCache | null = null
 let spotlightPending: Promise<SpotlightBody> | null = null
 
 /**
- * 注目馬10選（2026-12-06以降のみ対象）。
- * 発走前固定ログ（ai_mark_logs）がある開催日はそれを優先採用して回収率実績と完全一致させ、
- * 確定済みレースの着順・単勝払戻・複勝払戻を自動付与して超軽量(約2KB)で返す。
+ * 本日の高期待値・注目馬10選。
+ * 2026-12-12以降は発走前固定ログ（ai_mark_logs）を優先採用して回収率実績と完全一致させ、
+ * 調整期間（2026-12-12より前）や未固定日は新AI基準で即時算出して返す（累積回収率には2026-12-12以降のみ集計）。
  */
 export async function cachedSpotlight(): Promise<SpotlightBody> {
   if (spotlightCache && Date.now() - spotlightCache.at < SPOTLIGHT_TTL_MS) {
@@ -77,23 +78,29 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
 
   spotlightPending = (async (): Promise<SpotlightBody> => {
     const week = await loadUpcomingWeekRaw()
-    const eligibleRaces = week.rawRaces.filter((r) => r.meetingDate >= SERVICE_START)
+    const eligibleRaces = week.rawRaces
     if (eligibleRaces.length === 0) {
       return { days: [], source: week.source }
     }
     const groupedDays = meetingDays(eligibleRaces)
-    const frozenByDate = await loadFrozenTop10ForDates(groupedDays.map((d) => d.date)).catch(
-      () => new Map<string, ExpectancyPick[]>()
-    )
+    const freezeEligibleDates = groupedDays.map((d) => d.date).filter((d) => d >= SERVICE_START)
+    const frozenByDate =
+      freezeEligibleDates.length > 0
+        ? await loadFrozenTop10ForDates(freezeEligibleDates).catch(() => new Map<string, ExpectancyPick[]>())
+        : new Map<string, ExpectancyPick[]>()
 
     const missingDays = groupedDays.filter((d) => !frozenByDate.has(d.date))
     let computedByRace = new Map<string, RaceEntry[]>()
     let enrichedById = new Map<string, UpcomingRace>()
+    const aiByRaceId = new Map<string, RaceAiPredictionBundle>()
     if (missingDays.length > 0) {
       const missingRaces = missingDays.flatMap((d) => d.venues.flatMap((v) => v.races))
-      const [enrichedList, scoreMap] = await Promise.all([
+      const [enrichedList, scoreMap, ...aiMaps] = await Promise.all([
         attachHorseForm(missingRaces),
         loadSpotlightScoreMap(missingRaces).catch(() => new Map<string, RaceEntry[]>()),
+        ...missingDays.map((d) =>
+          loadAiPredictionsForDate(d.date).catch(() => new Map<string, RaceAiPredictionBundle>())
+        ),
       ])
       const asOf = todayInTokyo()
       enrichedById = new Map(enrichedList.map((r) => [r.id, r]))
@@ -104,6 +111,11 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
           list.filter((entry) => inDataWindow(entry, "standard", asOf))
         )
       }
+      for (const map of aiMaps) {
+        for (const [raceId, bundle] of map) {
+          aiByRaceId.set(raceId, bundle)
+        }
+      }
     }
 
     const days: SpotlightDayResult[] = groupedDays.map((day) => {
@@ -113,7 +125,8 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
         frozenPicks ??
         topExpectancyByRace(
           dayRawRaces.map((r) => enrichedById.get(r.id) ?? r),
-          computedByRace
+          computedByRace,
+          aiByRaceId
         )
       const picks = attachConfirmedToTop10Picks(day.date, basePicks, dayRawRaces)
       return {

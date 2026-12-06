@@ -90,7 +90,9 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   ctx.font = `700 36px ${FONT}`
   ctx.fillText(input.raceName, 64, 178)
 
-  const badge = `波乱度：${input.level}`
+  const badge = input.forecast.strategy
+    ? `波乱度：${input.level} / ${input.forecast.strategy.label}`
+    : `波乱度：${input.level}`
   ctx.font = `700 24px ${FONT}`
   const badgeWidth = ctx.measureText(badge).width + 36
   ctx.fillStyle = GOLD

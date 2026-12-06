@@ -2,9 +2,24 @@
 
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import { ShareLink } from "@/components/share-link"
-import type { RaceForecast } from "@/lib/forecast"
+import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
 import { buildForecastTweetHref } from "@/lib/share"
+import { cn } from "@/lib/utils"
+
+const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
+  strike: "border-[#F3E2A8]/70 bg-[#2A200C] text-[#F3E2A8]",
+  solid: "border-emerald-400/60 bg-emerald-950/90 text-emerald-200",
+  pass: "border-amber-400/50 bg-amber-950/70 text-amber-200",
+  standard: "border-[#C4A15A]/40 bg-[#10241C] text-[#E6E2D8]",
+}
+
+const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
+  strike: "border-[#F3E2A8]/55 bg-[#1B160B]",
+  solid: "border-emerald-400/45 bg-[#0B1E17]",
+  pass: "border-amber-400/40 bg-[#1A160D]",
+  standard: "border-[#C4A15A]/35 bg-[#0E1C16]",
+}
 
 export function RaceForecastPanel({
   forecast,
@@ -22,6 +37,7 @@ export function RaceForecastPanel({
         bestTicket: forecast.best,
       })
     : ""
+  const strategy = forecast.strategy
   return (
     <section className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
       <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
@@ -29,7 +45,7 @@ export function RaceForecastPanel({
           <AccentTitle
             as="span"
             title="AI分析・券種別回収率レポート"
-            description="蓄積した過去成績と全頭スコアをもとに自動生成します。外部のAI APIは使いません。"
+            description="新AIの勝率（7割）とコース適性・買い条件（3割）をもとに自動生成します。"
             titleClassName="text-lg"
           />
         </div>
@@ -49,6 +65,23 @@ export function RaceForecastPanel({
         </div>
       </div>
       <div className="space-y-5 border-t px-4 py-4 sm:px-5">
+          {strategy ? (
+            <section className={cn("rounded-xl border px-3.5 py-3", STRATEGY_BOX_CLASS[strategy.kind])}>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-medium text-muted-foreground">勝負度判定</span>
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold",
+                    STRATEGY_BADGE_CLASS[strategy.kind]
+                  )}
+                >
+                  {strategy.label}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs leading-5 text-[#F7F4EA]">{strategy.summary}</p>
+              <p className="mt-1 text-xs leading-5 text-muted-foreground">{strategy.advice}</p>
+            </section>
+          ) : null}
           <section>
             <BubbleHeading>推奨印</BubbleHeading>
             {forecast.marks.length === 0 ? (
@@ -60,8 +93,30 @@ export function RaceForecastPanel({
                     <span className="font-heading text-lg text-primary">{item.mark}</span>
                     <span className="font-semibold tabular-nums">{item.number}</span>
                     <span className="min-w-0">
-                      <span className="font-medium">{item.name}</span>
-                      <span className="ml-2 text-[11px] text-muted-foreground tabular-nums">スコア {item.score}</span>
+                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <span className="font-medium">{item.name}</span>
+                        {item.valueSpecial ? (
+                          <span className="rounded-full border border-[#F3E2A8]/65 bg-[#2A200C] px-2 py-0.5 text-[10px] font-bold text-[#F3E2A8]">
+                            妙味特注
+                          </span>
+                        ) : null}
+                        <span className="text-[11px] text-muted-foreground tabular-nums">新スコア {item.score}</span>
+                        {typeof item.winProb === "number" && item.winProb > 0 ? (
+                          <span className="text-[11px] font-semibold text-emerald-300 tabular-nums">
+                            勝率 {(item.winProb * 100).toFixed(1)}%
+                          </span>
+                        ) : null}
+                        {typeof item.expectedRoi === "number" && item.expectedRoi > 0 ? (
+                          <span
+                            className={cn(
+                              "text-[11px] font-semibold tabular-nums",
+                              item.expectedRoi >= 100 ? "text-[#F3E2A8]" : "text-muted-foreground"
+                            )}
+                          >
+                            期待値 {item.expectedRoi.toFixed(0)}%
+                          </span>
+                        ) : null}
+                      </span>
                       <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{item.reason}</span>
                     </span>
                   </li>
@@ -81,7 +136,21 @@ export function RaceForecastPanel({
             <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
               おすすめ買い目プラン
             </h3>
-            <p className="text-xs font-medium text-[#F7F4EA]">中心は{forecast.best}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="text-xs font-medium text-[#F7F4EA]">
+                {strategy?.kind === "pass" ? "見送り目安（買うなら少額で" + forecast.best + "）" : `中心は${forecast.best}`}
+              </p>
+              {strategy ? (
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                    STRATEGY_BADGE_CLASS[strategy.kind]
+                  )}
+                >
+                  {strategy.label}
+                </span>
+              ) : null}
+            </div>
             <p className="mt-1 text-sm leading-7 text-foreground">{forecast.plan}</p>
           </section>
       </div>

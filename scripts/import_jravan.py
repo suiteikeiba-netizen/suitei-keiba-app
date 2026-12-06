@@ -39,7 +39,7 @@ ENV_PATH = ROOT / ".env.local"
 FLAT_YEARS = 5
 STAKES_YEARS = 10
 STAKES_CLASS = "重賞"
-LOG_START = "2026-12-06"
+LOG_START = "2026-12-12"
 # 初期デモは R001〜R150 だけ。本番の id は 20241201-05-11-03 の形で、この一覧に入らない。
 DEMO_IDS = tuple(f"R{index:03d}" for index in range(1, 151))
 

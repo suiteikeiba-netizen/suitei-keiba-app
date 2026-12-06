@@ -14,7 +14,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
-import { buildForecast, selectMarks } from "@/lib/forecast"
+import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
@@ -343,8 +343,29 @@ function ChaosBadge({ level }: { level: ChaosLevel }) {
   )
 }
 
+const STRATEGY_CLASS: Record<RaceStrategyKind, string> = {
+  strike: "border-[#F3E2A8]/70 bg-[#2A200C] text-[#F3E2A8]",
+  solid: "border-emerald-400/60 bg-emerald-950/90 text-emerald-200",
+  pass: "border-amber-400/50 bg-amber-950/70 text-amber-200",
+  standard: "border-[#C4A15A]/40 bg-[#10241C] text-[#E6E2D8]",
+}
+
+function StrategyBadge({ strategy }: { strategy: RaceStrategy }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-bold whitespace-nowrap",
+        STRATEGY_CLASS[strategy.kind]
+      )}
+    >
+      {strategy.label}
+    </span>
+  )
+}
+
 const BADGE_CLASS: Record<ValueBadge, string> = {
   軸候補: "bg-primary text-primary-foreground",
+  妙味特注: "bg-[#2A200C] text-[#F3E2A8] ring-1 ring-[#C4A15A]/60",
   単勝妙味あり: "bg-profit text-profit-foreground",
   複勝妙味あり: "bg-accent text-accent-foreground",
   人気ほどの裏付け薄: "bg-destructive/10 text-destructive",
@@ -768,8 +789,8 @@ export function CardBoard({
         }))
       }
     }
-    return evaluateRace(race, recent)
-  }, [currentAnalysis, race, recent])
+    return evaluateRace(race, recent, currentAiBundle)
+  }, [currentAiBundle, currentAnalysis, race, recent])
   const rows = useMemo(
     () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiByNumber)),
     [aiByNumber, evaluated, raceMarks, sort]
@@ -817,8 +838,8 @@ export function CardBoard({
     [currentAnalysis, diagnoses, evaluated, race, recent]
   )
   const forecast = useMemo(
-    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent)) : null),
-    [currentAnalysis, diagnosis, evaluated, race, recent]
+    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
+    [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
   )
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
@@ -876,7 +897,8 @@ export function CardBoard({
   function applyAiMarks() {
     if (!race) return
     const marks: Record<string, PickedMark> = {}
-    selectMarks(evaluated).forEach((item) => {
+    const aiMarks = forecast?.marks ?? selectMarks(evaluated, currentAiBundle)
+    aiMarks.forEach((item) => {
       const mark = asPickedMark(item.mark)
       if (mark) marks[String(item.number)] = mark
     })
@@ -906,7 +928,7 @@ export function CardBoard({
   return (
     <section id="race-sheet" className="scroll-mt-4 space-y-4">
       <p className="text-xs leading-relaxed text-muted-foreground">
-        ※AIスコアは出馬表公開時に血統・騎手・枠・脚質・近走指数・斤量・休み明け適性から算出され、レース当日は発走約60分前の速報馬体重・最新の馬場状態・騎手変更などを反映してリアルタイムで自動再計算されます。馬名下の<span className="font-bold text-emerald-300">買い条件</span>／<span className="font-bold text-amber-300">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
+        ※新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映してリアルタイムで自動再計算されます。馬名下の<span className="font-bold text-emerald-300">買い条件</span>／<span className="font-bold text-amber-300">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
       </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
@@ -1159,10 +1181,18 @@ export function CardBoard({
         <div className="pt-2">
           <div className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
             <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
-              波乱度診断
+              波乱度・勝負度診断
             </h3>
-            <ChaosBadge level={diagnosis.level} />
-            <p className="mt-2 text-sm leading-6 text-foreground">{diagnosis.comment}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="w-24 shrink-0">
+                <ChaosBadge level={diagnosis.level} />
+              </div>
+              {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} /> : null}
+            </div>
+            {forecast?.strategy ? (
+              <p className="mt-2 text-xs leading-5 font-medium text-[#F3E2A8]">{forecast.strategy.summary}</p>
+            ) : null}
+            <p className="mt-1.5 text-sm leading-6 text-foreground">{diagnosis.comment}</p>
           </div>
         </div>
       ) : null}
@@ -1379,7 +1409,15 @@ export function CardBoard({
                         </span>
                       ) : null}
                       {evaluation.tags.slice(0, 3).map((tag) => (
-                        <span key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-tight text-secondary-foreground">
+                        <span
+                          key={tag}
+                          className={cn(
+                            "rounded-full px-1.5 py-0.5 text-[10px] leading-tight",
+                            tag === "妙味特注"
+                              ? "bg-[#2A200C] font-bold text-[#F3E2A8] ring-1 ring-[#C4A15A]/60"
+                              : "bg-secondary text-secondary-foreground"
+                          )}
+                        >
                           {tag}
                         </span>
                       ))}
@@ -1545,7 +1583,16 @@ export function CardBoard({
                             </span>
                           ) : null}
                           {evaluation.tags.map((tag) => (
-                            <span data-reason-tag key={tag} className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap text-secondary-foreground">
+                            <span
+                              data-reason-tag
+                              key={tag}
+                              className={cn(
+                                "rounded-full px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap",
+                                tag === "妙味特注"
+                                  ? "bg-[#2A200C] font-bold text-[#F3E2A8] ring-1 ring-[#C4A15A]/60"
+                                  : "bg-secondary text-secondary-foreground"
+                              )}
+                            >
                               {tag}
                             </span>
                           ))}

@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs"
 import { dirname, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import type {
+  AiHorsePredictionRecord,
+  AiRacePredictionRecord,
+  RaceAiPredictionBundle,
+} from "../src/lib/ai-prediction-types"
 import { evaluateRace } from "../src/lib/card"
 import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
@@ -9,7 +14,7 @@ import { topExpectancy } from "../src/lib/expectancy"
 import type { RaceEntry } from "../src/lib/types"
 import { racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
-const LOG_START = "2026-12-06"
+const LOG_START = "2026-12-12"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 
 function envValue(name: string) {
@@ -149,12 +154,105 @@ async function loadEntries(before: string, races: UpcomingRace[]) {
   return rows.map(asEntry)
 }
 
-function logsFor(races: UpcomingRace[], entries: RaceEntry[]) {
+async function loadAiPredictions(dates: string[]): Promise<Map<string, RaceAiPredictionBundle>> {
+  const byRaceId = new Map<string, RaceAiPredictionBundle>()
+  for (const day of dates) {
+    try {
+      const [racesRaw, horsesRaw] = (await Promise.all([
+        rest(`ai_race_predictions?select=*&race_date=eq.${encodeURIComponent(day)}&limit=200`),
+        rest(`ai_horse_predictions?select=*&race_date=eq.${encodeURIComponent(day)}&order=horse_number.asc&limit=1000`),
+      ])) as [Record<string, unknown>[] | null, Record<string, unknown>[] | null]
+
+      const raceMap = new Map<string, AiRacePredictionRecord>()
+      for (const r of racesRaw ?? []) {
+        const tierRaw = String(r.upset_tier ?? "")
+        const upsetTier: AiRacePredictionRecord["upsetTier"] =
+          tierRaw === "低波乱" || tierRaw === "高波乱" ? tierRaw : "中波乱"
+        const rid = String(r.race_id ?? "")
+        if (!rid) continue
+        raceMap.set(rid, {
+          raceId: rid,
+          raceKey: String(r.race_key ?? ""),
+          raceDate: String(r.race_date ?? "").slice(0, 10),
+          venue: String(r.venue ?? ""),
+          raceNo: Number(r.race_no ?? 0),
+          modelVersion: String(r.model_version ?? ""),
+          upsetModelVersion: String(r.upset_model_version ?? ""),
+          probFav1Loses: Number(r.prob_fav1_loses ?? 0),
+          probUpsetTop3: Number(r.prob_upset_top3 ?? 0),
+          upsetScore: Number(r.upset_score ?? 50),
+          upsetTier,
+          raceUncertainty: Number(r.race_uncertainty ?? 0),
+          hasMarketOdds: Boolean(r.has_market_odds),
+          topWinGap: Number(r.top_win_gap ?? 0),
+          horseCount: Number(r.horse_count ?? 0),
+          metadata: (r.metadata && typeof r.metadata === "object" ? r.metadata : {}) as Record<string, unknown>,
+          predictedAt: String(r.predicted_at ?? ""),
+        })
+      }
+
+      const horseMap = new Map<string, AiHorsePredictionRecord[]>()
+      for (const h of horsesRaw ?? []) {
+        const rid = String(h.race_id ?? "")
+        if (!rid) continue
+        const list = horseMap.get(rid) ?? []
+        list.push({
+          id: String(h.id ?? ""),
+          raceId: rid,
+          raceKey: String(h.race_key ?? ""),
+          raceDate: String(h.race_date ?? "").slice(0, 10),
+          horseNumber: Number(h.horse_number ?? 0),
+          horse: String(h.horse ?? ""),
+          isScratched: Boolean(h.is_scratched),
+          modelVersion: String(h.model_version ?? ""),
+          calibrationVersion: String(h.calibration_version ?? ""),
+          aiWinProb: Number(h.ai_win_prob ?? 0),
+          aiWinProbRaw: Number(h.ai_win_prob_raw ?? 0),
+          aiWinRank: h.ai_win_rank === null || h.ai_win_rank === undefined ? null : Number(h.ai_win_rank),
+          aiTop2ProbGap: h.ai_top2_prob_gap === null || h.ai_top2_prob_gap === undefined ? null : Number(h.ai_top2_prob_gap),
+          aiProbDiffFromTop: h.ai_prob_diff_from_top === null || h.ai_prob_diff_from_top === undefined ? null : Number(h.ai_prob_diff_from_top),
+          aiPredictionConfidence: h.ai_prediction_confidence === null || h.ai_prediction_confidence === undefined ? null : Number(h.ai_prediction_confidence),
+          suiteiBaseScore: h.suitei_base_score === null || h.suitei_base_score === undefined ? null : Number(h.suitei_base_score),
+          winOdds: h.win_odds === null || h.win_odds === undefined ? null : Number(h.win_odds),
+          marketImpliedProb: h.market_implied_prob === null || h.market_implied_prob === undefined ? null : Number(h.market_implied_prob),
+          marketImpliedProbNorm: h.market_implied_prob_norm === null || h.market_implied_prob_norm === undefined ? null : Number(h.market_implied_prob_norm),
+          expectedRoi: h.expected_roi === null || h.expected_roi === undefined ? null : Number(h.expected_roi),
+          expectedEdge: h.expected_edge === null || h.expected_edge === undefined ? null : Number(h.expected_edge),
+          probEdge: h.prob_edge === null || h.prob_edge === undefined ? null : Number(h.prob_edge),
+          aiEvRank: h.ai_ev_rank === null || h.ai_ev_rank === undefined ? null : Number(h.ai_ev_rank),
+          evComputable: Boolean(h.ev_computable),
+          predictedAt: String(h.predicted_at ?? ""),
+        })
+        horseMap.set(rid, list)
+      }
+
+      const ids = new Set<string>([...raceMap.keys(), ...horseMap.keys()])
+      for (const id of ids) {
+        byRaceId.set(id, {
+          racePrediction: raceMap.get(id) ?? null,
+          horses: (horseMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+          models: [],
+          source: "database",
+        })
+      }
+    } catch {
+      // AI予測テーブル未作成時はフォールバック
+    }
+  }
+  return byRaceId
+}
+
+function logsFor(
+  races: UpcomingRace[],
+  entries: RaceEntry[],
+  aiByRaceId: Map<string, RaceAiPredictionBundle>
+) {
   const logs: { id: string; kind: string; race_date: string; payload: object }[] = []
   for (const race of races) {
-    const scored = evaluateRace(race, entries)
+    const aiPrediction = aiByRaceId.get(race.id) ?? null
+    const scored = evaluateRace(race, entries, aiPrediction)
     const diagnosis = diagnoseField(race, scored, entries)
-    const forecast = buildForecast(race, scored, diagnosis, entries)
+    const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
     logs.push({
       id: `marks|${race.id}`,
       kind: "marks",
@@ -164,13 +262,14 @@ function logsFor(races: UpcomingRace[], entries: RaceEntry[]) {
         best: forecast.best,
         plan: forecast.plan,
         basis: forecast.basis,
+        strategy: forecast.strategy,
         scores: scored.map((row) => ({
           number: row.horse.number,
           name: row.horse.name,
           score: row.evaluation.score,
           badge: row.evaluation.badge,
         })),
-        frozenFrom: "pre-race",
+        frozenFrom: "pre-race-ai-v2",
       },
     })
   }
@@ -186,8 +285,8 @@ function logsFor(races: UpcomingRace[], entries: RaceEntry[]) {
       kind: "top10",
       race_date: day,
       payload: {
-        picks: topExpectancy(meeting, entries),
-        frozenFrom: "pre-race",
+        picks: topExpectancy(meeting, entries, aiByRaceId),
+        frozenFrom: "pre-race-ai-v2",
       },
     })
   }
@@ -222,8 +321,11 @@ async function main() {
     return rows ?? []
   })
   const races = applyHorseForm(loadedRaces, form.priors, form.complete)
-  const entries = await loadEntries(dates.slice().sort()[0], races)
-  const logs = logsFor(races, entries)
+  const [entries, aiByRaceId] = await Promise.all([
+    loadEntries(dates.slice().sort()[0], races),
+    loadAiPredictions(dates),
+  ])
+  const logs = logsFor(races, entries, aiByRaceId)
   await rest("ai_mark_logs?on_conflict=id", {
     method: "POST",
     headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
