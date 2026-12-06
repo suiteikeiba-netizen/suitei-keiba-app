@@ -214,7 +214,7 @@ function NavIcon({ id, className }: { id: DashboardSection; className?: string }
 
 const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
   { id: "all", label: "すべて表示", short: "すべて" },
-  { id: "summary", label: "サマリー（概要）", short: "サマリー" },
+  { id: "summary", label: "概要・狙い目", short: "概要・狙い目" },
   { id: "course_trend", label: "コース・枠・脚質", short: "コース・枠・脚質" },
   { id: "rotation", label: "ローテ・馬体・年別", short: "ローテ・馬体・年別" },
   { id: "jockey_sire", label: "騎手・血統データ", short: "騎手・血統" },
@@ -1067,7 +1067,7 @@ function DashboardShell({
                 role="tablist"
                 aria-label="クイックカテゴリ切替"
               >
-                {NAV_ITEMS.map((item) => {
+                {NAV_ITEMS.filter((item) => item.id !== "search").map((item) => {
                   const active = section === item.id
                   return (
                     <button
