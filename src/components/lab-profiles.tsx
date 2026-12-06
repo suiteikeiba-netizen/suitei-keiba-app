@@ -145,22 +145,6 @@ function PeriodNote({ from, to, truncated }: { from: string; to: string; truncat
   )
 }
 
-function MenuIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden className={className}>
-      <path d="M3 5.5h14M3 10h14M3 14.5h14" />
-    </svg>
-  )
-}
-
-function CloseIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.9} strokeLinecap="round" aria-hidden className={className}>
-      <path d="M5 5l10 10M15 5L5 15" />
-    </svg>
-  )
-}
-
 function NavIcon({ id, className }: { id: DashboardSection; className?: string }) {
   switch (id) {
     case "all":
@@ -831,35 +815,18 @@ function DashboardShell({
   headerActions?: ReactNode
   children: ReactNode
 }) {
-  const [drawerOpen, setDrawerOpen] = useState(false)
   const shellRef = useRef<HTMLDivElement>(null)
   const switchLab = useLabSwitchHandler()
-  const isDrawerOpen = showAnalysisNav && drawerOpen
-
-  useEffect(() => {
-    if (!isDrawerOpen) return
-    const previous = document.body.style.overflow
-    document.body.style.overflow = "hidden"
-    function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") setDrawerOpen(false)
-    }
-    document.addEventListener("keydown", onKeyDown)
-    return () => {
-      document.body.style.overflow = previous
-      document.removeEventListener("keydown", onKeyDown)
-    }
-  }, [isDrawerOpen])
 
   function pickSection(next: DashboardSection) {
     onSectionChange(next)
-    setDrawerOpen(false)
     const shell = shellRef.current
     if (shell && shell.getBoundingClientRect().top < 48) {
       shell.scrollIntoView({ behavior: "smooth", block: "start" })
     }
   }
 
-  function renderNavContent(isDrawer: boolean) {
+  function renderNavContent() {
     return (
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-[#2A4A3D] px-4 py-4">
@@ -867,16 +834,6 @@ function DashboardShell({
             <p className="text-[10px] font-bold tracking-[0.18em] text-[#94A89F]">SUITEI DATA LAB</p>
             <p className="mt-0.5 font-heading text-base font-bold tracking-wide text-[#F5E6C4]">競馬データ分析</p>
           </div>
-          {isDrawer ? (
-            <button
-              type="button"
-              aria-label="メニューを閉じる"
-              onClick={() => setDrawerOpen(false)}
-              className="inline-flex size-9 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F3F5F4] hover:bg-[#234236]"
-            >
-              <CloseIcon className="size-4" />
-            </button>
-          ) : null}
         </div>
 
         {switchLab ? (
@@ -895,10 +852,7 @@ function DashboardShell({
                     key={tab.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => {
-                      setDrawerOpen(false)
-                      switchLab(tab.id)
-                    }}
+                    onClick={() => switchLab(tab.id)}
                     className={cn(
                       "cursor-pointer rounded-lg px-2 py-1.5 text-xs transition-colors",
                       active
@@ -964,23 +918,8 @@ function DashboardShell({
       {/* PC固定左サイドバー（1024px以上・詳細データ表示時のみ） */}
       {showAnalysisNav ? (
         <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0 lg:rounded-l-2xl">
-          <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent(false)}</div>
+          <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent()}</div>
         </aside>
-      ) : null}
-
-      {/* スマホ用スライド引き出しドロワー（1023px以下・詳細データ表示時のみ） */}
-      {isDrawerOpen ? (
-        <div className="fixed inset-0 z-[60] lg:hidden" role="dialog" aria-modal="true" aria-label="ナビゲーションメニュー">
-          <button
-            type="button"
-            aria-label="メニューを閉じる"
-            onClick={() => setDrawerOpen(false)}
-            className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
-          />
-          <aside className="relative z-10 flex h-full w-[264px] max-w-[82vw] flex-col border-r border-[#2A4A3D] bg-[#0D1F18] shadow-2xl">
-            {renderNavContent(true)}
-          </aside>
-        </div>
       ) : null}
 
       {/* 右メインエリア */}
@@ -1049,45 +988,34 @@ function DashboardShell({
           </div>
         </header>
 
-        {/* スマホ用追従ナビバー（ハンバーガーメニュー + クイックタグ・1023px以下・詳細データ表示時のみ） */}
+        {/* スマホ用追従ナビバー（クイックタグ・1023px以下・詳細データ表示時のみ） */}
         {showAnalysisNav ? (
           <div className="sticky top-11 z-30 border-b border-[#2A4A3D] bg-[#0D1F18]/95 px-3 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] backdrop-blur-md lg:hidden">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="メニューを開く"
-                aria-expanded={isDrawerOpen}
-                onClick={() => setDrawerOpen(true)}
-                className="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-xl border border-[#2A4A3D] bg-[#1A3329] text-[#F5E6C4] transition-colors hover:bg-[#234236]"
-              >
-                <MenuIcon className="size-4" />
-              </button>
-              <div
-                className="chip-scroll flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto py-0.5"
-                role="tablist"
-                aria-label="クイックカテゴリ切替"
-              >
-                {NAV_ITEMS.filter((item) => item.id !== "search").map((item) => {
-                  const active = section === item.id
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => pickSection(item.id)}
-                      className={cn(
-                        "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
-                        active
-                          ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-                          : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F] hover:text-[#F3F5F4]"
-                      )}
-                    >
-                      {item.short}
-                    </button>
-                  )
-                })}
-              </div>
+            <div
+              className="chip-scroll flex items-center gap-1.5 overflow-x-auto py-0.5"
+              role="tablist"
+              aria-label="クイックカテゴリ切替"
+            >
+              {NAV_ITEMS.filter((item) => item.id !== "search").map((item) => {
+                const active = section === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => pickSection(item.id)}
+                    className={cn(
+                      "shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-xs whitespace-nowrap transition-colors",
+                      active
+                        ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
+                        : "border border-[#2A4A3D] bg-[#1A3329] font-medium text-[#94A89F] hover:text-[#F3F5F4]"
+                    )}
+                  >
+                    {item.short}
+                  </button>
+                )
+              })}
             </div>
           </div>
         ) : null}
