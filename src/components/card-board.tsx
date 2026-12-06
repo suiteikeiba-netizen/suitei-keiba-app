@@ -1044,15 +1044,15 @@ export function CardBoard({
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
-                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#C9C2B0]">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#E5E0D4]">
                     <span>{horse.sex}{horse.age}</span>
-                    <span aria-hidden className="text-white/25">/</span>
+                    <span aria-hidden className="text-white/45">/</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
-                    <span aria-hidden className="text-white/25">/</span>
+                    <span aria-hidden className="text-white/45">/</span>
                     <span className="inline-flex items-center gap-0.5">
                       <button
                         type="button"
-                        className="font-bold text-sky-200 underline decoration-sky-300/70 underline-offset-2"
+                        className="font-bold text-[#F8ECC2] underline decoration-[#E5C97B]/80 underline-offset-2"
                         aria-label={`${horse.jockey}の騎手別データ`}
                         onClick={(event) => {
                           event.stopPropagation()
@@ -1227,7 +1227,7 @@ export function CardBoard({
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
                         <button
                           type="button"
-                          className="font-bold text-sky-200 underline decoration-sky-300/70 underline-offset-2"
+                          className="font-bold text-[#F8ECC2] underline decoration-[#E5C97B]/80 underline-offset-2"
                           aria-label={`${horse.jockey}の騎手別データ`}
                           onClick={(event) => {
                             event.stopPropagation()

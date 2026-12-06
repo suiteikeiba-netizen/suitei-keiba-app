@@ -118,11 +118,11 @@ export function HorseDetailModal({
             <h3 id="horse-detail-title" className="mt-1.5 font-heading text-lg font-bold leading-snug text-[#F7F4EA]">
               {horse.name}
             </h3>
-            <p className="mt-0.5 text-xs text-[#C9C2B0]">
+            <p className="mt-0.5 text-xs text-[#E5E0D4]">
               {race.venue} {race.raceNo}R · {horse.sex}{horse.age} · 斤量 {horse.impost}kg ·{" "}
               <button
                 type="button"
-                className="font-semibold text-sky-200 underline decoration-sky-300/70 underline-offset-2"
+                className="font-semibold text-[#F8ECC2] underline decoration-[#E5C97B]/80 underline-offset-2"
                 onClick={() => {
                   onClose()
                   onOpenJockey?.(horse.jockey)
