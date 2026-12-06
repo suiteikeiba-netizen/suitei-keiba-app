@@ -7,7 +7,8 @@
 param(
   [Parameter(Mandatory = $true)]
   [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights")]
-  [string]$Mode
+  [string]$Mode,
+  [switch]$SkipAiInference
 )
 
 $ErrorActionPreference = "Stop"
@@ -101,5 +102,45 @@ if ($code -ne 0) {
     $code = Invoke-JvImport @($pyArgs | Where-Object { $_ -ne "-3-32" })
   }
 }
+
+if ($code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode -eq "weights")) {
+  $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
+  $mlScript = Join-Path $root "ml\predict_upcoming.py"
+  if ((Test-Path $mlPy) -and (Test-Path $mlScript)) {
+    Write-Host "AI勝率・期待値・波乱度推論を実行します..."
+    [System.IO.File]::AppendAllText($log, "---- AI Inference ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$mlScript`" >> `"$log`" 2>&1"
+    $aiCode = $LASTEXITCODE
+    $ErrorActionPreference = $prevErr
+    if ($aiCode -ne 0) {
+      Write-Host "AI推論がコード $aiCode で終了しました（詳細はログ参照）。"
+      [System.IO.File]::AppendAllText($log, "AI Inference failed with exit code $aiCode`r`n", [System.Text.UTF8Encoding]::new($false))
+    }
+  }
+}
+
+if ($code -eq 0 -and -not $SkipAiInference -and $Mode -like "*-results") {
+  $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
+  $monScript = Join-Path $root "ml\monitor_production.py"
+  $retScript = Join-Path $root "ml\retrain_pipeline.py"
+  if (Test-Path $mlPy) {
+    $prevErr = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    if (Test-Path $monScript) {
+      Write-Host "確定成績とAI予測の事後モニタリングを実行します..."
+      [System.IO.File]::AppendAllText($log, "---- AI Monitor ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+      cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$monScript`" >> `"$log`" 2>&1"
+    }
+    if ($Mode -eq "sunday-results" -and (Test-Path $retScript)) {
+      Write-Host "週末の確定成績を学習データセットへ差分反映します..."
+      [System.IO.File]::AppendAllText($log, "---- AI History Refresh ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+      cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$retScript`" --refresh-history >> `"$log`" 2>&1"
+    }
+    $ErrorActionPreference = $prevErr
+  }
+}
+
 Write-Host "ログ: $log"
 exit $code

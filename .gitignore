@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# ML local workspace (venv, raw/processed parquet, trained artifacts)
+/ml/.venv/
+/ml/data/
+/ml/artifacts/
+/catboost_info/
+/.pytest_cache/
+**/__pycache__/

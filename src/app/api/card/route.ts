@@ -1,4 +1,5 @@
 import { connection } from "next/server"
+import { loadAiPredictionsForRace } from "@/lib/ai-predictions"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { loadRaceScoreEntries } from "@/lib/race-entries"
 import { loadUpcomingInitialBundle, loadUpcomingRace } from "@/lib/upcoming-load"
@@ -13,8 +14,13 @@ export async function GET(request: Request) {
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
     const race = await loadUpcomingRace(raceId)
-    const scoreEntries = race ? await loadRaceScoreEntries(race).catch(() => []) : []
-    return Response.json({ race, scoreEntries }, { headers: { "Cache-Control": CACHE_CONTROL } })
+    const [scoreEntries, aiPrediction] = race
+      ? await Promise.all([
+          loadRaceScoreEntries(race).catch(() => []),
+          loadAiPredictionsForRace(race.id).catch(() => null),
+        ])
+      : [[], null]
+    return Response.json({ race, scoreEntries, aiPrediction }, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 
   if (part === "spotlight") {
@@ -24,9 +30,12 @@ export async function GET(request: Request) {
 
   const target = url.searchParams.get("target")
   const bundle = await loadUpcomingInitialBundle(target)
-  const scoreEntries = bundle.initialRace
-    ? await loadRaceScoreEntries(bundle.initialRace).catch(() => [])
-    : []
+  const [scoreEntries, initialAiPrediction] = bundle.initialRace
+    ? await Promise.all([
+        loadRaceScoreEntries(bundle.initialRace).catch(() => []),
+        loadAiPredictionsForRace(bundle.initialRace.id).catch(() => null),
+      ])
+    : [[], null]
   return Response.json(
     {
       entries: [],
@@ -34,6 +43,7 @@ export async function GET(request: Request) {
       payouts: [],
       races: bundle.races,
       initialRace: bundle.initialRace,
+      initialAiPrediction,
       source: bundle.source,
       error: bundle.error,
     },
