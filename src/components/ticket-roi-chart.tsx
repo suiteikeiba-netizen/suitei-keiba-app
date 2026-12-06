@@ -1,7 +1,6 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { ScrollHint } from "@/components/section-mark"
 import {
   aiTicketRaces,
   expectancyYears,
@@ -117,6 +116,7 @@ export function TicketRoiChart({
   const [year, setYear] = useState("all")
   const [month, setMonth] = useState(0)
   const [groupId, setGroupId] = useState(GROUPS[0].id)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const group = GROUPS.find((item) => item.id === groupId) ?? GROUPS[0]
   const summaries = useMemo(() => {
     const next = new Map<AiTicketName, AiTicketSummary>()
@@ -133,15 +133,63 @@ export function TicketRoiChart({
           AI算出買い目の回収率実績
         </h2>
         <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
-          2026年12月6日以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定のフォーメーション（各100円）を購入した場合のJRA確定払戻金から集計しています。
+          2026年12月6日以降のレースを対象とした、AI推奨印（6頭）に基づく固定買い目の回収率実績です。レース前時点のデータのみで算出した印をもとに、所定の固定買い目（各1点100円）を購入した場合のJRA確定払戻金から自動集計しています。
         </p>
+        <div>
+          <button
+            type="button"
+            aria-expanded={rulesOpen}
+            onClick={() => setRulesOpen((open) => !open)}
+            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#C4A15A]/45 bg-[#10241C] px-3 py-1.5 text-xs font-medium text-[#F3E2A8] transition-colors hover:bg-[#163028]"
+          >
+            <span>{rulesOpen ? "集計ルール・買い目内訳を閉じる ▲" : "集計ルール・買い目内訳を見る ▼"}</span>
+          </button>
+          {rulesOpen ? (
+            <div className="mt-2 space-y-2 rounded-xl border border-[#C4A15A]/30 bg-[#091510] px-3 py-2.5 text-xs text-[#E6E2D8]">
+              <p className="text-[11px] font-semibold tracking-[0.06em] text-[#F3E2A8]">
+                固定買い目の内訳（すべて1点100円・JRA確定払戻金から自動集計）
+              </p>
+              <dl className="divide-y divide-[#F3E2A8]/12 text-[11px] leading-5 sm:text-xs">
+                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <dt className="font-semibold text-[#F3E2A8]">単勝・複勝</dt>
+                  <dd className="min-w-0">
+                    ◎（各1点・100円）
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <dt className="font-semibold text-[#F3E2A8]">馬連</dt>
+                  <dd className="min-w-0">
+                    ◎ - ○ ▲ ☆ △ ×（◎から印全頭へ流し・5点・500円）
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <dt className="font-semibold text-[#F3E2A8]">馬単</dt>
+                  <dd className="min-w-0">
+                    ◎ → ○ ▲ ☆ △ ×（◎1着固定で印全頭へ流し・5点・500円）
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <dt className="font-semibold text-[#F3E2A8]">3連複</dt>
+                  <dd className="min-w-0">
+                    ◎ - ○ ▲ - ○ ▲ ☆ △ ×（フォーメーション・7点・700円）
+                  </dd>
+                </div>
+                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                  <dt className="font-semibold text-[#F3E2A8]">3連単</dt>
+                  <dd className="min-w-0">
+                    ◎ → ○ ▲ → ○ ▲ ☆ △ ×（1着◎固定フォーメーション・8点・800円）
+                  </dd>
+                </div>
+              </dl>
+              <p className="text-[11px] leading-4 text-muted-foreground">
+                ※ 2026年12月6日以降の確定レースが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
+              </p>
+            </div>
+          ) : null}
+        </div>
       </div>
       <div className="space-y-4">
-        <div className="space-y-2">
-          <div className="flex justify-end md:hidden">
-            <ScrollHint />
-          </div>
-          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1" aria-label="年">
+        <div className="flex flex-wrap gap-1.5" aria-label="年">
             <button
               type="button"
               aria-pressed={year === "all"}
@@ -167,7 +215,6 @@ export function TicketRoiChart({
                 {item}年
               </button>
             ))}
-          </div>
         </div>
         <label className="block">
           <span className="relative block w-full sm:max-w-56">
