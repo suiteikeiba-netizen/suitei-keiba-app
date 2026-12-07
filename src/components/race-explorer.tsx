@@ -6,7 +6,7 @@ import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
 import { SubpageNavBar } from "@/components/subpage-nav-bar"
-import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, type CourseTarget } from "@/components/lab-profiles"
+import { JockeyLab, LabSwitch, Legend, courseLabQuery, jockeyLabQuery, labQueryFrom, type CourseTarget } from "@/components/lab-profiles"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
@@ -569,6 +569,17 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
             </p>
           </details>
+          <details className="mt-2 border-t border-[#C4A15A]/15 pt-2 text-left">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-lg border border-[#2A4A3D] bg-[#0D1F18] px-2.5 py-1 text-[11px] font-medium text-[#9AA59C] transition-colors hover:border-[#C4A15A]/40 hover:text-[#E6E2D8]">
+              ？ データの見方・色の意味 ▼
+            </summary>
+            <div className="mt-2 space-y-2 rounded-xl border border-[#2A4A3D] bg-[#0D1F18] p-2.5">
+              <Legend />
+              <p className="text-[11px] leading-relaxed text-[#9AA59C]">
+                騎手別・コース別データでは、過去5年の確定成績を枠順・脚質・人気・クラス・血統など全10項目以上から分析できます。緑・青は回収率100%超の狙い目条件、琥珀は単勝回収率60%未満の注意条件の目安です。
+              </p>
+            </div>
+          </details>
           {isTop10Open ? (
             <div className="mt-3">
               {spotlight && ((spotlight.days && spotlight.days.length > 0) || (spotlight.races && spotlight.races.length > 0)) ? (
@@ -640,49 +651,53 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           ) : null}
         </div>
         {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
-        {view !== "racecard" ? <LabSwitch value={lab} onChange={showLab} /> : null}
-        {view === "jockey" ? (
-          <JockeyLab
-            name={jockeyName}
-            courseKey={jockeyCourse}
-            onName={(next) => {
-              setInLabSubpage(Boolean(next))
-              setJockeyName(next)
-              setJockeyCourse("")
-              writeLab(jockeyLabQuery(next, ""))
-            }}
-            onCourse={(key) => {
-              setJockeyCourse(key)
-              writeLab(jockeyLabQuery(jockeyName, key))
-            }}
-            onBackToCard={
-              fromCard
-                ? () => {
-                    scrollIntent.current = "racecard"
-                    setView("racecard")
-                    writeLab("")
-                  }
-                : undefined
-            }
-          />
-        ) : null}
-        {view === "course" ? (
-          <CourseLab
-            course={courseTarget}
-            onCourse={(next) => {
-              setCourseTarget(next)
-              writeLab(courseLabQuery(next))
-            }}
-            onBackToCard={
-              fromCard
-                ? () => {
-                    scrollIntent.current = "racecard"
-                    setView("racecard")
-                    writeLab("")
-                  }
-                : undefined
-            }
-          />
+        {view !== "racecard" ? (
+          <div>
+            <LabSwitch value={lab} onChange={showLab} />
+            {view === "jockey" ? (
+              <JockeyLab
+                name={jockeyName}
+                courseKey={jockeyCourse}
+                onName={(next) => {
+                  setInLabSubpage(Boolean(next))
+                  setJockeyName(next)
+                  setJockeyCourse("")
+                  writeLab(jockeyLabQuery(next, ""))
+                }}
+                onCourse={(key) => {
+                  setJockeyCourse(key)
+                  writeLab(jockeyLabQuery(jockeyName, key))
+                }}
+                onBackToCard={
+                  fromCard
+                    ? () => {
+                        scrollIntent.current = "racecard"
+                        setView("racecard")
+                        writeLab("")
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+            {view === "course" ? (
+              <CourseLab
+                course={courseTarget}
+                onCourse={(next) => {
+                  setCourseTarget(next)
+                  writeLab(courseLabQuery(next))
+                }}
+                onBackToCard={
+                  fromCard
+                    ? () => {
+                        scrollIntent.current = "racecard"
+                        setView("racecard")
+                        writeLab("")
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+          </div>
         ) : null}
       </main>
       <SiteFooter />

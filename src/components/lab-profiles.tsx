@@ -120,7 +120,7 @@ function rowTone(summary: Summary) {
   return { row: "", sticky: "bg-[#1A3329]" }
 }
 
-function Legend() {
+export function Legend() {
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-[11px] leading-none sm:gap-2 sm:text-xs">
       <span className="inline-flex items-center rounded-full bg-[#4ADE80] px-2.5 py-1 font-bold text-[#052E16]">
@@ -1239,15 +1239,7 @@ export function LabSwitch({ value, onChange }: { value: LabTab; onChange: (value
     }
   }, [onChange])
 
-  return (
-    <div
-      id="lab-switch"
-      data-lab={value}
-      className="scroll-mt-14 rounded-2xl border border-[#2A4A3D] bg-[#0D1F18] px-3.5 py-2.5 sm:px-4"
-    >
-      <Legend />
-    </div>
-  )
+  return <div id="lab-switch" data-lab={value} className="scroll-mt-14" />
 }
 
 function BackToCard({ onClick }: { onClick?: () => void }) {
