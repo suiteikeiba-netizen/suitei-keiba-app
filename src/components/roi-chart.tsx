@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 import { expectancySummary, historicalExpectancyStarts, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils"
 
 const YEARS = ["2026", "2027", "2028", "2029", "2030"] as const
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
+const subscribeNoop = () => () => {}
+const getClientToday = () => todayInTokyo()
+const getServerToday = () => null
 
 function arcColor(value: number, tone: "win" | "place") {
   if (value >= 100) return tone === "win" ? "#B7791F" : "#1B4332"
@@ -63,9 +66,15 @@ export function RoiChart({
     [asOf, entries, records]
   )
   const [year, setYear] = useState("all")
-  const [selectedYear, setSelectedYear] = useState<string>(YEARS[0])
+  const [selectedYear, setSelectedYear] = useState<string | null>(null)
   const [month, setMonth] = useState(0)
-  const [selectedMonth, setSelectedMonth] = useState<number>(MONTHS[0])
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(null)
+  const today = useSyncExternalStore(subscribeNoop, getClientToday, getServerToday)
+  const defaultYear = today && (YEARS as readonly string[]).includes(today.slice(0, 4)) ? today.slice(0, 4) : YEARS[0]
+  const parsedMonth = today ? Number(today.slice(5, 7)) : 0
+  const defaultMonth = parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : MONTHS[0]
+  const displayYear = selectedYear ?? defaultYear
+  const displayMonth = selectedMonth ?? defaultMonth
   const isAllPeriod = year === "all" && month === 0
   const summary = useMemo(
     () => (records ? summarizeTop10Records(records, year, month) : expectancySummary(starts, year, month)),
@@ -99,13 +108,13 @@ export function RoiChart({
           >
             期間
           </button>
-          <label className="min-w-0 flex-1 sm:w-32 sm:flex-none">
-            <span className="relative block w-full">
+          <label className="shrink-0">
+            <span className="relative block">
               <select
                 aria-label="年"
-                value={year === "all" ? selectedYear : year}
+                value={year === "all" ? displayYear : year}
                 onClick={() => {
-                  if (year === "all") setYear(selectedYear)
+                  if (year === "all") setYear(displayYear)
                 }}
                 onChange={(event) => {
                   const nextYear = event.target.value
@@ -113,7 +122,7 @@ export function RoiChart({
                   setYear(nextYear)
                 }}
                 className={cn(
-                  "h-10 w-full appearance-none rounded-lg border pr-7 pl-2.5 text-base font-medium tabular-nums transition-colors sm:pr-8 sm:pl-3",
+                  "h-10 w-auto appearance-none rounded-lg border pr-8 pl-3 text-base font-medium tabular-nums transition-colors",
                   year !== "all"
                     ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
                     : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
@@ -128,7 +137,7 @@ export function RoiChart({
               <span
                 aria-hidden
                 className={cn(
-                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs sm:right-3",
+                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs",
                   year !== "all" ? "text-[#1B4332]" : "text-muted-foreground"
                 )}
               >
@@ -136,25 +145,25 @@ export function RoiChart({
               </span>
             </span>
           </label>
-          <label className="min-w-0 flex-1 sm:w-28 sm:flex-none">
-            <span className="relative block w-full">
+          <label className="shrink-0">
+            <span className="relative block">
               <select
                 aria-label="月"
-                value={month === 0 ? selectedMonth : month}
+                value={month === 0 ? displayMonth : month}
                 onClick={() => {
                   if (month === 0) {
-                    setMonth(selectedMonth)
-                    if (year === "all") setYear(selectedYear)
+                    setMonth(displayMonth)
+                    if (year === "all") setYear(displayYear)
                   }
                 }}
                 onChange={(event) => {
                   const nextMonth = Number(event.target.value)
                   setSelectedMonth(nextMonth)
                   setMonth(nextMonth)
-                  if (year === "all") setYear(selectedYear)
+                  if (year === "all") setYear(displayYear)
                 }}
                 className={cn(
-                  "h-10 w-full appearance-none rounded-lg border pr-7 pl-2.5 text-base font-medium tabular-nums transition-colors sm:pr-8 sm:pl-3",
+                  "h-10 w-auto appearance-none rounded-lg border pr-8 pl-3 text-base font-medium tabular-nums transition-colors",
                   month !== 0
                     ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
                     : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
@@ -169,7 +178,7 @@ export function RoiChart({
               <span
                 aria-hidden
                 className={cn(
-                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs sm:right-3",
+                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs",
                   month !== 0 ? "text-[#1B4332]" : "text-muted-foreground"
                 )}
               >
