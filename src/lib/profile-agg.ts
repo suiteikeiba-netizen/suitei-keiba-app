@@ -53,6 +53,7 @@ export type CourseSlice = {
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
+  classes: StatLine[]
   speedRanks: StatLine[]
   prevFinishes: StatLine[]
   weightDiffs: StatLine[]
@@ -75,6 +76,7 @@ export type JockeyReport = {
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
+  classes: StatLine[]
   speedRanks: StatLine[]
   speedRankReady: boolean
   prevFinishes: StatLine[]
@@ -297,9 +299,26 @@ function weightDiffLines(rows: SlimStart[]) {
   return linesFrom(rows, WEIGHT_KEYS, (row) => weightDiffKey(row.weightDiff), weightDiffLabel)
 }
 
+function normalizeRaceClass(raw: string) {
+  const value = raw.normalize("NFKC").trim()
+  if (!value) return ""
+  if (value === "新馬" || value.includes("新馬") || value.includes("メイクデビュー")) return "新馬"
+  if (value === "未勝利" || value.includes("未勝利") || value.includes("未出走")) return "未勝利"
+  if (value === "1勝" || value.includes("1勝") || value.includes("500万")) return "1勝"
+  if (value === "2勝" || value.includes("2勝") || value.includes("1000万")) return "2勝"
+  if (value === "3勝" || value.includes("3勝") || value.includes("1600万")) return "3勝"
+  if (value === "OP" || value === "L" || value.includes("オープン") || value.includes("リステッド")) return "OP"
+  if (value === "重賞" || /^(?:J\.?)?G(?:1|2|3|I|II|III)$/i.test(value)) return "重賞"
+  return value
+}
+
+function classLabel(key: string) {
+  return key === "OP" ? "OP（L含む）" : key
+}
+
 function classLines(rows: SlimStart[]) {
-  return linesFrom(rows, RACE_CLASSES, (row) => row.raceClass.trim(), (key) => key, true).filter(
-    (line) => line.summary.starts > 0 || (RACE_CLASSES as readonly string[]).includes(line.key)
+  return linesFrom(rows, RACE_CLASSES, (row) => normalizeRaceClass(row.raceClass), classLabel, true).filter(
+    (line) => line.summary.starts > 0
   )
 }
 
@@ -435,6 +454,7 @@ function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string,
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
+  const classes = classLines(rows)
   const prevFinishes = prevFinishLines(rows)
   const weightDiffs = weightDiffLines(rows)
   const rideStreaks = rideStreakLines(rows, features)
@@ -462,6 +482,7 @@ function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string,
     gates,
     styles,
     popularities,
+    classes,
     speedRanks: speedRankLines(rows),
     prevFinishes,
     weightDiffs,
@@ -485,6 +506,7 @@ export function buildJockeyReport(
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
   const popularities = popularityLines(rows)
+  const classes = classLines(rows)
   const prevFinishes = prevFinishLines(rows)
   const weightDiffs = weightDiffLines(rows)
   const rideStreaks = rideStreakLines(rows, features)
@@ -536,6 +558,7 @@ export function buildJockeyReport(
     gates,
     styles,
     popularities,
+    classes,
     speedRanks: speedRankLines(rows),
     speedRankReady,
     prevFinishes,

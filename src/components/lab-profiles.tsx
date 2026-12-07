@@ -1363,6 +1363,7 @@ export function JockeyLab({
         gates: selected.gates,
         styles: selected.styles,
         popularities: selected.popularities,
+        classes: selected.classes,
         speedRanks: selected.speedRanks,
         speedRankReady: ready ? ready.speedRankReady : false,
         prevFinishes: selected.prevFinishes,
@@ -1385,6 +1386,7 @@ export function JockeyLab({
           gates: ready.gates,
           styles: ready.styles,
           popularities: ready.popularities,
+          classes: ready.classes,
           speedRanks: ready.speedRanks,
           speedRankReady: ready.speedRankReady,
           prevFinishes: ready.prevFinishes,
@@ -1513,6 +1515,7 @@ export function JockeyLab({
                         gates={activeSlice.gates}
                         styles={activeSlice.styles}
                         popularities={activeSlice.popularities}
+                        classes={activeSlice.classes}
                         speedRanks={activeSlice.speedRanks}
                         speedRankReady={activeSlice.speedRankReady}
                         className="lg:col-span-2"
