@@ -509,7 +509,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           height={768}
           fetchPriority="high"
           decoding="async"
-          className="mx-auto block h-auto w-full object-center"
+          className="mx-auto block aspect-[19/10] max-h-60 w-full object-cover object-[55%_center] sm:aspect-auto sm:h-auto sm:max-h-none sm:object-center"
         />
         <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
           <p className="min-w-0 flex-1 text-sm leading-relaxed font-medium text-[#2A302B]">
