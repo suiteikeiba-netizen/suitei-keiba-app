@@ -92,7 +92,7 @@ function RoiNum({
       className={cn(
         "tabular-nums",
         size === "hero" && "text-xl leading-none sm:text-2xl xl:text-[26px]",
-        size === "card" && "text-base leading-none sm:text-lg",
+        size === "card" && "text-[13px] leading-none font-bold sm:text-sm",
         size === "table" && "text-xs leading-none sm:text-sm",
         tone === "empty" && "text-[#718096]",
         tone === "flat" && "text-[#1A202C]",
@@ -397,33 +397,54 @@ function BiasCard({
               <li
                 key={`${item.axis}-${item.label}`}
                 className={cn(
-                  "flex items-center justify-between gap-3 rounded-xl border px-3 py-2.5",
+                  "rounded-xl border px-3 py-2.5",
                   buy
                     ? "border-[#86EFAC] bg-[#ECFDF5]"
                     : "border-[#FCD34D] bg-[#FFFBEB]"
                 )}
               >
-                <div className="min-w-0">
+                <div className="flex min-w-0 items-center gap-2">
                   <span
                     className={cn(
-                      "inline-block rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide",
+                      "shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] leading-tight font-bold tracking-wide",
                       buy ? "bg-[#1B4332] text-white" : "bg-[#B45309] text-white"
                     )}
                   >
                     {item.axis}
                   </span>
-                  <p className="mt-1 truncate text-sm font-bold text-[#1A202C] sm:text-[15px]">{item.label}</p>
-                  <p className="mt-0.5 text-xs tabular-nums text-[#4A5568]">
-                    {item.summary.starts}走 · {recordLabel(item.summary)}
+                  <p className="min-w-0 truncate whitespace-nowrap text-[11px] leading-tight tabular-nums text-[#4A5568]">
+                    {item.summary.starts}走・{recordLabel(item.summary)}
                   </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-3 text-right">
-                  <div>
-                    <p className="text-[11px] font-medium text-[#4A5568]">単勝</p>
+                <p className="mt-1 truncate text-sm font-bold text-[#1A202C] sm:text-[15px]">{item.label}</p>
+                <div
+                  className={cn(
+                    "mt-2 grid grid-cols-2 gap-y-1.5 rounded-lg border bg-white/80 px-2 py-1.5 sm:px-2.5 sm:py-2",
+                    buy ? "border-[#86EFAC]/60" : "border-[#FCD34D]/60"
+                  )}
+                >
+                  <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+                    <span className="text-[11px] font-medium text-[#4A5568]">勝率</span>
+                    <RateNum
+                      value={item.summary.winRate}
+                      starts={item.summary.starts}
+                      className="text-[13px] leading-none font-bold text-[#1A202C] sm:text-sm"
+                    />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+                    <span className="text-[11px] font-medium text-[#4A5568]">複勝率</span>
+                    <RateNum
+                      value={item.summary.showRate}
+                      starts={item.summary.starts}
+                      className="text-[13px] leading-none font-bold text-[#1A202C] sm:text-sm"
+                    />
+                  </div>
+                  <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+                    <span className="text-[11px] font-medium text-[#4A5568]">単回収率</span>
                     <RoiNum value={item.summary.winRoi} starts={item.summary.starts} kind="win" size="card" />
                   </div>
-                  <div className="border-l border-[#DCE4DE] pl-3">
-                    <p className="text-[11px] font-medium text-[#4A5568]">複勝</p>
+                  <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+                    <span className="text-[11px] font-medium text-[#4A5568]">複回収率</span>
                     <RoiNum value={item.summary.placeRoi} starts={item.summary.starts} kind="place" size="card" />
                   </div>
                 </div>
