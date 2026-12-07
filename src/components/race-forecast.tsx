@@ -17,9 +17,9 @@ const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
 
 const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
   strike: "border-[#F3E2A8]/55 bg-[#1B160B]",
-  solid: "border-emerald-400/45 bg-[#0B1E17]",
+  solid: "border-emerald-400/45 bg-[#163025]",
   pass: "border-amber-400/40 bg-[#1A160D]",
-  standard: "border-[#C4A15A]/35 bg-[#0E1C16]",
+  standard: "border-[#C4A15A]/35 bg-[#163025]",
 }
 
 export function RaceForecastPanel({
@@ -96,7 +96,7 @@ export function RaceForecastPanel({
                       ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
                       : lockStatus.pastCutoff
                         ? "border-amber-400/35 bg-[#1E1A10] text-amber-200"
-                        : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                        : "border-emerald-400/35 bg-[#132D22] text-emerald-200"
                   )}
                 >
                   {lockStatus.statusText}
@@ -136,7 +136,7 @@ export function RaceForecastPanel({
                           </span>
                         ) : null}
                         {typeof item.winOdds === "number" && item.winOdds > 0 ? (
-                          <span className="text-xs text-[#E2EAE6] tabular-nums">
+                          <span className="text-xs text-[#F5F7F6] tabular-nums">
                             {item.winOdds.toFixed(1)}倍
                           </span>
                         ) : null}
@@ -154,10 +154,10 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
-            <p className="mt-1 text-xs leading-5 text-[#F5F7F6]">{forecast.basis}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#F5F7F6]">{forecast.basis}</p>
           </section>
-          <section className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3.5 pt-5 pb-3">
-            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
+          <section className="relative rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3.5 pt-5 pb-3">
+            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
               おすすめ買い目プラン
             </h3>
             <div className="flex flex-wrap items-center gap-2">

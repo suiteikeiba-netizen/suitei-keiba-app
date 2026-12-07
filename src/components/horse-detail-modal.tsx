@@ -33,7 +33,7 @@ const MARK_TONE: Record<string, string> = {
   "☆": "text-amber-400",
   "△": "text-orange-400",
   "×": "text-rose-400",
-  消: "text-[#D1DDD7]",
+  消: "text-[#F5F7F6]",
 }
 
 export function formatMobileBodyWeight(kg: number | null, diff: number | null, scratched: boolean) {
@@ -93,21 +93,21 @@ export function HorseDetailModal({
       onClick={onClose}
     >
       <div
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#C4A15A]/45 bg-[#0C1914] text-[#F7F4EA] shadow-2xl sm:rounded-2xl"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#C4A15A]/45 bg-[#132D22] text-[#F7F4EA] shadow-2xl sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-[#C4A15A]/30 bg-[#08130E] px-4 py-3 sm:px-5">
+        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-[#C4A15A]/30 bg-[#132D22] px-4 py-3 sm:px-5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <GateBadge gate={horse.gate} />
-              <span className="text-sm font-bold tabular-nums text-[#E8E4D8]">{horse.number}番</span>
+              <span className="text-sm font-bold tabular-nums text-[#F5F7F6]">{horse.number}番</span>
               <button
                 type="button"
                 onClick={onCycleMark}
                 aria-label={`${horse.number}番${horse.name}の予想印を変更`}
                 className={cn(
-                  "inline-flex h-7 min-w-7 items-center justify-center rounded-md border bg-[#10241C] px-1.5 text-sm font-bold",
-                  mark ? cn("border-[#C4A15A]/60", MARK_TONE[mark] ?? "text-[#F7F4EA]") : "border-[#8A7A58]/70 text-xs text-[#E2EAE6]"
+                  "inline-flex h-7 min-w-7 items-center justify-center rounded-md border bg-[#163025] px-1.5 text-sm font-bold",
+                  mark ? cn("border-[#C4A15A]/60", MARK_TONE[mark] ?? "text-[#F7F4EA]") : "border-[#8A7A58]/70 text-xs text-[#F5F7F6]"
                 )}
               >
                 {mark || "印"}
@@ -137,7 +137,7 @@ export function HorseDetailModal({
             type="button"
             onClick={onClose}
             aria-label="詳細を閉じる"
-            className="shrink-0 cursor-pointer rounded-lg border border-[#C4A15A]/60 bg-[#10241C] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#163028]"
+            className="shrink-0 cursor-pointer rounded-lg border border-[#C4A15A]/60 bg-[#163025] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#1E3F31]"
           >
             × 閉じる
           </button>
@@ -145,10 +145,10 @@ export function HorseDetailModal({
 
         <div className="space-y-4 p-4 sm:p-5">
           {/* AI機械学習モデル予測＆市場期待値 */}
-          <div className="rounded-xl border border-[#C4A15A]/30 bg-[#10241C]/80 p-3">
+          <div className="rounded-xl border border-[#C4A15A]/30 bg-[#163025]/80 p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-bold tracking-wide text-[#F3E2A8]">AI勝率・期待値予測</p>
-              <span className="text-xs text-[#E2EAE6]">
+              <span className="text-xs text-[#F5F7F6]">
                 {hasValidOdds
                   ? `単勝 ${horse.winOdds.toFixed(1)}倍${horse.popularity > 0 ? ` (${horse.popularity}番人気)` : ""}`
                   : "人気・オッズ未確定"}
@@ -156,39 +156,39 @@ export function HorseDetailModal({
             </div>
             {aiHorse && !horse.scratched ? (
               <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <div className="rounded-lg bg-[#08130E] px-2.5 py-2 ring-1 ring-white/10">
-                  <p className="text-[11px] text-[#D1DDD7]">AI勝率（順位）</p>
+                <div className="rounded-lg bg-[#132D22] px-2.5 py-2 ring-1 ring-white/10">
+                  <p className="text-[11px] text-[#F5F7F6]">AI勝率（順位）</p>
                   <p className="mt-0.5 text-sm font-bold tabular-nums text-emerald-300">
                     {(aiHorse.aiWinProb * 100).toFixed(1)}%
-                    {aiHorse.aiWinRank ? <span className="ml-1 text-xs text-[#E8E4D8]">({aiHorse.aiWinRank}位)</span> : null}
+                    {aiHorse.aiWinRank ? <span className="ml-1 text-xs text-[#F5F7F6]">({aiHorse.aiWinRank}位)</span> : null}
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#08130E] px-2.5 py-2 ring-1 ring-white/10">
-                  <p className="text-[11px] text-[#D1DDD7]">期待回収率</p>
+                <div className="rounded-lg bg-[#132D22] px-2.5 py-2 ring-1 ring-white/10">
+                  <p className="text-[11px] text-[#F5F7F6]">期待回収率</p>
                   <p
                     className={cn(
                       "mt-0.5 text-sm font-bold tabular-nums",
                       aiHorse.evComputable && aiHorse.expectedRoi !== null && aiHorse.expectedRoi >= 100
                         ? "text-[#F3E2A8]"
-                        : "text-[#E8E4D8]"
+                        : "text-[#F5F7F6]"
                     )}
                   >
                     {aiHorse.evComputable && aiHorse.expectedRoi !== null ? `${aiHorse.expectedRoi.toFixed(0)}%` : "オッズ待ち"}
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#08130E] px-2.5 py-2 ring-1 ring-white/10">
-                  <p className="text-[11px] text-[#D1DDD7]">市場推定勝率</p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#E8E4D8]">
+                <div className="rounded-lg bg-[#132D22] px-2.5 py-2 ring-1 ring-white/10">
+                  <p className="text-[11px] text-[#F5F7F6]">市場推定勝率</p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#F5F7F6]">
                     {aiHorse.marketImpliedProbNorm !== null ? `${(aiHorse.marketImpliedProbNorm * 100).toFixed(1)}%` : "—"}
                   </p>
                 </div>
-                <div className="rounded-lg bg-[#08130E] px-2.5 py-2 ring-1 ring-white/10">
-                  <p className="text-[11px] text-[#D1DDD7]">総合能力スコア</p>
+                <div className="rounded-lg bg-[#132D22] px-2.5 py-2 ring-1 ring-white/10">
+                  <p className="text-[11px] text-[#F5F7F6]">総合能力スコア</p>
                   <p className="mt-0.5 text-sm font-bold tabular-nums text-[#F7F4EA]">{evaluation.score}点</p>
                 </div>
               </div>
             ) : (
-              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#E8E4D8]">
+              <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-[#F5F7F6]">
                 <span>総合スコア: <strong className="tabular-nums">{horse.scratched ? "取消" : `${evaluation.score}点`}</strong></span>
                 <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
               </div>
@@ -200,7 +200,7 @@ export function HorseDetailModal({
             <p className="mb-2 text-xs font-bold tracking-wide text-[#F3E2A8]">AI評価スコアの内訳・評価根拠</p>
             <div className="grid gap-2 sm:grid-cols-2">
               {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => (
-                <div key={item.label} className="rounded-xl bg-[#10241C]/70 px-3 py-2.5 ring-1 ring-white/10">
+                <div key={item.label} className="rounded-xl bg-[#163025]/70 px-3 py-2.5 ring-1 ring-white/10">
                   <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#F7F4EA]">
                     <span>{item.label}</span>
                     <span className="tabular-nums text-[#F3E2A8]">{item.score}点</span>
@@ -211,7 +211,7 @@ export function HorseDetailModal({
                       style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
                     />
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[#F5F7F6]">{item.note}</p>
+                  <p className="mt-1.5 text-sm leading-relaxed text-[#F5F7F6]">{item.note}</p>
                 </div>
               ))}
             </div>
@@ -221,20 +221,20 @@ export function HorseDetailModal({
           <div>
             <p className="mb-2 text-xs font-bold tracking-wide text-[#F3E2A8]">過去走・タイム指数・基本データ</p>
             <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">前走成績・着差</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">前走成績・着差</p>
                 <p className="mt-0.5 font-medium">
                   {horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}
                   {horse.prevMarginLabel ? ` (${horse.prevMarginLabel})` : ""}
                   {isCloseLoss(horse.prevFinish, horse.prevMarginSec) ? " · 巻き返し注目" : ""}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">前走スピード指数</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">前走スピード指数</p>
                 <p className="mt-0.5 font-semibold tabular-nums">{horse.prevSpeedIndex ?? "—"}</p>
               </div>
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">同コース持ちタイム</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">同コース持ちタイム</p>
                 <p className="mt-0.5 font-medium tabular-nums">
                   {bestTimeText}
                   {isFastest ? (
@@ -242,16 +242,16 @@ export function HorseDetailModal({
                   ) : null}
                 </p>
               </div>
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">馬体重（増減）</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">馬体重（増減）</p>
                 <p className="mt-0.5 font-medium tabular-nums">{weightText.replace("馬体重: ", "")}</p>
               </div>
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">ローテ / 距離 / 騎手</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">ローテ / 距離 / 騎手</p>
                 <p className="mt-0.5 font-medium">{horse.interval} · {horse.distanceChange} · {horse.rideStreak}</p>
               </div>
-              <div className="rounded-lg bg-[#10241C]/50 px-3 py-2 ring-1 ring-white/8">
-                <p className="text-[11px] text-[#D1DDD7]">血統（父） / 調教師</p>
+              <div className="rounded-lg bg-[#163025]/50 px-3 py-2 ring-1 ring-white/8">
+                <p className="text-[11px] text-[#F5F7F6]">血統（父） / 調教師</p>
                 <p className="mt-0.5 truncate font-medium">{horse.sire} / {horse.trainer}</p>
               </div>
             </div>

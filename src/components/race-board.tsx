@@ -421,7 +421,7 @@ export function RaceBoard({
             className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm leading-6 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-[#E2EAE6]">連続投稿は10秒あけてください。</p>
+            <p className="text-sm leading-relaxed text-[#F5F7F6]">連続投稿は10秒あけてください。</p>
             <Button type="submit" size="sm" disabled={posting}>
               {posting ? "送信中" : "投稿する"}
             </Button>

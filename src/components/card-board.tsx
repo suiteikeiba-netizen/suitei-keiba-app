@@ -64,7 +64,7 @@ const MARK_TONE: Record<PickedMark, string> = {
   "☆": "text-amber-500",
   "△": "text-orange-600",
   "×": "text-rose-700",
-  消: "text-[#D1DDD7]",
+  消: "text-[#F5F7F6]",
 }
 
 type MarkMap = Record<string, Record<string, PickedMark>>
@@ -193,7 +193,7 @@ function compareLow(a: number | null, b: number | null, aNumber: number, bNumber
 }
 
 const CHAOS_CLASS: Record<ChaosLevel, string> = {
-  本命戦: "bg-[#15241E] text-[#D5E4DA] ring-[#3E5C4E]",
+  本命戦: "bg-[#163025] text-[#D5E4DA] ring-[#3E5C4E]",
   中波乱: "bg-[#1C211C] text-[#E4DDD0] ring-[#6A6556]",
   波乱含み: "bg-[#241C14] text-[#E6D2AE] ring-[#8A7048]",
   大警戒: "bg-[#24181C] text-[#E4C8CC] ring-[#7A4E56]",
@@ -225,10 +225,10 @@ function MarkButton({
         onCycle()
       }}
       className={cn(
-        "mx-auto flex size-7 items-center justify-center rounded-md border bg-[#10241C] leading-none transition-colors hover:border-[#F3E2A8] focus-visible:border-[#F3E2A8] focus-visible:outline-none",
+        "mx-auto flex size-7 items-center justify-center rounded-md border bg-[#163025] leading-none transition-colors hover:border-[#F3E2A8] focus-visible:border-[#F3E2A8] focus-visible:outline-none",
         mark
           ? cn("border-[#C4A15A]/55 text-base font-bold", MARK_TONE[mark])
-          : "border-[#8A7A58]/80 text-xs font-medium text-[#E2EAE6]"
+          : "border-[#8A7A58]/80 text-xs font-medium text-[#F5F7F6]"
       )}
     >
       {mark || "印"}
@@ -289,7 +289,7 @@ function GradeBadge({ race }: { race: Pick<UpcomingRace, "raceName" | "raceCondi
   const label = headerClassLabel(race)
   if (!label) return null
   return (
-    <span className="shrink-0 rounded-md bg-[#10241C] px-1.5 py-0.5 text-[11px] leading-none font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/40">
+    <span className="shrink-0 rounded-md bg-[#163025] px-1.5 py-0.5 text-[11px] leading-none font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/40">
       {label}
     </span>
   )
@@ -322,7 +322,7 @@ function FinishBadge({ finish }: { finish: number }) {
             ? "bg-[#D8DCE2] text-[#1C1408]"
             : finish === 3
               ? "bg-[#D6A574] text-[#1C1408]"
-              : "bg-[#10241C] text-[#E2EAE6] ring-1 ring-white/15"
+              : "bg-[#163025] text-[#F5F7F6] ring-1 ring-white/15"
       )}
     >
       {finish}着
@@ -350,7 +350,7 @@ const STRATEGY_CLASS: Record<RaceStrategyKind, string> = {
   strike: "border-[#F3E2A8]/70 bg-[#2A200C] text-[#F3E2A8]",
   solid: "border-emerald-400/60 bg-emerald-950/90 text-emerald-200",
   pass: "border-amber-400/50 bg-amber-950/70 text-amber-200",
-  standard: "border-[#C4A15A]/40 bg-[#10241C] text-[#E6E2D8]",
+  standard: "border-[#C4A15A]/40 bg-[#163025] text-[#F5F7F6]",
 }
 
 function StrategyBadge({ strategy }: { strategy: RaceStrategy }) {
@@ -1081,7 +1081,7 @@ export function CardBoard({
                 {race.postTime ? (
                   <>
                     <span aria-hidden className="text-white/60">/</span>
-                    <span className="tabular-nums text-[#E8E4D8]">発走 {race.postTime}</span>
+                    <span className="tabular-nums text-[#F5F7F6]">発走 {race.postTime}</span>
                   </>
                 ) : null}
                 <span aria-hidden className="text-white/60">/</span>
@@ -1101,7 +1101,7 @@ export function CardBoard({
                       ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
                       : lockStatus.pastCutoff
                         ? "border-amber-400/35 bg-[#1E1A10] text-amber-200"
-                        : "border-emerald-400/35 bg-[#0D211A] text-emerald-200"
+                        : "border-emerald-400/35 bg-[#132D22] text-emerald-200"
                   )}
                 >
                   {lockStatus.statusText}
@@ -1113,14 +1113,14 @@ export function CardBoard({
                   <button
                     type="button"
                     onClick={scrollToBoardForm}
-                    className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-[#C4A15A] bg-[#07140F] px-4 text-sm font-medium whitespace-nowrap text-[#F3E2A8] hover:border-[#F3E2A8] hover:bg-[#0C1F16]"
+                    className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-[#C4A15A] bg-[#0F261C] px-4 text-sm font-medium whitespace-nowrap text-[#F3E2A8] hover:border-[#F3E2A8] hover:bg-[#132D22]"
                   >
                     重賞掲示板を見る ↓
                   </button>
                 </div>
               ) : null}
             </div>
-            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#10241C] p-1 ring-1 ring-[#C4A15A]/30 lg:w-[22.5rem] lg:shrink-0">
+            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#163025] p-1 ring-1 ring-[#C4A15A]/30 lg:w-[22.5rem] lg:shrink-0">
               {SORTS.map((item) => {
                 const selected = sort === item.id
                 return (
@@ -1134,7 +1134,7 @@ export function CardBoard({
                       "flex h-10 items-center justify-center rounded-lg px-2 text-center text-xs leading-none whitespace-nowrap",
                       selected
                         ? "bg-[#F3E2A8] font-bold text-[#1C1408] shadow-sm"
-                        : "font-medium text-[#E8E4D8] hover:bg-[#163028]"
+                        : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31]"
                     )}
                   >
                     {item.label}
@@ -1245,7 +1245,7 @@ export function CardBoard({
                       <CourseBadge surface={item.surface} distance={item.distance} />
                       <span className="text-[11px] tabular-nums text-muted-foreground">{item.horseCount ?? item.horses.length}頭</span>
                       {item.raceCondition ? (
-                        <span className="truncate text-xs text-[#E2EAE6]">{item.raceCondition}</span>
+                        <span className="truncate text-xs text-[#F5F7F6]">{item.raceCondition}</span>
                       ) : null}
                     </span>
                   </span>
@@ -1256,7 +1256,7 @@ export function CardBoard({
                   <span className="flex h-7 items-center justify-center">
                     {chaos ? <ChaosBadge level={chaos.level} /> : null}
                   </span>
-                  <span className="hidden h-9 items-center justify-center rounded-lg border border-[#C4A15A]/40 bg-[#10241C] text-xs font-medium whitespace-nowrap text-[#F3E2A8] md:flex">
+                  <span className="hidden h-9 items-center justify-center rounded-lg border border-[#C4A15A]/40 bg-[#163025] text-xs font-medium whitespace-nowrap text-[#F3E2A8] md:flex">
                     全頭評価 →
                   </span>
                 </button>
@@ -1270,8 +1270,8 @@ export function CardBoard({
 
       {race && diagnosis ? (
         <div className="pt-2">
-          <div className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
-            <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
+          <div className="relative rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+            <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
               波乱度・勝負度診断
             </h3>
             <div className="flex flex-wrap items-center gap-2">
@@ -1302,7 +1302,7 @@ export function CardBoard({
                 </p>
                 <span className={cn(infoBadgeClass, "shrink-0")}>{race.horses.length}頭</span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-[#E2EAE6]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-[#F5F7F6]">
                 {race.raceCondition ? (
                   <span className="font-semibold text-[#F3E2A8]">{race.raceCondition}</span>
                 ) : null}
@@ -1315,14 +1315,14 @@ export function CardBoard({
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
-            <p className="max-w-full text-xs leading-5 whitespace-normal text-[#F5F7F6] md:whitespace-nowrap">
+            <p className="max-w-full text-sm leading-relaxed whitespace-normal text-[#F5F7F6] md:whitespace-nowrap">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <div
                 role="group"
                 aria-label="出馬表並び替え"
-                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[#C4A15A]/40 bg-[#10241C] p-0.5"
+                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[#C4A15A]/40 bg-[#163025] p-0.5"
               >
                 <button
                   type="button"
@@ -1330,7 +1330,7 @@ export function CardBoard({
                   onClick={() => setSort("number")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "number" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#E8E4D8] hover:bg-[#163028]"
+                    sort === "number" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F5F7F6] hover:bg-[#1E3F31]"
                   )}
                 >
                   馬番順
@@ -1341,13 +1341,13 @@ export function CardBoard({
                   onClick={() => setSort("score")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "score" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#E8E4D8] hover:bg-[#163028]"
+                    sort === "score" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F5F7F6] hover:bg-[#1E3F31]"
                   )}
                 >
                   AI評価・印順
                 </button>
               </div>
-              <span className="rounded-md bg-[#10241C]/80 px-2 py-1 text-[10px] font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/30">
+              <span className="rounded-md bg-[#163025]/80 px-2 py-1 text-[10px] font-medium text-[#F3E2A8] ring-1 ring-[#C4A15A]/30">
                 現在: {activeSortLabel}
               </span>
               {hasCustomMarks ? (
@@ -1424,7 +1424,7 @@ export function CardBoard({
                       </p>
                       <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1">
                         {aiHorse && !horse.scratched ? (
-                          <span className="rounded bg-[#10241C] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300 ring-1 ring-emerald-400/35">
+                          <span className="rounded bg-[#163025] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-emerald-300 ring-1 ring-emerald-400/35">
                             勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
                           </span>
                         ) : null}
@@ -1449,7 +1449,7 @@ export function CardBoard({
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
-                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#E5E0D4]">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#F5F7F6]">
                     <span>{horse.sex}{horse.age}</span>
                     <span aria-hidden className="text-white/60">/</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
@@ -1496,7 +1496,7 @@ export function CardBoard({
                         </button>
                       ))}
                       {horse.prevSpeedIndex !== null ? (
-                        <span className="rounded-full bg-[#10241C] px-1.5 py-0.5 text-[10px] leading-tight tabular-nums text-[#E8E4D8] ring-1 ring-[#C4A15A]/30">
+                        <span className="rounded-full bg-[#163025] px-1.5 py-0.5 text-[10px] leading-tight tabular-nums text-[#F5F7F6] ring-1 ring-[#C4A15A]/30">
                           スピ指{horse.prevSpeedIndex}
                         </span>
                       ) : null}
@@ -1701,7 +1701,7 @@ export function CardBoard({
                         <td colSpan={18} className="px-3 py-3">
                           {alerts.length > 0 ? (
                             <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-bold text-[#E2EAE6]">データアラート:</span>
+                              <span className="text-xs font-bold text-[#F5F7F6]">データアラート:</span>
                               {alerts.map((badge, idx) => (
                                 <button
                                   key={idx}
@@ -1761,7 +1761,7 @@ export function CardBoard({
                                   {item.label}
                                   <span className="tabular-nums text-foreground">{item.score}</span>
                                 </p>
-                                <p className="mt-1 text-xs leading-5 text-[#F5F7F6]">{item.note}</p>
+                                <p className="mt-1 text-sm leading-relaxed text-[#F5F7F6]">{item.note}</p>
                               </div>
                             ))}
                           </div>

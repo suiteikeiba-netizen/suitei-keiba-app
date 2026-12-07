@@ -94,8 +94,8 @@ function RoiNum({
         size === "hero" && "text-xl leading-none sm:text-2xl xl:text-[26px]",
         size === "card" && "text-base leading-none sm:text-lg",
         size === "table" && "text-xs leading-none sm:text-sm",
-        tone === "empty" && "text-[#D1DDD7]",
-        tone === "flat" && "text-[#F3F5F4]",
+        tone === "empty" && "text-[#F5F7F6]",
+        tone === "flat" && "text-[#F5F7F6]",
         tone === "cold" && "font-bold text-[#FCD34D]",
         tone === "hot" && hot
       )}
@@ -112,12 +112,12 @@ function RateNum({ value, starts, className }: { value: number; starts: number; 
 
 function rowTone(summary: Summary) {
   if (summary.starts > 0 && (summary.winRoi >= 100 || summary.placeRoi >= 100)) {
-    return { row: "bg-[rgba(74,222,128,0.12)]", sticky: "bg-[#1F4733]" }
+    return { row: "bg-[rgba(74,222,128,0.12)]", sticky: "bg-[#23533C]" }
   }
   if (summary.starts > 0 && summary.winRoi < 60) {
-    return { row: "bg-[rgba(245,158,11,0.12)]", sticky: "bg-[#354025]" }
+    return { row: "bg-[rgba(245,158,11,0.12)]", sticky: "bg-[#3E4C2B]" }
   }
-  return { row: "", sticky: "bg-[#1A3329]" }
+  return { row: "", sticky: "bg-[#1E3F31]" }
 }
 
 export function Legend() {
@@ -138,7 +138,7 @@ export function Legend() {
 
 function PeriodNote({ from, to, truncated }: { from: string; to: string; truncated: boolean }) {
   return (
-    <p className="text-xs leading-5 text-[#E2EAE6]">
+    <p className="text-sm leading-relaxed text-[#F5F7F6]">
       {slashDate(from)} 〜 {slashDate(to)} の確定成績
       {truncated ? "。出走数が多いため直近分を優先して集計しています。" : "。"}
     </p>
@@ -211,11 +211,11 @@ function Hero({ summary }: { summary: Summary }) {
       {[
         {
           label: "勝率",
-          node: <RateNum value={summary.winRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F3F5F4] sm:text-2xl xl:text-[26px]" />,
+          node: <RateNum value={summary.winRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F5F7F6] sm:text-2xl xl:text-[26px]" />,
         },
         {
           label: "複勝率",
-          node: <RateNum value={summary.showRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F3F5F4] sm:text-2xl xl:text-[26px]" />,
+          node: <RateNum value={summary.showRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#F5F7F6] sm:text-2xl xl:text-[26px]" />,
         },
         {
           label: "単勝回収",
@@ -226,8 +226,8 @@ function Hero({ summary }: { summary: Summary }) {
           node: <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="hero" />,
         },
       ].map((item) => (
-        <div key={item.label} className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-2.5 py-3 text-center">
-          <p className="text-xs font-medium tracking-wide text-[#E2EAE6]">{item.label}</p>
+        <div key={item.label} className="rounded-xl border border-[#33614D] bg-[#163025] px-2.5 py-3 text-center">
+          <p className="text-xs font-medium tracking-wide text-[#F5F7F6]">{item.label}</p>
           <p className="mt-2 leading-none">{item.node}</p>
         </div>
       ))}
@@ -255,20 +255,20 @@ function DashboardCard({
   return (
     <section
       className={cn(
-        "flex min-w-0 flex-col rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 shadow-[0_8px_24px_rgba(0,0,0,0.18)] sm:p-5",
+        "flex min-w-0 flex-col rounded-2xl border border-[#33614D] bg-[#1E3F31] p-3.5 shadow-[0_8px_24px_rgba(0,0,0,0.18)] sm:p-5",
         className
       )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-[#2A4A3D]/80 pb-3">
+      <div className="flex flex-wrap items-start justify-between gap-2.5 border-b border-[#33614D]/80 pb-3">
         <div className="min-w-0">
-          <h3 className="font-heading text-base font-bold tracking-wide text-[#F3F5F4] sm:text-[17px]">{title}</h3>
+          <h3 className="font-heading text-base font-bold tracking-wide text-[#F5F7F6] sm:text-[17px]">{title}</h3>
           {subtitle ? <div className="mt-1">{subtitle}</div> : null}
         </div>
         {tabs && tabs.length > 0 && onTabChange ? (
           <div
             role="tablist"
             aria-label={`${title}の切り替え`}
-            className="flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#2A4A3D] bg-[#0D1F18] p-1"
+            className="flex max-w-full flex-wrap items-center gap-1 rounded-2xl border border-[#33614D] bg-[#132D22] p-1"
           >
             {tabs.map((tab) => {
               const selected = activeTab === tab.id
@@ -283,7 +283,7 @@ function DashboardCard({
                     "inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs whitespace-nowrap transition-colors sm:px-3 sm:py-1",
                     selected
                       ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-                      : "font-medium text-[#E2EAE6] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                      : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31] hover:text-[#F5F7F6]"
                   )}
                 >
                   <span>{tab.label}</span>
@@ -291,7 +291,7 @@ function DashboardCard({
                     <span
                       className={cn(
                         "rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums",
-                        selected ? "bg-[#0D1F18]/15 text-[#0D1F18]" : "bg-[#1A3329] text-[#D1DDD7]"
+                        selected ? "bg-[#132D22]/15 text-[#0D1F18]" : "bg-[#1E3F31] text-[#F5F7F6]"
                       )}
                     >
                       {tab.badge}
@@ -332,7 +332,7 @@ function SummaryCard({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs font-bold text-[#F5E6C4] sm:text-sm">{heading}</span>
           {badge ? (
-            <span className="rounded-full border border-[#2A4A3D] bg-[#0D1F18] px-2 py-0.5 text-[11px] font-semibold text-[#E2EAE6]">
+            <span className="rounded-full border border-[#33614D] bg-[#132D22] px-2 py-0.5 text-[11px] font-semibold text-[#F5F7F6]">
               {badge}
             </span>
           ) : null}
@@ -342,13 +342,13 @@ function SummaryCard({
     >
       <div className="space-y-3.5">
         <Hero summary={summary} />
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#2A4A3D]/80 bg-[#13261E] px-3 py-2.5 text-xs text-[#E2EAE6]">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#33614D]/80 bg-[#163025] px-3 py-2.5 text-sm text-[#F5F7F6]">
           <p className="tabular-nums">
-            <span className="font-semibold text-[#F3F5F4]">{summary.starts}走</span>
-            <span className="mx-1.5 text-[#7B978A]">·</span>
-            着度数 <span className="font-medium text-[#F3F5F4]">{summary.starts > 0 ? recordLabel(summary) : "—"}</span>
-            <span className="mx-1.5 text-[#7B978A]">·</span>
-            連対率 <RateNum value={summary.exactaRate} starts={summary.starts} className="font-semibold text-[#F3F5F4]" />
+            <span className="font-semibold text-[#F5F7F6]">{summary.starts}走</span>
+            <span className="mx-1.5 text-[#A8C4B6]">·</span>
+            着度数 <span className="font-medium text-[#F5F7F6]">{summary.starts > 0 ? recordLabel(summary) : "—"}</span>
+            <span className="mx-1.5 text-[#A8C4B6]">·</span>
+            連対率 <RateNum value={summary.exactaRate} starts={summary.starts} className="font-semibold text-[#F5F7F6]" />
           </p>
         </div>
         <PeriodNote from={from} to={to} truncated={truncated} />
@@ -388,7 +388,7 @@ function BiasCard({
     >
       <div className="space-y-3">
         {items.length === 0 ? (
-          <div className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-6 text-center text-xs leading-6 text-[#F5F7F6] sm:text-sm">
+          <div className="rounded-xl border border-[#33614D] bg-[#163025] px-4 py-6 text-center text-sm leading-relaxed text-[#F5F7F6]">
             {empty}
           </div>
         ) : (
@@ -412,18 +412,18 @@ function BiasCard({
                   >
                     {item.axis}
                   </span>
-                  <p className="mt-1 truncate text-sm font-bold text-[#F3F5F4] sm:text-[15px]">{item.label}</p>
-                  <p className="mt-0.5 text-xs tabular-nums text-[#E2EAE6]">
+                  <p className="mt-1 truncate text-sm font-bold text-[#F5F7F6] sm:text-[15px]">{item.label}</p>
+                  <p className="mt-0.5 text-xs tabular-nums text-[#F5F7F6]">
                     {item.summary.starts}走 · {recordLabel(item.summary)}
                   </p>
                 </div>
                 <div className="flex shrink-0 items-center gap-3 text-right">
                   <div>
-                    <p className="text-[11px] text-[#D1DDD7]">単勝</p>
+                    <p className="text-[11px] text-[#F5F7F6]">単勝</p>
                     <RoiNum value={item.summary.winRoi} starts={item.summary.starts} kind="win" size="card" />
                   </div>
-                  <div className="border-l border-[#2A4A3D] pl-3">
-                    <p className="text-[11px] text-[#D1DDD7]">複勝</p>
+                  <div className="border-l border-[#33614D] pl-3">
+                    <p className="text-[11px] text-[#F5F7F6]">複勝</p>
                     <RoiNum value={item.summary.placeRoi} starts={item.summary.starts} kind="place" size="card" />
                   </div>
                 </div>
@@ -431,7 +431,7 @@ function BiasCard({
             ))}
           </ul>
         )}
-        <p className="text-xs leading-5 text-[#F5F7F6]">
+        <p className="text-sm leading-relaxed text-[#F5F7F6]">
           出走{minStarts}未満の条件は、数字が振れやすいので一覧から外しています。
         </p>
       </div>
@@ -443,8 +443,8 @@ function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
   return (
     <>
       {/* スマホ用：2段組コンパクト一覧（横スクロールなし） */}
-      <div className="overflow-hidden rounded-xl border border-[#2A4A3D] bg-[#13261E]/60 sm:hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-[#D1DDD7]">
+      <div className="overflow-hidden rounded-xl border border-[#33614D] bg-[#163025]/60 sm:hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-[#33614D] bg-[#153226] px-2.5 py-1.5 text-[11px] font-semibold tracking-wide text-[#F5F7F6]">
           <span>{head} / 着度数</span>
           <span>勝率・複勝 / 単回・複回</span>
         </div>
@@ -455,35 +455,35 @@ function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
               <li key={line.key} className={cn("px-2.5 py-2", tone.row)}>
                 {/* 上段：項目名 ＋ 走数・勝率・複勝率 */}
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-xs leading-tight font-bold text-[#F3F5F4]">
+                  <span className="min-w-0 truncate text-xs leading-tight font-bold text-[#F5F7F6]">
                     {line.label}
                   </span>
                   <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
-                    <span className="text-[11px] leading-tight text-[#D1DDD7]">
+                    <span className="text-[11px] leading-tight text-[#F5F7F6]">
                       {line.summary.starts > 0 ? `${line.summary.starts}走` : "—"}
                     </span>
                     <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
-                      <span className="text-[10px] text-[#D1DDD7]">勝率</span>
-                      <RateNum value={line.summary.winRate} starts={line.summary.starts} className="font-semibold text-[#F3F5F4]" />
+                      <span className="text-[10px] text-[#F5F7F6]">勝率</span>
+                      <RateNum value={line.summary.winRate} starts={line.summary.starts} className="font-semibold text-[#F5F7F6]" />
                     </span>
                     <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
-                      <span className="text-[10px] text-[#D1DDD7]">複勝</span>
-                      <RateNum value={line.summary.showRate} starts={line.summary.starts} className="font-semibold text-[#F3F5F4]" />
+                      <span className="text-[10px] text-[#F5F7F6]">複勝</span>
+                      <RateNum value={line.summary.showRate} starts={line.summary.starts} className="font-semibold text-[#F5F7F6]" />
                     </span>
                   </div>
                 </div>
                 {/* 下段：着度数 ＋ 単回・複回 */}
                 <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-[11px] leading-tight tabular-nums text-[#D1DDD7]">
+                  <span className="min-w-0 truncate text-[11px] leading-tight tabular-nums text-[#F5F7F6]">
                     {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
                   </span>
                   <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
                     <span className="inline-flex items-baseline gap-1 leading-tight">
-                      <span className="text-[10px] text-[#D1DDD7]">単回</span>
+                      <span className="text-[10px] text-[#F5F7F6]">単回</span>
                       <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
                     </span>
                     <span className="inline-flex items-baseline gap-1 leading-tight">
-                      <span className="text-[10px] text-[#D1DDD7]">複回</span>
+                      <span className="text-[10px] text-[#F5F7F6]">複回</span>
                       <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
                     </span>
                   </div>
@@ -495,32 +495,32 @@ function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
       </div>
 
       {/* タブレット・PC用：全列テーブル */}
-      <div className="isolate hidden max-h-[68vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60 sm:block">
+      <div className="isolate hidden max-h-[68vh] overflow-auto rounded-xl border border-[#33614D] bg-[#163025]/60 sm:block">
         <table className="w-full border-separate border-spacing-0 text-left text-sm">
           <thead>
-            <tr className="text-xs font-semibold tracking-wide text-[#D1DDD7]">
-              <th className="sticky top-0 left-0 z-30 border-b border-[#2A4A3D] bg-[#12271F] px-3 py-2 text-left whitespace-nowrap">
+            <tr className="text-xs font-semibold tracking-wide text-[#F5F7F6]">
+              <th className="sticky top-0 left-0 z-30 border-b border-[#33614D] bg-[#153226] px-3 py-2 text-left whitespace-nowrap">
                 {head}
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 出走
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 着度数
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 勝率
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 連対率
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 複勝率
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-2.5 py-2 text-right whitespace-nowrap">
                 単勝回収
               </th>
-              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-3 py-2 text-right whitespace-nowrap">
+              <th className="sticky top-0 z-20 border-b border-[#33614D] bg-[#153226] px-3 py-2 text-right whitespace-nowrap">
                 複勝回収
               </th>
             </tr>
@@ -529,34 +529,34 @@ function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
             {lines.map((line) => {
               const tone = rowTone(line.summary)
               return (
-                <tr key={line.key} className={cn("transition-colors hover:bg-[#234236]/55", tone.row)}>
+                <tr key={line.key} className={cn("transition-colors hover:bg-[#275140]/55", tone.row)}>
                   <th
                     className={cn(
-                      "sticky left-0 z-10 border-b border-[#2A4A3D]/60 px-3 py-2 text-left font-semibold whitespace-nowrap text-[#F3F5F4]",
+                      "sticky left-0 z-10 border-b border-[#33614D]/60 px-3 py-2 text-left font-semibold whitespace-nowrap text-[#F5F7F6]",
                       tone.sticky
                     )}
                   >
                     {line.label}
                   </th>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap tabular-nums text-[#F3F5F4]">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right whitespace-nowrap tabular-nums text-[#F5F7F6]">
                     {line.summary.starts > 0 ? line.summary.starts : "—"}
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right text-xs whitespace-nowrap tabular-nums text-[#E2EAE6]">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right text-xs whitespace-nowrap tabular-nums text-[#F5F7F6]">
                     {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F5F7F6]">
                     <RateNum value={line.summary.winRate} starts={line.summary.starts} />
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F5F7F6]">
                     <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F5F7F6]">
                     <RateNum value={line.summary.showRate} starts={line.summary.starts} />
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap">
+                  <td className="border-b border-[#33614D]/60 px-2.5 py-2 text-right whitespace-nowrap">
                     <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
                   </td>
-                  <td className="border-b border-[#2A4A3D]/60 px-3 py-2 text-right whitespace-nowrap">
+                  <td className="border-b border-[#33614D]/60 px-3 py-2 text-right whitespace-nowrap">
                     <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
                   </td>
                 </tr>
@@ -572,9 +572,9 @@ function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
 function SpeedRankContent({ lines, ready }: { lines: StatLine[]; ready: boolean }) {
   if (!ready) {
     return (
-      <div className="rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-5">
-        <p className="text-sm font-bold text-[#F3F5F4]">スピード指数（近走指数）順位別</p>
-        <p className="mt-2 text-xs leading-6 text-[#F5F7F6] sm:text-sm">
+      <div className="rounded-xl border border-[#33614D] bg-[#163025] px-4 py-5">
+        <p className="text-sm font-bold text-[#F5F7F6]">スピード指数（近走指数）順位別</p>
+        <p className="mt-2 text-sm leading-relaxed text-[#F5F7F6]">
           今回は近走指数の順位を集計できませんでした。枠順・脚質・人気などの成績はそのまま表示しています。
         </p>
       </div>
@@ -585,7 +585,7 @@ function SpeedRankContent({ lines, ready }: { lines: StatLine[]; ready: boolean 
     <div className="space-y-2.5">
       <StatTableBody head="指数順位" lines={lines} />
       <div className="space-y-2">
-        <p className="text-xs leading-5 text-[#F5F7F6]">
+        <p className="text-sm leading-relaxed text-[#F5F7F6]">
           各レースの出走メンバーを、前走スピード指数が高い順に並べた順位です。同じ指数は同じ順位にしています。前走のタイムが残っておらず指数を出せない馬は含みません
           {covered > 0 ? `（対象 ${covered}走）` : ""}。
         </p>
@@ -692,7 +692,7 @@ function RotationFormCard({
         {activeTab === "rotations" && rotations ? <StatTableBody head="ローテ" lines={rotations} /> : null}
         {activeTab === "rideStreaks" && rideStreaks ? <StatTableBody head="騎乗区分" lines={rideStreaks} /> : null}
         {showFormNote ? (
-          <p className="text-xs leading-5 text-[#F5F7F6]">
+          <p className="text-sm leading-relaxed text-[#F5F7F6]">
             前走が無い馬は前走着順に含みません。馬体重の -9kg、-3kg、+3kg、+9kg は5区分のあいだなので、この表には入れていません。
           </p>
         ) : null}
@@ -828,7 +828,7 @@ function CourseChips({
   return (
     <section
       aria-label="コースを切り替える"
-      className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3 sm:p-4"
+      className="rounded-2xl border border-[#33614D] bg-[#1E3F31] p-3 sm:p-4"
     >
       <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
         <button
@@ -842,7 +842,7 @@ function CourseChips({
             "min-h-9 cursor-pointer rounded-full px-3 py-1.5 text-xs transition-colors active:translate-y-px sm:min-h-10 sm:px-3.5 sm:text-sm",
             selected === "" && activeVenue === ""
               ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-              : "border border-[#2A4A3D] bg-[#13261E] font-semibold text-[#F5E6C4] hover:border-[#F5E6C4]/45 hover:bg-[#234236]"
+              : "border border-[#33614D] bg-[#163025] font-semibold text-[#F5E6C4] hover:border-[#F5E6C4]/45 hover:bg-[#275140]"
           )}
         >
           全コース（通算）
@@ -861,8 +861,8 @@ function CourseChips({
                 isOpen
                   ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
                   : hasSelectedCourse
-                    ? "border border-[#F5E6C4]/65 bg-[#234236] font-bold text-[#F5E6C4]"
-                    : "border border-[#2A4A3D] bg-[#13261E] font-medium text-[#F3F5F4] hover:border-[#F5E6C4]/40 hover:bg-[#234236]"
+                    ? "border border-[#F5E6C4]/65 bg-[#275140] font-bold text-[#F5E6C4]"
+                    : "border border-[#33614D] bg-[#163025] font-medium text-[#F5F7F6] hover:border-[#F5E6C4]/40 hover:bg-[#275140]"
               )}
             >
               {venue}
@@ -872,13 +872,13 @@ function CourseChips({
       </div>
 
       {activeVenue ? (
-        <div className="mt-3 border-t border-[#2A4A3D]/80 pt-3">
+        <div className="mt-3 border-t border-[#33614D]/80 pt-3">
           <div className="mb-2 flex items-center justify-between gap-2">
-            <p className="flex items-center gap-1.5 text-xs font-bold text-[#F3F5F4] sm:text-sm">
+            <p className="flex items-center gap-1.5 text-xs font-bold text-[#F5F7F6] sm:text-sm">
               <span aria-hidden className="h-3.5 w-1 rounded-full bg-[#F5E6C4]" />
               {activeVenue}の騎乗コース
             </p>
-            <span className="text-xs tabular-nums text-[#D1DDD7]">{venueCourses.length}コース</span>
+            <span className="text-xs tabular-nums text-[#F5F7F6]">{venueCourses.length}コース</span>
           </div>
           <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5">
             {venueCourses.map((course) => {
@@ -973,17 +973,17 @@ function DashboardShell({
   function renderNavContent() {
     return (
       <div className="flex h-full flex-col">
-        <div className="flex items-center justify-between border-b border-[#2A4A3D] px-4 py-4">
+        <div className="flex items-center justify-between border-b border-[#33614D] px-4 py-4">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold tracking-[0.18em] text-[#D1DDD7]">SUITEI DATA LAB</p>
+            <p className="text-[11px] font-bold tracking-[0.18em] text-[#F5F7F6]">SUITEI DATA LAB</p>
             <p className="mt-0.5 font-heading text-base font-bold tracking-wide text-[#F5E6C4]">競馬データ分析</p>
           </div>
         </div>
 
         {switchLab ? (
-          <div className="border-b border-[#2A4A3D]/80 px-3 py-3">
-            <p className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-[#D1DDD7]">分析モード</p>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#2A4A3D] bg-[#13261E] p-1">
+          <div className="border-b border-[#33614D]/80 px-3 py-3">
+            <p className="mb-1.5 px-1 text-[11px] font-semibold tracking-wider text-[#F5F7F6]">分析モード</p>
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#33614D] bg-[#163025] p-1">
               {(
                 [
                   { id: "jockey", label: "騎手別" },
@@ -1001,7 +1001,7 @@ function DashboardShell({
                       "cursor-pointer rounded-lg px-2 py-1.5 text-xs transition-colors",
                       active
                         ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
-                        : "font-medium text-[#E2EAE6] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                        : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31] hover:text-[#F5F7F6]"
                     )}
                   >
                     {tab.label}
@@ -1013,7 +1013,7 @@ function DashboardShell({
         ) : null}
 
         <nav aria-label="データ分析カテゴリ" className="flex-1 space-y-1 p-3">
-          <p className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-[#D1DDD7]">表示カテゴリ</p>
+          <p className="mb-1.5 px-2 text-[11px] font-semibold tracking-wider text-[#F5F7F6]">表示カテゴリ</p>
           {NAV_ITEMS.map((item) => {
             const active = section === item.id
             return (
@@ -1026,7 +1026,7 @@ function DashboardShell({
                   "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors",
                   active
                     ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-                    : "font-medium text-[#E2EAE6] hover:bg-[#1A3329] hover:text-[#F3F5F4]"
+                    : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31] hover:text-[#F5F7F6]"
                 )}
               >
                 <NavIcon id={item.id} className="size-4 shrink-0" />
@@ -1036,8 +1036,8 @@ function DashboardShell({
           })}
         </nav>
 
-        <div className="border-t border-[#2A4A3D]/80 px-4 py-3 text-xs leading-5 text-[#E2EAE6]">
-          <p className="font-semibold text-[#F3F5F4]">回収率カラー目安</p>
+        <div className="border-t border-[#33614D]/80 px-4 py-3 text-xs leading-5 text-[#F5F7F6]">
+          <p className="font-semibold text-[#F5F7F6]">回収率カラー目安</p>
           <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] leading-none">
             <span className="inline-flex items-center rounded-full bg-[#4ADE80] px-2 py-1 font-bold text-[#052E16]">
               緑：単勝100%超
@@ -1057,21 +1057,21 @@ function DashboardShell({
   return (
     <div
       ref={shellRef}
-      className="scroll-mt-12 rounded-2xl border border-[#2A4A3D] bg-[#13261E] text-[#F3F5F4] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch"
+      className="scroll-mt-12 rounded-2xl border border-[#33614D] bg-[#163025] text-[#F5F7F6] shadow-[0_20px_50px_rgba(0,0,0,0.35)] lg:flex lg:items-stretch"
     >
       {/* PC固定左サイドバー（1024px以上・詳細データ表示時のみ） */}
       {showAnalysisNav ? (
-        <aside className="hidden border-r border-[#2A4A3D] bg-[#0D1F18] lg:block lg:w-[252px] lg:shrink-0 lg:rounded-l-2xl">
+        <aside className="hidden border-r border-[#33614D] bg-[#132D22] lg:block lg:w-[252px] lg:shrink-0 lg:rounded-l-2xl">
           <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent()}</div>
         </aside>
       ) : null}
 
       {/* 右メインエリア */}
-      <div className={cn("flex min-w-0 flex-1 flex-col rounded-2xl bg-[#13261E]", showAnalysisNav && "lg:rounded-l-none")}>
+      <div className={cn("flex min-w-0 flex-1 flex-col rounded-2xl bg-[#163025]", showAnalysisNav && "lg:rounded-l-none")}>
         {/* 上部ヘッダーバー */}
         <header
           className={cn(
-            "rounded-t-2xl border-b border-[#2A4A3D] bg-[#13261E] px-3.5 py-3 sm:px-5 sm:py-3.5",
+            "rounded-t-2xl border-b border-[#33614D] bg-[#163025] px-3.5 py-3 sm:px-5 sm:py-3.5",
             showAnalysisNav && "lg:rounded-tl-none"
           )}
         >
@@ -1079,16 +1079,16 @@ function DashboardShell({
             <div className="flex min-w-0 items-center gap-2.5">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#F3F5F4] sm:text-2xl">
+                  <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#F5F7F6] sm:text-2xl">
                     {title}
                   </h2>
                   {badge ? (
-                    <span className="shrink-0 rounded-full border border-[#2A4A3D] bg-[#0D1F18] px-2.5 py-0.5 text-[11px] font-bold text-[#F5E6C4]">
+                    <span className="shrink-0 rounded-full border border-[#33614D] bg-[#132D22] px-2.5 py-0.5 text-[11px] font-bold text-[#F5E6C4]">
                       {badge}
                     </span>
                   ) : null}
                 </div>
-                {subtitle ? <p className="mt-1 text-xs leading-5 text-[#F5F7F6] sm:text-[13px]">{subtitle}</p> : null}
+                {subtitle ? <p className="mt-1.5 text-sm leading-relaxed text-[#F5F7F6]">{subtitle}</p> : null}
               </div>
             </div>
 
@@ -1097,7 +1097,7 @@ function DashboardShell({
                 <div
                   role="tablist"
                   aria-label="データラボ"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#2A4A3D] bg-[#0D1F18] p-1"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#33614D] bg-[#132D22] p-1"
                 >
                   {(
                     [
@@ -1117,7 +1117,7 @@ function DashboardShell({
                           "min-h-8 cursor-pointer rounded-full px-3 text-xs transition-colors sm:px-3.5",
                           selected
                             ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
-                            : "font-medium text-[#E2EAE6] hover:text-[#F3F5F4]"
+                            : "font-medium text-[#F5F7F6] hover:text-[#F5F7F6]"
                         )}
                       >
                         <span className="sm:hidden">{tab.short}</span>
@@ -1134,8 +1134,8 @@ function DashboardShell({
                 className={cn(
                   "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
                   guideOpen
-                    ? "border-[#F5E6C4]/55 bg-[#1A3329] text-[#F5E6C4]"
-                    : "border-[#2A4A3D] bg-[#0D1F18] text-[#E2EAE6] hover:border-[#F5E6C4]/40 hover:text-[#F3F5F4]"
+                    ? "border-[#F5E6C4]/55 bg-[#1E3F31] text-[#F5E6C4]"
+                    : "border-[#33614D] bg-[#132D22] text-[#F5F7F6] hover:border-[#F5E6C4]/40 hover:text-[#F5F7F6]"
                 )}
               >
                 <span>データの見方・色の意味？</span>
@@ -1147,9 +1147,9 @@ function DashboardShell({
             </div>
           </div>
           {guideOpen ? (
-            <div className="mt-2.5 space-y-2 rounded-xl border border-[#2A4A3D] bg-[#0D1F18] p-2.5 sm:p-3">
+            <div className="mt-2.5 space-y-2 rounded-xl border border-[#33614D] bg-[#132D22] p-2.5 sm:p-3">
               <Legend />
-              <p className="text-xs leading-relaxed text-[#F5F7F6]">
+              <p className="text-sm leading-relaxed text-[#F5F7F6]">
                 騎手別・コース別データでは、過去5年の確定成績を枠順・脚質・人気・クラス・血統など全10項目以上から分析できます。緑・青は回収率100%超の狙い目条件、琥珀は単勝回収率60%未満の注意条件の目安です。
               </p>
             </div>
@@ -1158,7 +1158,7 @@ function DashboardShell({
 
         {/* スマホ用追従ナビバー（ドロップダウン切替・1023px以下・詳細データ表示時のみ） */}
         {showAnalysisNav ? (
-          <div className="sticky top-11 z-30 border-b border-[#2A4A3D] bg-[#0D1F18]/95 px-3 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] backdrop-blur-md lg:hidden">
+          <div className="sticky top-11 z-30 border-b border-[#33614D] bg-[#132D22]/95 px-3 py-2 shadow-[0_6px_18px_rgba(0,0,0,0.32)] backdrop-blur-md lg:hidden">
             <div ref={mobileDropdownRef} className="relative">
               <button
                 type="button"
@@ -1167,16 +1167,16 @@ function DashboardShell({
                 aria-controls="mobile-section-menu"
                 onClick={() => setMobileMenuOpen((prev) => !prev)}
                 className={cn(
-                  "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-[#1A3329] px-3.5 text-left transition-colors",
+                  "flex h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border bg-[#1E3F31] px-3.5 text-left transition-colors",
                   isMobileMenuOpen
                     ? "border-[#F5E6C4] ring-1 ring-[#F5E6C4]/35"
-                    : "border-[#F5E6C4]/55 hover:border-[#F5E6C4] hover:bg-[#213E32]"
+                    : "border-[#F5E6C4]/55 hover:border-[#F5E6C4] hover:bg-[#275140]"
                 )}
               >
                 <span className="flex min-w-0 items-center gap-2">
                   <NavIcon id={activeMobileItem.id} className="size-4 shrink-0 text-[#F5E6C4]" />
                   <span className="truncate text-sm">
-                    <span className="text-xs font-medium text-[#D1DDD7]">表示項目：</span>
+                    <span className="text-xs font-medium text-[#F5F7F6]">表示項目：</span>
                     <span className="font-bold text-[#F5E6C4]">{activeMobileItem.label}</span>
                   </span>
                 </span>
@@ -1202,7 +1202,7 @@ function DashboardShell({
                   id="mobile-section-menu"
                   role="listbox"
                   aria-label="表示項目を選択"
-                  className="absolute inset-x-0 top-full z-40 mt-1.5 space-y-1 overflow-hidden rounded-xl border border-[#F5E6C4]/45 bg-[#0D1F18] p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.5)]"
+                  className="absolute inset-x-0 top-full z-40 mt-1.5 space-y-1 overflow-hidden rounded-xl border border-[#F5E6C4]/45 bg-[#132D22] p-1.5 shadow-[0_14px_32px_rgba(0,0,0,0.5)]"
                 >
                   {MOBILE_NAV_ITEMS.map((item) => {
                     const active = section === item.id
@@ -1217,7 +1217,7 @@ function DashboardShell({
                           "flex min-h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-sm transition-colors",
                           active
                             ? "bg-[#F5E6C4] font-bold text-[#0D1F18]"
-                            : "font-medium text-[#F3F5F4] hover:bg-[#1A3329]"
+                            : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31]"
                         )}
                       >
                         <span className="flex min-w-0 items-center gap-2.5">
@@ -1273,7 +1273,7 @@ function BackToCard({ onClick }: { onClick?: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F3F5F4] transition-colors hover:border-[#F5E6C4]/50 hover:text-[#F5E6C4]"
+      className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3.5 text-xs font-semibold text-[#F5F7F6] transition-colors hover:border-[#F5E6C4]/50 hover:text-[#F5E6C4]"
     >
       ← 出走表に戻る
     </button>
@@ -1461,7 +1461,7 @@ export function JockeyLab({
               <button
                 type="button"
                 onClick={() => setSection("search")}
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#275140]"
               >
                 騎手を変更
               </button>
@@ -1469,7 +1469,7 @@ export function JockeyLab({
               <button
                 type="button"
                 onClick={() => setSection("summary")}
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#275140]"
               >
                 ← {name}に戻る
               </button>
@@ -1486,9 +1486,9 @@ export function JockeyLab({
               <div
                 role="status"
                 aria-live="polite"
-                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#F5F7F6]"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#33614D] bg-[#1E3F31] px-4 py-10 text-center text-sm text-[#F5F7F6]"
               >
-                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#2A4A3D] border-t-[#F5E6C4]" />
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#33614D] border-t-[#F5E6C4]" />
                 <span>過去5年の騎乗成績を読み込み中…</span>
               </div>
             ) : null}
@@ -1499,7 +1499,7 @@ export function JockeyLab({
             ) : null}
             {ready && !loading ? (
               ready.summary.starts === 0 ? (
-                <p className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#F5F7F6]">
+                <p className="rounded-2xl border border-[#33614D] bg-[#1E3F31] px-4 py-10 text-center text-sm text-[#F5F7F6]">
                   この期間の騎乗データはありません。
                 </p>
               ) : activeSlice ? (
@@ -1563,8 +1563,8 @@ export function JockeyLab({
                         />
                       ) : (
                         <DashboardCard title="騎手・血統データ" className="lg:col-span-2">
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#2A4A3D] bg-[#13261E] px-4 py-5">
-                            <p className="text-xs leading-6 text-[#F5F7F6] sm:text-sm">
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#33614D] bg-[#163025] px-4 py-5">
+                            <p className="text-sm leading-relaxed text-[#F5F7F6]">
                               現在はコース限定表示中です。全コース（通算）に戻すと競馬場別・距離別データを確認できます。コース別の騎手・種牡馬ランキングはコース別データから閲覧できます。
                             </p>
                             <div className="flex flex-wrap gap-2">
@@ -1579,7 +1579,7 @@ export function JockeyLab({
                                 <button
                                   type="button"
                                   onClick={() => switchLab("course")}
-                                  className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F3F5F4]"
+                                  className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3.5 text-xs font-semibold text-[#F5F7F6]"
                                 >
                                   コース別データを開く
                                 </button>
@@ -1644,10 +1644,10 @@ function CourseCatalogPanel({
 
   return (
     <div className="space-y-3.5">
-      <section aria-label="競馬場を選択" className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4">
+      <section aria-label="競馬場を選択" className="rounded-2xl border border-[#33614D] bg-[#1E3F31] p-3.5 sm:p-4">
         <div className="flex flex-wrap items-center justify-between gap-1.5">
           <p className="text-xs font-bold tracking-wide text-[#F5E6C4]">1. 競馬場を選ぶ</p>
-          <p className="text-xs text-[#D1DDD7]">全{COURSE_CATALOG.length}競馬場</p>
+          <p className="text-xs text-[#F5F7F6]">全{COURSE_CATALOG.length}競馬場</p>
         </div>
         <div role="tablist" aria-label="競馬場一覧" className="mt-2.5 grid grid-cols-5 gap-1.5 sm:gap-2">
           {COURSE_CATALOG.map((item) => {
@@ -1663,7 +1663,7 @@ function CourseCatalogPanel({
                   "min-h-10 cursor-pointer rounded-full px-1 text-xs transition-colors active:translate-y-px sm:min-h-11 sm:text-sm",
                   active
                     ? "bg-[#F5E6C4] font-bold text-[#0D1F18] shadow-xs"
-                    : "border border-[#2A4A3D] bg-[#13261E] font-medium text-[#F3F5F4] hover:border-[#F5E6C4]/40 hover:bg-[#234236]"
+                    : "border border-[#33614D] bg-[#163025] font-medium text-[#F5F7F6] hover:border-[#F5E6C4]/40 hover:bg-[#275140]"
                 )}
               >
                 {item.venue}
@@ -1675,14 +1675,14 @@ function CourseCatalogPanel({
 
       <section
         aria-label={`${activeCatalog.venue}のコース一覧`}
-        className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] p-3.5 sm:p-4"
+        className="rounded-2xl border border-[#33614D] bg-[#1E3F31] p-3.5 sm:p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-[#F3F5F4]">
+          <h3 className="flex items-center gap-2 font-heading text-lg font-bold text-[#F5F7F6]">
             <span aria-hidden className="h-5 w-1 rounded-full bg-[#F5E6C4]" />
             {activeCatalog.venue}
           </h3>
-          <p className="text-xs text-[#D1DDD7]">
+          <p className="text-xs text-[#F5F7F6]">
             <span className="font-semibold text-[#4ADE80]">芝</span> {activeCatalog.turf.length} ·{" "}
             <span className="font-semibold text-[#F59E0B]">ダート</span> {activeCatalog.dirt.length}
           </p>
@@ -1806,7 +1806,7 @@ export function CourseLab({
                   onCourse(null)
                   setSection("search")
                 }}
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#275140]"
               >
                 ← コース一覧
               </button>
@@ -1814,7 +1814,7 @@ export function CourseLab({
               <button
                 type="button"
                 onClick={() => setSection("summary")}
-                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#2A4A3D] bg-[#1A3329] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#234236]"
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#33614D] bg-[#1E3F31] px-3.5 text-xs font-semibold text-[#F5E6C4] transition-colors hover:bg-[#275140]"
               >
                 ← {courseTitle}に戻る
               </button>
@@ -1839,9 +1839,9 @@ export function CourseLab({
               <div
                 role="status"
                 aria-live="polite"
-                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#F5F7F6]"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#33614D] bg-[#1E3F31] px-4 py-10 text-center text-sm text-[#F5F7F6]"
               >
-                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#2A4A3D] border-t-[#F5E6C4]" />
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#33614D] border-t-[#F5E6C4]" />
                 <span>コース成績を読み込み中…</span>
               </div>
             ) : null}
@@ -1852,7 +1852,7 @@ export function CourseLab({
             ) : null}
             {ready && !loading ? (
               ready.summary.starts === 0 ? (
-                <p className="rounded-2xl border border-[#2A4A3D] bg-[#1A3329] px-4 py-10 text-center text-sm text-[#F5F7F6]">
+                <p className="rounded-2xl border border-[#33614D] bg-[#1E3F31] px-4 py-10 text-center text-sm text-[#F5F7F6]">
                   この期間の出走データはありません。
                 </p>
               ) : (

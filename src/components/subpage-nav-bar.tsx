@@ -48,11 +48,11 @@ export function SubpageNavBar({
 
   const barClass = isBlog
     ? "sticky top-0 z-40 w-full border-b border-[#0B281E]/15 bg-[#f2fbf9]/95 text-[#0B281E] shadow-xs backdrop-blur-md"
-    : "sticky top-0 z-40 w-full border-b border-[#C4A15A]/40 bg-[#07140F]/95 text-[#F7F4EA] shadow-[0_4px_16px_rgba(0,0,0,0.35)] backdrop-blur-md"
+    : "sticky top-0 z-40 w-full border-b border-[#C4A15A]/45 bg-[#0F261C]/95 text-[#F5F7F6] shadow-[0_4px_16px_rgba(0,0,0,0.3)] backdrop-blur-md"
 
   const backClass = isBlog
     ? "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#14532D]/30 bg-white px-3 py-1 text-xs font-bold text-[#14532D] transition-colors hover:bg-[#e6f7f1] active:translate-y-px sm:text-sm"
-    : "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#C4A15A]/65 bg-[#10241C] px-3 py-1 text-xs font-bold text-[#F3E2A8] transition-colors hover:bg-[#163028] active:translate-y-px sm:text-sm"
+    : "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#C4A15A]/65 bg-[#163025] px-3 py-1 text-xs font-bold text-[#F3E2A8] transition-colors hover:bg-[#1E3F31] active:translate-y-px sm:text-sm"
 
   const navBtnClass = (active: boolean) =>
     isBlog
@@ -66,7 +66,7 @@ export function SubpageNavBar({
           "inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors active:translate-y-px",
           active
             ? "border-[#F3E2A8] bg-[#F3E2A8] text-[#1C1408]"
-            : "border-[#C4A15A]/45 bg-[#0E1C16] text-[#F7F4EA] hover:bg-[#163028]"
+            : "border-[#C4A15A]/45 bg-[#163025] text-[#F5F7F6] hover:bg-[#1E3F31]"
         )
 
   return (
@@ -93,7 +93,7 @@ export function SubpageNavBar({
             <span
               className={cn(
                 "truncate text-[11px] font-medium sm:text-xs",
-                isBlog ? "text-[#475569]" : "text-[#E2EAE6]"
+                isBlog ? "text-[#475569]" : "text-[#F5F7F6]"
               )}
             >
               {title}

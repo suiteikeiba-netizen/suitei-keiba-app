@@ -86,7 +86,7 @@ function finishBadgeTone(finish: number) {
   if (finish === 1) return "bg-[#F3E2A8] text-[#1C1408]"
   if (finish === 2) return "bg-[#D8DCE2] text-[#1C1408]"
   if (finish === 3) return "bg-[#D6A574] text-[#1C1408]"
-  return "bg-[#10241C] text-[#E2EAE6] ring-1 ring-white/15"
+  return "bg-[#163025] text-[#F5F7F6] ring-1 ring-white/15"
 }
 
 /**
@@ -112,7 +112,7 @@ export function ConfirmedPayouts({
 
   if (!hasConfirmed) {
     return (
-      <p className="rounded-xl border border-[#C4A15A]/20 bg-[#0E1C16]/60 px-3.5 py-2 text-xs text-muted-foreground">
+      <p className="rounded-xl border border-[#C4A15A]/20 bg-[#163025]/60 px-3.5 py-2 text-xs text-muted-foreground">
         レース結果・払戻金は確定後に自動で表示されます。
       </p>
     )
@@ -160,9 +160,9 @@ export function ConfirmedPayouts({
   return (
     <section
       aria-label="確定レース結果と払戻金"
-      className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3.5 pt-5 pb-4 shadow-[0_12px_32px_rgb(0_0_0/0.24)] sm:px-4"
+      className="relative rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3.5 pt-5 pb-4 shadow-[0_12px_32px_rgb(0_0_0/0.24)] sm:px-4"
     >
-      <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
+      <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
         レース結果・払戻金
       </h3>
 
@@ -186,8 +186,8 @@ export function ConfirmedPayouts({
 
       {top3.length > 0 ? (
         <div className="mb-4">
-          <p className="mb-2 text-xs font-semibold tracking-[0.08em] text-[#E2EAE6]">確定着順（1〜3着）</p>
-          <ul className="divide-y divide-[#F3E2A8]/15 rounded-lg border border-[#C4A15A]/25 bg-[#091510]">
+          <p className="mb-2 text-xs font-semibold tracking-[0.08em] text-[#F5F7F6]">確定着順（1〜3着）</p>
+          <ul className="divide-y divide-[#F3E2A8]/15 rounded-lg border border-[#C4A15A]/25 bg-[#132D22]">
             {top3.map((row) => {
               const matchedHorse = horseByNumber.get(row.number)
               const name = row.name || matchedHorse?.name || `${row.number}番`
@@ -215,7 +215,7 @@ export function ConfirmedPayouts({
                   </div>
                   <div className="flex shrink-0 items-center gap-2 text-[11px] tabular-nums">
                     {row.timeSec !== null ? (
-                      <span className="text-[#E2EAE6]">{formatFinishTime(row.timeSec)}</span>
+                      <span className="text-[#F5F7F6]">{formatFinishTime(row.timeSec)}</span>
                     ) : null}
                     {pop !== null ? <span className="text-[#F3E2A8]/90">{pop}番人気</span> : null}
                     {aiMark ? (
@@ -224,7 +224,7 @@ export function ConfirmedPayouts({
                       </span>
                     ) : null}
                     {myMark ? (
-                      <span className="rounded border border-[#C4A15A]/50 bg-[#1A2B22] px-1.5 py-0.5 text-[10px] font-bold text-[#F3E2A8]">
+                      <span className="rounded border border-[#C4A15A]/50 bg-[#1E3F31] px-1.5 py-0.5 text-[10px] font-bold text-[#F3E2A8]">
                         印 {myMark}
                       </span>
                     ) : null}
@@ -238,9 +238,9 @@ export function ConfirmedPayouts({
 
       {safeTickets.length > 0 ? (
         <div>
-          <p className="mb-1.5 text-xs font-semibold tracking-[0.08em] text-[#E2EAE6]">確定払戻金</p>
-          <div className="overflow-hidden rounded-lg border border-[#C4A15A]/25 bg-[#091510]">
-            <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_minmax(4.25rem,auto)] gap-x-2 border-b border-[#F3E2A8]/15 bg-[#10241C] px-2.5 py-1.5 text-[11px] font-medium text-[#D1DDD7] sm:px-3">
+          <p className="mb-1.5 text-xs font-semibold tracking-[0.08em] text-[#F5F7F6]">確定払戻金</p>
+          <div className="overflow-hidden rounded-lg border border-[#C4A15A]/25 bg-[#132D22]">
+            <div className="grid grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_minmax(4.25rem,auto)] gap-x-2 border-b border-[#F3E2A8]/15 bg-[#163025] px-2.5 py-1.5 text-[11px] font-medium text-[#F5F7F6] sm:px-3">
               <span className="whitespace-nowrap">券種</span>
               <span>組番</span>
               <span className="whitespace-nowrap text-right">払戻金</span>
@@ -261,7 +261,7 @@ export function ConfirmedPayouts({
                     <span className="truncate font-medium tabular-nums text-[#F7F4EA]">
                       {item.combo}
                       {isPlanHit ? (
-                        <span className="ml-1.5 rounded border border-[#F3E2A8]/60 bg-[#07140F] px-1 py-0.5 text-[9px] font-bold text-[#F3E2A8]">
+                        <span className="ml-1.5 rounded border border-[#F3E2A8]/60 bg-[#0F261C] px-1 py-0.5 text-[9px] font-bold text-[#F3E2A8]">
                           的中
                         </span>
                       ) : null}
@@ -269,7 +269,7 @@ export function ConfirmedPayouts({
                     <span className="whitespace-nowrap text-right font-bold tabular-nums text-[#F7F4EA]">
                       {item.payout.toLocaleString("ja-JP")}円
                     </span>
-                    <span className="whitespace-nowrap text-right tabular-nums text-[#E2EAE6]">
+                    <span className="whitespace-nowrap text-right tabular-nums text-[#F5F7F6]">
                       {item.popularity ? `${item.popularity}人気` : "—"}
                     </span>
                   </li>

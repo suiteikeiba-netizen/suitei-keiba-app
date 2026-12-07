@@ -107,7 +107,7 @@ export function NameSuggest({
         data-field={field}
         aria-label={`${label}を選ぶ`}
         onClick={openPanel}
-        className="flex h-11 w-full items-center rounded-lg border border-input bg-[#10241C] px-2.5 text-left text-base text-muted-foreground"
+        className="flex h-11 w-full items-center rounded-lg border border-input bg-[#163025] px-2.5 text-left text-base text-muted-foreground"
         style={{ fontSize: "16px" }}
       >
         候補をタップ
@@ -127,7 +127,7 @@ export function NameSuggest({
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="cursor-pointer rounded-full border border-[#C4A15A]/55 bg-[#10241C] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#163028]"
+                    className="cursor-pointer rounded-full border border-[#C4A15A]/55 bg-[#163025] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#1E3F31]"
                   >
                     × 閉じる
                   </button>
@@ -142,7 +142,7 @@ export function NameSuggest({
                     autoCorrect="off"
                     spellCheck={false}
                     enterKeyHint="search"
-                    className="h-12 w-full rounded-lg border border-input bg-[#10241C] px-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    className="h-12 w-full rounded-lg border border-input bg-[#163025] px-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
                     style={{ fontSize: "16px" }}
                   />
                 </div>
