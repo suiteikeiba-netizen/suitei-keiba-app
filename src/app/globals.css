@@ -51,20 +51,20 @@
 }
 
 :root {
-  --background: oklch(0.24 0.042 158);
-  --foreground: oklch(0.98 0.005 150);
-  --card: oklch(0.32 0.052 158);
-  --card-foreground: oklch(0.98 0.005 150);
-  --popover: oklch(0.34 0.052 158);
-  --popover-foreground: oklch(0.98 0.005 150);
+  --background: #0a1c14;
+  --foreground: #f8faf8;
+  --card: #183a2c;
+  --card-foreground: #f8faf8;
+  --popover: #1b4232;
+  --popover-foreground: #f8faf8;
   --primary: oklch(0.58 0.12 160);
-  --primary-foreground: oklch(0.98 0.008 150);
-  --secondary: oklch(0.35 0.055 158);
-  --secondary-foreground: oklch(0.96 0.02 95);
-  --muted: oklch(0.29 0.045 158);
-  --muted-foreground: oklch(0.97 0.006 150);
-  --accent: oklch(0.38 0.06 158);
-  --accent-foreground: oklch(0.96 0.02 95);
+  --primary-foreground: #f8faf8;
+  --secondary: #204c39;
+  --secondary-foreground: #f8faf8;
+  --muted: #153326;
+  --muted-foreground: #f8faf8;
+  --accent: #245742;
+  --accent-foreground: #f8faf8;
   --destructive: oklch(0.68 0.2 18);
   --border: oklch(0.78 0.06 95 / 0.36);
   --input: oklch(0.78 0.06 95 / 0.34);
@@ -127,6 +127,8 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image: radial-gradient(ellipse at top, #1f4e3a 0%, #123124 45%, #0a1c14 100%);
+    background-attachment: fixed;
   }
   html {
     @apply font-sans;

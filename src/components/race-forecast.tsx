@@ -136,7 +136,7 @@ export function RaceForecastPanel({
                           </span>
                         ) : null}
                         {typeof item.winOdds === "number" && item.winOdds > 0 ? (
-                          <span className="text-xs text-[#F5F7F6] tabular-nums">
+                          <span className="text-xs text-[#F8FAF8] tabular-nums">
                             {item.winOdds.toFixed(1)}倍
                           </span>
                         ) : null}
@@ -154,9 +154,9 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#F5F7F6]">{forecast.basis}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#F8FAF8]">{forecast.basis}</p>
           </section>
-          <section className="relative rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3.5 pt-5 pb-3">
+          <section className="relative rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3.5 pt-5 pb-3 shadow-lg shadow-black/40 backdrop-blur-sm">
             <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
               おすすめ買い目プラン
             </h3>

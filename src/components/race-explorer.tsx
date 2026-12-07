@@ -23,7 +23,7 @@ function LoadingPanel({ label }: { label: string }) {
     <div
       role="status"
       aria-live="polite"
-      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground ring-1 ring-[#C4A15A]/30"
+      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-4 py-8 text-center text-sm text-[#F8FAF8] shadow-lg shadow-black/40 backdrop-blur-sm"
     >
       <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
       <span>{label}</span>
@@ -485,7 +485,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         : ""
 
   return (
-    <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#0F261C] text-[#F5F7F6]">
+    <div data-page-root className="flex min-h-full flex-1 flex-col bg-[radial-gradient(ellipse_at_top,_#1F4E3A_0%,_#123124_45%,_#0A1C14_100%)] text-[#F8FAF8]">
       {showSubpageNav ? (
         <SubpageNavBar
           title={subpageTitle}
@@ -496,11 +496,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       ) : null}
       <p
         data-board-pending
-        className="fixed inset-0 z-[80] hidden items-center justify-center bg-[#0F261C] px-6 text-center text-sm text-[#F5F7F6]"
+        className="fixed inset-0 z-[80] hidden items-center justify-center bg-[radial-gradient(ellipse_at_top,_#1F4E3A_0%,_#123124_45%,_#0A1C14_100%)] px-6 text-center text-sm text-[#F8FAF8]"
       >
         掲示板を読み込み中…
       </p>
-      <header className="relative overflow-hidden border-b border-[#C4A15A]/35 bg-[#0F261C] text-[#F5F7F6]">
+      <header className="relative overflow-hidden border-b border-[#C9A85C]/40 bg-gradient-to-b from-[#15392A]/90 to-[#0C2118]/95 text-[#F8FAF8] shadow-md shadow-black/30">
         <h1 className="sr-only">翠蹄</h1>
         <picture>
           <source srcSet="/header.webp" type="image/webp" />
@@ -515,7 +515,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           />
         </picture>
         <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2 sm:px-6 sm:py-3 lg:px-8">
-          <p className="min-w-0 flex-1 text-sm leading-relaxed text-[#F5F7F6]">
+          <p className="min-w-0 flex-1 text-sm leading-relaxed text-[#F8FAF8]">
             過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </p>
           <SiteMenu current="lab" />
@@ -523,8 +523,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       </header>
 
       <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-3.5 pt-3 pb-1.5 sm:px-6 sm:pt-4 sm:pb-2 lg:px-8">
-        <div className="relative mt-2.5 rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:mt-3.5 sm:px-4 sm:pb-3.5">
-          <h2 className="-mt-7 mb-2.5 w-fit max-w-full rounded-sm border border-[#F3E2A8]/50 bg-[#0F261C] px-2.5 py-1 text-xs leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3 sm:py-1.5 sm:text-sm">
+        <div className="relative mt-2.5 rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3 pt-4 pb-3 shadow-lg shadow-black/40 backdrop-blur-sm sm:mt-3.5 sm:px-4 sm:pb-3.5">
+          <h2 className="-mt-7 mb-2.5 w-fit max-w-full rounded-sm border border-[#C9A85C]/55 bg-[#0F271D] px-2.5 py-1 text-xs leading-none font-medium tracking-[0.12em] text-[#F3E2A8] shadow-sm sm:-mt-8 sm:mb-3 sm:py-1.5 sm:text-sm">
             高期待値・スコア分析
           </h2>
           <div className="grid grid-cols-1 items-start gap-3 min-[720px]:grid-cols-2 min-[720px]:gap-5">
@@ -543,7 +543,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   <PlateArrow direction="right" />
                 </span>
               </button>
-              <p className="text-xs leading-relaxed text-[#F5F7F6] sm:text-sm">出走馬全頭を一括スコア化・最新オッズ反映</p>
+              <p className="text-xs leading-relaxed text-[#F8FAF8] sm:text-sm">出走馬全頭を一括スコア化・最新オッズ反映</p>
             </div>
             <div className="flex min-w-0 flex-col items-center gap-1 text-center">
               <p className="text-[11px] leading-none font-medium tracking-[0.1em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>
@@ -558,14 +558,14 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
                 </span>
               </button>
-              <p className="text-xs leading-relaxed text-[#F5F7F6] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
+              <p className="text-xs leading-relaxed text-[#F8FAF8] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
             </div>
           </div>
           <details className="mt-2.5 border-t border-[#C4A15A]/25 pt-2.5 text-left">
-            <summary className="cursor-pointer list-none text-sm font-medium text-[#F5F7F6] hover:text-white">
+            <summary className="cursor-pointer list-none text-sm font-medium text-[#F8FAF8] hover:text-white">
               ※ AIスコアの算出・当日自動更新について ▾
             </summary>
-            <p className="mt-2 text-sm leading-relaxed text-[#F5F7F6]">
+            <p className="mt-2 text-sm leading-relaxed text-[#F8FAF8]">
               新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
             </p>
           </details>
@@ -602,7 +602,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               <button
                 type="button"
                 onClick={returnToLab}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#C4A15A]/50 bg-[#1E3F31] px-3.5 text-xs font-medium text-[#F5F7F6] hover:bg-[#275140] sm:text-sm"
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[#C4A15A]/50 bg-[#1E3F31] px-3.5 text-xs font-medium text-[#F8FAF8] hover:bg-[#275140] sm:text-sm"
               >
                 <PlateArrow direction="left" />
                 データラボに戻る

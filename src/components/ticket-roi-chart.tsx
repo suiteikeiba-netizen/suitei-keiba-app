@@ -136,12 +136,12 @@ export function TicketRoiChart({
   const counted = summaries.get(group.tickets[0].name)?.races ?? 0
 
   return (
-    <section aria-label="AI算出買い目の回収率実績" className="relative w-full min-w-0 rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3 pt-4 pb-4 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+    <section aria-label="AI算出買い目の回収率実績" className="relative w-full min-w-0 rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3 pt-4 pb-4 shadow-lg shadow-black/40 backdrop-blur-sm sm:px-4">
       <div className="mb-3 flex flex-col gap-1.5">
-        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/50 bg-[#0F261C] px-2.5 py-1.5 text-xs leading-snug font-medium tracking-[0.06em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
+        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#C9A85C]/55 bg-[#0F271D] px-2.5 py-1.5 text-xs leading-snug font-medium tracking-[0.06em] text-[#F3E2A8] shadow-sm sm:-mt-8 sm:text-sm">
           AI算出買い目の回収率実績
         </h2>
-        <p className="text-sm leading-relaxed text-[#F5F7F6]">
+        <p className="text-sm leading-relaxed text-[#F8FAF8]">
           2026年12月12日以降のレースのうち、見送り推奨レースを除外した勝負レース（堅実軸レース・通常レース・妙味一撃レース）のみを対象に、発走10分前までに確定したAI推奨印に基づく厳選買い目（各1点100円）で集計しています。JRA確定払戻金から自動算出しています。
         </p>
         <div>
@@ -154,7 +154,7 @@ export function TicketRoiChart({
             <span>{rulesOpen ? "集計ルール・厳選買い目内訳を閉じる ▲" : "集計ルール・厳選買い目内訳を見る ▼"}</span>
           </button>
           {rulesOpen ? (
-            <div className="mt-2 space-y-2 rounded-xl border border-[#C4A15A]/30 bg-[#132D22] px-3 py-2.5 text-xs text-[#F5F7F6]">
+            <div className="mt-2 space-y-2 rounded-xl border border-[#C4A15A]/30 bg-[#132D22] px-3 py-2.5 text-xs text-[#F8FAF8]">
               <p className="text-[11px] font-semibold tracking-[0.06em] text-[#F3E2A8]">
                 厳選買い目の内訳（見送り推奨除外・勝負レースのみ／すべて1点100円・JRA確定払戻金から自動集計）
               </p>
@@ -190,7 +190,7 @@ export function TicketRoiChart({
                   </dd>
                 </div>
               </dl>
-              <p className="text-sm leading-relaxed text-[#F5F7F6]">
+              <p className="text-sm leading-relaxed text-[#F8FAF8]">
                 ※ 2026年12月12日以降の確定レースのうち、見送り推奨レースを除外した勝負レース（堅実軸・通常・妙味一撃）のみが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
               </p>
             </div>

@@ -64,7 +64,7 @@ const MARK_TONE: Record<PickedMark, string> = {
   "☆": "text-amber-500",
   "△": "text-orange-600",
   "×": "text-rose-700",
-  消: "text-[#F5F7F6]",
+  消: "text-[#F8FAF8]",
 }
 
 type MarkMap = Record<string, Record<string, PickedMark>>
@@ -228,7 +228,7 @@ function MarkButton({
         "mx-auto flex size-7 items-center justify-center rounded-md border bg-[#163025] leading-none transition-colors hover:border-[#F3E2A8] focus-visible:border-[#F3E2A8] focus-visible:outline-none",
         mark
           ? cn("border-[#C4A15A]/55 text-base font-bold", MARK_TONE[mark])
-          : "border-[#8A7A58]/80 text-xs font-medium text-[#F5F7F6]"
+          : "border-[#8A7A58]/80 text-xs font-medium text-[#F8FAF8]"
       )}
     >
       {mark || "印"}
@@ -322,7 +322,7 @@ function FinishBadge({ finish }: { finish: number }) {
             ? "bg-[#D8DCE2] text-[#1C1408]"
             : finish === 3
               ? "bg-[#D6A574] text-[#1C1408]"
-              : "bg-[#163025] text-[#F5F7F6] ring-1 ring-white/15"
+              : "bg-[#163025] text-[#F8FAF8] ring-1 ring-white/15"
       )}
     >
       {finish}着
@@ -350,7 +350,7 @@ const STRATEGY_CLASS: Record<RaceStrategyKind, string> = {
   strike: "border-[#F3E2A8]/70 bg-[#2A200C] text-[#F3E2A8]",
   solid: "border-emerald-400/60 bg-emerald-950/90 text-emerald-200",
   pass: "border-amber-400/50 bg-amber-950/70 text-amber-200",
-  standard: "border-[#C4A15A]/40 bg-[#163025] text-[#F5F7F6]",
+  standard: "border-[#C4A15A]/40 bg-[#163025] text-[#F8FAF8]",
 }
 
 function StrategyBadge({ strategy }: { strategy: RaceStrategy }) {
@@ -1008,7 +1008,7 @@ export function CardBoard({
         ※新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で印・AIスコア・買い目プランを完全確定ロックします。馬名下の<span className="font-bold text-emerald-300">買い条件</span>／<span className="font-bold text-amber-300">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
       </p>
       {race ? (
-        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 p-4 shadow-lg shadow-black/40 backdrop-blur-sm sm:p-5">
           <button
             type="button"
             onClick={() => {
@@ -1081,7 +1081,7 @@ export function CardBoard({
                 {race.postTime ? (
                   <>
                     <span aria-hidden className="text-white/60">/</span>
-                    <span className="tabular-nums text-[#F5F7F6]">発走 {race.postTime}</span>
+                    <span className="tabular-nums text-[#F8FAF8]">発走 {race.postTime}</span>
                   </>
                 ) : null}
                 <span aria-hidden className="text-white/60">/</span>
@@ -1134,7 +1134,7 @@ export function CardBoard({
                       "flex h-10 items-center justify-center rounded-lg px-2 text-center text-xs leading-none whitespace-nowrap",
                       selected
                         ? "bg-[#F3E2A8] font-bold text-[#1C1408] shadow-sm"
-                        : "font-medium text-[#F5F7F6] hover:bg-[#1E3F31]"
+                        : "font-medium text-[#F8FAF8] hover:bg-[#1E3F31]"
                     )}
                   >
                     {item.label}
@@ -1145,7 +1145,7 @@ export function CardBoard({
           </div>
         </div>
       ) : raceId && loadingRaceId === raceId ? (
-        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl bg-card p-4 shadow-sm ring-1 ring-foreground/8 sm:p-5">
+        <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 p-4 shadow-lg shadow-black/40 backdrop-blur-sm sm:p-5">
           <button
             type="button"
             onClick={() => {
@@ -1194,7 +1194,7 @@ export function CardBoard({
         </div>
       ) : (
         <>
-        <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
+        <div className="overflow-hidden rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 shadow-lg shadow-black/40 backdrop-blur-sm">
           <div className="border-b px-4 py-3 sm:px-5">
             <p className="font-heading text-lg">出馬表</p>
             <p className="text-xs leading-5 text-muted-foreground">
@@ -1245,7 +1245,7 @@ export function CardBoard({
                       <CourseBadge surface={item.surface} distance={item.distance} />
                       <span className="text-[11px] tabular-nums text-muted-foreground">{item.horseCount ?? item.horses.length}頭</span>
                       {item.raceCondition ? (
-                        <span className="truncate text-xs text-[#F5F7F6]">{item.raceCondition}</span>
+                        <span className="truncate text-xs text-[#F8FAF8]">{item.raceCondition}</span>
                       ) : null}
                     </span>
                   </span>
@@ -1270,7 +1270,7 @@ export function CardBoard({
 
       {race && diagnosis ? (
         <div className="pt-2">
-          <div className="relative rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3 pt-4 pb-3 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+          <div className="relative rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3 pt-4 pb-3 shadow-lg shadow-black/40 backdrop-blur-sm sm:px-4">
             <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1.5 text-[12px] leading-none font-medium tracking-[0.12em] text-[#F3E2A8] sm:-mt-8 sm:mb-3.5 sm:text-sm">
               波乱度・勝負度診断
             </h3>
@@ -1289,7 +1289,7 @@ export function CardBoard({
       ) : null}
 
       {race ? (
-      <div className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
+      <div className="overflow-hidden rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 shadow-lg shadow-black/40 backdrop-blur-sm">
         <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b px-3 py-3 sm:px-5">
           <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-start gap-2.5 md:flex-[1_1_auto]">
             <span aria-hidden className="mt-0.5 h-10 w-1 shrink-0 rounded-full bg-[#C4A15A]" />
@@ -1302,7 +1302,7 @@ export function CardBoard({
                 </p>
                 <span className={cn(infoBadgeClass, "shrink-0")}>{race.horses.length}頭</span>
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-[#F5F7F6]">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-[#F8FAF8]">
                 {race.raceCondition ? (
                   <span className="font-semibold text-[#F3E2A8]">{race.raceCondition}</span>
                 ) : null}
@@ -1315,7 +1315,7 @@ export function CardBoard({
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
-            <p className="max-w-full text-sm leading-relaxed whitespace-normal text-[#F5F7F6] md:whitespace-nowrap">
+            <p className="max-w-full text-sm leading-relaxed whitespace-normal text-[#F8FAF8] md:whitespace-nowrap">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -1330,7 +1330,7 @@ export function CardBoard({
                   onClick={() => setSort("number")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "number" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F5F7F6] hover:bg-[#1E3F31]"
+                    sort === "number" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F8FAF8] hover:bg-[#1E3F31]"
                   )}
                 >
                   馬番順
@@ -1341,7 +1341,7 @@ export function CardBoard({
                   onClick={() => setSort("score")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "score" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F5F7F6] hover:bg-[#1E3F31]"
+                    sort === "score" ? "bg-[#F3E2A8] font-bold text-[#1C1408]" : "text-[#F8FAF8] hover:bg-[#1E3F31]"
                   )}
                 >
                   AI評価・印順
@@ -1449,7 +1449,7 @@ export function CardBoard({
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
-                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#F5F7F6]">
+                  <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#F8FAF8]">
                     <span>{horse.sex}{horse.age}</span>
                     <span aria-hidden className="text-white/60">/</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
@@ -1496,7 +1496,7 @@ export function CardBoard({
                         </button>
                       ))}
                       {horse.prevSpeedIndex !== null ? (
-                        <span className="rounded-full bg-[#163025] px-1.5 py-0.5 text-[10px] leading-tight tabular-nums text-[#F5F7F6] ring-1 ring-[#C4A15A]/30">
+                        <span className="rounded-full bg-[#163025] px-1.5 py-0.5 text-[10px] leading-tight tabular-nums text-[#F8FAF8] ring-1 ring-[#C4A15A]/30">
                           スピ指{horse.prevSpeedIndex}
                         </span>
                       ) : null}
@@ -1701,7 +1701,7 @@ export function CardBoard({
                         <td colSpan={18} className="px-3 py-3">
                           {alerts.length > 0 ? (
                             <div className="mb-2.5 flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-bold text-[#F5F7F6]">データアラート:</span>
+                              <span className="text-xs font-bold text-[#F8FAF8]">データアラート:</span>
                               {alerts.map((badge, idx) => (
                                 <button
                                   key={idx}
@@ -1723,7 +1723,7 @@ export function CardBoard({
                                   )}
                                 >
                                   <span>{badge.text}</span>
-                                  <span className="text-xs font-normal text-[#F5F7F6]">({badge.detail})</span>
+                                  <span className="text-xs font-normal text-[#F8FAF8]">({badge.detail})</span>
                                   <span className="underline decoration-1 underline-offset-2">
                                     {badge.target === "jockey" ? "騎手別データ →" : "コース別データ →"}
                                   </span>
@@ -1761,7 +1761,7 @@ export function CardBoard({
                                   {item.label}
                                   <span className="tabular-nums text-foreground">{item.score}</span>
                                 </p>
-                                <p className="mt-1 text-sm leading-relaxed text-[#F5F7F6]">{item.note}</p>
+                                <p className="mt-1 text-sm leading-relaxed text-[#F8FAF8]">{item.note}</p>
                               </div>
                             ))}
                           </div>
@@ -1816,7 +1816,7 @@ export function CardBoard({
         />
       ) : null}
       {race ? (
-        <div className="rounded-2xl bg-card p-3 shadow-sm ring-1 ring-foreground/8 sm:p-4">
+        <div className="rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 p-3 shadow-lg shadow-black/40 backdrop-blur-sm sm:p-4">
           <RaceQuickNav
             races={meeting.races}
             currentNo={race.raceNo}

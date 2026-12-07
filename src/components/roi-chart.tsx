@@ -71,12 +71,12 @@ export function RoiChart({
   const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
 
   return (
-    <section className="relative mt-4 rounded-xl border border-[#C4A15A]/45 bg-[#163025] px-3 pt-4 pb-4 shadow-[0_16px_40px_rgb(0_0_0/0.28)] sm:px-4">
+    <section className="relative mt-4 rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3 pt-4 pb-4 shadow-lg shadow-black/40 backdrop-blur-sm sm:px-4">
       <div className="mb-3 flex flex-col gap-1.5 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/50 bg-[#0F261C] px-2.5 py-1.5 text-xs leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
+        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#C9A85C]/55 bg-[#0F271D] px-2.5 py-1.5 text-xs leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] shadow-sm sm:-mt-8 sm:text-sm">
           高期待値・注目馬10選の回収率実績
         </h2>
-        <p className="text-sm leading-relaxed font-medium text-[#F5F7F6]">
+        <p className="text-sm leading-relaxed font-medium text-[#F8FAF8]">
           2026年12月12日以降のレースを対象に、新AIモデルで選んだ注目馬10選の実績を集計します（直近5年分まで保持）。
         </p>
       </div>
@@ -114,7 +114,7 @@ export function RoiChart({
               aria-label="月"
               value={month}
               onChange={(event) => setMonth(Number(event.target.value))}
-              className="h-11 w-full appearance-none rounded-lg border border-border bg-[#132D22] pr-9 pl-3 text-base font-medium text-[#F5F7F6]"
+              className="h-11 w-full appearance-none rounded-lg border border-border bg-[#132D22] pr-9 pl-3 text-base font-medium text-[#F8FAF8]"
             >
               <option value={0}>全月（通年）</option>
               {MONTHS.map((item) => (
@@ -129,7 +129,7 @@ export function RoiChart({
           </span>
         </label>
         {summary.starts === 0 ? (
-          <p className="py-8 text-center text-sm leading-relaxed text-[#F5F7F6]">
+          <p className="py-8 text-center text-sm leading-relaxed text-[#F8FAF8]">
             {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
           </p>
         ) : (
@@ -138,7 +138,7 @@ export function RoiChart({
               <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
               <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
             </div>
-            <p className="text-center text-sm leading-relaxed text-[#F5F7F6]">
+            <p className="text-center text-sm leading-relaxed text-[#F8FAF8]">
               {period}
               <span className="mx-1.5 text-foreground/30">·</span>
               対象

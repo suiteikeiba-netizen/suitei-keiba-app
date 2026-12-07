@@ -70,7 +70,7 @@ export function ExpectancyTen({
           <div className="min-w-0">
             <p className="text-xs font-semibold tracking-[0.16em] text-[#F3E2A8]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug">本日の高期待値・注目馬10選</p>
-            <p className="text-sm leading-relaxed text-[#F5F7F6]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
+            <p className="text-sm leading-relaxed text-[#F8FAF8]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -98,7 +98,7 @@ export function ExpectancyTen({
         </div>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
         {dayResultStats ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#C4A15A]/35 bg-[#163025] px-3 py-2 text-xs text-[#F5F7F6] tabular-nums sm:text-sm">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#C4A15A]/35 bg-[#163025] px-3 py-2 text-xs text-[#F8FAF8] tabular-nums sm:text-sm">
             <span className="font-semibold text-[#F3E2A8]">確定 {dayResultStats.settled}頭</span>
             <span>1着 {dayResultStats.wins}頭 · 複勝的中 {dayResultStats.places}頭</span>
             <span>単勝回収 {dayResultStats.winRoi.toFixed(1)}%</span>
@@ -146,7 +146,7 @@ export function ExpectancyTen({
                       </span>
                     ) : null}
                   </p>
-                  <p className="truncate text-sm leading-relaxed text-[#F5F7F6]">{pick.reasons}</p>
+                  <p className="truncate text-sm leading-relaxed text-[#F8FAF8]">{pick.reasons}</p>
                   {finish !== null && (winPay > 0 || placePay > 0) ? (
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
                       {winPay > 0 ? (
@@ -211,7 +211,7 @@ export function ExpectancySpotlight({
 
   return (
     <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-14">
-      <div className="overflow-hidden rounded-2xl bg-card text-foreground shadow-[0_16px_40px_rgb(0_0_0/0.28)] ring-1 ring-[#C4A15A]/40">
+      <div className="overflow-hidden rounded-2xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 text-[#F8FAF8] shadow-lg shadow-black/40 backdrop-blur-sm">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {tabDays.map((day, index) => {
             const active = day.date === selected.date
