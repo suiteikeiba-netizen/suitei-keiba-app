@@ -71,7 +71,7 @@ export function RoiChart({
     () => (records ? summarizeTop10Records(records, year, month) : expectancySummary(starts, year, month)),
     [month, records, starts, year]
   )
-  const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
+  const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
 
   return (
     <section className="relative mt-4 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
