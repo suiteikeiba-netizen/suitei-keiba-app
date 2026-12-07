@@ -48,11 +48,11 @@ export function SubpageNavBar({
 
   const barClass = isBlog
     ? "sticky top-0 z-40 w-full border-b border-[#0B281E]/15 bg-[#f2fbf9]/95 text-[#0B281E] shadow-xs backdrop-blur-md"
-    : "sticky top-0 z-40 w-full border-b border-[#C9A85C]/40 bg-[#0E261C]/90 text-[#F8FAF8] shadow-lg shadow-black/35 backdrop-blur-md"
+    : "sticky top-0 z-40 w-full border-b border-[#E2E8E4] bg-white/95 text-[#1A202C] shadow-[0_2px_10px_rgba(27,67,50,0.06)] backdrop-blur-md"
 
   const backClass = isBlog
     ? "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#14532D]/30 bg-white px-3 py-1 text-xs font-bold text-[#14532D] transition-colors hover:bg-[#e6f7f1] active:translate-y-px sm:text-sm"
-    : "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#C4A15A]/65 bg-[#163025] px-3 py-1 text-xs font-bold text-[#F3E2A8] transition-colors hover:bg-[#1E3F31] active:translate-y-px sm:text-sm"
+    : "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1 text-xs font-bold text-[#1B4332] transition-colors hover:bg-[#E8F1EC] active:translate-y-px sm:text-sm"
 
   const navBtnClass = (active: boolean) =>
     isBlog
@@ -65,8 +65,8 @@ export function SubpageNavBar({
       : cn(
           "inline-flex min-h-8 shrink-0 cursor-pointer items-center rounded-full border px-2.5 py-1 text-xs font-bold whitespace-nowrap transition-colors active:translate-y-px",
           active
-            ? "border-[#F3E2A8] bg-[#F3E2A8] text-[#1C1408]"
-            : "border-[#C4A15A]/45 bg-[#163025] text-[#F8FAF8] hover:bg-[#1E3F31]"
+            ? "border-[#1B4332] bg-[#1B4332] text-white"
+            : "border-[#DCE4DE] bg-white text-[#1B4332] hover:border-[#1B4332]/40 hover:bg-[#F4F6F3]"
         )
 
   return (
@@ -93,7 +93,7 @@ export function SubpageNavBar({
             <span
               className={cn(
                 "truncate text-[11px] font-medium sm:text-xs",
-                isBlog ? "text-[#475569]" : "text-[#F8FAF8]"
+                isBlog ? "text-[#475569]" : "text-[#4A5568]"
               )}
             >
               {title}

@@ -327,14 +327,14 @@ export function RaceBoard({
 
   if (!client) {
     return (
-      <section id="race-board" className="scroll-mt-4 rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-4 py-4 text-sm text-destructive shadow-lg shadow-black/40 backdrop-blur-sm sm:px-5">
+      <section id="race-board" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-4 text-sm text-destructive shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-5">
         掲示板は Supabase の接続後に使えます。supabase/race_comments.sql を実行してください。
       </section>
     )
   }
 
   return (
-    <section id="race-board" className="scroll-mt-4 rounded-2xl border border-[#3B7A5E]/60 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 shadow-lg shadow-black/40 backdrop-blur-sm">
+    <section id="race-board" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
       <div className="flex flex-col gap-3 border-b px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <AccentTitle
           eyebrow="GRADED RACE"
@@ -421,7 +421,7 @@ export function RaceBoard({
             className="w-full rounded-lg border border-input bg-transparent px-2.5 py-2 text-sm leading-6 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
           />
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm leading-relaxed text-[#F8FAF8]">連続投稿は10秒あけてください。</p>
+            <p className="text-sm leading-relaxed text-[#4A5568]">連続投稿は10秒あけてください。</p>
             <Button type="submit" size="sm" disabled={posting}>
               {posting ? "送信中" : "投稿する"}
             </Button>
@@ -446,7 +446,7 @@ export function RaceBoard({
               <li
                 key={item.id}
                 id={`race-comment-${item.res_number}`}
-                className="scroll-mt-24 rounded-xl bg-[#10241C] px-3 py-3 ring-1 ring-[#C4A15A]/25"
+                className="scroll-mt-24 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-3"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <p className="text-sm">

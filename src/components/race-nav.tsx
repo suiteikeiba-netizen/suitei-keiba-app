@@ -42,8 +42,8 @@ export function RaceQuickNav({
             className={cn(
               "flex h-10 items-center justify-center rounded-md text-center text-xs font-semibold tabular-nums sm:text-sm",
               selected
-                ? "bg-[#1F8A5B] text-[#F7F4EA] shadow-sm"
-                : "bg-card text-foreground ring-1 ring-border hover:bg-accent",
+                ? "bg-[#1B4332] text-white shadow-xs"
+                : "bg-white text-[#1A202C] ring-1 ring-[#DCE4DE] hover:bg-[#E8F1EC] hover:text-[#1B4332]",
               !race && "cursor-not-allowed opacity-40 hover:bg-card"
             )}
           >

@@ -9,8 +9,8 @@ import { cn } from "@/lib/utils"
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
 function arcColor(value: number, tone: "win" | "place") {
-  if (value >= 100) return tone === "win" ? "#F3E2A8" : "#1F8A5B"
-  return "#5C675F"
+  if (value >= 100) return tone === "win" ? "#B7791F" : "#1B4332"
+  return "#94A3B8"
 }
 
 function Gauge({ label, value, tone }: { label: string; value: number; tone: "win" | "place" }) {
@@ -21,7 +21,7 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
     <div className="flex min-w-0 flex-col items-center">
       <div className="relative aspect-square w-full max-w-[11.5rem]">
         <svg viewBox="0 0 140 140" className="h-full w-full" role="img" aria-label={`${label} ${value.toFixed(1)}%`}>
-          <circle cx="70" cy="70" r={radius} fill="none" stroke="#163028" strokeWidth="14" />
+          <circle cx="70" cy="70" r={radius} fill="none" stroke="#E6ECE8" strokeWidth="14" />
           <circle
             cx="70"
             cy="70"
@@ -35,7 +35,7 @@ function Gauge({ label, value, tone }: { label: string; value: number; tone: "wi
           />
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center px-4">
-          <p className={cn("font-sans text-[1.65rem] leading-none font-medium tabular-nums sm:text-4xl", value >= 100 ? "text-[#F3E2A8]" : "text-foreground")}>
+          <p className={cn("font-sans text-[1.65rem] leading-none font-bold tabular-nums sm:text-4xl", value >= 100 ? "text-[#1B4332]" : "text-[#1A202C]")}>
             {value.toFixed(1)}
             <span className="ml-0.5 text-base font-bold">%</span>
           </p>
@@ -71,12 +71,12 @@ export function RoiChart({
   const period = `${year === "all" ? "全期間" : `${year}年`}・${month === 0 ? "全月" : `${month}月`}`
 
   return (
-    <section className="relative mt-4 rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3 pt-4 pb-4 shadow-lg shadow-black/40 backdrop-blur-sm sm:px-4">
+    <section className="relative mt-4 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
       <div className="mb-3 flex flex-col gap-1.5 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-        <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#C9A85C]/55 bg-[#0F271D] px-2.5 py-1.5 text-xs leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] shadow-sm sm:-mt-8 sm:text-sm">
+        <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-tight font-bold tracking-[0.08em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
           高期待値・注目馬10選の回収率実績
         </h2>
-        <p className="text-sm leading-relaxed font-medium text-[#F8FAF8]">
+        <p className="text-sm leading-relaxed font-medium text-[#4A5568]">
           2026年12月12日以降のレースを対象に、新AIモデルで選んだ注目馬10選の実績を集計します（直近5年分まで保持）。
         </p>
       </div>
@@ -114,7 +114,7 @@ export function RoiChart({
               aria-label="月"
               value={month}
               onChange={(event) => setMonth(Number(event.target.value))}
-              className="h-11 w-full appearance-none rounded-lg border border-border bg-[#132D22] pr-9 pl-3 text-base font-medium text-[#F8FAF8]"
+              className="h-11 w-full appearance-none rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] pr-9 pl-3 text-base font-medium text-[#1A202C]"
             >
               <option value={0}>全月（通年）</option>
               {MONTHS.map((item) => (
@@ -129,7 +129,7 @@ export function RoiChart({
           </span>
         </label>
         {summary.starts === 0 ? (
-          <p className="py-8 text-center text-sm leading-relaxed text-[#F8FAF8]">
+          <p className="py-8 text-center text-sm leading-relaxed text-[#4A5568]">
             {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
           </p>
         ) : (
@@ -138,7 +138,7 @@ export function RoiChart({
               <Gauge label="単勝回収率" value={summary.winRoi} tone="win" />
               <Gauge label="複勝回収率" value={summary.placeRoi} tone="place" />
             </div>
-            <p className="text-center text-sm leading-relaxed text-[#F8FAF8]">
+            <p className="text-center text-sm leading-relaxed text-[#4A5568]">
               {period}
               <span className="mx-1.5 text-foreground/30">·</span>
               対象

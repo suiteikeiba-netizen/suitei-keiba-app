@@ -107,7 +107,7 @@ export function NameSuggest({
         data-field={field}
         aria-label={`${label}を選ぶ`}
         onClick={openPanel}
-        className="flex h-11 w-full items-center rounded-lg border border-input bg-[#163025] px-2.5 text-left text-base text-muted-foreground"
+        className="flex h-11 w-full items-center rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] px-3 text-left text-base text-[#4A5568] transition-colors hover:border-[#1B4332]/40 hover:bg-white"
         style={{ fontSize: "16px" }}
       >
         候補をタップ
@@ -127,7 +127,7 @@ export function NameSuggest({
                   <button
                     type="button"
                     onClick={() => setOpen(false)}
-                    className="cursor-pointer rounded-full border border-[#C4A15A]/55 bg-[#163025] px-3 py-1.5 text-xs font-bold text-[#F3E2A8] hover:bg-[#1E3F31]"
+                    className="cursor-pointer rounded-full border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#E8F1EC]"
                   >
                     × 閉じる
                   </button>
@@ -142,7 +142,7 @@ export function NameSuggest({
                     autoCorrect="off"
                     spellCheck={false}
                     enterKeyHint="search"
-                    className="h-12 w-full rounded-lg border border-input bg-[#163025] px-3 text-base leading-6 text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+                    className="h-12 w-full rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] px-3 text-base leading-6 text-[#1A202C] outline-none placeholder:text-[#718096] focus-visible:border-[#1B4332] focus-visible:bg-white focus-visible:ring-3 focus-visible:ring-[#1B4332]/20"
                     style={{ fontSize: "16px" }}
                   />
                 </div>
@@ -181,7 +181,7 @@ export function NameSuggest({
                     <div className="flex items-center justify-center gap-2 px-3 py-6 text-center text-sm text-muted-foreground">
                       {loading ? (
                         <>
-                          <span aria-hidden className="inline-block size-4 animate-spin rounded-full border-2 border-[#C4A15A]/30 border-t-[#F3E2A8]" />
+                          <span aria-hidden className="inline-block size-4 animate-spin rounded-full border-2 border-[#DCE4DE] border-t-[#1B4332]" />
                           <span>読み込み中…</span>
                         </>
                       ) : (

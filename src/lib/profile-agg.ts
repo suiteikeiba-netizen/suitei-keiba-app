@@ -427,6 +427,39 @@ function distanceChangeLines(rows: SlimStart[], features: Map<string, RowFeature
   return linesFrom(rows, DIST_CHANGE_KEYS, (row) => features.get(row.id)?.distChange ?? "same", distanceChangeLabel)
 }
 
+const JRA_VENUE_CODE_MAP: Record<string, (typeof VENUES)[number]> = {
+  "01": "札幌",
+  "1": "札幌",
+  "02": "函館",
+  "2": "函館",
+  "03": "福島",
+  "3": "福島",
+  "04": "新潟",
+  "4": "新潟",
+  "05": "東京",
+  "5": "東京",
+  "06": "中山",
+  "6": "中山",
+  "07": "中京",
+  "7": "中京",
+  "08": "京都",
+  "8": "京都",
+  "09": "阪神",
+  "9": "阪神",
+  "10": "小倉",
+}
+
+function normalizeJraVenue(raw: string) {
+  const trimmed = raw.trim()
+  if ((VENUES as readonly string[]).includes(trimmed)) return trimmed
+  return JRA_VENUE_CODE_MAP[trimmed] ?? ""
+}
+
+function hasMissingPayoutAnomaly(summary: Summary) {
+  const top3 = summary.wins + summary.seconds + summary.thirds
+  return (summary.wins > 0 && summary.winRoi === 0) || (top3 > 0 && summary.placeRoi === 0)
+}
+
 function hotScore(summary: Summary) {
   return Math.max(summary.winRoi, summary.placeRoi)
 }
@@ -443,7 +476,7 @@ export function biasLists(axes: { axis: string; lines: StatLine[] }[], minStarts
     .sort((a, b) => hotScore(b.summary) - hotScore(a.summary) || b.summary.starts - a.summary.starts)
     .slice(0, 6)
   const fades = pool
-    .filter((item) => item.summary.winRoi < 60 && item.summary.placeRoi < 80)
+    .filter((item) => !hasMissingPayoutAnomaly(item.summary) && item.summary.winRoi < 60 && item.summary.placeRoi < 80)
     .sort((a, b) => a.summary.winRoi + a.summary.placeRoi - (b.summary.winRoi + b.summary.placeRoi) || b.summary.starts - a.summary.starts)
     .slice(0, 6)
   return { buys, fades }
@@ -515,9 +548,9 @@ export function buildJockeyReport(
   const venues = linesFrom(
     rows,
     VENUES,
-    (row) => ((VENUES as readonly string[]).includes(row.venue) ? row.venue : row.venue.trim()),
+    (row) => normalizeJraVenue(row.venue),
     (key) => key,
-    true
+    false
   ).filter((line) => line.summary.starts > 0)
   const distances = distanceLines(rows)
   const { buys, fades } = biasLists(

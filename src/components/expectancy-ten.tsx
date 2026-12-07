@@ -68,9 +68,9 @@ export function ExpectancyTen({
       <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.16em] text-[#F3E2A8]">HIGH EXPECTANCY 10</p>
-            <p className="font-heading text-lg leading-snug">本日の高期待値・注目馬10選</p>
-            <p className="text-sm leading-relaxed text-[#F8FAF8]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
+            <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
+            <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
+            <p className="text-sm leading-relaxed text-[#4A5568]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -90,7 +90,7 @@ export function ExpectancyTen({
               type="button"
               onClick={() => void copyCaption()}
               disabled={picks.length === 0}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/50 bg-[#10241C] px-3 text-xs font-semibold text-[#f9a8d4] hover:bg-[#1A3328] disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/35 bg-[#FDF2F8] px-3 text-xs font-semibold text-[#9D174D] hover:bg-[#FCE7F3] disabled:cursor-not-allowed disabled:opacity-40"
             >
               投稿文をコピー
             </button>
@@ -98,8 +98,8 @@ export function ExpectancyTen({
         </div>
         {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
         {dayResultStats ? (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#C4A15A]/35 bg-[#163025] px-3 py-2 text-xs text-[#F8FAF8] tabular-nums sm:text-sm">
-            <span className="font-semibold text-[#F3E2A8]">確定 {dayResultStats.settled}頭</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#B7791F]/30 bg-[#FDF6E7] px-3 py-2 text-xs text-[#1A202C] tabular-nums sm:text-sm">
+            <span className="font-semibold text-[#975A16]">確定 {dayResultStats.settled}頭</span>
             <span>1着 {dayResultStats.wins}頭 · 複勝的中 {dayResultStats.places}頭</span>
             <span>単勝回収 {dayResultStats.winRoi.toFixed(1)}%</span>
             <span>複勝回収 {dayResultStats.placeRoi.toFixed(1)}%</span>
@@ -117,17 +117,17 @@ export function ExpectancyTen({
                 <span
                   className={cn(
                     "grid size-8 shrink-0 place-items-center rounded-full text-xs font-bold",
-                    pick.place <= 3 ? "bg-[#e4c56a] text-[#3d2d0c]" : "bg-[oklch(0.32_0.055_163)] text-white"
+                    pick.place <= 3 ? "bg-[#e4c56a] text-[#3d2d0c]" : "bg-[#1B4332] text-white"
                   )}
                 >
                   {pick.place}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-[#F3E2A8]">
+                  <p className="text-xs font-semibold text-[#975A16]">
                     {pick.venue}
                     {pick.raceNo}R · {pick.number}番
                   </p>
-                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
+                  <p className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#1A202C]">
                     <span className="truncate">{pick.name}</span>
                     {finish !== null ? (
                       <span
@@ -139,23 +139,23 @@ export function ExpectancyTen({
                               ? "bg-[#D8DCE2] text-[#1C1408]"
                               : finish === 3
                                 ? "bg-[#D6A574] text-[#1C1408]"
-                                : "bg-[#10241C] text-[#E2EAE6] ring-1 ring-white/15"
+                                : "bg-[#F2F5F2] text-[#4A5568] ring-1 ring-[#DCE4DE]"
                         )}
                       >
                         {finish}着
                       </span>
                     ) : null}
                   </p>
-                  <p className="truncate text-sm leading-relaxed text-[#F8FAF8]">{pick.reasons}</p>
+                  <p className="truncate text-sm leading-relaxed text-[#4A5568]">{pick.reasons}</p>
                   {finish !== null && (winPay > 0 || placePay > 0) ? (
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-bold tabular-nums">
                       {winPay > 0 ? (
-                        <span className="rounded border border-[#F3E2A8]/60 bg-[#2A200C] px-1.5 py-0.5 text-[#F3E2A8]">
+                        <span className="rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[#975A16]">
                           単勝的中 {winPay.toLocaleString("ja-JP")}円
                         </span>
                       ) : null}
                       {placePay > 0 ? (
-                        <span className="rounded border border-emerald-400/45 bg-emerald-950/80 px-1.5 py-0.5 text-emerald-200">
+                        <span className="rounded border border-[#86EFAC] bg-[#ECFDF5] px-1.5 py-0.5 text-[#14532D]">
                           複勝的中 {placePay.toLocaleString("ja-JP")}円
                         </span>
                       ) : null}
@@ -163,7 +163,7 @@ export function ExpectancyTen({
                   ) : null}
                 </div>
                 <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold", RANK_CLASS[pick.rank])}>{pick.rank}</span>
-                <span className="w-8 shrink-0 text-right font-heading text-lg tabular-nums">{pick.score}</span>
+                <span className="w-8 shrink-0 text-right font-heading text-lg text-[#1A202C] tabular-nums">{pick.score}</span>
               </li>
             )
           })}
@@ -211,7 +211,7 @@ export function ExpectancySpotlight({
 
   return (
     <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-14">
-      <div className="overflow-hidden rounded-2xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 text-[#F8FAF8] shadow-lg shadow-black/40 backdrop-blur-sm">
+      <div className="overflow-hidden rounded-2xl border border-[#B7791F]/30 bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {tabDays.map((day, index) => {
             const active = day.date === selected.date

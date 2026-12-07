@@ -51,26 +51,26 @@
 }
 
 :root {
-  --background: #0a1c14;
-  --foreground: #f8faf8;
-  --card: #183a2c;
-  --card-foreground: #f8faf8;
-  --popover: #1b4232;
-  --popover-foreground: #f8faf8;
-  --primary: oklch(0.58 0.12 160);
-  --primary-foreground: #f8faf8;
-  --secondary: #204c39;
-  --secondary-foreground: #f8faf8;
-  --muted: #153326;
-  --muted-foreground: #f8faf8;
-  --accent: #245742;
-  --accent-foreground: #f8faf8;
-  --destructive: oklch(0.68 0.2 18);
-  --border: oklch(0.78 0.06 95 / 0.36);
-  --input: oklch(0.78 0.06 95 / 0.34);
-  --ring: oklch(0.78 0.08 85);
-  --profit: oklch(0.91 0.07 95);
-  --profit-foreground: oklch(0.32 0.06 75);
+  --background: #faf9f5;
+  --foreground: #1a202c;
+  --card: #ffffff;
+  --card-foreground: #1a202c;
+  --popover: #ffffff;
+  --popover-foreground: #1a202c;
+  --primary: #1b4332;
+  --primary-foreground: #ffffff;
+  --secondary: #eceee9;
+  --secondary-foreground: #1b4332;
+  --muted: #f2f1eb;
+  --muted-foreground: #4a5568;
+  --accent: #e7efe9;
+  --accent-foreground: #1b4332;
+  --destructive: #dc2626;
+  --border: #e4e2d9;
+  --input: #d6d3c8;
+  --ring: #1b4332;
+  --profit: #fef3c7;
+  --profit-foreground: #92400e;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -127,8 +127,6 @@
   }
   body {
     @apply bg-background text-foreground;
-    background-image: radial-gradient(ellipse at top, #1f4e3a 0%, #123124 45%, #0a1c14 100%);
-    background-attachment: fixed;
   }
   html {
     @apply font-sans;
@@ -308,8 +306,8 @@
   line-height: 1.35;
   font-weight: 700;
   letter-spacing: 0.01em;
-  color: #f7f4ea;
-  background: linear-gradient(oklch(0.78 0.08 85), oklch(0.78 0.08 85)) left bottom 0.42rem / 100% 2px no-repeat;
+  color: #1b4332;
+  background: linear-gradient(#b7791f, #b7791f) left bottom 0.42rem / 100% 2px no-repeat;
 }
 
 .bubble-heading::after {
@@ -321,7 +319,7 @@
   height: 0;
   border-style: solid;
   border-width: 0.42rem 0.34rem 0;
-  border-color: oklch(0.78 0.08 85) transparent transparent;
+  border-color: #b7791f transparent transparent;
 }
 
 .panel-reveal {

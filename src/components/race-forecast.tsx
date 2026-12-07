@@ -9,17 +9,17 @@ import { buildForecastTweetHref } from "@/lib/share"
 import { cn } from "@/lib/utils"
 
 const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
-  strike: "border-[#F3E2A8]/70 bg-[#2A200C] text-[#F3E2A8]",
-  solid: "border-emerald-400/60 bg-emerald-950/90 text-emerald-200",
-  pass: "border-amber-400/50 bg-amber-950/70 text-amber-200",
-  standard: "border-[#C4A15A]/40 bg-[#10241C] text-[#E6E2D8]",
+  strike: "border-[#B7791F]/50 bg-[#FDF6E7] text-[#975A16]",
+  solid: "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]",
+  pass: "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]",
+  standard: "border-[#DCE4DE] bg-[#F4F6F3] text-[#1B4332]",
 }
 
 const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
-  strike: "border-[#F3E2A8]/55 bg-[#1B160B]",
-  solid: "border-emerald-400/45 bg-[#163025]",
-  pass: "border-amber-400/40 bg-[#1A160D]",
-  standard: "border-[#C4A15A]/35 bg-[#163025]",
+  strike: "border-[#B7791F]/40 bg-[#FDF6E7]/65",
+  solid: "border-[#86EFAC] bg-[#ECFDF5]/70",
+  pass: "border-[#FCD34D] bg-[#FFFBEB]/80",
+  standard: "border-[#E2E8E4] bg-[#F8F9F6]",
 }
 
 export function RaceForecastPanel({
@@ -42,7 +42,7 @@ export function RaceForecastPanel({
     : ""
   const strategy = forecast.strategy
   return (
-    <section className="overflow-hidden rounded-2xl bg-card shadow-sm ring-1 ring-foreground/8">
+    <section className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
       <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
         <div className="min-w-0 flex-1 text-left">
           <AccentTitle
@@ -81,7 +81,7 @@ export function RaceForecastPanel({
                   {strategy.label}
                 </span>
               </div>
-              <p className="mt-1.5 text-xs leading-5 text-[#F7F4EA]">{strategy.summary}</p>
+              <p className="mt-1.5 text-xs font-medium leading-5 text-[#1A202C]">{strategy.summary}</p>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">{strategy.advice}</p>
             </section>
           ) : null}
@@ -93,10 +93,10 @@ export function RaceForecastPanel({
                   className={cn(
                     "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
                     lockStatus.locked
-                      ? "border-[#C4A15A]/55 bg-[#1C170C] text-[#F3E2A8]"
+                      ? "border-[#B7791F]/45 bg-[#FDF6E7] text-[#975A16]"
                       : lockStatus.pastCutoff
-                        ? "border-amber-400/35 bg-[#1E1A10] text-amber-200"
-                        : "border-emerald-400/35 bg-[#132D22] text-emerald-200"
+                        ? "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]"
+                        : "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]"
                   )}
                 >
                   {lockStatus.statusText}
@@ -115,28 +115,28 @@ export function RaceForecastPanel({
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{item.name}</span>
                         {item.valueSpecial ? (
-                          <span className="rounded-full border border-[#F3E2A8]/65 bg-[#2A200C] px-2 py-0.5 text-[10px] font-bold text-[#F3E2A8]">
+                          <span className="rounded-full border border-[#B7791F]/45 bg-[#FDF6E7] px-2 py-0.5 text-[10px] font-bold text-[#975A16]">
                             妙味特注
                           </span>
                         ) : null}
-                        <span className="text-[11px] text-muted-foreground tabular-nums">新スコア {item.score}</span>
+                        <span className="text-[11px] text-[#4A5568] tabular-nums">新スコア {item.score}</span>
                         {typeof item.winProb === "number" && item.winProb > 0 ? (
-                          <span className="text-[11px] font-semibold text-emerald-300 tabular-nums">
+                          <span className="text-[11px] font-bold text-[#15803D] tabular-nums">
                             勝率 {(item.winProb * 100).toFixed(1)}%
                           </span>
                         ) : null}
                         {typeof item.expectedRoi === "number" && item.expectedRoi > 0 ? (
                           <span
                             className={cn(
-                              "text-[11px] font-semibold tabular-nums",
-                              item.expectedRoi >= 100 ? "text-[#F3E2A8]" : "text-muted-foreground"
+                              "text-[11px] font-bold tabular-nums",
+                              item.expectedRoi >= 100 ? "text-[#B7791F]" : "text-[#4A5568]"
                             )}
                           >
                             期待値 {item.expectedRoi.toFixed(0)}%
                           </span>
                         ) : null}
                         {typeof item.winOdds === "number" && item.winOdds > 0 ? (
-                          <span className="text-xs text-[#F8FAF8] tabular-nums">
+                          <span className="text-xs font-medium text-[#1A202C] tabular-nums">
                             {item.winOdds.toFixed(1)}倍
                           </span>
                         ) : null}
@@ -154,14 +154,14 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#F8FAF8]">{forecast.basis}</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">{forecast.basis}</p>
           </section>
-          <section className="relative rounded-xl border border-[#C9A85C]/45 bg-gradient-to-b from-[#1E4635]/90 to-[#112A1F]/95 px-3.5 pt-5 pb-3 shadow-lg shadow-black/40 backdrop-blur-sm">
-            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#0F261C] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
+          <section className="relative rounded-xl border border-[#B7791F]/35 bg-[#F8F9F6] px-3.5 pt-5 pb-3.5">
+            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-[#975A16]">
               おすすめ買い目プラン
             </h3>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-medium text-[#F7F4EA]">
+              <p className="text-xs font-bold text-[#1A202C]">
                 {strategy?.kind === "pass" ? "見送り目安（買うなら少額で" + forecast.best + "）" : `中心は${forecast.best}`}
               </p>
               {strategy ? (

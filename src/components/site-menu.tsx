@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 const linkClass = {
-  lab: "rounded-full px-3.5 py-1.5 text-xs font-bold text-[#F3E2A8] ring-1 ring-[#D4AF37]/55",
+  lab: "rounded-full border border-[#1B4332]/25 bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#143527]",
   blog: "rounded-full bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/95 ring-1 ring-white/45",
 }
 
