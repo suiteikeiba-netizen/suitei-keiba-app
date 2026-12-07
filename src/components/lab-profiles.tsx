@@ -93,7 +93,7 @@ function RoiNum({
         "tabular-nums",
         size === "hero" && "text-xl leading-none sm:text-2xl xl:text-[26px]",
         size === "card" && "text-base leading-none sm:text-lg",
-        size === "table" && "text-[11px] leading-none sm:text-sm",
+        size === "table" && "text-xs leading-none sm:text-sm",
         tone === "empty" && "text-[#94A89F]",
         tone === "flat" && "text-[#F3F5F4]",
         tone === "cold" && "font-bold text-[#FCD34D]",
@@ -438,84 +438,131 @@ function BiasCard({
 
 function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
   return (
-    <div className="isolate max-h-[75vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60">
-      <table className="w-full table-fixed border-separate border-spacing-0 text-left text-xs sm:table-auto sm:text-sm">
-        <thead>
-          <tr className="text-[10px] font-semibold tracking-wide text-[#94A89F] sm:text-[11px]">
-            <th className="sticky top-0 left-0 z-30 w-[27%] border-b border-[#2A4A3D] bg-[#12271F] px-1.5 py-1.5 text-left whitespace-nowrap sm:w-auto sm:px-3 sm:py-2">
-              {head}
-            </th>
-            <th className="sticky top-0 z-20 w-[12%] border-b border-[#2A4A3D] bg-[#12271F] px-1 py-1.5 text-right whitespace-nowrap sm:w-auto sm:px-2.5 sm:py-2">
-              出走
-            </th>
-            <th className="sticky top-0 z-20 hidden border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap sm:table-cell">
-              着度数
-            </th>
-            <th className="sticky top-0 z-20 w-[14%] border-b border-[#2A4A3D] bg-[#12271F] px-1 py-1.5 text-right whitespace-nowrap sm:w-auto sm:px-2.5 sm:py-2">
-              勝率
-            </th>
-            <th className="sticky top-0 z-20 hidden border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap sm:table-cell">
-              連対率
-            </th>
-            <th className="sticky top-0 z-20 w-[14%] border-b border-[#2A4A3D] bg-[#12271F] px-1 py-1.5 text-right whitespace-nowrap sm:w-auto sm:px-2.5 sm:py-2">
-              <span className="sm:hidden">複勝</span>
-              <span className="hidden sm:inline">複勝率</span>
-            </th>
-            <th className="sticky top-0 z-20 w-[16.5%] border-b border-[#2A4A3D] bg-[#12271F] px-1 py-1.5 text-right whitespace-nowrap sm:w-auto sm:px-2.5 sm:py-2">
-              <span className="sm:hidden">単回</span>
-              <span className="hidden sm:inline">単勝回収</span>
-            </th>
-            <th className="sticky top-0 z-20 w-[16.5%] border-b border-[#2A4A3D] bg-[#12271F] px-1 py-1.5 text-right whitespace-nowrap sm:w-auto sm:px-3 sm:py-2">
-              <span className="sm:hidden">複回</span>
-              <span className="hidden sm:inline">複勝回収</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
+    <>
+      {/* スマホ用：2段組コンパクト一覧（横スクロールなし） */}
+      <div className="overflow-hidden rounded-xl border border-[#2A4A3D] bg-[#13261E]/60 sm:hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-1.5 text-[10px] font-semibold tracking-wide text-[#94A89F]">
+          <span>{head} / 着度数</span>
+          <span>勝率・複勝 / 単回・複回</span>
+        </div>
+        <ul className="divide-y divide-[#2A4A3D]/60">
           {lines.map((line) => {
             const tone = rowTone(line.summary)
             return (
-              <tr key={line.key} className={cn("transition-colors hover:bg-[#234236]/55", tone.row)}>
-                <th
-                  className={cn(
-                    "sticky left-0 z-10 border-b border-[#2A4A3D]/60 px-1.5 py-1.5 text-left font-semibold text-[#F3F5F4] sm:px-3 sm:py-2",
-                    tone.sticky
-                  )}
-                >
-                  <div className="truncate text-[11px] leading-tight sm:overflow-visible sm:whitespace-nowrap sm:text-sm">
+              <li key={line.key} className={cn("px-2.5 py-2", tone.row)}>
+                {/* 上段：項目名 ＋ 走数・勝率・複勝率 */}
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate text-xs leading-tight font-bold text-[#F3F5F4]">
                     {line.label}
+                  </span>
+                  <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
+                    <span className="text-[11px] leading-tight text-[#94A89F]">
+                      {line.summary.starts > 0 ? `${line.summary.starts}走` : "—"}
+                    </span>
+                    <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
+                      <span className="text-[10px] text-[#94A89F]">勝率</span>
+                      <RateNum value={line.summary.winRate} starts={line.summary.starts} className="font-semibold text-[#F3F5F4]" />
+                    </span>
+                    <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
+                      <span className="text-[10px] text-[#94A89F]">複勝</span>
+                      <RateNum value={line.summary.showRate} starts={line.summary.starts} className="font-semibold text-[#F3F5F4]" />
+                    </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[10px] leading-tight font-normal tabular-nums text-[#94A89F] sm:hidden">
+                </div>
+                {/* 下段：着度数 ＋ 単回・複回 */}
+                <div className="mt-1 flex items-baseline justify-between gap-2">
+                  <span className="min-w-0 truncate text-[11px] leading-tight tabular-nums text-[#94A89F]">
                     {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
+                  </span>
+                  <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
+                    <span className="inline-flex items-baseline gap-1 leading-tight">
+                      <span className="text-[10px] text-[#94A89F]">単回</span>
+                      <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
+                    </span>
+                    <span className="inline-flex items-baseline gap-1 leading-tight">
+                      <span className="text-[10px] text-[#94A89F]">複回</span>
+                      <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
+                    </span>
                   </div>
-                </th>
-                <td className="border-b border-[#2A4A3D]/60 px-1 py-1.5 text-right text-[11px] leading-tight whitespace-nowrap tabular-nums text-[#F3F5F4] sm:px-2.5 sm:py-2 sm:text-sm">
-                  {line.summary.starts > 0 ? line.summary.starts : "—"}
-                </td>
-                <td className="hidden border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right text-xs whitespace-nowrap tabular-nums text-[#94A89F] sm:table-cell">
-                  {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
-                </td>
-                <td className="border-b border-[#2A4A3D]/60 px-1 py-1.5 text-right text-[11px] leading-tight whitespace-nowrap text-[#F3F5F4] sm:px-2.5 sm:py-2 sm:text-sm">
-                  <RateNum value={line.summary.winRate} starts={line.summary.starts} />
-                </td>
-                <td className="hidden border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right text-sm whitespace-nowrap text-[#F3F5F4] sm:table-cell">
-                  <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
-                </td>
-                <td className="border-b border-[#2A4A3D]/60 px-1 py-1.5 text-right text-[11px] leading-tight whitespace-nowrap text-[#F3F5F4] sm:px-2.5 sm:py-2 sm:text-sm">
-                  <RateNum value={line.summary.showRate} starts={line.summary.starts} />
-                </td>
-                <td className="border-b border-[#2A4A3D]/60 px-1 py-1.5 text-right whitespace-nowrap sm:px-2.5 sm:py-2">
-                  <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
-                </td>
-                <td className="border-b border-[#2A4A3D]/60 px-1 py-1.5 text-right whitespace-nowrap sm:px-3 sm:py-2">
-                  <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
-                </td>
-              </tr>
+                </div>
+              </li>
             )
           })}
-        </tbody>
-      </table>
-    </div>
+        </ul>
+      </div>
+
+      {/* タブレット・PC用：全列テーブル */}
+      <div className="isolate hidden max-h-[68vh] overflow-auto rounded-xl border border-[#2A4A3D] bg-[#13261E]/60 sm:block">
+        <table className="w-full border-separate border-spacing-0 text-left text-sm">
+          <thead>
+            <tr className="text-[11px] font-semibold tracking-wide text-[#94A89F]">
+              <th className="sticky top-0 left-0 z-30 border-b border-[#2A4A3D] bg-[#12271F] px-3 py-2 text-left whitespace-nowrap">
+                {head}
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                出走
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                着度数
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                勝率
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                連対率
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                複勝率
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-2.5 py-2 text-right whitespace-nowrap">
+                単勝回収
+              </th>
+              <th className="sticky top-0 z-20 border-b border-[#2A4A3D] bg-[#12271F] px-3 py-2 text-right whitespace-nowrap">
+                複勝回収
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {lines.map((line) => {
+              const tone = rowTone(line.summary)
+              return (
+                <tr key={line.key} className={cn("transition-colors hover:bg-[#234236]/55", tone.row)}>
+                  <th
+                    className={cn(
+                      "sticky left-0 z-10 border-b border-[#2A4A3D]/60 px-3 py-2 text-left font-semibold whitespace-nowrap text-[#F3F5F4]",
+                      tone.sticky
+                    )}
+                  >
+                    {line.label}
+                  </th>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap tabular-nums text-[#F3F5F4]">
+                    {line.summary.starts > 0 ? line.summary.starts : "—"}
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right text-xs whitespace-nowrap tabular-nums text-[#94A89F]">
+                    {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                    <RateNum value={line.summary.winRate} starts={line.summary.starts} />
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                    <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap text-[#F3F5F4]">
+                    <RateNum value={line.summary.showRate} starts={line.summary.starts} />
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-2.5 py-2 text-right whitespace-nowrap">
+                    <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
+                  </td>
+                  <td className="border-b border-[#2A4A3D]/60 px-3 py-2 text-right whitespace-nowrap">
+                    <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </>
   )
 }
 
