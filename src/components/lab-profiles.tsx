@@ -1431,7 +1431,11 @@ export function JockeyLab({
         labMode="jockey"
         title={name || "騎手別データ"}
         badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name ? "過去5年" : undefined}
-        subtitle="騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。"
+        subtitle={
+          !name || effectiveSection === "search"
+            ? "過去5年の騎手別・コース別成績を、枠順・脚質・人気・血統など全10項目以上のデータから詳しく分析できます。"
+            : "騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。"
+        }
         section={effectiveSection}
         onSectionChange={setSection}
         showAnalysisNav={showAnalysisNav}
