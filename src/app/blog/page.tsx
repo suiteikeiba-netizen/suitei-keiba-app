@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 export default async function BlogPage() {
   const posts = await listPublishedPosts()
   return (
-    <BlogChrome banner>
+    <BlogChrome>
       <BlogCatalog posts={posts} />
     </BlogChrome>
   )

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { BlogImage } from "@/components/blog-image"
-import { CATEGORIES, categoryOf, formatBlogDate, PROFILE_SRC, type BlogPost, type CategoryId } from "@/lib/blog-content"
+import { BANNER_SRC, CATEGORIES, categoryOf, formatBlogDate, PROFILE_SRC, type BlogPost, type CategoryId } from "@/lib/blog-content"
 import { cn } from "@/lib/utils"
 
 function SectionTitle({ children }: { children: string }) {
@@ -178,6 +178,7 @@ function Chevron({ direction }: { direction: "left" | "right" }) {
 
 export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
   const [category, setCategory] = useState<CategoryId | "all">("all")
+  const selectedCategory = category === "all" ? null : categoryOf(category)
   const latest = useMemo(() => [...posts].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt) || b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5), [posts])
   const visible = useMemo(() => {
     const rows = category === "all" ? posts : posts.filter((post) => post.category === category)
@@ -190,20 +191,46 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
   }
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 sm:py-5">
-      <nav aria-label="カテゴリーへ移動" className="mb-4 grid grid-cols-2 gap-2 sm:hidden">
-        {CATEGORIES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => chooseCategory(item.id)}
-            className="min-h-11 rounded-xl bg-white px-2 text-[13px] leading-tight font-bold shadow-sm ring-1 ring-[#0B281E]/10"
-            style={{ color: item.color }}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+    <>
+      <div className="relative w-full border-b border-white/30">
+        <BlogImage
+          src={BANNER_SRC}
+          alt="翠蹄ブログ。データでもっと、競馬を楽しく！"
+          width={1536}
+          height={1024}
+          sizes="100vw"
+          preload
+          className="mx-auto block h-auto w-full max-w-full object-contain"
+        />
+        <button
+          type="button"
+          aria-label="絞り込みを解除してすべての記事を表示"
+          onClick={() => setCategory("all")}
+          className="absolute top-[4%] right-[2%] left-[34%] h-[32%] cursor-pointer rounded-xl transition-colors hover:bg-white/10 active:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        />
+        <nav
+          aria-label="カテゴリーへ移動"
+          className="absolute inset-x-[1.5%] top-[75%] bottom-[7%] grid grid-cols-[1.06fr_0.98fr_1fr_0.96fr] gap-[0.8%]"
+        >
+          {CATEGORIES.map((item) => {
+            const selected = category === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                aria-label={`${item.label}で絞り込む`}
+                aria-pressed={selected}
+                onClick={() => chooseCategory(item.id)}
+                className={cn(
+                  "h-full w-full cursor-pointer rounded-xl transition-colors hover:bg-white/15 active:bg-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white sm:rounded-2xl",
+                  selected && "bg-white/15 ring-2 ring-white/90"
+                )}
+              />
+            )
+          })}
+        </nav>
+      </div>
+      <div className="mx-auto w-full max-w-5xl px-4 py-4 sm:px-6 sm:py-5">
       <section className="flex flex-col items-center gap-3 rounded-2xl bg-white px-4 py-3.5 shadow-sm ring-1 ring-[#0B281E]/10 sm:flex-row sm:items-start sm:gap-4 sm:px-4 sm:py-3">
         <div className="shrink-0 rounded-full bg-[#D4AF37] p-[3px]">
           <div className="rounded-full bg-[#14532D] p-[3px]">
@@ -233,7 +260,18 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
       <LatestCarousel posts={latest} />
 
       <section id="blog-categories" className="mt-5 scroll-mt-4">
-        <SectionTitle>カテゴリーから探す</SectionTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SectionTitle>カテゴリーから探す</SectionTitle>
+          {selectedCategory ? (
+            <button
+              type="button"
+              onClick={() => setCategory("all")}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#0B281E]/15 bg-white px-2.5 py-1 text-xs font-bold text-[#0B281E] shadow-xs transition-colors hover:bg-[#0B281E]/5 active:bg-[#0B281E]/10"
+            >
+              × 絞り込み解除（すべて表示）
+            </button>
+          ) : null}
+        </div>
         <div className="mt-2 grid grid-cols-2 gap-2.5 sm:gap-3">
           {CATEGORIES.map((item) => {
             const selected = category === item.id
@@ -257,7 +295,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
       </section>
 
       <section className="mt-5">
-        <SectionTitle>すべての記事一覧</SectionTitle>
+        <SectionTitle>{selectedCategory ? `${selectedCategory.label}の記事一覧` : "すべての記事一覧"}</SectionTitle>
         <div className="mt-2 space-y-3">
           {visible.length === 0 ? <p className="py-10 text-center text-sm text-[#64748B]">このカテゴリーの記事はまだありません。</p> : null}
           {visible.map((post) => {
@@ -277,6 +315,7 @@ export function BlogCatalog({ posts }: { posts: BlogPost[] }) {
           })}
         </div>
       </section>
-    </div>
+      </div>
+    </>
   )
 }
