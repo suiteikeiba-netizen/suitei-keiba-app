@@ -93,7 +93,7 @@ export function SubpageNavBar({
             <span
               className={cn(
                 "truncate text-[11px] font-medium sm:text-xs",
-                isBlog ? "text-[#475569]" : "text-[#C9C2B0]"
+                isBlog ? "text-[#475569]" : "text-[#E2EAE6]"
               )}
             >
               {title}

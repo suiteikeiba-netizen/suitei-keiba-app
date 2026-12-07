@@ -76,7 +76,7 @@ export function RoiChart({
         <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-tight font-medium tracking-[0.08em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
           高期待値・注目馬10選の回収率実績
         </h2>
-        <p className="text-[11px] leading-snug font-medium text-[#E6E2D8] sm:text-xs">
+        <p className="text-xs leading-snug font-medium text-[#F5F7F6]">
           2026年12月12日以降のレースを対象に、新AIモデルで選んだ注目馬10選の実績を集計します（直近5年分まで保持）。
         </p>
       </div>

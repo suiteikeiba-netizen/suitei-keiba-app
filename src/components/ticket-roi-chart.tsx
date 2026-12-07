@@ -141,7 +141,7 @@ export function TicketRoiChart({
         <h2 className="-mt-7 w-fit max-w-full rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1.5 text-[12px] leading-snug font-medium tracking-[0.06em] text-[#F3E2A8] sm:-mt-8 sm:text-sm">
           AI算出買い目の回収率実績
         </h2>
-        <p className="text-[11px] leading-5 text-[#E6E2D8] sm:text-xs">
+        <p className="text-xs leading-5 text-[#F5F7F6]">
           2026年12月12日以降のレースのうち、見送り推奨レースを除外した勝負レース（堅実軸レース・通常レース・妙味一撃レース）のみを対象に、発走10分前までに確定したAI推奨印に基づく厳選買い目（各1点100円）で集計しています。JRA確定払戻金から自動算出しています。
         </p>
         <div>
@@ -190,7 +190,7 @@ export function TicketRoiChart({
                   </dd>
                 </div>
               </dl>
-              <p className="text-[11px] leading-4 text-muted-foreground">
+              <p className="text-xs leading-5 text-[#F5F7F6]">
                 ※ 2026年12月12日以降の確定レースのうち、見送り推奨レースを除外した勝負レース（堅実軸・通常・妙味一撃）のみが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
               </p>
             </div>

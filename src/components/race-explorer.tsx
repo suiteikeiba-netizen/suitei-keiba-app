@@ -515,7 +515,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           />
         </picture>
         <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2 sm:px-6 sm:py-3 lg:px-8">
-          <p className="min-w-0 flex-1 text-[12px] leading-snug text-[#E6E2D8] sm:text-sm sm:leading-5">
+          <p className="min-w-0 flex-1 text-xs leading-snug text-[#F5F7F6] sm:text-sm sm:leading-5">
             過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
           </p>
           <SiteMenu current="lab" />
@@ -543,7 +543,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   <PlateArrow direction="right" />
                 </span>
               </button>
-              <p className="text-[11px] leading-tight text-muted-foreground sm:text-xs">出走馬全頭を一括スコア化・最新オッズ反映</p>
+              <p className="text-xs leading-tight text-[#E2EAE6]">出走馬全頭を一括スコア化・最新オッズ反映</p>
             </div>
             <div className="flex min-w-0 flex-col items-center gap-1 text-center">
               <p className="text-[11px] leading-none font-medium tracking-[0.1em] text-[#8EE0B4] sm:text-xs">毎週無料・全レースから厳選</p>
@@ -558,14 +558,14 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
                 </span>
               </button>
-              <p className="text-[11px] leading-tight text-muted-foreground sm:text-xs">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
+              <p className="text-xs leading-tight text-[#E2EAE6]">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
             </div>
           </div>
           <details className="mt-2.5 border-t border-[#C4A15A]/20 pt-2 text-left">
-            <summary className="cursor-pointer list-none text-[11px] font-medium text-[#9AA59C] hover:text-[#E6E2D8]">
+            <summary className="cursor-pointer list-none text-xs font-medium text-[#E2EAE6] hover:text-[#F5F7F6]">
               ※ AIスコアの算出・当日自動更新について ▾
             </summary>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-[#9AA59C]">
+            <p className="mt-1.5 text-xs leading-relaxed text-[#F5F7F6]">
               新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
             </p>
           </details>

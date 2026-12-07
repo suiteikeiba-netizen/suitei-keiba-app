@@ -136,7 +136,7 @@ export function RaceForecastPanel({
                           </span>
                         ) : null}
                         {typeof item.winOdds === "number" && item.winOdds > 0 ? (
-                          <span className="text-[11px] text-[#E6E2D8]/85 tabular-nums">
+                          <span className="text-xs text-[#E2EAE6] tabular-nums">
                             {item.winOdds.toFixed(1)}倍
                           </span>
                         ) : null}
@@ -154,7 +154,7 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
-            <p className="mt-1 text-[11px] leading-5 text-muted-foreground">{forecast.basis}</p>
+            <p className="mt-1 text-xs leading-5 text-[#F5F7F6]">{forecast.basis}</p>
           </section>
           <section className="relative rounded-xl border border-[#C4A15A]/45 bg-[#0E1C16] px-3.5 pt-5 pb-3">
             <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-sm border border-[#F3E2A8]/45 bg-[#07140F] px-2.5 py-1 text-xs font-medium tracking-[0.08em] text-[#F3E2A8]">
