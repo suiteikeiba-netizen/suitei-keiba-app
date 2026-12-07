@@ -130,7 +130,7 @@ export function RoiChart({
         </label>
         {summary.starts === 0 ? (
           <p className="py-8 text-center text-sm leading-relaxed text-[#4A5568]">
-            {period}に集計できる実績がありません（2026年12月12日以降のレースから新AIモデルの実績集計を開始します）。
+            {period}に集計できる実績がありません。
           </p>
         ) : (
           <>
