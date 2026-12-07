@@ -935,6 +935,7 @@ function DashboardShell({
   const shellRef = useRef<HTMLDivElement>(null)
   const mobileDropdownRef = useRef<HTMLDivElement>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
   const switchLab = useLabSwitchHandler()
   const isMobileMenuOpen = showAnalysisNav && mobileMenuOpen
   const activeMobileItem =
@@ -1126,9 +1127,33 @@ function DashboardShell({
                   })}
                 </div>
               ) : null}
+              <button
+                type="button"
+                aria-expanded={guideOpen}
+                onClick={() => setGuideOpen((prev) => !prev)}
+                className={cn(
+                  "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
+                  guideOpen
+                    ? "border-[#F5E6C4]/55 bg-[#1A3329] text-[#F5E6C4]"
+                    : "border-[#2A4A3D] bg-[#0D1F18] text-[#94A89F] hover:border-[#F5E6C4]/40 hover:text-[#F3F5F4]"
+                )}
+              >
+                <span>データの見方・色の意味？</span>
+                <span aria-hidden className={cn("text-[9px] transition-transform duration-150", guideOpen && "rotate-180")}>
+                  ▼
+                </span>
+              </button>
               {headerActions}
             </div>
           </div>
+          {guideOpen ? (
+            <div className="mt-2.5 space-y-2 rounded-xl border border-[#2A4A3D] bg-[#0D1F18] p-2.5 sm:p-3">
+              <Legend />
+              <p className="text-[11px] leading-relaxed text-[#94A89F]">
+                騎手別・コース別データでは、過去5年の確定成績を枠順・脚質・人気・クラス・血統など全10項目以上から分析できます。緑・青は回収率100%超の狙い目条件、琥珀は単勝回収率60%未満の注意条件の目安です。
+              </p>
+            </div>
+          ) : null}
         </header>
 
         {/* スマホ用追従ナビバー（ドロップダウン切替・1023px以下・詳細データ表示時のみ） */}
