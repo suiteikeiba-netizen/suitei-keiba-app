@@ -187,19 +187,22 @@ function NavIcon({ id, className }: { id: DashboardSection; className?: string }
   }
 }
 
+const LAB_INTRO_SUBTITLE =
+  "過去5年の騎手別・コース別成績を、枠順・脚質・人気・血統など全10項目以上のデータから詳しく分析できます。"
+
 const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
   { id: "summary", label: "概要・狙い目", short: "概要・狙い目" },
-  { id: "course_trend", label: "コース・枠・脚質", short: "コース・枠・脚質" },
+  { id: "course_trend", label: "レース傾向（枠・脚質・人気など）", short: "レース傾向（枠・脚質・人気など）" },
   { id: "rotation", label: "ローテ・馬体・年別", short: "ローテ・馬体・年別" },
-  { id: "jockey_sire", label: "騎手・血統データ", short: "騎手・血統" },
+  { id: "jockey_sire", label: "騎手・血統データ", short: "騎手・血統データ" },
   { id: "search", label: "コース・騎手検索", short: "コース・騎手検索" },
 ]
 
 const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
   { id: "summary", label: "概要・狙い目" },
-  { id: "course_trend", label: "コース・枠・脚質" },
-  { id: "rotation", label: "馬体・年別" },
-  { id: "jockey_sire", label: "騎手・血統" },
+  { id: "course_trend", label: "レース傾向（枠・脚質・人気など）" },
+  { id: "rotation", label: "ローテ・馬体・年別" },
+  { id: "jockey_sire", label: "騎手・血統データ" },
 ]
 
 function Hero({ summary }: { summary: Summary }) {
@@ -628,7 +631,7 @@ function RaceTrendCard({
 
   return (
     <DashboardCard
-      title="レース傾向データ"
+      title="レース傾向（枠・脚質・人気など）"
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setSelectedTab}
@@ -675,7 +678,7 @@ function RotationFormCard({
 
   return (
     <DashboardCard
-      title="ローテーション・馬体・年別"
+      title="ローテ・馬体・年別"
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setSelectedTab}
@@ -1431,11 +1434,7 @@ export function JockeyLab({
         labMode="jockey"
         title={name || "騎手別データ"}
         badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name ? "過去5年" : undefined}
-        subtitle={
-          !name || effectiveSection === "search"
-            ? "過去5年の騎手別・コース別成績を、枠順・脚質・人気・血統など全10項目以上のデータから詳しく分析できます。"
-            : "騎乗したコースをタップすると、そのコースだけの枠・脚質・人気に切り替わります。"
-        }
+        subtitle={!name || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={setSection}
         showAnalysisNav={showAnalysisNav}
@@ -1772,11 +1771,7 @@ export function CourseLab({
         labMode="course"
         title={courseTitle}
         badge={course ? "過去5年" : undefined}
-        subtitle={
-          !course || effectiveSection === "search"
-            ? "競馬場を選んで、芝（緑）またはダート（オレンジ）の距離をタップすると過去5年の傾向を開きます。"
-            : undefined
-        }
+        subtitle={!course || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={(next) => {
           if (!course && next !== "search") return

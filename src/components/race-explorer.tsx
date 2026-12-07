@@ -639,6 +639,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             )
           ) : null}
         </div>
+        {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
         {view !== "racecard" ? <LabSwitch value={lab} onChange={showLab} /> : null}
         {view === "jockey" ? (
           <JockeyLab
@@ -683,7 +684,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             }
           />
         ) : null}
-        {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
       </main>
       <SiteFooter />
       <button
