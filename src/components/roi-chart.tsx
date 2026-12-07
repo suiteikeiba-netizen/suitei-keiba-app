@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { expectancySummary, historicalExpectancyStarts, retainedRoiYears, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
+import { expectancySummary, historicalExpectancyStarts, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
+const YEARS = ["2026", "2027", "2028", "2029", "2030"] as const
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const
 
 function arcColor(value: number, tone: "win" | "place") {
@@ -61,9 +62,11 @@ export function RoiChart({
     () => (records ? [] : asOf ? historicalExpectancyStarts(entries, asOf) : []),
     [asOf, entries, records]
   )
-  const years = useMemo(() => (asOf ? retainedRoiYears(asOf) : ["2026"]), [asOf])
   const [year, setYear] = useState("all")
+  const [selectedYear, setSelectedYear] = useState<string>(YEARS[0])
   const [month, setMonth] = useState(0)
+  const [selectedMonth, setSelectedMonth] = useState<number>(MONTHS[0])
+  const isAllPeriod = year === "all" && month === 0
   const summary = useMemo(
     () => (records ? summarizeTop10Records(records, year, month) : expectancySummary(starts, year, month)),
     [month, records, starts, year]
@@ -81,53 +84,100 @@ export function RoiChart({
         </p>
       </div>
       <div className="space-y-4">
-        <div className="flex flex-wrap gap-1.5" aria-label="年">
+        <div className="flex flex-nowrap items-center gap-2" aria-label="期間フィルター">
           <button
             type="button"
-            aria-pressed={year === "all"}
-            onClick={() => setYear("all")}
+            aria-pressed={isAllPeriod}
+            onClick={() => {
+              setYear("all")
+              setMonth(0)
+            }}
             className={cn(
-              "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap",
-              year === "all" ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
+              "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap transition-colors",
+              isAllPeriod ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
             )}
           >
             期間
           </button>
-          {years.map((item) => (
-            <button
-              key={item}
-              type="button"
-              aria-pressed={year === item}
-              onClick={() => setYear(item)}
-              className={cn(
-                "h-10 shrink-0 rounded-lg px-3.5 text-sm font-semibold whitespace-nowrap tabular-nums",
-                year === item ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
-              )}
-            >
-              {item}年
-            </button>
-          ))}
-        </div>
-        <label className="block">
-          <span className="relative block w-full sm:max-w-56">
-            <select
-              aria-label="月"
-              value={month}
-              onChange={(event) => setMonth(Number(event.target.value))}
-              className="h-11 w-full appearance-none rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] pr-9 pl-3 text-base font-medium text-[#1A202C]"
-            >
-              <option value={0}>月</option>
-              {MONTHS.map((item) => (
-                <option key={item} value={item}>
-                  {item}月
-                </option>
-              ))}
-            </select>
-            <span aria-hidden className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-xs text-muted-foreground">
-              ▼
+          <label className="min-w-0 flex-1 sm:w-32 sm:flex-none">
+            <span className="relative block w-full">
+              <select
+                aria-label="年"
+                value={year === "all" ? selectedYear : year}
+                onClick={() => {
+                  if (year === "all") setYear(selectedYear)
+                }}
+                onChange={(event) => {
+                  const nextYear = event.target.value
+                  setSelectedYear(nextYear)
+                  setYear(nextYear)
+                }}
+                className={cn(
+                  "h-10 w-full appearance-none rounded-lg border pr-7 pl-2.5 text-base font-medium tabular-nums transition-colors sm:pr-8 sm:pl-3",
+                  year !== "all"
+                    ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
+                    : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
+                )}
+              >
+                {YEARS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}年
+                  </option>
+                ))}
+              </select>
+              <span
+                aria-hidden
+                className={cn(
+                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs sm:right-3",
+                  year !== "all" ? "text-[#1B4332]" : "text-muted-foreground"
+                )}
+              >
+                ▼
+              </span>
             </span>
-          </span>
-        </label>
+          </label>
+          <label className="min-w-0 flex-1 sm:w-28 sm:flex-none">
+            <span className="relative block w-full">
+              <select
+                aria-label="月"
+                value={month === 0 ? selectedMonth : month}
+                onClick={() => {
+                  if (month === 0) {
+                    setMonth(selectedMonth)
+                    if (year === "all") setYear(selectedYear)
+                  }
+                }}
+                onChange={(event) => {
+                  const nextMonth = Number(event.target.value)
+                  setSelectedMonth(nextMonth)
+                  setMonth(nextMonth)
+                  if (year === "all") setYear(selectedYear)
+                }}
+                className={cn(
+                  "h-10 w-full appearance-none rounded-lg border pr-7 pl-2.5 text-base font-medium tabular-nums transition-colors sm:pr-8 sm:pl-3",
+                  month !== 0
+                    ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
+                    : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
+                )}
+              >
+                {MONTHS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}月
+                  </option>
+                ))}
+              </select>
+              <span
+                aria-hidden
+                className={cn(
+                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs sm:right-3",
+                  month !== 0 ? "text-[#1B4332]" : "text-muted-foreground"
+                )}
+              >
+                ▼
+              </span>
+            </span>
+          </label>
+        </div>
         {summary.starts === 0 ? (
           <p className="py-8 text-center text-sm leading-relaxed text-[#4A5568]">
             選択中の条件に該当する実績がありません。
