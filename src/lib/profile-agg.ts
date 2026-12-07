@@ -24,6 +24,7 @@ export type SlimStart = {
   jockey: string
   jockeyChange?: string
   sire: string
+  broodmareSire: string
   venue: string
   surface: string
   distance: number
@@ -60,6 +61,8 @@ export type CourseSlice = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  sires: StatLine[]
+  broodmareSires: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -84,6 +87,8 @@ export type JockeyReport = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  sires: StatLine[]
+  broodmareSires: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
   courses: CourseSlice[]
@@ -227,7 +232,7 @@ function distanceLines(rows: SlimStart[]) {
     .sort((a, b) => b.summary.starts - a.summary.starts || a.label.localeCompare(b.label, "ja"))
 }
 
-function nameLines(rows: SlimStart[], field: "jockey" | "sire") {
+function nameLines(rows: SlimStart[], field: "jockey" | "sire" | "broodmareSire") {
   const buckets = new Map<string, SlimStart[]>()
   for (const row of rows) {
     const name = row[field].trim()
@@ -493,6 +498,8 @@ function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string,
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const sires = nameLines(rows, "sire").slice(0, 15)
+  const broodmareSires = nameLines(rows, "broodmareSire").slice(0, 15)
   const { buys, fades } = biasLists(
     [
       { axis: "乗り替わり", lines: rideStreaks },
@@ -522,6 +529,8 @@ function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string,
     rideStreaks,
     rotations,
     distanceChanges,
+    sires,
+    broodmareSires,
     buys,
     fades,
   }
@@ -545,6 +554,8 @@ export function buildJockeyReport(
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const sires = nameLines(rows, "sire").slice(0, 15)
+  const broodmareSires = nameLines(rows, "broodmareSire").slice(0, 15)
   const venues = linesFrom(
     rows,
     VENUES,
@@ -599,6 +610,8 @@ export function buildJockeyReport(
     rideStreaks,
     rotations,
     distanceChanges,
+    sires,
+    broodmareSires,
     buys,
     fades,
     courses,

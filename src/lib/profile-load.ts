@@ -8,7 +8,7 @@ import { todayInTokyo, yearsAgo, addIsoDays } from "@/lib/window"
 
 const PAGE_SIZE = 1000
 const TTL_MS = 10 * 60 * 1000
-const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, prev_finish, weight_diff, jockey, jockey_change, sire, venue, surface, distance, interval, distance_change, ride_streak"
+const COLUMNS = "id, date, horse, finish, win_odds, place_odds, gate, running_style, popularity, race_class, prev_finish, weight_diff, jockey, jockey_change, sire, broodmare_sire, venue, surface, distance, interval, distance_change, ride_streak"
 
 type CacheEntry<T> = { at: number; body: T }
 
@@ -48,6 +48,7 @@ function slim(row: Record<string, unknown>): SlimStart | null {
     jockey: String(row.jockey ?? ""),
     jockeyChange: String(row.jockey_change ?? "").trim(),
     sire: String(row.sire ?? ""),
+    broodmareSire: String(row.broodmare_sire ?? ""),
     venue: String(row.venue ?? ""),
     surface: canonicalSurface(String(row.surface ?? "")) || String(row.surface ?? ""),
     distance: finite(row.distance),
@@ -157,7 +158,7 @@ function span() {
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
   const canonical = jockeyCanonicalKey(name) || name
-  const key = `${canonical}|${from}|v8`
+  const key = `${canonical}|${from}|v9`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return { ...cached.body, name }
 

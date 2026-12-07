@@ -205,6 +205,18 @@ const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
   { id: "jockey_sire", label: "騎手・血統データ" },
 ]
 
+function navItemsFor(labMode: LabTab) {
+  if (labMode !== "jockey") return NAV_ITEMS
+  return NAV_ITEMS.map((item) =>
+    item.id === "jockey_sire" ? { ...item, label: "血統データ", short: "血統データ" } : item
+  )
+}
+
+function mobileNavItemsFor(labMode: LabTab) {
+  if (labMode !== "jockey") return MOBILE_NAV_ITEMS
+  return MOBILE_NAV_ITEMS.map((item) => (item.id === "jockey_sire" ? { ...item, label: "血統データ" } : item))
+}
+
 function Hero({ summary }: { summary: Summary }) {
   return (
     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
@@ -745,6 +757,46 @@ function CourseRankingCard({
   )
 }
 
+function JockeyPedigreeCard({
+  sires,
+  broodmareSires,
+  className,
+}: {
+  sires: StatLine[]
+  broodmareSires: StatLine[]
+  className?: string
+}) {
+  const [activeTab, setActiveTab] = useState<"sires" | "broodmareSires">("sires")
+  const lines = activeTab === "sires" ? sires : broodmareSires
+  const head = activeTab === "sires" ? "種牡馬" : "母父"
+
+  return (
+    <DashboardCard
+      title="血統データ"
+      tabs={[
+        { id: "sires", label: "種牡馬別" },
+        { id: "broodmareSires", label: "母父別" },
+      ]}
+      activeTab={activeTab}
+      onTabChange={(next) => setActiveTab(next as "sires" | "broodmareSires")}
+      className={className}
+    >
+      {lines.length === 0 ? (
+        <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-6 text-center text-sm leading-relaxed text-[#4A5568]">
+          この条件の血統データはありません。
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <StatTableBody head={head} lines={lines} />
+          <p className="text-sm leading-relaxed text-[#4A5568]">
+            出走数の多い順（最大15頭）に表示しています。
+          </p>
+        </div>
+      )}
+    </DashboardCard>
+  )
+}
+
 function JockeyVenueDistanceCard({
   venues,
   distances,
@@ -950,11 +1002,13 @@ function DashboardShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const switchLab = useLabSwitchHandler()
+  const navItems = navItemsFor(labMode)
+  const mobileNavItems = mobileNavItemsFor(labMode)
   const isMobileMenuOpen = showAnalysisNav && mobileMenuOpen
   const activeMobileItem =
-    MOBILE_NAV_ITEMS.find((item) => item.id === section) ??
-    NAV_ITEMS.find((item) => item.id === section) ??
-    MOBILE_NAV_ITEMS[0]
+    mobileNavItems.find((item) => item.id === section) ??
+    navItems.find((item) => item.id === section) ??
+    mobileNavItems[0]
 
   useEffect(() => {
     if (!isMobileMenuOpen) return
@@ -1027,7 +1081,7 @@ function DashboardShell({
 
         <nav aria-label="データ分析カテゴリ" className="flex-1 space-y-1 p-3">
           <p className="mb-1.5 px-2 text-[11px] font-bold tracking-wider text-[#4A5568]">表示カテゴリ</p>
-          {NAV_ITEMS.map((item) => {
+          {navItems.map((item) => {
             const active = section === item.id
             return (
               <button
@@ -1217,7 +1271,7 @@ function DashboardShell({
                   aria-label="表示項目を選択"
                   className="absolute inset-x-0 top-full z-40 mt-1.5 space-y-1 overflow-hidden rounded-xl border border-[#DCE4DE] bg-white p-1.5 shadow-[0_12px_28px_rgba(27,67,50,0.14)]"
                 >
-                  {MOBILE_NAV_ITEMS.map((item) => {
+                  {mobileNavItems.map((item) => {
                     const active = section === item.id
                     return (
                       <button
@@ -1322,8 +1376,6 @@ export function JockeyLab({
     error: string
   }>({ key: "", report: null, error: "" })
 
-  const switchLab = useLabSwitchHandler()
-
   function ensureNamesLoaded() {
     if (namesLoaded || namesLoading) return
     setNamesLoading(true)
@@ -1346,7 +1398,7 @@ export function JockeyLab({
     if (!name) return
     let cancel = false
     const requested = name
-    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}`)
+    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=9`)
       .then((data) => {
         if (cancel) return
         if (!data.report) {
@@ -1404,6 +1456,8 @@ export function JockeyLab({
         rideStreaks: selected.rideStreaks,
         rotations: selected.rotations,
         distanceChanges: selected.distanceChanges,
+        sires: selected.sires ?? [],
+        broodmareSires: selected.broodmareSires ?? [],
         years: undefined as StatLine[] | undefined,
         venues: undefined as StatLine[] | undefined,
         distances: undefined as StatLine[] | undefined,
@@ -1427,6 +1481,8 @@ export function JockeyLab({
           rideStreaks: ready.rideStreaks,
           rotations: ready.rotations,
           distanceChanges: ready.distanceChanges,
+          sires: ready.sires ?? [],
+          broodmareSires: ready.broodmareSires ?? [],
           years: ready.years,
           venues: filteredVenues,
           distances: filteredDistances,
@@ -1567,40 +1623,22 @@ export function JockeyLab({
                       />
                     )}
 
-                    {effectiveSection === "jockey_sire" &&
-                      (activeSlice.venues && activeSlice.distances ? (
-                        <JockeyVenueDistanceCard
-                          venues={activeSlice.venues}
-                          distances={activeSlice.distances}
+                    {effectiveSection === "jockey_sire" && (
+                      <>
+                        <JockeyPedigreeCard
+                          sires={activeSlice.sires}
+                          broodmareSires={activeSlice.broodmareSires}
                           className="lg:col-span-2"
                         />
-                      ) : (
-                        <DashboardCard title="騎手・血統データ" className="lg:col-span-2">
-                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-5">
-                            <p className="text-sm leading-relaxed text-[#4A5568]">
-                              現在はコース限定表示中です。全コース（通算）に戻すと競馬場別・距離別データを確認できます。コース別の騎手・種牡馬ランキングはコース別データから閲覧できます。
-                            </p>
-                            <div className="flex flex-wrap gap-2">
-                              <button
-                                type="button"
-                                onClick={() => onCourse("")}
-                                className="inline-flex min-h-9 cursor-pointer items-center rounded-full bg-[#1B4332] px-3.5 text-xs font-bold text-white shadow-xs hover:bg-[#143527]"
-                              >
-                                全コース（通算）へ戻る
-                              </button>
-                              {switchLab ? (
-                                <button
-                                  type="button"
-                                  onClick={() => switchLab("course")}
-                                  className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#1B4332]/25 bg-white px-3.5 text-xs font-semibold text-[#1B4332] hover:bg-[#E8F1EC]"
-                                >
-                                  コース別データを開く
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
-                        </DashboardCard>
-                      ))}
+                        {activeSlice.venues && activeSlice.distances ? (
+                          <JockeyVenueDistanceCard
+                            venues={activeSlice.venues}
+                            distances={activeSlice.distances}
+                            className="lg:col-span-2"
+                          />
+                        ) : null}
+                      </>
+                    )}
                   </div>
                 </div>
               ) : null
