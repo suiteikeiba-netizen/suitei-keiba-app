@@ -91,7 +91,7 @@ export function RoiChart({
               year === "all" ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
             )}
           >
-            全期間
+            期間
           </button>
           {years.map((item) => (
             <button
@@ -116,7 +116,7 @@ export function RoiChart({
               onChange={(event) => setMonth(Number(event.target.value))}
               className="h-11 w-full appearance-none rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] pr-9 pl-3 text-base font-medium text-[#1A202C]"
             >
-              <option value={0}>全月（通年）</option>
+              <option value={0}>月</option>
               {MONTHS.map((item) => (
                 <option key={item} value={item}>
                   {item}月
@@ -130,7 +130,7 @@ export function RoiChart({
         </label>
         {summary.starts === 0 ? (
           <p className="py-8 text-center text-sm leading-relaxed text-[#4A5568]">
-            {period}に集計できる実績がありません。
+            選択中の条件に該当する実績がありません。
           </p>
         ) : (
           <>
