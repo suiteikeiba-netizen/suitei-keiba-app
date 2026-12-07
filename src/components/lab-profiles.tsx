@@ -664,7 +664,7 @@ function RaceTrendCard({
 
   return (
     <DashboardCard
-      title="枠順・脚質・人気 ほか"
+      title="枠順・脚質・人気"
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setSelectedTab}
