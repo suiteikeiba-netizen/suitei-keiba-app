@@ -690,14 +690,57 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
       </main>
       <SiteFooter />
-      <button
-        type="button"
-        aria-label="上へ戻る"
-        onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
-        className="fixed right-3 bottom-3 z-40 flex size-9 items-center justify-center rounded-full bg-[oklch(0.32_0.055_163/0.72)] text-sm text-white shadow-md ring-1 ring-white/35 backdrop-blur-sm hover:bg-[oklch(0.32_0.055_163/0.9)]"
-      >
-        ↑
-      </button>
+      <ScrollTopButton />
     </div>
+  )
+}
+
+function ScrollTopButton() {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    let hideTimer: number | null = null
+
+    function onScroll() {
+      if (hideTimer !== null) {
+        window.clearTimeout(hideTimer)
+        hideTimer = null
+      }
+      if (window.scrollY >= 300) {
+        setVisible(true)
+        hideTimer = window.setTimeout(() => {
+          setVisible(false)
+          hideTimer = null
+        }, 1800)
+      } else {
+        setVisible(false)
+      }
+    }
+
+    window.addEventListener("scroll", onScroll, { passive: true })
+    return () => {
+      window.removeEventListener("scroll", onScroll)
+      if (hideTimer !== null) window.clearTimeout(hideTimer)
+    }
+  }, [])
+
+  return (
+    <button
+      type="button"
+      aria-label="上へ戻る"
+      aria-hidden={!visible}
+      tabIndex={visible ? 0 : -1}
+      onClick={() => {
+        setVisible(false)
+        window.scrollTo({ top: 0, behavior: "smooth" })
+      }}
+      style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
+      className={cn(
+        "fixed right-3 z-40 flex size-9 cursor-pointer items-center justify-center rounded-full bg-[oklch(0.32_0.055_163/0.8)] text-sm text-white shadow-md ring-1 ring-white/35 backdrop-blur-sm transition-opacity duration-300 hover:opacity-100",
+        visible ? "opacity-85" : "pointer-events-none opacity-0"
+      )}
+    >
+      ↑
+    </button>
   )
 }
