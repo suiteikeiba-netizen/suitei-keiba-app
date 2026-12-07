@@ -51,6 +51,7 @@ export type CourseSlice = {
   surface: string
   distance: number
   summary: Summary
+  years: StatLine[]
   gates: StatLine[]
   styles: StatLine[]
   popularities: StatLine[]
@@ -109,6 +110,7 @@ export type CourseReport = {
   classes: StatLine[]
   jockeys: StatLine[]
   sires: StatLine[]
+  broodmareSires: StatLine[]
   speedRanks: StatLine[]
   speedRankReady: boolean
   prevFinishes: StatLine[]
@@ -487,7 +489,13 @@ export function biasLists(axes: { axis: string; lines: StatLine[] }[], minStarts
   return { buys, fades }
 }
 
-function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string, RowFeatures>): CourseSlice {
+function courseSlice(
+  rows: SlimStart[],
+  from: string,
+  to: string,
+  minStarts: number,
+  features: Map<string, RowFeatures>
+): CourseSlice {
   const first = rows[0]
   const gates = gateLines(rows)
   const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
@@ -519,6 +527,7 @@ function courseSlice(rows: SlimStart[], minStarts: number, features: Map<string,
     surface: first?.surface ?? "",
     distance: first?.distance ?? 0,
     summary: sum(rows),
+    years: yearLines(rows, from, to).filter((line) => line.summary.starts > 0),
     gates,
     styles,
     popularities,
@@ -588,7 +597,7 @@ export function buildJockeyReport(
     else grouped.set(key, [row])
   }
   const courses = [...grouped.values()]
-    .map((list) => courseSlice(list, 8, features))
+    .map((list) => courseSlice(list, from, to, 8, features))
     .sort((a, b) => b.summary.starts - a.summary.starts || a.key.localeCompare(b.key, "ja"))
   return {
     name,
@@ -640,6 +649,7 @@ export function buildCourseReport(
   const classes = classLines(rows).filter((line) => line.summary.starts > 0)
   const jockeyAll = nameLines(rows, "jockey")
   const sireAll = nameLines(rows, "sire")
+  const broodmareSireAll = nameLines(rows, "broodmareSire")
   const { buys, fades } = biasLists(
     [
       { axis: "乗り替わり", lines: rideStreaks },
@@ -671,6 +681,7 @@ export function buildCourseReport(
     classes,
     jockeys: jockeyAll.slice(0, 15),
     sires: sireAll.slice(0, 15),
+    broodmareSires: broodmareSireAll.slice(0, 15),
     speedRanks: speedRankLines(rows),
     speedRankReady,
     prevFinishes,

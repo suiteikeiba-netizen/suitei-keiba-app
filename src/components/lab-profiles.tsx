@@ -192,29 +192,37 @@ const LAB_INTRO_SUBTITLE =
 
 const NAV_ITEMS: { id: DashboardSection; label: string; short: string }[] = [
   { id: "summary", label: "概要・狙い目", short: "概要・狙い目" },
-  { id: "course_trend", label: "レース傾向（枠・脚質・人気など）", short: "レース傾向（枠・脚質・人気など）" },
-  { id: "rotation", label: "ローテ・馬体・年別", short: "ローテ・馬体・年別" },
-  { id: "jockey_sire", label: "騎手・血統データ", short: "騎手・血統データ" },
-  { id: "search", label: "コース・騎手検索", short: "コース・騎手検索" },
+  { id: "course_trend", label: "枠順・脚質・人気 ほか", short: "枠順・脚質・人気 ほか" },
+  { id: "rotation", label: "前走着順・距離変更・馬体重 ほか", short: "前走着順・距離変更・馬体重 ほか" },
+  { id: "jockey_sire", label: "騎手・種牡馬・母父", short: "騎手・種牡馬・母父" },
+  { id: "search", label: "コース検索", short: "コース検索" },
 ]
 
 const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
   { id: "summary", label: "概要・狙い目" },
-  { id: "course_trend", label: "レース傾向（枠・脚質・人気など）" },
-  { id: "rotation", label: "ローテ・馬体・年別" },
-  { id: "jockey_sire", label: "騎手・血統データ" },
+  { id: "course_trend", label: "枠順・脚質・人気 ほか" },
+  { id: "rotation", label: "前走着順・距離変更・馬体重 ほか" },
+  { id: "jockey_sire", label: "騎手・種牡馬・母父" },
 ]
 
 function navItemsFor(labMode: LabTab) {
   if (labMode !== "jockey") return NAV_ITEMS
-  return NAV_ITEMS.map((item) =>
-    item.id === "jockey_sire" ? { ...item, label: "血統データ", short: "血統データ" } : item
-  )
+  return NAV_ITEMS.map((item) => {
+    if (item.id === "jockey_sire") {
+      return { ...item, label: "血統データ（種牡馬・母父）", short: "血統データ（種牡馬・母父）" }
+    }
+    if (item.id === "search") {
+      return { ...item, label: "騎手検索", short: "騎手検索" }
+    }
+    return item
+  })
 }
 
 function mobileNavItemsFor(labMode: LabTab) {
   if (labMode !== "jockey") return MOBILE_NAV_ITEMS
-  return MOBILE_NAV_ITEMS.map((item) => (item.id === "jockey_sire" ? { ...item, label: "血統データ" } : item))
+  return MOBILE_NAV_ITEMS.map((item) =>
+    item.id === "jockey_sire" ? { ...item, label: "血統データ（種牡馬・母父）" } : item
+  )
 }
 
 function Hero({ summary }: { summary: Summary }) {
@@ -656,7 +664,7 @@ function RaceTrendCard({
 
   return (
     <DashboardCard
-      title="レース傾向（枠・脚質・人気など）"
+      title="枠順・脚質・人気 ほか"
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setSelectedTab}
@@ -703,7 +711,7 @@ function RotationFormCard({
 
   return (
     <DashboardCard
-      title="ローテ・馬体・年別"
+      title="前走着順・距離変更・馬体重 ほか"
       tabs={tabs}
       activeTab={activeTab}
       onTabChange={setSelectedTab}
@@ -729,29 +737,43 @@ function RotationFormCard({
 function CourseRankingCard({
   jockeys,
   sires,
+  broodmareSires,
   className,
 }: {
   jockeys: StatLine[]
   sires: StatLine[]
+  broodmareSires: StatLine[]
   className?: string
 }) {
-  const [activeTab, setActiveTab] = useState<"jockeys" | "sires">("jockeys")
+  const [activeTab, setActiveTab] = useState<"jockeys" | "sires" | "broodmareSires">("jockeys")
+  const lines = activeTab === "jockeys" ? jockeys : activeTab === "sires" ? sires : broodmareSires
+  const head = activeTab === "jockeys" ? "騎手" : activeTab === "sires" ? "種牡馬" : "母父"
+  const note =
+    activeTab === "jockeys"
+      ? "出走数の多い順（最大15名）に表示しています。"
+      : "出走数の多い順（最大15頭）に表示しています。"
 
   return (
     <DashboardCard
-      title="騎手・血統ランキング"
+      title="騎手・種牡馬・母父"
       tabs={[
-        { id: "jockeys", label: "騎手（上位15名）" },
-        { id: "sires", label: "種牡馬（上位15頭）" },
+        { id: "jockeys", label: "騎手" },
+        { id: "sires", label: "種牡馬" },
+        { id: "broodmareSires", label: "母父" },
       ]}
       activeTab={activeTab}
-      onTabChange={(next) => setActiveTab(next as "jockeys" | "sires")}
+      onTabChange={(next) => setActiveTab(next as "jockeys" | "sires" | "broodmareSires")}
       className={className}
     >
-      {activeTab === "jockeys" ? (
-        <StatTableBody head="騎手" lines={jockeys} />
+      {lines.length === 0 ? (
+        <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-6 text-center text-sm leading-relaxed text-[#4A5568]">
+          この条件のデータはありません。
+        </div>
       ) : (
-        <StatTableBody head="種牡馬" lines={sires} />
+        <div className="space-y-2.5">
+          <StatTableBody head={head} lines={lines} />
+          <p className="text-sm leading-relaxed text-[#4A5568]">{note}</p>
+        </div>
       )}
     </DashboardCard>
   )
@@ -772,10 +794,10 @@ function JockeyPedigreeCard({
 
   return (
     <DashboardCard
-      title="血統データ"
+      title="血統データ（種牡馬・母父）"
       tabs={[
-        { id: "sires", label: "種牡馬別" },
-        { id: "broodmareSires", label: "母父別" },
+        { id: "sires", label: "種牡馬" },
+        { id: "broodmareSires", label: "母父" },
       ]}
       activeTab={activeTab}
       onTabChange={(next) => setActiveTab(next as "sires" | "broodmareSires")}
@@ -1398,7 +1420,7 @@ export function JockeyLab({
     if (!name) return
     let cancel = false
     const requested = name
-    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=9`)
+    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=10`)
       .then((data) => {
         if (cancel) return
         if (!data.report) {
@@ -1458,14 +1480,14 @@ export function JockeyLab({
         distanceChanges: selected.distanceChanges,
         sires: selected.sires ?? [],
         broodmareSires: selected.broodmareSires ?? [],
-        years: undefined as StatLine[] | undefined,
+        years: selected.years ?? [],
         venues: undefined as StatLine[] | undefined,
         distances: undefined as StatLine[] | undefined,
         minStarts: 8,
       }
     : ready
       ? {
-          heading: `${name} / 全コース（通算）`,
+          heading: "全コース（通算）",
           badge: "過去5年",
           summary: ready.summary,
           buys: ready.buys.filter((item) => item.axis !== "騎手"),
@@ -1596,6 +1618,13 @@ export function JockeyLab({
                           fades={activeSlice.fades}
                           minStarts={activeSlice.minStarts}
                         />
+                        {activeSlice.venues && activeSlice.distances ? (
+                          <JockeyVenueDistanceCard
+                            venues={activeSlice.venues}
+                            distances={activeSlice.distances}
+                            className="lg:col-span-2"
+                          />
+                        ) : null}
                       </>
                     )}
 
@@ -1624,20 +1653,11 @@ export function JockeyLab({
                     )}
 
                     {effectiveSection === "jockey_sire" && (
-                      <>
-                        <JockeyPedigreeCard
-                          sires={activeSlice.sires}
-                          broodmareSires={activeSlice.broodmareSires}
-                          className="lg:col-span-2"
-                        />
-                        {activeSlice.venues && activeSlice.distances ? (
-                          <JockeyVenueDistanceCard
-                            venues={activeSlice.venues}
-                            distances={activeSlice.distances}
-                            className="lg:col-span-2"
-                          />
-                        ) : null}
-                      </>
+                      <JockeyPedigreeCard
+                        sires={activeSlice.sires}
+                        broodmareSires={activeSlice.broodmareSires}
+                        className="lg:col-span-2"
+                      />
                     )}
                   </div>
                 </div>
@@ -1800,6 +1820,7 @@ export function CourseLab({
       venue,
       surface,
       distance: distanceText,
+      v: "10",
     })
     cachedJson<{ report?: CourseReport; error?: string }>(`/api/profile?${params.toString()}`)
       .then((data) => {
@@ -1911,7 +1932,7 @@ export function CourseLab({
                   {effectiveSection === "summary" && (
                     <>
                       <SummaryCard
-                        heading={`${courseTitle} / 過去5年`}
+                        heading="全レース通算"
                         badge={course?.surface}
                         summary={ready.summary}
                         from={ready.from}
@@ -1950,6 +1971,7 @@ export function CourseLab({
                     <CourseRankingCard
                       jockeys={ready.jockeys}
                       sires={ready.sires}
+                      broodmareSires={ready.broodmareSires ?? []}
                       className="lg:col-span-2"
                     />
                   )}
