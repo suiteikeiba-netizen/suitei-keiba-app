@@ -1,0 +1,731 @@
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import type { HorseEvaluation } from "@/lib/card"
+import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
+import courseChaosStats from "@/lib/course-chaos-stats.json"
+import type { ForecastMark, RaceForecast } from "@/lib/forecast"
+import { sameJockeyName } from "@/lib/jockey-name"
+import type { BiasItem, CourseReport, StatLine } from "@/lib/profile-agg"
+import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
+import { SITE_URL } from "@/lib/share"
+import { raceGradeLabel } from "@/lib/stakes"
+import { formatTrack, hasPopularityData, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import type { ValueAlertBadge } from "@/lib/value-alerts"
+
+export type GradedSnsSourceInput = {
+  race: UpcomingRace
+  evaluated: Array<{ horse: UpcomingHorse; evaluation: HorseEvaluation }>
+  diagnosis: ChaosDiagnosis
+  forecast: RaceForecast
+  aiPrediction: RaceAiPredictionBundle | null
+  alertsByNumber: Record<string, ValueAlertBadge[]> | null
+  lockedOddsByNumber: Record<string, LockedHorseOdds> | null
+  lockStatus: RaceLockStatus | null
+}
+
+export type SnsBarStat = {
+  key: string
+  label: string
+  gateNumber?: number
+  starts: number
+  winRate: number
+  showRate: number
+  winRoi: number
+  placeRoi: number
+  highlight?: boolean
+}
+
+export type SnsEliminationRow = {
+  axis: string
+  label: string
+  starts: number
+  showRate: number
+  winRoi: number
+  placeRoi: number
+  matchedHorses: Array<{ number: number; gate: number; name: string }>
+}
+
+export type SnsBuyCondition = {
+  axis: string
+  label: string
+  starts: number
+  showRate: number
+  winRoi: number
+  placeRoi: number
+}
+
+export type SnsDangerHorse = {
+  number: number
+  gate: number
+  name: string
+  popularity: number | null
+  winOdds: number | null
+  lowRoi: boolean
+  lowRoiCount: number
+  lowRoiReasons: string[]
+  fadeAlerts: string[]
+  isPopularDanger: boolean
+}
+
+export type SnsMarkRow = {
+  mark: ForecastMark
+  number: number
+  gate: number
+  name: string
+  jockey: string
+  sire: string
+  runningStyle: string
+  score: number
+  rank: string
+  winProb: number | null
+  expectedRoi: number | null
+  winOdds: number | null
+  popularity: number | null
+  valueSpecial: boolean
+  reason: string
+  tags: string[]
+  lowRoi: boolean
+}
+
+export type SnsHonmeiDetail = {
+  mark: SnsMarkRow
+  factors: Array<{ label: string; score: number; note: string }>
+  tags: string[]
+  buyAlerts: string[]
+  prevSpeedIndex: number | null
+}
+
+export type GradedSnsBundle = {
+  raceId: string
+  fileDate: string
+  dateLabel: string
+  venue: string
+  raceNo: number
+  raceName: string
+  gradeBadge: string
+  courseSummary: string
+  courseDetail: string
+  trackSummary: string
+  horseCount: number
+  postTime: string
+  lockLabel: string
+  hasPopularity: boolean
+  chaos: {
+    level: ChaosLevel
+    meterValue: number
+    upsetTier: string
+    probFav1Loses: number | null
+    probUpsetTop3: number | null
+    courseFavWinRate: number | null
+    courseAvgWinPayout: number | null
+    comment: string
+  }
+  strategy: RaceForecast["strategy"]
+  courseTrends: {
+    ready: boolean
+    spanLabel: string
+    totalStarts: number
+    styles: SnsBarStat[]
+    gates: SnsBarStat[]
+    bestStyleLabel: string
+    bestGateLabel: string
+    eliminations: SnsEliminationRow[]
+    buys: SnsBuyCondition[]
+  }
+  dangerHorses: SnsDangerHorse[]
+  cautionHorses: SnsDangerHorse[]
+  marks: SnsMarkRow[]
+  honmei: SnsHonmeiDetail | null
+  tickets: RaceForecast["tickets"]
+  bestTicket: RaceForecast["best"]
+  plan: string
+  commentary: string
+  xPostText: string
+  igCaptionText: string
+}
+
+type CourseStatBucket = {
+  totalRaces: number
+  favWinRate: number
+  favPlaceRate: number
+  avgWinPayout: number
+  highPayoutRate: number
+}
+
+function clamp(value: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, value))
+}
+
+function lookupCourseChaos(race: UpcomingRace, fieldSize: number): CourseStatBucket | null {
+  const key = `${race.venue}_${race.surface}_${race.distance}`
+  const courses = (courseChaosStats as { courses: Record<string, Record<string, CourseStatBucket | null>> }).courses
+  const entry = courses[key]
+  if (!entry) return null
+  const sizeKey = fieldSize <= 10 ? "small" : fieldSize <= 14 ? "medium" : "large"
+  const sized = entry[sizeKey]
+  if (sized && sized.totalRaces >= 20) return sized
+  return entry.overall ?? null
+}
+
+function resolveGradeBadge(race: Pick<UpcomingRace, "raceName" | "gradeCode">): string {
+  const code = (race.gradeCode ?? "").trim().toUpperCase()
+  if (code === "A") return "GⅠ"
+  if (code === "B") return "GⅡ"
+  if (code === "C") return "GⅢ"
+  if (code === "F") return "J･GⅠ"
+  if (code === "G") return "J･GⅡ"
+  if (code === "H") return "J･GⅢ"
+  const label = raceGradeLabel(race.raceName)
+  return label ? label.replace(/[()]/g, "") : "重賞"
+}
+
+function resolveChaosMeterValue(
+  level: ChaosLevel,
+  aiPrediction: RaceAiPredictionBundle | null
+): number {
+  const raw = aiPrediction?.racePrediction?.upsetScore
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const scaled = raw > 0 && raw <= 1 ? raw * 100 : raw
+    return Math.round(clamp(scaled, 6, 98))
+  }
+  if (level === "本命戦") return 22
+  if (level === "中波乱") return 48
+  if (level === "波乱含み") return 72
+  return 90
+}
+
+function resolveOddsForHorse(
+  horse: UpcomingHorse,
+  aiHorse: AiHorsePredictionRecord | null,
+  lockedOddsByNumber: Record<string, LockedHorseOdds> | null,
+  locked: boolean
+) {
+  const lockedOdds = locked ? lockedOddsByNumber?.[String(horse.number)] : null
+  if (lockedOdds && lockedOdds.winOdds > 0) {
+    return {
+      winOdds: lockedOdds.winOdds,
+      popularity: lockedOdds.popularity > 0 ? lockedOdds.popularity : horse.popularity > 0 ? horse.popularity : null,
+    }
+  }
+  if (locked && aiHorse?.winOdds && aiHorse.winOdds > 0) {
+    return {
+      winOdds: aiHorse.winOdds,
+      popularity: horse.popularity > 0 ? horse.popularity : null,
+    }
+  }
+  return {
+    winOdds: horse.winOdds > 0 ? horse.winOdds : null,
+    popularity: horse.popularity > 0 ? horse.popularity : null,
+  }
+}
+
+function normalizeStyleBars(lines: StatLine[]): SnsBarStat[] {
+  const order = ["逃げ", "先行", "差し", "追込"]
+  const picked = order
+    .map((key) => lines.find((item) => item.key === key || item.label === key))
+    .filter((item): item is StatLine => Boolean(item && item.summary.starts > 0))
+  const bestShow = Math.max(0, ...picked.map((item) => item.summary.showRate))
+  return picked.map((item) => ({
+    key: item.key,
+    label: item.label,
+    starts: item.summary.starts,
+    winRate: item.summary.winRate,
+    showRate: item.summary.showRate,
+    winRoi: item.summary.winRoi,
+    placeRoi: item.summary.placeRoi,
+    highlight: item.summary.showRate >= bestShow - 0.05 && bestShow > 0,
+  }))
+}
+
+function normalizeGateBars(lines: StatLine[]): SnsBarStat[] {
+  const picked = lines.filter((item) => {
+    const n = Number(item.key)
+    return Number.isInteger(n) && n >= 1 && n <= 8 && item.summary.starts > 0
+  })
+  const bestShow = Math.max(0, ...picked.map((item) => item.summary.showRate))
+  return picked.map((item) => ({
+    key: item.key,
+    label: item.label,
+    gateNumber: Number(item.key),
+    starts: item.summary.starts,
+    winRate: item.summary.winRate,
+    showRate: item.summary.showRate,
+    winRoi: item.summary.winRoi,
+    placeRoi: item.summary.placeRoi,
+    highlight:
+      (item.summary.showRate >= bestShow - 0.05 && bestShow > 0) ||
+      item.summary.winRoi >= 100 ||
+      item.summary.placeRoi >= 100,
+  }))
+}
+
+function horseMatchesBias(
+  horse: UpcomingHorse,
+  popularity: number | null,
+  hasPopularity: boolean,
+  bias: BiasItem
+): boolean {
+  const { axis, label } = bias
+  if (axis === "枠順") {
+    return `${horse.gate}枠` === label
+  }
+  if (axis === "脚質") {
+    return horse.runningStyle === label
+  }
+  if (axis === "人気") {
+    if (!hasPopularity || popularity === null) return false
+    if (label === "11番人気以下") return popularity >= 11
+    return `${popularity}番人気` === label
+  }
+  if (axis === "前走着順") {
+    const pf = horse.prevFinish
+    if (pf === null || pf <= 0) return false
+    if (label === "前走 1着") return pf === 1
+    if (label === "前走 2〜3着") return pf >= 2 && pf <= 3
+    if (label === "前走 4〜5着") return pf >= 4 && pf <= 5
+    if (label === "前走 6〜9着") return pf >= 6 && pf <= 9
+    if (label === "前走 10着以下") return pf >= 10
+    return false
+  }
+  if (axis === "乗り替わり") {
+    if (label.includes("テン乗り")) return horse.rideStreak === "テン乗り"
+    if (label.includes("連続2戦目")) return horse.rideStreak === "継続2戦目"
+    if (label.includes("連続3戦目以上")) return horse.rideStreak === "3〜4戦目" || horse.rideStreak === "5戦目以上"
+    return false
+  }
+  if (axis === "ローテーション") {
+    if (label === "連闘") return horse.interval === "連闘"
+    if (label === "中1週") return horse.interval === "中1週"
+    if (label === "中2〜3週") return horse.interval === "中2週" || horse.interval === "中3週"
+    if (label.includes("中9週以上") || label.includes("休み明け")) return horse.interval === "休み明け"
+    return false
+  }
+  if (axis === "距離変更") {
+    if (label.startsWith("距離延長")) return horse.distanceChange === "距離延長"
+    if (label.startsWith("距離短縮")) return horse.distanceChange === "距離短縮"
+    if (label === "同距離") return horse.distanceChange === "同距離"
+    return false
+  }
+  if (axis === "馬体重") {
+    const diff = horse.bodyWeightDiff
+    if (diff === null) return false
+    if (label.includes("-10kg以下")) return diff <= -10
+    if (label.includes("-4kg〜-8kg")) return diff >= -8 && diff <= -4
+    if (label.includes("-2kg〜+2kg")) return diff >= -2 && diff <= 2
+    if (label.includes("+4kg〜+8kg")) return diff >= 4 && diff <= 8
+    if (label.includes("+10kg以上")) return diff >= 10
+    return false
+  }
+  if (axis === "騎手") {
+    return Boolean(horse.jockey) && sameJockeyName(horse.jockey, label)
+  }
+  if (axis === "種牡馬") {
+    return Boolean(horse.sire) && horse.sire === label
+  }
+  return false
+}
+
+function buildEliminationRows(
+  report: CourseReport | null,
+  activeHorses: Array<{ horse: UpcomingHorse; popularity: number | null }>,
+  hasPopularity: boolean
+): SnsEliminationRow[] {
+  if (!report || !Array.isArray(report.fades)) return []
+  return report.fades.slice(0, 5).map((item) => {
+    const matched = activeHorses
+      .filter(({ horse, popularity }) => horseMatchesBias(horse, popularity, hasPopularity, item))
+      .map(({ horse }) => ({
+        number: horse.number,
+        gate: horse.gate,
+        name: horse.name,
+      }))
+    return {
+      axis: item.axis,
+      label: item.label,
+      starts: item.summary.starts,
+      showRate: item.summary.showRate,
+      winRoi: item.summary.winRoi,
+      placeRoi: item.summary.placeRoi,
+      matchedHorses: matched,
+    }
+  })
+}
+
+export function cleanRaceHashtag(raceName: string) {
+  return raceName
+    .replace(/第\d+回/g, "")
+    .replace(/[（(][J・･]?G[ⅠⅡⅢI123]+[）)]/gi, "")
+    .replace(/[\s#＃|｜・、。,.，．/\\()（）「」『』【】[\]\-－]+/g, "")
+    .trim()
+}
+
+/** X の公式ウェイト計算（半角1・全角/絵文字2・URL23、上限280）。 */
+export function countXWeight(text: string, url = SITE_URL): number {
+  const body = url ? text.split(url).join("\u0000") : text
+  let weight = 0
+  for (const char of body) {
+    weight += char === "\u0000" ? 23 : char.charCodeAt(0) <= 0x7f ? 1 : 2
+  }
+  return weight
+}
+
+export function buildXIntentUrl(text: string): string {
+  return `https://twitter.com/intent/tweet?${new URLSearchParams({ text }).toString()}`
+}
+
+const ODDS_UPDATE_NOTICE = "※オッズの変動により数値はリアルタイムで更新されます。最新データはこちら"
+
+function buildXPostText(args: {
+  raceName: string
+  gradeBadge: string
+  courseSummary: string
+  chaosLevel: ChaosLevel
+  strategyShort: string
+  marks: SnsMarkRow[]
+  dangerCount: number
+  popularDangerNames: string[]
+}): string {
+  const tag = cleanRaceHashtag(args.raceName)
+  const fullTags = ["#競馬予想", "#データ競馬", tag ? `#${tag}` : "", "#翠蹄"].filter(Boolean).join(" ")
+  const compactTags = ["#競馬予想", tag ? `#${tag}` : "", "#翠蹄"].filter(Boolean).join(" ")
+  const minTags = "#競馬予想 #翠蹄"
+
+  const honmei = args.marks[0]
+  const taikou = args.marks[1]
+  const tanana = args.marks[2]
+
+  const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `(${args.gradeBadge})` : ""
+  const header = `【${args.raceName}${gradeSuffix} AIデータ予想】`
+  const shortHeader = `【${args.raceName}${gradeSuffix}】`
+  const metaLine = `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
+  const shortMeta = `波乱度：${args.chaosLevel}（${args.strategyShort}）`
+
+  const honmeiRich = honmei
+    ? honmei.winProb && honmei.winProb > 0
+      ? `◎ ${honmei.number}番 ${honmei.name}（勝率${(honmei.winProb * 100).toFixed(1)}% / ${honmei.score}点）`
+      : `◎ ${honmei.number}番 ${honmei.name}（${honmei.score}点）`
+    : ""
+  const honmeiSimple = honmei ? `◎ ${honmei.number}番 ${honmei.name}` : ""
+  const taikouLine = taikou ? `○ ${taikou.number}番 ${taikou.name}` : ""
+  const tananaLine = tanana ? `▲ ${tanana.number}番 ${tanana.name}` : ""
+
+  const dangerLine =
+    args.popularDangerNames.length > 0
+      ? `⚠ 危険人気馬あり（${args.popularDangerNames.slice(0, 2).join("・")}）`
+      : args.dangerCount > 0
+        ? `⚠ 低回収条件の危険馬${args.dangerCount}頭あり`
+        : ""
+
+  const footer = (tags: string) => `${ODDS_UPDATE_NOTICE}\n${SITE_URL}\n${tags}`
+
+  const candidates = [
+    [header, metaLine, honmeiRich, taikouLine, tananaLine, dangerLine, footer(fullTags)].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiRich, taikouLine, tananaLine, footer(fullTags)].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiRich, taikouLine, footer(fullTags)].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiSimple, taikouLine, footer(compactTags)].filter(Boolean).join("\n"),
+    [header, shortMeta, honmeiSimple, footer(compactTags)].filter(Boolean).join("\n"),
+    [shortHeader, shortMeta, honmeiSimple, footer(minTags)].filter(Boolean).join("\n"),
+  ]
+
+  for (const text of candidates) {
+    if (countXWeight(text, SITE_URL) <= 278) return text
+  }
+  return candidates[candidates.length - 1] ?? `${shortHeader}\n${footer(minTags)}`
+}
+
+function buildIgCaptionText(args: {
+  raceName: string
+  gradeBadge: string
+  dateLabel: string
+  courseSummary: string
+  chaosLevel: ChaosLevel
+  strategyLabel: string
+  marks: SnsMarkRow[]
+  dangerCount: number
+  bestTicket: string
+}): string {
+  const tag = cleanRaceHashtag(args.raceName)
+  const honmei = args.marks[0]
+  const taikou = args.marks[1]
+  const tanana = args.marks[2]
+  const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `（${args.gradeBadge}）` : ""
+
+  const lines = [
+    `【${args.raceName}${gradeSuffix}｜AIデータ予想レポート】`,
+    `${args.dateLabel} ${args.courseSummary}`,
+    `📊 波乱度判定：${args.chaosLevel} ／ ${args.strategyLabel}`,
+    "",
+    "▼ スライド内容（全7枚）",
+    "1️⃣ 表紙＆波乱度スピードメーター",
+    "2️⃣ コース攻略（脚質別・枠順別トレンド）",
+    "3️⃣ 過去5年の消去データ（消し条件）",
+    `4️⃣ 低回収条件（7項目中3つ以上）危険馬リスト${args.dangerCount > 0 ? `（${args.dangerCount}頭）` : ""}`,
+    "5️⃣ AI推奨6頭（◎○▲☆△×）＆スコアバー",
+    `6️⃣ ◎本命馬徹底解剖＆おすすめ券種（中心：${args.bestTicket}）`,
+    "7️⃣ アプリ無料公開のご案内",
+    "",
+    "▼ AI上位評価ピックアップ",
+    honmei ? `◎ ${honmei.number}番 ${honmei.name}（スコア${honmei.score}）` : "",
+    taikou ? `○ ${taikou.number}番 ${taikou.name}（スコア${taikou.score}）` : "",
+    tanana ? `▲ ${tanana.number}番 ${tanana.name}（スコア${tanana.score}）` : "",
+    "",
+    "📌 レース前の見返しに「保存」しておくと便利です！",
+    "全頭AIスコア・当日馬体重反映（発走10分前確定）・重賞掲示板はプロフィールのリンク『翠蹄 - SUITEI TURF LAB』で無料公開中。",
+    "",
+    ODDS_UPDATE_NOTICE,
+    SITE_URL,
+    "",
+    [
+      "#競馬予想",
+      "#データ競馬",
+      "#AI競馬予想",
+      "#重賞予想",
+      tag ? `#${tag}` : "",
+      "#翠蹄",
+      "#SUITEITURFLAB",
+    ]
+      .filter(Boolean)
+      .join(" "),
+  ]
+  return lines.filter((line, idx, arr) => !(line === "" && arr[idx - 1] === "")).join("\n")
+}
+
+export function buildGradedSnsBundle(
+  input: GradedSnsSourceInput,
+  courseReport: CourseReport | null
+): GradedSnsBundle {
+  const { race, evaluated, diagnosis, forecast, aiPrediction, alertsByNumber, lockedOddsByNumber, lockStatus } = input
+  const locked = Boolean(lockStatus?.locked)
+  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
+  for (const h of aiPrediction?.horses ?? []) {
+    aiByNumber.set(h.horseNumber, h)
+  }
+
+  const evalByNumber = new Map<number, { horse: UpcomingHorse; evaluation: HorseEvaluation }>()
+  for (const row of evaluated) {
+    evalByNumber.set(row.horse.number, row)
+  }
+
+  const hasPop = locked && lockedOddsByNumber
+    ? Object.values(lockedOddsByNumber).some((o) => o.winOdds > 0)
+    : hasPopularityData(race.horses)
+
+  const activePairs = evaluated
+    .filter((row) => !row.horse.scratched)
+    .map((row) => {
+      const ai = aiByNumber.get(row.horse.number) ?? null
+      const odds = resolveOddsForHorse(row.horse, ai, lockedOddsByNumber, locked)
+      return {
+        horse: row.horse,
+        evaluation: row.evaluation,
+        ai,
+        winOdds: odds.winOdds,
+        popularity: odds.popularity,
+      }
+    })
+
+  const gradeBadge = resolveGradeBadge(race)
+  const dateLabel = meetingDateLabel(race.meetingDate)
+  const turn = race.courseLoop ? `${race.direction}・${race.courseLoop}` : race.direction
+  const courseSummary = `${race.venue} ${race.surface}${race.distance}m`
+  const courseDetail = `${courseSummary}${turn ? ` (${turn})` : ""} · ${activePairs.length}頭`
+  const trackSummary = `${race.surface}:${formatTrack(race)}${race.weather ? ` / 天候:${race.weather}` : ""}`
+  const lockLabel = lockStatus?.locked
+    ? `発走10分前確定済 (${lockStatus.timeLabel || "確定"})`
+    : lockStatus?.timeLabel
+      ? `更新 ${lockStatus.timeLabel}`
+      : "データ集計済"
+
+  const chaosStat = lookupCourseChaos(race, activePairs.length)
+  const rp = aiPrediction?.racePrediction ?? null
+  const chaosMeter = resolveChaosMeterValue(diagnosis.level, aiPrediction)
+
+  const styles = courseReport ? normalizeStyleBars(courseReport.styles) : []
+  const gates = courseReport ? normalizeGateBars(courseReport.gates) : []
+  const bestStyle = [...styles].sort((a, b) => b.showRate - a.showRate)[0]
+  const bestGate = [...gates].sort((a, b) => b.showRate - a.showRate)[0]
+  const eliminations = buildEliminationRows(
+    courseReport,
+    activePairs.map((p) => ({ horse: p.horse, popularity: p.popularity })),
+    hasPop
+  )
+  const buys: SnsBuyCondition[] = (courseReport?.buys ?? []).slice(0, 3).map((item) => ({
+    axis: item.axis,
+    label: item.label,
+    starts: item.summary.starts,
+    showRate: item.summary.showRate,
+    winRoi: item.summary.winRoi,
+    placeRoi: item.summary.placeRoi,
+  }))
+
+  const allRiskCandidates: SnsDangerHorse[] = activePairs.map((item) => {
+    const alerts = alertsByNumber?.[String(item.horse.number)] ?? []
+    const fadeAlerts = alerts.filter((a) => a.type === "fade").map((a) => a.text)
+    const count = item.evaluation.lowRoiCount ?? item.evaluation.lowRoiReasons?.length ?? 0
+    const isPopularDanger =
+      hasPop &&
+      item.popularity !== null &&
+      item.popularity <= 3 &&
+      (item.evaluation.lowRoi || fadeAlerts.length > 0)
+    return {
+      number: item.horse.number,
+      gate: item.horse.gate,
+      name: item.horse.name,
+      popularity: item.popularity,
+      winOdds: item.winOdds,
+      lowRoi: item.evaluation.lowRoi,
+      lowRoiCount: count,
+      lowRoiReasons: item.evaluation.lowRoiReasons ?? [],
+      fadeAlerts,
+      isPopularDanger,
+    }
+  })
+
+  const dangerSort = (a: SnsDangerHorse, b: SnsDangerHorse) => {
+    if (a.isPopularDanger !== b.isPopularDanger) return a.isPopularDanger ? -1 : 1
+    if (b.lowRoiCount !== a.lowRoiCount) return b.lowRoiCount - a.lowRoiCount
+    if (b.fadeAlerts.length !== a.fadeAlerts.length) return b.fadeAlerts.length - a.fadeAlerts.length
+    const popA = a.popularity ?? 99
+    const popB = b.popularity ?? 99
+    if (popA !== popB) return popA - popB
+    return a.number - b.number
+  }
+
+  // 低回収条件（7項目中3つ以上）または危険人気馬アラート点灯馬を優先表示
+  const dangerHorses = allRiskCandidates
+    .filter((h) => h.lowRoi || h.fadeAlerts.length > 0)
+    .sort(dangerSort)
+
+  // 該当0頭時のフォールバック注意馬（2/7該当など）
+  const cautionHorses = allRiskCandidates
+    .filter((h) => !h.lowRoi && h.fadeAlerts.length === 0 && h.lowRoiCount >= 2)
+    .sort(dangerSort)
+    .slice(0, 4)
+
+  const marks: SnsMarkRow[] = forecast.marks.slice(0, 6).map((m) => {
+    const pair = evalByNumber.get(m.number)
+    const horse = pair?.horse
+    const evaluation = pair?.evaluation
+    const ai = aiByNumber.get(m.number) ?? null
+    const resolved = horse
+      ? resolveOddsForHorse(horse, ai, lockedOddsByNumber, locked)
+      : { winOdds: m.winOdds ?? null, popularity: m.popularity ?? null }
+    return {
+      mark: m.mark,
+      number: m.number,
+      gate: horse?.gate ?? 1,
+      name: m.name,
+      jockey: horse?.jockey ?? "",
+      sire: horse?.sire ?? "",
+      runningStyle: horse?.runningStyle ?? "",
+      score: m.score,
+      rank: evaluation?.rank ?? "",
+      winProb: m.winProb ?? ai?.aiWinProb ?? null,
+      expectedRoi: m.expectedRoi ?? (ai?.evComputable ? ai.expectedRoi : null),
+      winOdds: resolved.winOdds ?? m.winOdds ?? null,
+      popularity: resolved.popularity ?? m.popularity ?? null,
+      valueSpecial: Boolean(m.valueSpecial || evaluation?.badge === "妙味特注"),
+      reason: m.reason,
+      tags: evaluation?.tags ?? [],
+      lowRoi: Boolean(evaluation?.lowRoi),
+    }
+  })
+
+  const topMark = marks[0] ?? null
+  const topPair = topMark ? evalByNumber.get(topMark.number) : undefined
+  const topAlerts = topMark ? (alertsByNumber?.[String(topMark.number)] ?? []) : []
+  const honmei: SnsHonmeiDetail | null =
+    topMark && topPair
+      ? {
+          mark: topMark,
+          factors: [
+            topPair.evaluation.blood,
+            topPair.evaluation.jockey,
+            topPair.evaluation.course,
+            topPair.evaluation.rotation,
+          ],
+          tags: topPair.evaluation.tags.filter((t) => t !== "突出材料なし"),
+          buyAlerts: topAlerts.filter((a) => a.type === "buy").map((a) => a.text),
+          prevSpeedIndex: topPair.horse.prevSpeedIndex,
+        }
+      : null
+
+  const popularDangerNames = dangerHorses
+    .filter((h) => h.isPopularDanger)
+    .map((h) => `${h.number}番${h.name}`)
+
+  const xPostText = buildXPostText({
+    raceName: race.raceName,
+    gradeBadge,
+    courseSummary,
+    chaosLevel: diagnosis.level,
+    strategyShort: forecast.strategy.shortLabel,
+    marks,
+    dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
+    popularDangerNames,
+  })
+
+  const igCaptionText = buildIgCaptionText({
+    raceName: race.raceName,
+    gradeBadge,
+    dateLabel,
+    courseSummary,
+    chaosLevel: diagnosis.level,
+    strategyLabel: forecast.strategy.label,
+    marks,
+    dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
+    bestTicket: forecast.best,
+  })
+
+  const spanLabel = courseReport
+    ? `${courseReport.from.slice(0, 4)}〜${courseReport.to.slice(0, 4)}年`
+    : "直近5年"
+
+  return {
+    raceId: race.id,
+    fileDate: race.meetingDate,
+    dateLabel,
+    venue: race.venue,
+    raceNo: race.raceNo,
+    raceName: race.raceName,
+    gradeBadge,
+    courseSummary,
+    courseDetail,
+    trackSummary,
+    horseCount: activePairs.length,
+    postTime: race.postTime,
+    lockLabel,
+    hasPopularity: hasPop,
+    chaos: {
+      level: diagnosis.level,
+      meterValue: chaosMeter,
+      upsetTier: rp?.upsetTier ?? (diagnosis.level === "本命戦" ? "低波乱" : diagnosis.level === "中波乱" ? "中波乱" : "高波乱"),
+      probFav1Loses: rp && Number.isFinite(rp.probFav1Loses) && rp.probFav1Loses > 0 ? rp.probFav1Loses : null,
+      probUpsetTop3: rp && Number.isFinite(rp.probUpsetTop3) && rp.probUpsetTop3 > 0 ? rp.probUpsetTop3 : null,
+      courseFavWinRate: chaosStat ? chaosStat.favWinRate : null,
+      courseAvgWinPayout: chaosStat ? chaosStat.avgWinPayout : null,
+      comment: diagnosis.comment,
+    },
+    strategy: forecast.strategy,
+    courseTrends: {
+      ready: Boolean(courseReport && (styles.length > 0 || gates.length > 0)),
+      spanLabel,
+      totalStarts: courseReport?.summary.starts ?? 0,
+      styles,
+      gates,
+      bestStyleLabel: bestStyle ? `${bestStyle.label}（複勝${bestStyle.showRate.toFixed(1)}%）` : "—",
+      bestGateLabel: bestGate ? `${bestGate.label}（複勝${bestGate.showRate.toFixed(1)}%）` : "—",
+      eliminations,
+      buys,
+    },
+    dangerHorses,
+    cautionHorses,
+    marks,
+    honmei,
+    tickets: forecast.tickets,
+    bestTicket: forecast.best,
+    plan: forecast.plan,
+    commentary: forecast.commentary,
+    xPostText,
+    igCaptionText,
+  }
+}

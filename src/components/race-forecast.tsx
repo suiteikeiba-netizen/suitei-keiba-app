@@ -1,11 +1,14 @@
 "use client"
 
+import { useState } from "react"
+import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import { ShareLink } from "@/components/share-link"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
 import { buildForecastTweetHref } from "@/lib/share"
+import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { cn } from "@/lib/utils"
 
 const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
@@ -26,11 +29,14 @@ export function RaceForecastPanel({
   forecast,
   card,
   lockStatus,
+  snsSource,
 }: {
   forecast: RaceForecast
   card?: ForecastCardInput | null
   lockStatus?: RaceLockStatus | null
+  snsSource?: GradedSnsSourceInput | null
 }) {
+  const [snsModalOpen, setSnsModalOpen] = useState(false)
   const honmei = forecast.marks[0]
   const tweetHref = card
     ? buildForecastTweetHref({
@@ -52,7 +58,16 @@ export function RaceForecastPanel({
             titleClassName="text-lg"
           />
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:max-w-[28rem] sm:shrink-0">
+        <div className="flex flex-wrap items-center justify-end gap-2 sm:max-w-[36rem] sm:shrink-0">
+          {snsSource ? (
+            <button
+              type="button"
+              onClick={() => setSnsModalOpen(true)}
+              className="gold-shimmer cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-sm"
+            >
+              📸 重賞SNS投稿セット作成（Instagram / X）
+            </button>
+          ) : null}
           {card ? (
             <>
               <button
@@ -178,6 +193,9 @@ export function RaceForecastPanel({
             <p className="mt-1 text-sm leading-7 text-foreground">{forecast.plan}</p>
           </section>
       </div>
+      {snsModalOpen && snsSource ? (
+        <GradedSnsModal source={snsSource} onClose={() => setSnsModalOpen(false)} />
+      ) : null}
     </section>
   )
 }

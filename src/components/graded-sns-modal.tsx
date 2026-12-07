@@ -1,0 +1,596 @@
+"use client"
+
+import { useEffect, useMemo, useState } from "react"
+import { cachedJson } from "@/lib/client-cache"
+import type { CourseReport } from "@/lib/profile-agg"
+import {
+  renderInstagramSlides,
+  renderXSlides,
+  type RenderedSnsSlide,
+} from "@/lib/sns-post-canvas"
+import {
+  buildGradedSnsBundle,
+  buildXIntentUrl,
+  countXWeight,
+  type GradedSnsSourceInput,
+} from "@/lib/sns-post-data"
+import { SITE_URL } from "@/lib/share"
+import { cn } from "@/lib/utils"
+
+type SnsMode = "instagram" | "x"
+
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  try {
+    const [head, body] = dataUrl.split(",")
+    if (!head || !body) return null
+    const mimeMatch = /data:([^;]+);/.exec(head)
+    const mime = mimeMatch?.[1] ?? "image/png"
+    const binary = atob(body)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return new File([bytes], filename, { type: mime })
+  } catch {
+    return null
+  }
+}
+
+function triggerAnchorDownload(dataUrl: string, filename: string) {
+  const link = document.createElement("a")
+  link.href = dataUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+function isTouchIosDevice() {
+  if (typeof navigator === "undefined") return false
+  return /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+}
+
+async function saveSingleSlide(slide: RenderedSnsSlide) {
+  if (!slide.dataUrl) return
+  if (isTouchIosDevice() && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    const file = dataUrlToFile(slide.dataUrl, slide.filename)
+    if (file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: slide.title,
+        })
+        return
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return
+      }
+    }
+  }
+  triggerAnchorDownload(slide.dataUrl, slide.filename)
+}
+
+export function GradedSnsModal({
+  source,
+  onClose,
+}: {
+  source: GradedSnsSourceInput
+  onClose: () => void
+}) {
+  const [mode, setMode] = useState<SnsMode>("instagram")
+  const [courseFetch, setCourseFetch] = useState<{
+    key: string
+    report: CourseReport | null
+    error: string | null
+  } | null>(null)
+  const [igSlides, setIgSlides] = useState<RenderedSnsSlide[]>([])
+  const [xSlides, setXSlides] = useState<RenderedSnsSlide[]>([])
+  const [xTextOverride, setXTextOverride] = useState<string | null>(null)
+  const [igCaptionOverride, setIgCaptionOverride] = useState<string | null>(null)
+  const [copiedTarget, setCopiedTarget] = useState<"x" | "ig" | null>(null)
+  const [downloadingAll, setDownloadingAll] = useState(false)
+  const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
+
+  const { race } = source
+  const courseKey = `${race.venue}|${race.surface}|${race.distance}`
+  const courseReport = courseFetch?.key === courseKey ? courseFetch.report : null
+  const courseLoading = courseFetch?.key !== courseKey
+  const courseError = courseFetch?.key === courseKey ? courseFetch.error : null
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (zoomSlideId) setZoomSlideId(null)
+        else onClose()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onClose, zoomSlideId])
+
+  // コース傾向データ（脚質・枠順・消去データ）を既存APIからオンデマンド取得
+  useEffect(() => {
+    let cancelled = false
+    const params = new URLSearchParams({
+      kind: "course",
+      venue: race.venue,
+      surface: race.surface,
+      distance: String(race.distance),
+    })
+    cachedJson<{ report?: CourseReport; error?: string }>(`/api/profile?${params.toString()}`, "high")
+      .then((res) => {
+        if (cancelled) return
+        setCourseFetch({
+          key: courseKey,
+          report: res.report ?? null,
+          error: res.report ? null : (res.error ?? null),
+        })
+      })
+      .catch(() => {
+        if (cancelled) return
+        setCourseFetch({
+          key: courseKey,
+          report: null,
+          error: "コース統計の取得をスキップして基本データで生成しました。",
+        })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [courseKey, race.distance, race.surface, race.venue])
+
+  const bundle = useMemo(
+    () => buildGradedSnsBundle(source, courseReport),
+    [courseReport, source]
+  )
+
+  const xText = xTextOverride ?? bundle.xPostText
+  const igCaption = igCaptionOverride ?? bundle.igCaptionText
+
+  // Canvas画像生成（ブラウザクライアント側で即時描画）
+  useEffect(() => {
+    let raf = 0
+    raf = window.requestAnimationFrame(() => {
+      setIgSlides(renderInstagramSlides(bundle))
+      setXSlides(renderXSlides(bundle))
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [bundle])
+
+  const activeSlides = mode === "instagram" ? igSlides : xSlides
+  const zoomSlide = useMemo(
+    () => activeSlides.find((s) => s.id === zoomSlideId) ?? null,
+    [activeSlides, zoomSlideId]
+  )
+  const xWeight = useMemo(() => countXWeight(xText, SITE_URL), [xText])
+  const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
+
+  async function copyText(target: "x" | "ig", text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const el = document.createElement("textarea")
+      el.value = text
+      el.style.position = "fixed"
+      el.style.opacity = "0"
+      document.body.appendChild(el)
+      el.select()
+      document.execCommand("copy")
+      document.body.removeChild(el)
+    }
+    setCopiedTarget(target)
+    window.setTimeout(() => {
+      setCopiedTarget((prev) => (prev === target ? null : prev))
+    }, 2200)
+  }
+
+  async function handleDownloadAll() {
+    if (downloadingAll || activeSlides.length === 0) return
+    setDownloadingAll(true)
+    try {
+      // iOS Safari かつ複数ファイル共有可能な場合は一気にネイティブ共有シートへ
+      if (isTouchIosDevice() && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        const files = activeSlides
+          .map((s) => dataUrlToFile(s.dataUrl, s.filename))
+          .filter((f): f is File => f !== null)
+        if (files.length > 0 && typeof navigator.canShare === "function" && navigator.canShare({ files })) {
+          try {
+            await navigator.share({
+              files,
+              title: `${bundle.raceName} SNS投稿画像`,
+            })
+            return
+          } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") return
+          }
+        }
+      }
+      for (const slide of activeSlides) {
+        triggerAnchorDownload(slide.dataUrl, slide.filename)
+        await new Promise((resolve) => window.setTimeout(resolve, 260))
+      }
+    } finally {
+      setDownloadingAll(false)
+    }
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="graded-sns-modal-title"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:rounded-2xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* モーダルヘッダー */}
+        <div className="shrink-0 border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-[0.14em] text-[#E4C56A]">
+                SUITEI TURF LAB · 重賞専用SNS投稿ジェネレーター
+              </p>
+              <h2
+                id="graded-sns-modal-title"
+                className="mt-0.5 flex flex-wrap items-center gap-2 font-heading text-lg font-bold text-white sm:text-xl"
+              >
+                <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
+                  {bundle.gradeBadge}
+                </span>
+                <span>{bundle.raceName}</span>
+                <span className="text-xs font-medium text-[#F6F3EA]/80">{bundle.courseSummary}</span>
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="shrink-0 cursor-pointer rounded-lg border border-[#E4C56A]/45 bg-white/10 px-3 py-1.5 text-xs font-bold text-[#F6F3EA] hover:bg-white/20"
+            >
+              × 閉じる
+            </button>
+          </div>
+
+          {/* 2モード切替タブ */}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="tablist"
+              aria-label="SNSモード切替"
+              className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:w-auto sm:min-w-[26rem]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "instagram"}
+                onClick={() => {
+                  setMode("instagram")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
+                  mode === "instagram"
+                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                Instagram用（4:5・7枚）
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "x"}
+                onClick={() => {
+                  setMode("x")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
+                  mode === "x"
+                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                𝕏（旧Twitter）用（16:9・4枚＋投稿文）
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 text-[11px]">
+              {courseLoading ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
+                  <span className="size-3 animate-spin rounded-full border-2 border-[#E4C56A] border-t-transparent" />
+                  過去5年コースデータ読込中...
+                </span>
+              ) : bundle.courseTrends.ready ? (
+                <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35">
+                  ✓ コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
+                </span>
+              ) : (
+                <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-200">
+                  {courseError ?? "基本データで生成済"}
+                </span>
+              )}
+              <button
+                type="button"
+                disabled={downloadingAll || activeSlides.length === 0}
+                onClick={handleDownloadAll}
+                className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+              >
+                {downloadingAll
+                  ? "保存中..."
+                  : mode === "instagram"
+                    ? "⬇ 全7枚をまとめて保存"
+                    : "⬇ 全4枚をまとめて保存"}
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* モーダル本文（スクロール領域） */}
+        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+          {/* iPhone Safari・保存案内バナー */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B7791F]/35 bg-[#FDF6E7] px-3.5 py-2.5 text-xs text-[#7C4A10]">
+            <p className="font-medium leading-relaxed">
+              📱 <strong>iPhone Safari対応：</strong>
+              各画像の<strong>「保存」ボタン</strong>に加え、画像をそのまま<strong>長押し →「“写真”に保存」</strong>もできます。画像タップで拡大表示します。
+            </p>
+            <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#1B4332] ring-1 ring-[#DCE4DE]">
+              {mode === "instagram" ? "解像度 1080×1350 (4:5)" : "解像度 1600×900 (16:9)"}
+            </span>
+          </div>
+
+          {/* Xモード：自動生成投稿文＆アクション */}
+          {mode === "x" ? (
+            <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1B4332]">𝕏 投稿テキスト（自動生成・編集可）</h3>
+                  <p className="text-[11px] text-[#4A5568]">
+                    レース名・波乱度・注目馬・トップURL・ハッシュタグを自動挿入しています。
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={cn(
+                      "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
+                      xWeight <= 280
+                        ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
+                        : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                    )}
+                  >
+                    X文字数目安 {xWeight} / 280
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setXTextOverride(null)}
+                    className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                  >
+                    自動文に戻す
+                  </button>
+                </div>
+              </div>
+              <textarea
+                value={xText}
+                onChange={(e) => setXTextOverride(e.target.value)}
+                rows={7}
+                className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => copyText("x", xText)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold transition sm:text-sm",
+                    copiedTarget === "x"
+                      ? "bg-[#15803D] text-white"
+                      : "border border-[#1B4332] bg-white text-[#1B4332] hover:bg-[#ECFDF5]"
+                  )}
+                >
+                  {copiedTarget === "x" ? "✓ 投稿文をコピーしました！" : "📋 投稿文をコピー"}
+                </button>
+                <a
+                  href={xIntentHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
+                >
+                  <span>𝕏 この内容でポストする（Xアプリ起動）</span>
+                </a>
+              </div>
+              <p className="mt-2 text-[11px] text-[#4A5568]">
+                ※Xの仕様上、ポスト画面起動後に保存した4枚の画像を添付して投稿してください（4枚とも16:9で見切れずに並びます）。
+              </p>
+            </section>
+          ) : null}
+
+          {/* スライド画像プレビュー一覧 */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#1B4332]">
+                {mode === "instagram"
+                  ? "Instagram カルーセルプレビュー（4:5 ／ 全7枚）"
+                  : "𝕏 4枚セットプレビュー（16:9 ／ タイムライン2×2並び）"}
+              </h3>
+              <span className="text-xs text-[#4A5568]">
+                画像をクリック/タップすると高解像度で拡大確認できます
+              </span>
+            </div>
+
+            {activeSlides.length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-2xl border border-[#E2DFD4] bg-white">
+                <p className="text-sm font-medium text-[#4A5568]">高解像度画像をレンダリングしています...</p>
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  "grid gap-4",
+                  mode === "instagram"
+                    ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
+                    : "grid-cols-1 md:grid-cols-2"
+                )}
+              >
+                {activeSlides.map((slide) => (
+                  <article
+                    key={slide.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-[#E2DFD4] bg-white shadow-xs transition hover:border-[#B7791F]/60"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#EFECE3] bg-[#F8F7F2] px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[#1B4332]">{slide.title}</p>
+                        <p className="truncate text-[10px] text-[#4A5568]">{slide.subtitle}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setZoomSlideId(slide.id)}
+                        className="shrink-0 cursor-pointer rounded-md border border-[#DCE4DE] bg-white px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#ECFDF5]"
+                      >
+                        拡大
+                      </button>
+                    </div>
+                    <div className="relative bg-[#ECE9DF] p-2">
+                      {/* iPhone Safari長押し保存対応のため、実 <img> として描画 */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={slide.dataUrl}
+                        alt={`${bundle.raceName} ${slide.title}`}
+                        onClick={() => setZoomSlideId(slide.id)}
+                        style={{ WebkitTouchCallout: "default" }}
+                        className={cn(
+                          "w-full cursor-zoom-in rounded-lg border border-black/10 bg-[#14382F] object-contain shadow-sm",
+                          mode === "instagram" ? "aspect-[4/5]" : "aspect-video"
+                        )}
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                      <span className="text-[11px] text-[#4A5568]">長押し保存OK</span>
+                      <button
+                        type="button"
+                        onClick={() => saveSingleSlide(slide)}
+                        className="cursor-pointer rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#235340]"
+                      >
+                        ⬇ この画像を保存
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* Instagramモード：キャプション＆ハッシュタグ自動生成 */}
+          {mode === "instagram" ? (
+            <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1B4332]">
+                    Instagram キャプション ＆ ハッシュタグ（自動生成・編集可）
+                  </h3>
+                  <p className="text-[11px] text-[#4A5568]">
+                    7枚カルーセルの目次・注目馬・ハッシュタグをワンタップでコピーできます。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIgCaptionOverride(null)}
+                  className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                >
+                  自動文に戻す
+                </button>
+              </div>
+              <textarea
+                value={igCaption}
+                onChange={(e) => setIgCaptionOverride(e.target.value)}
+                rows={9}
+                className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => copyText("ig", igCaption)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
+                    copiedTarget === "ig"
+                      ? "bg-[#15803D] text-white"
+                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                  )}
+                >
+                  {copiedTarget === "ig" ? "✓ キャプションをコピーしました！" : "📋 キャプション＆ハッシュタグをコピー"}
+                </button>
+              </div>
+            </section>
+          ) : null}
+        </div>
+      </div>
+
+      {/* 拡大ライトボックス */}
+      {zoomSlide ? (
+        <div
+          className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/85 p-3 sm:p-6"
+          onClick={(e) => {
+            e.stopPropagation()
+            setZoomSlideId(null)
+          }}
+        >
+          <div
+            className="flex max-h-full w-full max-w-4xl flex-col items-center gap-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex w-full items-center justify-between gap-2 text-white">
+              <p className="truncate text-sm font-bold">{zoomSlide.title}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => saveSingleSlide(zoomSlide)}
+                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F]"
+                >
+                  ⬇ 保存
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setZoomSlideId(null)}
+                  className="cursor-pointer rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+                >
+                  × 閉じる
+                </button>
+              </div>
+            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomSlide.dataUrl}
+              alt={zoomSlide.title}
+              style={{ WebkitTouchCallout: "default" }}
+              className="max-h-[78vh] w-auto max-w-full rounded-xl border border-white/15 object-contain shadow-2xl"
+            />
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                disabled={zoomSlide.index <= 1}
+                onClick={() => {
+                  const prev = activeSlides.find((s) => s.index === zoomSlide.index - 1)
+                  if (prev) setZoomSlideId(prev.id)
+                }}
+                className="cursor-pointer rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-35"
+              >
+                ← 前の画像
+              </button>
+              <span className="text-xs font-semibold text-white/80 tabular-nums">
+                {zoomSlide.index} / {activeSlides.length}
+              </span>
+              <button
+                type="button"
+                disabled={zoomSlide.index >= activeSlides.length}
+                onClick={() => {
+                  const next = activeSlides.find((s) => s.index === zoomSlide.index + 1)
+                  if (next) setZoomSlideId(next.id)
+                }}
+                className="cursor-pointer rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-35"
+              >
+                次の画像 →
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}

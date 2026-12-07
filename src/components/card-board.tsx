@@ -28,6 +28,7 @@ import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { formatBodyWeight, formatTrack, hasPopularityData, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
+import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -1782,6 +1783,20 @@ export function CardBoard({
           key={`forecast-${race.id}`}
           forecast={forecast}
           lockStatus={lockStatus}
+          snsSource={
+            diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
+              ? ({
+                  race,
+                  evaluated,
+                  diagnosis,
+                  forecast,
+                  aiPrediction: currentAiBundle,
+                  alertsByNumber,
+                  lockedOddsByNumber,
+                  lockStatus,
+                } satisfies GradedSnsSourceInput)
+              : null
+          }
           card={
             diagnosis && graded
               ? ({
