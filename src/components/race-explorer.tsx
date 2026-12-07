@@ -503,14 +503,14 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       <header className="relative overflow-hidden border-b border-[#E5E3DB] bg-gradient-to-b from-[#FFFFFF] to-[#FAF9F5] text-[#1A202C]">
         <h1 className="sr-only">翠蹄</h1>
         <img
-          src="/header.webp"
+          src="/header.webp?v=20261207"
           alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
           width={1400}
-          height={525}
+          height={788}
           loading="eager"
           fetchPriority="high"
           decoding="async"
-          className="mx-auto block aspect-[22/10] max-h-60 w-full object-cover object-center sm:aspect-auto sm:h-auto sm:max-h-none sm:object-center"
+          className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
         />
         <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
           <p className="min-w-0 flex-1 text-sm leading-relaxed font-medium text-[#2A302B]">
