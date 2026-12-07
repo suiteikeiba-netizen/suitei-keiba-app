@@ -1353,12 +1353,14 @@ export function JockeyLab({
   courseKey,
   onName,
   onCourse,
+  onSearchOpenChange,
   onBackToCard,
 }: {
   name: string
   courseKey: string
   onName: (name: string) => void
   onCourse: (key: string) => void
+  onSearchOpenChange?: (open: boolean) => void
   onBackToCard?: () => void
 }) {
   const [names, setNames] = useState<NameCount[]>([])
@@ -1510,6 +1512,7 @@ export function JockeyLab({
           excluded={[]}
           loading={namesLoading}
           onOpen={ensureNamesLoaded}
+          onOpenChange={onSearchOpenChange}
           onPick={(next) => {
             if (next !== name) onName(next)
             setSection("summary")
@@ -1523,11 +1526,11 @@ export function JockeyLab({
   const showAnalysisNav = Boolean(name && ready && !loading && ready.summary.starts > 0 && activeSlice && effectiveSection !== "search")
 
   return (
-    <section aria-label="騎手別データ">
+    <section aria-label={!name || effectiveSection === "search" ? "データ検索" : "騎手別データ"}>
       <DashboardShell
         labMode="jockey"
-        title={name || "騎手別データ"}
-        badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name ? "過去5年" : undefined}
+        title={!name || effectiveSection === "search" ? "データ検索" : name}
+        badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name && effectiveSection !== "search" ? "過去5年" : undefined}
         subtitle={!name || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={setSection}
@@ -1837,15 +1840,16 @@ export function CourseLab({
   const error = settled ? state.error : ""
 
   const effectiveSection: DashboardSection = !course ? "search" : section
-  const courseTitle = course ? `${course.venue} ${surfaceShort(course.surface)}${course.distance}m` : "競馬場コース別データ"
+  const courseTitle = course ? `${course.venue} ${surfaceShort(course.surface)}${course.distance}m` : "データ検索"
+  const shellTitle = !course || effectiveSection === "search" ? "データ検索" : courseTitle
   const showAnalysisNav = Boolean(course && ready && !loading && ready.summary.starts > 0 && effectiveSection !== "search")
 
   return (
-    <section aria-label={course ? "コース詳細" : "競馬場コース別データ"}>
+    <section aria-label={course && effectiveSection !== "search" ? "コース詳細" : "データ検索"}>
       <DashboardShell
         labMode="course"
-        title={courseTitle}
-        badge={course ? "過去5年" : undefined}
+        title={shellTitle}
+        badge={course && effectiveSection !== "search" ? "過去5年" : undefined}
         subtitle={!course || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={(next) => {

@@ -17,6 +17,7 @@ export function NameSuggest({
   excluded,
   loading = false,
   onOpen,
+  onOpenChange,
   onPick,
 }: {
   field: "sires" | "jockeys" | "stakes"
@@ -27,6 +28,7 @@ export function NameSuggest({
   excluded: readonly string[]
   loading?: boolean
   onOpen?: () => void
+  onOpenChange?: (open: boolean) => void
   onPick: (name: string) => void
 }) {
   const [open, setOpen] = useState(false)
@@ -56,6 +58,16 @@ export function NameSuggest({
     if (!open) return
     listRef.current?.scrollTo(0, 0)
   }, [open, filterKey])
+
+  useEffect(() => {
+    onOpenChange?.(open)
+  }, [open, onOpenChange])
+
+  useEffect(() => {
+    return () => {
+      onOpenChange?.(false)
+    }
+  }, [onOpenChange])
 
   useEffect(() => {
     if (!open) return

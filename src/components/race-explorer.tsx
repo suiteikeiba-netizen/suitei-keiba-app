@@ -112,6 +112,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [courseTarget, setCourseTarget] = useState<CourseTarget | null>(null)
   const [fromCard, setFromCard] = useState(false)
   const [inLabSubpage, setInLabSubpage] = useState(false)
+  const [jockeySearchOpen, setJockeySearchOpen] = useState(false)
   const [appliedLab, setAppliedLab] = useState<string | null>(null)
   const labBoot = urlSearch ? readLabSearch(urlSearch) : null
   if (labBoot && labBoot.key !== appliedLab) {
@@ -252,6 +253,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setIsTop10Open(false)
     setFromCard(false)
     setInLabSubpage(false)
+    setJockeySearchOpen(false)
     setView("racecard")
     writeLab("")
   }
@@ -260,6 +262,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setIsTop10Open(false)
     setFromCard(false)
     setInLabSubpage(false)
+    setJockeySearchOpen(false)
     setJockeyName("")
     setJockeyCourse("")
     setCourseTarget(null)
@@ -331,24 +334,26 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function showLab(next: LabView) {
     setIsTop10Open(false)
-    setInLabSubpage(true)
+    setJockeySearchOpen(false)
     const switching = next !== lab
     if (switching) {
       setJockeyName("")
       setJockeyCourse("")
       setCourseTarget(null)
     }
+    const nextInSubpage = next === "course" || (!switching && Boolean(jockeyName))
+    setInLabSubpage(nextInSubpage)
     setLab(next)
     setView(next)
     const query = switching
       ? next === "jockey"
-        ? jockeyLabQuery("", "")
+        ? ""
         : courseLabQuery(null)
       : next === "jockey"
         ? jockeyLabQuery(jockeyName, jockeyCourse)
         : courseLabQuery(courseTarget)
     writeLab(query)
-    scrollIntent.current = "lab"
+    scrollIntent.current = nextInSubpage ? "lab" : null
   }
 
   function toggleTop10() {
@@ -465,23 +470,28 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? "このレースの出走表を取得できませんでした"
         : "出走表を読み込み中…"
 
+  const isLabFocusMode =
+    view !== "racecard" &&
+    !isTop10Open &&
+    (view === "course" || Boolean(jockeyName) || jockeySearchOpen)
+
   const showSubpageNav =
     isTop10Open ||
     view === "course" ||
     (view === "jockey" && (Boolean(jockeyName) || fromCard || inLabSubpage))
 
-  const isHomeView = view !== "racecard" && !showSubpageNav
+  const isHomeView = view !== "racecard" && !showSubpageNav && !isLabFocusMode
 
   const subpageTitle = isTop10Open
     ? "注目馬10選"
     : view === "jockey"
       ? jockeyName
         ? `${jockeyName}（騎手データ）`
-        : "騎手別データ"
+        : "データ検索"
       : view === "course"
         ? courseTarget
           ? `${courseTarget.venue}${courseTarget.surface}${courseTarget.distance}m`
-          : "コース別データ"
+          : "データ検索"
         : ""
 
   return (
@@ -500,93 +510,97 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       >
         掲示板を読み込み中…
       </p>
-      <header className="relative overflow-hidden border-b border-[#E5E3DB] bg-gradient-to-b from-[#FFFFFF] to-[#FAF9F5] text-[#1A202C]">
-        <h1 className="sr-only">翠蹄</h1>
-        <img
-          src="/header.webp?v=20261207"
-          alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
-          width={1400}
-          height={788}
-          loading="eager"
-          fetchPriority="high"
-          decoding="async"
-          className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
-        />
-        <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
-          <p className="min-w-0 flex-1 text-sm leading-relaxed font-medium text-[#2A302B]">
-            過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
-          </p>
-          <SiteMenu current="lab" />
-        </div>
-      </header>
+      {!isLabFocusMode ? (
+        <>
+          <header className="relative overflow-hidden border-b border-[#E5E3DB] bg-gradient-to-b from-[#FFFFFF] to-[#FAF9F5] text-[#1A202C]">
+            <h1 className="sr-only">翠蹄</h1>
+            <img
+              src="/header.webp?v=20261207"
+              alt="SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。"
+              width={1400}
+              height={788}
+              loading="eager"
+              fetchPriority="high"
+              decoding="async"
+              className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
+            />
+            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
+              <p className="min-w-0 flex-1 text-sm leading-relaxed font-medium text-[#2A302B]">
+                過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
+              </p>
+              <SiteMenu current="lab" />
+            </div>
+          </header>
 
-      <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-3.5 pt-4 pb-1.5 sm:px-6 sm:pt-5 sm:pb-2 lg:px-8">
-        <div className="relative mt-2.5 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-3.5 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:mt-3.5 sm:px-5 sm:pb-4">
-          <h2 className="-mt-7 mb-2.5 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1 text-xs leading-none font-bold tracking-[0.12em] text-[#975A16] shadow-xs sm:-mt-8 sm:mb-3 sm:py-1.5 sm:text-sm">
-            高期待値・スコア分析
-          </h2>
-          <div className="grid grid-cols-1 items-start gap-3 min-[720px]:grid-cols-2 min-[720px]:gap-5">
-            <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-              <p className="text-xs leading-none font-bold tracking-[0.08em] text-[#975A16]">AI全頭自動採点・波乱度診断</p>
-              <button
-                type="button"
-                aria-pressed={view === "racecard"}
-                onClick={openRaceCard}
-                onPointerEnter={prefetchCardBoard}
-                onTouchStart={prefetchCardBoard}
-                className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap shadow-[0_4px_14px_rgba(183,121,31,0.22)] active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
-              >
-                <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
-                  今日の出走表・AI全頭評価を見る
-                  <PlateArrow direction="right" />
-                </span>
-              </button>
-              <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">出走馬全頭を一括スコア化・最新オッズ反映</p>
-            </div>
-            <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
-              <p className="text-xs leading-none font-bold tracking-[0.08em] text-[#1B4332]">毎週無料・全レースから厳選</p>
-              <button
-                type="button"
-                aria-expanded={isTop10Open}
-                aria-controls="expectancy-spotlight"
-                onClick={toggleTop10}
-                className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
-              >
-                <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
-                  {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
-                </span>
-              </button>
-              <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
-            </div>
-          </div>
-          <details className="mt-3 border-t border-[#E2E8E4] pt-2.5 text-left">
-            <summary className="cursor-pointer list-none text-sm font-semibold text-[#1B4332] hover:text-[#143527]">
-              ※ AIスコアの算出・当日自動更新について ▾
-            </summary>
-            <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
-              新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
-            </p>
-          </details>
-          {isTop10Open ? (
-            <div className="mt-3">
-              {spotlight && ((spotlight.days && spotlight.days.length > 0) || (spotlight.races && spotlight.races.length > 0)) ? (
-                <ExpectancySpotlight
-                  days={spotlight.days}
-                  entries={spotlight.entries}
-                  races={spotlight.races}
-                  asOf={asOf}
-                />
-              ) : spotlight ? (
-                <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
-                  この開催日の注目馬はまだありません
+          <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-3.5 pt-4 pb-1.5 sm:px-6 sm:pt-5 sm:pb-2 lg:px-8">
+            <div className="relative mt-2.5 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-3.5 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:mt-3.5 sm:px-5 sm:pb-4">
+              <h2 className="-mt-7 mb-2.5 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1 text-xs leading-none font-bold tracking-[0.12em] text-[#975A16] shadow-xs sm:-mt-8 sm:mb-3 sm:py-1.5 sm:text-sm">
+                高期待値・スコア分析
+              </h2>
+              <div className="grid grid-cols-1 items-start gap-3 min-[720px]:grid-cols-2 min-[720px]:gap-5">
+                <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+                  <p className="text-xs leading-none font-bold tracking-[0.08em] text-[#975A16]">AI全頭自動採点・波乱度診断</p>
+                  <button
+                    type="button"
+                    aria-pressed={view === "racecard"}
+                    onClick={openRaceCard}
+                    onPointerEnter={prefetchCardBoard}
+                    onTouchStart={prefetchCardBoard}
+                    className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap shadow-[0_4px_14px_rgba(183,121,31,0.22)] active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
+                  >
+                    <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
+                      今日の出走表・AI全頭評価を見る
+                      <PlateArrow direction="right" />
+                    </span>
+                  </button>
+                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">出走馬全頭を一括スコア化・最新オッズ反映</p>
+                </div>
+                <div className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+                  <p className="text-xs leading-none font-bold tracking-[0.08em] text-[#1B4332]">毎週無料・全レースから厳選</p>
+                  <button
+                    type="button"
+                    aria-expanded={isTop10Open}
+                    aria-controls="expectancy-spotlight"
+                    onClick={toggleTop10}
+                    className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
+                  >
+                    <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
+                      {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
+                    </span>
+                  </button>
+                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
+                </div>
+              </div>
+              <details className="mt-3 border-t border-[#E2E8E4] pt-2.5 text-left">
+                <summary className="cursor-pointer list-none text-sm font-semibold text-[#1B4332] hover:text-[#143527]">
+                  ※ AIスコアの算出・当日自動更新について ▾
+                </summary>
+                <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
+                  新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
                 </p>
-              ) : (
-                <LoadingPanel label="注目馬10選を読み込み中…" />
-              )}
+              </details>
+              {isTop10Open ? (
+                <div className="mt-3">
+                  {spotlight && ((spotlight.days && spotlight.days.length > 0) || (spotlight.races && spotlight.races.length > 0)) ? (
+                    <ExpectancySpotlight
+                      days={spotlight.days}
+                      entries={spotlight.entries}
+                      races={spotlight.races}
+                      asOf={asOf}
+                    />
+                  ) : spotlight ? (
+                    <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
+                      この開催日の注目馬はまだありません
+                    </p>
+                  ) : (
+                    <LoadingPanel label="注目馬10選を読み込み中…" />
+                  )}
+                </div>
+              ) : null}
             </div>
-          ) : null}
-        </div>
-      </section>
+          </section>
+        </>
+      ) : null}
 
       <main className={cn("mx-auto w-full max-w-7xl flex-1 space-y-5 px-3.5 py-4 sm:space-y-6 sm:px-6 sm:py-6 lg:px-8 lg:py-8", isTop10Open && "hidden")}>
         {loadError || pageError ? (
@@ -644,6 +658,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               <JockeyLab
                 name={jockeyName}
                 courseKey={jockeyCourse}
+                onSearchOpenChange={setJockeySearchOpen}
                 onName={(next) => {
                   setInLabSubpage(Boolean(next))
                   setJockeyName(next)
