@@ -571,7 +571,7 @@ export function buildJockeyReport(
     (row) => normalizeJraVenue(row.venue),
     (key) => key,
     false
-  ).filter((line) => line.summary.starts > 0)
+  )
   const distances = distanceLines(rows)
   const { buys, fades } = biasLists(
     [
@@ -590,11 +590,13 @@ export function buildJockeyReport(
   )
   const grouped = new Map<string, SlimStart[]>()
   for (const row of rows) {
-    if (!row.venue || !row.surface || !row.distance) continue
-    const key = courseKey(row.venue, row.surface, row.distance)
+    const venue = normalizeJraVenue(row.venue)
+    if (!venue || !row.surface || !row.distance) continue
+    const key = courseKey(venue, row.surface, row.distance)
+    const normalizedRow = venue === row.venue ? row : { ...row, venue }
     const list = grouped.get(key)
-    if (list) list.push(row)
-    else grouped.set(key, [row])
+    if (list) list.push(normalizedRow)
+    else grouped.set(key, [normalizedRow])
   }
   const courses = [...grouped.values()]
     .map((list) => courseSlice(list, from, to, 8, features))

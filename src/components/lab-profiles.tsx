@@ -79,11 +79,13 @@ function RoiNum({
   starts,
   kind,
   size = "table",
+  zeroText = "—",
 }: {
   value: number
   starts: number
   kind: "win" | "place"
   size?: "table" | "hero" | "card"
+  zeroText?: string
 }) {
   const tone = roiTone(value, starts)
   const hot = kind === "win" ? "font-bold text-[#15803D]" : "font-bold text-[#0369A1]"
@@ -101,23 +103,48 @@ function RoiNum({
       )}
       title={tone === "hot" ? "回収率100%以上" : tone === "cold" ? "回収率60%未満" : undefined}
     >
-      {tone === "empty" ? "—" : `${value.toFixed(1)}%`}
+      {tone === "empty" ? zeroText : `${value.toFixed(1)}%`}
     </span>
   )
 }
 
-function RateNum({ value, starts, className }: { value: number; starts: number; className?: string }) {
-  return <span className={cn("tabular-nums", className)}>{starts > 0 ? `${value.toFixed(1)}%` : "—"}</span>
+function RateNum({
+  value,
+  starts,
+  className,
+  zeroText = "—",
+}: {
+  value: number
+  starts: number
+  className?: string
+  zeroText?: string
+}) {
+  return <span className={cn("tabular-nums", className)}>{starts > 0 ? `${value.toFixed(1)}%` : zeroText}</span>
+}
+
+const EMPTY_SUMMARY: Summary = {
+  starts: 0,
+  wins: 0,
+  seconds: 0,
+  thirds: 0,
+  outs: 0,
+  winRate: 0,
+  exactaRate: 0,
+  showRate: 0,
+  winRoi: 0,
+  placeRoi: 0,
+  avgWinPayout: 0,
+  avgPlacePayout: 0,
 }
 
 function rowTone(summary: Summary) {
   if (summary.starts > 0 && (summary.winRoi >= 100 || summary.placeRoi >= 100)) {
-    return { row: "bg-[#ECFDF5]", sticky: "bg-[#ECFDF5]" }
+    return { row: "bg-[#ECFDF5]", sticky: "bg-[#ECFDF5]", gridBorder: "border-[#86EFAC]/60" }
   }
   if (summary.starts > 0 && summary.winRoi < 60) {
-    return { row: "bg-[#FFFBEB]", sticky: "bg-[#FFFBEB]" }
+    return { row: "bg-[#FFFBEB]", sticky: "bg-[#FFFBEB]", gridBorder: "border-[#FCD34D]/60" }
   }
-  return { row: "bg-white", sticky: "bg-white" }
+  return { row: "bg-white", sticky: "bg-white", gridBorder: "border-[#E2E8E4]" }
 }
 
 export function Legend() {
@@ -238,11 +265,11 @@ function Hero({ summary }: { summary: Summary }) {
           node: <RateNum value={summary.showRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#1A202C] sm:text-2xl xl:text-[26px]" />,
         },
         {
-          label: "単勝回収",
+          label: "単回収率",
           node: <RoiNum value={summary.winRoi} starts={summary.starts} kind="win" size="hero" />,
         },
         {
-          label: "複勝回収",
+          label: "複回収率",
           node: <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="hero" />,
         },
       ].map((item) => (
@@ -377,6 +404,57 @@ function SummaryCard({
   )
 }
 
+function StatMetricsGrid({
+  summary,
+  borderClass,
+  className,
+  zeroAsPercent = false,
+}: {
+  summary: Summary
+  borderClass: string
+  className?: string
+  zeroAsPercent?: boolean
+}) {
+  const zeroText = zeroAsPercent ? "0.0%" : "—"
+  const rateColor = summary.starts > 0 ? "text-[#1A202C]" : "text-[#718096]"
+  return (
+    <div
+      className={cn(
+        "grid grid-cols-2 gap-y-1.5 rounded-lg border bg-white/80 px-2 py-1.5 sm:px-2.5 sm:py-2",
+        borderClass,
+        className
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+        <span className="text-[11px] font-medium text-[#4A5568]">勝率</span>
+        <RateNum
+          value={summary.winRate}
+          starts={summary.starts}
+          zeroText={zeroText}
+          className={cn("text-[13px] leading-none font-bold sm:text-sm", rateColor)}
+        />
+      </div>
+      <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+        <span className="text-[11px] font-medium text-[#4A5568]">複勝率</span>
+        <RateNum
+          value={summary.showRate}
+          starts={summary.starts}
+          zeroText={zeroText}
+          className={cn("text-[13px] leading-none font-bold sm:text-sm", rateColor)}
+        />
+      </div>
+      <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+        <span className="text-[11px] font-medium text-[#4A5568]">単回収率</span>
+        <RoiNum value={summary.winRoi} starts={summary.starts} kind="win" size="card" zeroText={zeroText} />
+      </div>
+      <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+        <span className="text-[11px] font-medium text-[#4A5568]">複回収率</span>
+        <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="card" zeroText={zeroText} />
+      </div>
+    </div>
+  )
+}
+
 function BiasCard({
   buys,
   fades,
@@ -437,37 +515,11 @@ function BiasCard({
                   </p>
                 </div>
                 <p className="mt-1 truncate text-sm font-bold text-[#1A202C] sm:text-[15px]">{item.label}</p>
-                <div
-                  className={cn(
-                    "mt-2 grid grid-cols-2 gap-y-1.5 rounded-lg border bg-white/80 px-2 py-1.5 sm:px-2.5 sm:py-2",
-                    buy ? "border-[#86EFAC]/60" : "border-[#FCD34D]/60"
-                  )}
-                >
-                  <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
-                    <span className="text-[11px] font-medium text-[#4A5568]">勝率</span>
-                    <RateNum
-                      value={item.summary.winRate}
-                      starts={item.summary.starts}
-                      className="text-[13px] leading-none font-bold text-[#1A202C] sm:text-sm"
-                    />
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
-                    <span className="text-[11px] font-medium text-[#4A5568]">複勝率</span>
-                    <RateNum
-                      value={item.summary.showRate}
-                      starts={item.summary.starts}
-                      className="text-[13px] leading-none font-bold text-[#1A202C] sm:text-sm"
-                    />
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
-                    <span className="text-[11px] font-medium text-[#4A5568]">単回収率</span>
-                    <RoiNum value={item.summary.winRoi} starts={item.summary.starts} kind="win" size="card" />
-                  </div>
-                  <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
-                    <span className="text-[11px] font-medium text-[#4A5568]">複回収率</span>
-                    <RoiNum value={item.summary.placeRoi} starts={item.summary.starts} kind="place" size="card" />
-                  </div>
-                </div>
+                <StatMetricsGrid
+                  summary={item.summary}
+                  borderClass={buy ? "border-[#86EFAC]/60" : "border-[#FCD34D]/60"}
+                  className="mt-2"
+                />
               </li>
             ))}
           </ul>
@@ -482,131 +534,53 @@ function BiasCard({
 
 function StatTableBody({ lines, head }: { lines: StatLine[]; head: string }) {
   return (
-    <>
-      {/* スマホ用：2段組コンパクト一覧（横スクロールなし） */}
-      <div className="overflow-hidden rounded-xl border border-[#E2E8E4] bg-white sm:hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-1.5 text-[11px] font-bold tracking-wide text-[#1B4332]">
-          <span>{head} / 着度数</span>
-          <span>勝率・複勝 / 単回・複回</span>
+    <div className="overflow-hidden rounded-xl border border-[#E2E8E4] bg-white">
+      <div className="max-h-[68vh] overflow-y-auto">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 border-b border-[#E2E8E4] bg-[#F4F6F3] px-3 py-2 text-[10px] font-bold tracking-wide text-[#1B4332] sm:flex-nowrap sm:gap-4 sm:px-3.5 sm:text-xs">
+          <span className="min-w-0 truncate">{head} / 出走・着度数</span>
+          <span className="shrink-0 whitespace-nowrap sm:w-[300px] sm:text-center md:w-[340px] lg:w-[360px]">
+            勝率・複勝率 / 単回収率・複回収率
+          </span>
         </div>
         <ul className="divide-y divide-[#E2E8E4]">
           {lines.map((line) => {
             const tone = rowTone(line.summary)
+            const hasStarts = line.summary.starts > 0
             return (
-              <li key={line.key} className={cn("px-2.5 py-2", tone.row)}>
-                {/* 上段：項目名 ＋ 走数・勝率・複勝率 */}
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-xs leading-tight font-bold text-[#1A202C]">
-                    {line.label}
-                  </span>
-                  <div className="flex shrink-0 items-baseline gap-2 tabular-nums">
-                    <span className="text-[11px] leading-tight text-[#4A5568]">
-                      {line.summary.starts > 0 ? `${line.summary.starts}走` : "—"}
+              <li
+                key={line.key}
+                className={cn(
+                  "flex flex-col gap-2 px-3 py-2.5 transition-colors hover:bg-[#F4F6F3]/70 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-3.5",
+                  tone.row
+                )}
+              >
+                <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 sm:block sm:flex-1">
+                  <p className="min-w-0 truncate text-sm font-bold text-[#1A202C]">{line.label}</p>
+                  <p
+                    className={cn(
+                      "shrink-0 whitespace-nowrap text-xs tabular-nums sm:mt-0.5",
+                      hasStarts ? "text-[#4A5568]" : "text-[#718096]"
+                    )}
+                  >
+                    <span className={cn("font-semibold", hasStarts ? "text-[#1A202C]" : "text-[#718096]")}>
+                      {line.summary.starts}走
                     </span>
-                    <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
-                      <span className="text-[10px] text-[#4A5568]">勝率</span>
-                      <RateNum value={line.summary.winRate} starts={line.summary.starts} className="font-semibold text-[#1A202C]" />
-                    </span>
-                    <span className="inline-flex items-baseline gap-0.5 text-[11px] leading-tight">
-                      <span className="text-[10px] text-[#4A5568]">複勝</span>
-                      <RateNum value={line.summary.showRate} starts={line.summary.starts} className="font-semibold text-[#1A202C]" />
-                    </span>
-                  </div>
+                    <span className="mx-1.5 text-[#CBD5CE]">·</span>
+                    <span>{recordLabel(line.summary)}</span>
+                  </p>
                 </div>
-                {/* 下段：着度数 ＋ 単回・複回 */}
-                <div className="mt-1 flex items-baseline justify-between gap-2">
-                  <span className="min-w-0 truncate text-[11px] leading-tight tabular-nums text-[#4A5568]">
-                    {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
-                  </span>
-                  <div className="flex shrink-0 items-baseline gap-2.5 tabular-nums">
-                    <span className="inline-flex items-baseline gap-1 leading-tight">
-                      <span className="text-[10px] text-[#4A5568]">単回</span>
-                      <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
-                    </span>
-                    <span className="inline-flex items-baseline gap-1 leading-tight">
-                      <span className="text-[10px] text-[#4A5568]">複回</span>
-                      <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
-                    </span>
-                  </div>
-                </div>
+                <StatMetricsGrid
+                  summary={line.summary}
+                  borderClass={tone.gridBorder}
+                  zeroAsPercent
+                  className="w-full sm:w-[300px] sm:shrink-0 md:w-[340px] lg:w-[360px]"
+                />
               </li>
             )
           })}
         </ul>
       </div>
-
-      {/* タブレット・PC用：全列テーブル */}
-      <div className="isolate hidden max-h-[68vh] overflow-auto rounded-xl border border-[#E2E8E4] bg-white sm:block">
-        <table className="w-full border-separate border-spacing-0 text-left text-sm">
-          <thead>
-            <tr className="text-xs font-bold tracking-wide text-[#1B4332]">
-              <th className="sticky top-0 left-0 z-30 border-b border-[#E2E8E4] bg-[#F4F6F3] px-3 py-2 text-left whitespace-nowrap">
-                {head}
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                出走
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                着度数
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                勝率
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                連対率
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                複勝率
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-2.5 py-2 text-right whitespace-nowrap">
-                単勝回収
-              </th>
-              <th className="sticky top-0 z-20 border-b border-[#E2E8E4] bg-[#F4F6F3] px-3 py-2 text-right whitespace-nowrap">
-                複勝回収
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {lines.map((line) => {
-              const tone = rowTone(line.summary)
-              return (
-                <tr key={line.key} className={cn("transition-colors hover:bg-[#F4F6F3]", tone.row)}>
-                  <th
-                    className={cn(
-                      "sticky left-0 z-10 border-b border-[#E2E8E4] px-3 py-2 text-left font-bold whitespace-nowrap text-[#1A202C]",
-                      tone.sticky
-                    )}
-                  >
-                    {line.label}
-                  </th>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right whitespace-nowrap tabular-nums text-[#1A202C]">
-                    {line.summary.starts > 0 ? line.summary.starts : "—"}
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right text-xs whitespace-nowrap tabular-nums text-[#4A5568]">
-                    {line.summary.starts > 0 ? recordLabel(line.summary) : "—"}
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right whitespace-nowrap text-[#1A202C]">
-                    <RateNum value={line.summary.winRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right whitespace-nowrap text-[#1A202C]">
-                    <RateNum value={line.summary.exactaRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right whitespace-nowrap text-[#1A202C]">
-                    <RateNum value={line.summary.showRate} starts={line.summary.starts} />
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-2.5 py-2 text-right whitespace-nowrap">
-                    <RoiNum value={line.summary.winRoi} starts={line.summary.starts} kind="win" />
-                  </td>
-                  <td className="border-b border-[#E2E8E4] px-3 py-2 text-right whitespace-nowrap">
-                    <RoiNum value={line.summary.placeRoi} starts={line.summary.starts} kind="place" />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-    </>
+    </div>
   )
 }
 
@@ -890,12 +864,8 @@ function CourseChips({
   selected: string
   onSelect: (key: string) => void
 }) {
-  const catalogOrder = COURSE_CATALOG.map((item) => item.venue)
+  const venues = COURSE_CATALOG.map((item) => item.venue)
   const venueSet = new Set(courses.map((course) => course.venue))
-  const venues = [
-    ...catalogOrder.filter((venue) => venueSet.has(venue)),
-    ...[...venueSet].filter((venue) => !(catalogOrder as readonly string[]).includes(venue)),
-  ]
 
   const selectedVenue = courses.find((course) => course.key === selected)?.venue ?? ""
   const [pickedVenue, setPickedVenue] = useState(selectedVenue)
@@ -905,7 +875,7 @@ function CourseChips({
     setPickedVenue(selectedVenue)
   }
 
-  const activeVenue = venues.includes(pickedVenue) ? pickedVenue : ""
+  const activeVenue = (venues as readonly string[]).includes(pickedVenue) ? pickedVenue : ""
   const venueCourses = activeVenue
     ? courses
         .filter((course) => course.venue === activeVenue)
@@ -937,6 +907,7 @@ function CourseChips({
         {venues.map((venue) => {
           const isOpen = activeVenue === venue
           const hasSelectedCourse = selectedVenue === venue
+          const hasCourses = venueSet.has(venue)
           return (
             <button
               key={venue}
@@ -949,7 +920,9 @@ function CourseChips({
                   ? "bg-[#1B4332] font-bold text-white shadow-xs"
                   : hasSelectedCourse
                     ? "border border-[#B7791F] bg-[#FDF6E7] font-bold text-[#975A16]"
-                    : "border border-[#DCE4DE] bg-[#F8F9F6] font-medium text-[#1A202C] hover:border-[#1B4332]/40 hover:bg-[#E8F1EC]"
+                    : hasCourses
+                      ? "border border-[#DCE4DE] bg-[#F8F9F6] font-medium text-[#1A202C] hover:border-[#1B4332]/40 hover:bg-[#E8F1EC]"
+                      : "border border-[#DCE4DE] bg-[#F8F9F6] font-medium text-[#718096] hover:border-[#1B4332]/40 hover:bg-[#E8F1EC]"
               )}
             >
               {venue}
@@ -967,31 +940,37 @@ function CourseChips({
             </p>
             <span className="text-xs font-medium tabular-nums text-[#4A5568]">{venueCourses.length}コース</span>
           </div>
-          <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5">
-            {venueCourses.map((course) => {
-              const on = selected === course.key
-              return (
-                <button
-                  key={course.key}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => onSelect(course.key)}
-                  className={cn(
-                    "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center leading-tight tabular-nums transition-colors active:translate-y-px sm:min-h-12 sm:flex-row sm:gap-1 sm:px-2",
-                    surfaceChip(course.surface, on)
-                  )}
-                >
-                  <span className="text-xs font-bold sm:text-sm">
-                    {surfaceShort(course.surface)}
-                    {course.distance}
-                  </span>
-                  <span className="text-[10px] font-medium opacity-85 sm:text-[11px]">
-                    ({course.summary.starts}走)
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+          {venueCourses.length === 0 ? (
+            <p className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-3 text-center text-xs text-[#4A5568] sm:text-sm">
+              この期間の{activeVenue}での騎乗データはありません（0走）。
+            </p>
+          ) : (
+            <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 sm:gap-2 md:grid-cols-5">
+              {venueCourses.map((course) => {
+                const on = selected === course.key
+                return (
+                  <button
+                    key={course.key}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => onSelect(course.key)}
+                    className={cn(
+                      "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-xl px-1.5 py-1.5 text-center leading-tight tabular-nums transition-colors active:translate-y-px sm:min-h-12 sm:flex-row sm:gap-1 sm:px-2",
+                      surfaceChip(course.surface, on)
+                    )}
+                  >
+                    <span className="text-xs font-bold sm:text-sm">
+                      {surfaceShort(course.surface)}
+                      {course.distance}
+                    </span>
+                    <span className="text-[10px] font-medium opacity-85 sm:text-[11px]">
+                      ({course.summary.starts}走)
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
         </div>
       ) : null}
     </section>
@@ -1420,7 +1399,7 @@ export function JockeyLab({
     if (!name) return
     let cancel = false
     const requested = name
-    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=10`)
+    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=11`)
       .then((data) => {
         if (cancel) return
         if (!data.report) {
@@ -1451,7 +1430,14 @@ export function JockeyLab({
   const selected = ready?.courses.find((course) => course.key === courseKey && listedCourse(course)) ?? null
   const effectiveSection: DashboardSection = !name ? "search" : section
 
-  const filteredVenues = ready ? ready.venues.filter((line) => isKnownVenue(line.key)) : []
+  const filteredVenues = ready
+    ? (() => {
+        const byVenue = new Map(ready.venues.map((line) => [line.key, line]))
+        return COURSE_CATALOG.map(
+          ({ venue }) => byVenue.get(venue) ?? { key: venue, label: venue, summary: EMPTY_SUMMARY }
+        )
+      })()
+    : []
   const filteredDistances = ready
     ? ready.distances.filter((line) => {
         const [surface, distanceText] = line.key.split("|")
@@ -1820,7 +1806,7 @@ export function CourseLab({
       venue,
       surface,
       distance: distanceText,
-      v: "10",
+      v: "11",
     })
     cachedJson<{ report?: CourseReport; error?: string }>(`/api/profile?${params.toString()}`)
       .then((data) => {

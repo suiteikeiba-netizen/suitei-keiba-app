@@ -158,7 +158,7 @@ function span() {
 export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const { from, to } = span()
   const canonical = jockeyCanonicalKey(name) || name
-  const key = `${canonical}|${from}|v10`
+  const key = `${canonical}|${from}|v11`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return { ...cached.body, name }
 
@@ -247,7 +247,7 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
 
 export async function loadCourseReport(venue: string, surface: string, distance: number): Promise<CourseReport> {
   const { from, to } = span()
-  const key = `${venue}|${surface}|${distance}|${from}|v10`
+  const key = `${venue}|${surface}|${distance}|${from}|v11`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
   const supabase = createServerSupabase()
