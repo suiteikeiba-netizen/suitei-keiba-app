@@ -1,16 +1,31 @@
 "use client"
 
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react"
 import { NameSuggest } from "@/components/name-suggest"
 import { cachedJson } from "@/lib/client-cache"
 import { COURSE_CATALOG, courseLabel, isKnownVenue, surfaceShort } from "@/lib/courses"
 import type { NameCount } from "@/lib/name-rank"
 import type { BiasItem, CourseReport, CourseSlice, JockeyReport, StatLine } from "@/lib/profile-agg"
+import {
+  findStakesById,
+  STAKES_MONTHS,
+  stakesByMonth,
+  stakesDataUrl,
+  type StakesCatalogItem,
+  type StakesGrade,
+} from "@/lib/stakes-catalog"
+import {
+  aggregateStakesDataset,
+  decodeStakesDataset,
+  mergeStakesJockeyOptions,
+  type DecodedStakesDataset,
+  type RawStakesDataset,
+} from "@/lib/stakes-report"
 import { recordLabel, type Summary } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
 type CourseTarget = { venue: string; surface: string; distance: number }
-type LabTab = "jockey" | "course"
+type LabTab = "jockey" | "course" | "stakes"
 type DashboardSection = "summary" | "course_trend" | "rotation" | "jockey_sire" | "search"
 
 type LabSwitchHandler = (value: LabTab) => void
@@ -54,9 +69,16 @@ export function courseLabQuery(course: CourseTarget | null) {
   return params.toString()
 }
 
+export function stakesLabQuery(stakesId: string, jockeyName = "") {
+  const params = new URLSearchParams({ lab: "stakes" })
+  if (stakesId) params.set("stakes", stakesId)
+  if (stakesId && jockeyName) params.set("sjockey", jockeyName)
+  return params.toString()
+}
+
 export function labQueryFrom(params: URLSearchParams) {
   const next = new URLSearchParams()
-  for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance"]) {
+  for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey"]) {
     const value = params.get(key)
     if (value) next.set(key, value)
   }
@@ -232,21 +254,25 @@ const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
   { id: "jockey_sire", label: "騎手・種牡馬・母父" },
 ]
 
-function navItemsFor(labMode: LabTab) {
-  if (labMode !== "jockey") return NAV_ITEMS
+function navItemsFor(labMode: LabTab, hideJockeyRanking = false) {
   return NAV_ITEMS.map((item) => {
-    if (item.id === "jockey_sire") {
+    if (item.id === "jockey_sire" && (labMode === "jockey" || hideJockeyRanking)) {
       return { ...item, label: "血統データ（種牡馬・母父）", short: "血統データ（種牡馬・母父）" }
     }
     if (item.id === "search") {
-      return { ...item, label: "騎手検索", short: "騎手検索" }
+      if (labMode === "jockey") {
+        return { ...item, label: "騎手検索", short: "騎手検索" }
+      }
+      if (labMode === "stakes") {
+        return { ...item, label: "重賞検索", short: "重賞検索" }
+      }
     }
     return item
   })
 }
 
-function mobileNavItemsFor(labMode: LabTab) {
-  if (labMode !== "jockey") return MOBILE_NAV_ITEMS
+function mobileNavItemsFor(labMode: LabTab, hideJockeyRanking = false) {
+  if (labMode !== "jockey" && !hideJockeyRanking) return MOBILE_NAV_ITEMS
   return MOBILE_NAV_ITEMS.map((item) =>
     item.id === "jockey_sire" ? { ...item, label: "血統データ（種牡馬・母父）" } : item
   )
@@ -980,8 +1006,8 @@ function CourseChips({
 function DashboardShell({
   labMode,
   title,
-  subtitle,
   badge,
+  hideJockeyRanking = false,
   section,
   onSectionChange,
   showAnalysisNav,
@@ -990,8 +1016,8 @@ function DashboardShell({
 }: {
   labMode: LabTab
   title: string
-  subtitle?: string
   badge?: string
+  hideJockeyRanking?: boolean
   section: DashboardSection
   onSectionChange: (section: DashboardSection) => void
   showAnalysisNav: boolean
@@ -1003,8 +1029,8 @@ function DashboardShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [guideOpen, setGuideOpen] = useState(false)
   const switchLab = useLabSwitchHandler()
-  const navItems = navItemsFor(labMode)
-  const mobileNavItems = mobileNavItemsFor(labMode)
+  const navItems = navItemsFor(labMode, hideJockeyRanking)
+  const mobileNavItems = mobileNavItemsFor(labMode, hideJockeyRanking)
   const isMobileMenuOpen = showAnalysisNav && mobileMenuOpen
   const activeMobileItem =
     mobileNavItems.find((item) => item.id === section) ??
@@ -1051,11 +1077,12 @@ function DashboardShell({
         {switchLab ? (
           <div className="border-b border-[#E2E8E4] px-3 py-3">
             <p className="mb-1.5 px-1 text-[11px] font-bold tracking-wider text-[#4A5568]">分析モード</p>
-            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#E2E8E4] bg-white p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E2E8E4] bg-white p-1">
               {(
                 [
                   { id: "jockey", label: "騎手別" },
                   { id: "course", label: "コース別" },
+                  { id: "stakes", label: "重賞検索" },
                 ] as const
               ).map((tab) => {
                 const active = labMode === tab.id
@@ -1066,7 +1093,7 @@ function DashboardShell({
                     aria-pressed={active}
                     onClick={() => switchLab(tab.id)}
                     className={cn(
-                      "cursor-pointer rounded-lg px-2 py-1.5 text-xs transition-colors",
+                      "cursor-pointer rounded-lg px-1.5 py-1.5 text-[11px] whitespace-nowrap transition-colors",
                       active
                         ? "bg-[#1B4332] font-bold text-white shadow-xs"
                         : "font-medium text-[#4A5568] hover:bg-[#EDF2EE] hover:text-[#1B4332]"
@@ -1143,34 +1170,58 @@ function DashboardShell({
             showAnalysisNav && "lg:rounded-tl-none"
           )}
         >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex min-w-0 items-center gap-2.5">
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#1B4332] sm:text-2xl">
-                    {title}
-                  </h2>
-                  {badge ? (
-                    <span className="shrink-0 rounded-full border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-0.5 text-[11px] font-bold text-[#975A16]">
-                      {badge}
-                    </span>
-                  ) : null}
-                </div>
-                {subtitle ? <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">{subtitle}</p> : null}
-              </div>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 className="truncate font-heading text-lg font-bold tracking-wide text-[#1B4332] sm:text-2xl">
+                {title}
+              </h2>
+              {badge ? (
+                <span className="shrink-0 rounded-full border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-0.5 text-[11px] font-bold text-[#975A16]">
+                  {badge}
+                </span>
+              ) : null}
             </div>
+            <button
+              type="button"
+              aria-expanded={guideOpen}
+              onClick={() => setGuideOpen((prev) => !prev)}
+              className={cn(
+                "inline-flex min-h-8 shrink-0 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
+                guideOpen
+                  ? "border-[#1B4332] bg-[#E8F1EC] text-[#1B4332]"
+                  : "border-[#DCE4DE] bg-[#F8F9F6] text-[#4A5568] hover:border-[#1B4332]/40 hover:text-[#1B4332]"
+              )}
+            >
+              <span>データの見方・色の意味？</span>
+              <span aria-hidden className={cn("text-[9px] transition-transform duration-150", guideOpen && "rotate-180")}>
+                ▼
+              </span>
+            </button>
+          </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+          {guideOpen ? (
+            <div className="mt-2.5 space-y-2.5 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3">
+              <p className="text-sm leading-relaxed text-[#4A5568]">{LAB_INTRO_SUBTITLE}</p>
+              <Legend />
+              <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">
+                緑・青は回収率100%超の狙い目条件、琥珀は単勝回収率60%未満の注意条件の目安です。重賞検索では過去最大10年分のJRA重賞データを分析できます。
+              </p>
+            </div>
+          ) : null}
+
+          {switchLab || headerActions ? (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               {switchLab ? (
                 <div
                   role="tablist"
                   aria-label="データラボ"
-                  className="inline-flex items-center gap-1 rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-1"
+                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-1"
                 >
                   {(
                     [
-                      { id: "jockey", label: "騎手別データ", short: "騎手別" },
-                      { id: "course", label: "コース別データ", short: "コース別" },
+                      { id: "jockey", label: "騎手別" },
+                      { id: "course", label: "コース別" },
+                      { id: "stakes", label: "重賞検索" },
                     ] as const
                   ).map((tab) => {
                     const selected = labMode === tab.id
@@ -1182,44 +1233,19 @@ function DashboardShell({
                         aria-selected={selected}
                         onClick={() => switchLab(tab.id)}
                         className={cn(
-                          "min-h-8 cursor-pointer rounded-full px-3 text-xs transition-colors sm:px-3.5",
+                          "min-h-8 cursor-pointer rounded-full px-3 text-xs whitespace-nowrap transition-colors sm:min-h-9 sm:px-4 sm:text-sm",
                           selected
                             ? "bg-[#1B4332] font-bold text-white shadow-xs"
                             : "font-medium text-[#4A5568] hover:text-[#1B4332]"
                         )}
                       >
-                        <span className="sm:hidden">{tab.short}</span>
-                        <span className="hidden sm:inline">{tab.label}</span>
+                        {tab.label}
                       </button>
                     )
                   })}
                 </div>
               ) : null}
-              <button
-                type="button"
-                aria-expanded={guideOpen}
-                onClick={() => setGuideOpen((prev) => !prev)}
-                className={cn(
-                  "inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
-                  guideOpen
-                    ? "border-[#1B4332] bg-[#E8F1EC] text-[#1B4332]"
-                    : "border-[#DCE4DE] bg-[#F8F9F6] text-[#4A5568] hover:border-[#1B4332]/40 hover:text-[#1B4332]"
-                )}
-              >
-                <span>データの見方・色の意味？</span>
-                <span aria-hidden className={cn("text-[9px] transition-transform duration-150", guideOpen && "rotate-180")}>
-                  ▼
-                </span>
-              </button>
-              {headerActions}
-            </div>
-          </div>
-          {guideOpen ? (
-            <div className="mt-2.5 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3">
-              <Legend />
-              <p className="text-sm leading-relaxed text-[#4A5568]">
-                騎手別・コース別データでは、過去5年の確定成績を枠順・脚質・人気・クラス・血統など全10項目以上から分析できます。緑・青は回収率100%超の狙い目条件、琥珀は単勝回収率60%未満の注意条件の目安です。
-              </p>
+              {headerActions ? <div className="flex flex-wrap items-center gap-2">{headerActions}</div> : null}
             </div>
           ) : null}
         </header>
@@ -1531,7 +1557,6 @@ export function JockeyLab({
         labMode="jockey"
         title={!name || effectiveSection === "search" ? "データ検索" : name}
         badge={selected ? courseLabel(selected.venue, selected.surface, selected.distance) : name && effectiveSection !== "search" ? "過去5年" : undefined}
-        subtitle={!name || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={setSection}
         showAnalysisNav={showAnalysisNav}
@@ -1850,7 +1875,6 @@ export function CourseLab({
         labMode="course"
         title={shellTitle}
         badge={course && effectiveSection !== "search" ? "過去5年" : undefined}
-        subtitle={!course || effectiveSection === "search" ? LAB_INTRO_SUBTITLE : undefined}
         section={effectiveSection}
         onSectionChange={(next) => {
           if (!course && next !== "search") return
@@ -1967,6 +1991,499 @@ export function CourseLab({
                   )}
                 </div>
               )
+            ) : null}
+          </>
+        )}
+      </DashboardShell>
+    </section>
+  )
+}
+
+function stakesGradeBadgeClass(grade: StakesGrade) {
+  if (grade === "G1") return "bg-[#B7791F] text-white shadow-xs"
+  if (grade === "G2") return "bg-[#1B4332] text-white shadow-xs"
+  if (grade === "G3") return "border border-[#1B4332]/30 bg-[#E8F1EC] text-[#1B4332]"
+  if (grade === "J・G1") return "border border-[#B7791F] bg-[#FDF6E7] text-[#975A16]"
+  return "border border-[#CBD5CE] bg-[#F4F6F3] text-[#4A5568]"
+}
+
+function prefetchStakesData(id: string) {
+  void cachedJson<RawStakesDataset>(stakesDataUrl(id), "low").catch(() => {})
+}
+
+function StakesCatalogPanel({
+  selectedMonth,
+  onSelectMonth,
+  onSelectStakes,
+}: {
+  selectedMonth: number | null
+  onSelectMonth: (month: number) => void
+  onSelectStakes: (item: StakesCatalogItem) => void
+}) {
+  const listRef = useRef<HTMLElement>(null)
+  const monthRaces = useMemo(
+    () => (selectedMonth !== null ? stakesByMonth(selectedMonth) : []),
+    [selectedMonth]
+  )
+
+  const monthCounts = useMemo(
+    () =>
+      STAKES_MONTHS.map((month) => {
+        const list = stakesByMonth(month)
+        const g1 = list.filter((item) => item.grade === "G1").length
+        return { month, total: list.length, g1 }
+      }),
+    []
+  )
+
+  function handleMonthClick(month: number) {
+    onSelectMonth(month)
+    const races = stakesByMonth(month)
+    for (const item of races.filter((r) => r.grade === "G1").slice(0, 3)) {
+      prefetchStakesData(item.id)
+    }
+    window.requestAnimationFrame(() => {
+      listRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" })
+    })
+  }
+
+  return (
+    <div className="space-y-3.5">
+      <section
+        aria-label="開催月を選択"
+        className="rounded-2xl border border-[#E2E8E4] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,67,50,0.05)] sm:p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <p className="text-xs font-bold tracking-wide text-[#1B4332] sm:text-sm">1. 開催月を選ぶ</p>
+          <p className="text-xs font-medium text-[#4A5568]">JRA重賞（過去最大10年）</p>
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-2.5">
+          {monthCounts.map(({ month, total, g1 }) => {
+            const active = selectedMonth === month
+            return (
+              <button
+                key={month}
+                type="button"
+                aria-pressed={active}
+                onClick={() => handleMonthClick(month)}
+                className={cn(
+                  "flex min-h-12 cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors active:translate-y-px sm:min-h-[52px] sm:px-4",
+                  active
+                    ? "border-[#1B4332] bg-[#1B4332] text-white shadow-xs"
+                    : "border-[#DCE4DE] bg-[#F8F9F6] text-[#1A202C] hover:border-[#1B4332]/45 hover:bg-[#E8F1EC]"
+                )}
+              >
+                <span className="text-sm font-bold tabular-nums sm:text-base">{month}月</span>
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {g1 > 0 ? (
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums",
+                        active
+                          ? "bg-[#FDF6E7] text-[#975A16]"
+                          : "border border-[#B7791F]/40 bg-[#FDF6E7] text-[#975A16]"
+                      )}
+                    >
+                      G1 {g1}
+                    </span>
+                  ) : null}
+                  <span
+                    className={cn(
+                      "text-[11px] font-medium tabular-nums sm:text-xs",
+                      active ? "text-white/85" : "text-[#4A5568]"
+                    )}
+                  >
+                    {total}重賞
+                  </span>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      {selectedMonth !== null ? (
+        <section
+          ref={listRef}
+          aria-label={`${selectedMonth}月のJRA重賞一覧`}
+          className="rounded-2xl border border-[#E2E8E4] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,67,50,0.05)] sm:p-4"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E2E8E4] pb-3">
+            <h3 className="flex items-center gap-2 font-heading text-base font-bold text-[#1B4332] sm:text-lg">
+              <span aria-hidden className="h-5 w-1 rounded-full bg-[#B7791F]" />
+              {selectedMonth}月のJRA重賞一覧
+            </h3>
+            <span className="text-xs font-medium tabular-nums text-[#4A5568]">全{monthRaces.length}レース</span>
+          </div>
+
+          <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {monthRaces.map((item) => {
+              const isG1 = item.grade === "G1"
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onPointerEnter={() => prefetchStakesData(item.id)}
+                  onTouchStart={() => prefetchStakesData(item.id)}
+                  onClick={() => {
+                    onSelectStakes(item)
+                    document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+                  }}
+                  className={cn(
+                    "flex min-h-13 cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors active:translate-y-px",
+                    isG1
+                      ? "border-[#B7791F]/40 bg-[#FDF6E7]/55 hover:border-[#B7791F] hover:bg-[#FDF6E7]"
+                      : "border-[#DCE4DE] bg-[#F8F9F6] hover:border-[#1B4332]/45 hover:bg-[#E8F1EC]"
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className={cn(
+                        "inline-flex min-w-11 shrink-0 items-center justify-center rounded-md px-1.5 py-1 text-[11px] leading-none font-bold tracking-wide",
+                        stakesGradeBadgeClass(item.grade)
+                      )}
+                    >
+                      {item.grade}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-[#1A202C]">{item.name}</p>
+                      <p className="mt-0.5 text-[11px] font-medium tabular-nums text-[#4A5568]">
+                        {item.venue} {surfaceShort(item.surface)}
+                        {item.distance}m
+                      </p>
+                    </div>
+                  </div>
+                  <svg
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                    className="size-4 shrink-0 text-[#1B4332]/70"
+                  >
+                    <path d="M7.5 5.5L12.5 10l-5 4.5" />
+                  </svg>
+                </button>
+              )
+            })}
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-[#4A5568]">
+            ※ 開催時期が年によって前後する重賞は代表的な開催月に分類しています。
+          </p>
+        </section>
+      ) : null}
+    </div>
+  )
+}
+
+export function StakesLab({
+  stakesId,
+  jockeyName,
+  onStakes,
+  onJockey,
+  onBackToCard,
+}: {
+  stakesId: string
+  jockeyName: string
+  onStakes: (id: string) => void
+  onJockey: (name: string) => void
+  onBackToCard?: () => void
+}) {
+  const item = stakesId ? findStakesById(stakesId) : null
+  const [section, setSection] = useState<DashboardSection>("summary")
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(() => item?.month ?? null)
+  const [lastStakesId, setLastStakesId] = useState(stakesId)
+  if (lastStakesId !== stakesId) {
+    setLastStakesId(stakesId)
+    setSection("summary")
+    if (item) setSelectedMonth(item.month)
+  }
+
+  const [state, setState] = useState<{
+    key: string
+    dataset: DecodedStakesDataset | null
+    error: string
+  }>({ key: "", dataset: null, error: "" })
+
+  const [globalJockeys, setGlobalJockeys] = useState<NameCount[]>([])
+  const [namesLoaded, setNamesLoaded] = useState(false)
+  const [namesLoading, setNamesLoading] = useState(false)
+
+  function ensureJockeyNamesLoaded() {
+    if (namesLoaded || namesLoading) return
+    setNamesLoading(true)
+    cachedJson<{ jockeys?: NameCount[] }>("/api/search?part=names&scope=jockeys")
+      .then((data) => {
+        setGlobalJockeys(Array.isArray(data.jockeys) ? data.jockeys : [])
+        setNamesLoaded(true)
+      })
+      .catch(() => {})
+      .finally(() => {
+        setNamesLoading(false)
+      })
+  }
+
+  useEffect(() => {
+    if (!item) return
+    const requested = item.id
+    let cancel = false
+    cachedJson<RawStakesDataset>(stakesDataUrl(requested))
+      .then((raw) => {
+        if (cancel) return
+        setState({ key: requested, dataset: decodeStakesDataset(raw), error: "" })
+      })
+      .catch((reason: unknown) => {
+        if (!cancel) {
+          setState({
+            key: requested,
+            dataset: null,
+            error: reason instanceof Error ? reason.message : "重賞データを取得できませんでした。",
+          })
+        }
+      })
+    return () => {
+      cancel = true
+    }
+  }, [item])
+
+  const settled = Boolean(item) && state.key === item?.id
+  const loading = Boolean(item) && !settled
+  const dataset = settled ? state.dataset : null
+  const error = settled ? state.error : ""
+
+  const report = useMemo(() => {
+    if (!dataset) return null
+    return aggregateStakesDataset(dataset, jockeyName)
+  }, [dataset, jockeyName])
+
+  const jockeyOptions = useMemo(
+    () => mergeStakesJockeyOptions(dataset?.raceJockeys ?? [], globalJockeys),
+    [dataset, globalJockeys]
+  )
+
+  const effectiveSection: DashboardSection = !item ? "search" : section
+  const isJockeyFiltered = Boolean(jockeyName.trim())
+  const hasJockeyStarts = Boolean(report && report.summary.starts > 0)
+  const showAnalysisNav = Boolean(item && report && !loading && hasJockeyStarts && effectiveSection !== "search")
+
+  const shellTitle = !item || effectiveSection === "search" ? "データ検索" : item.name
+  const periodBadge =
+    item && effectiveSection !== "search"
+      ? isJockeyFiltered
+        ? `${item.grade}・${jockeyName}`
+        : dataset && dataset.editions > 0
+          ? `${item.grade}・過去${dataset.editions}年`
+          : item.grade
+      : undefined
+
+  return (
+    <section aria-label={item && effectiveSection !== "search" ? `${item.name}詳細` : "データ検索"}>
+      <DashboardShell
+        labMode="stakes"
+        title={shellTitle}
+        badge={periodBadge}
+        hideJockeyRanking={isJockeyFiltered}
+        section={effectiveSection}
+        onSectionChange={(next) => {
+          if (!item && next !== "search") return
+          if (next === "search" && item) setSelectedMonth(item.month)
+          setSection(next)
+        }}
+        showAnalysisNav={showAnalysisNav}
+        headerActions={
+          <>
+            {item && effectiveSection !== "search" ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMonth(item.month)
+                  onStakes("")
+                  setSection("search")
+                }}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#1B4332]/25 bg-white px-3.5 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+              >
+                ← 重賞一覧
+              </button>
+            ) : item && effectiveSection === "search" ? (
+              <button
+                type="button"
+                onClick={() => setSection("summary")}
+                className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#1B4332]/25 bg-white px-3.5 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+              >
+                ← {item.name}に戻る
+              </button>
+            ) : null}
+            <BackToCard onClick={onBackToCard} />
+          </>
+        }
+      >
+        {effectiveSection === "search" ? (
+          <StakesCatalogPanel
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            onSelectStakes={(next) => {
+              setSelectedMonth(next.month)
+              onStakes(next.id)
+              setSection("summary")
+            }}
+          />
+        ) : (
+          <>
+            {loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center text-sm text-[#4A5568]"
+              >
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#DCE4DE] border-t-[#1B4332]" />
+                <span>重賞データを読み込み中…</span>
+              </div>
+            ) : null}
+            {error ? (
+              <p className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {dataset && report && !loading ? (
+              <div className="space-y-4">
+                <section
+                  aria-label="この重賞での騎手別成績を検索"
+                  className="rounded-2xl border border-[#E2E8E4] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,67,50,0.05)] sm:p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="flex items-center gap-1.5 text-xs font-bold tracking-wide text-[#1B4332] sm:text-sm">
+                      <span aria-hidden className="h-3.5 w-1 rounded-full bg-[#B7791F]" />
+                      この重賞での騎手別成績を検索
+                    </p>
+                    {isJockeyFiltered ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJockey("")
+                          setSection("summary")
+                        }}
+                        className="inline-flex min-h-8 cursor-pointer items-center rounded-full border border-[#B7791F]/45 bg-[#FDF6E7] px-3 text-xs font-bold text-[#975A16] transition-colors hover:bg-[#FCECC9]"
+                      >
+                        全体成績に戻す
+                      </button>
+                    ) : null}
+                  </div>
+                  {isJockeyFiltered ? (
+                    <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[#4A5568]">
+                      <span className="inline-flex items-center rounded-full bg-[#1B4332] px-2.5 py-1 font-bold text-white">
+                        絞り込み中：{jockeyName}
+                      </span>
+                      <span className="tabular-nums">
+                        {report.summary.starts > 0 ? `${report.summary.starts}走ヒット` : "騎乗実績なし"}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="mt-2.5">
+                    <NameSuggest
+                      field="jockeys"
+                      label="騎手"
+                      placeholder="騎手名"
+                      stats={jockeyOptions}
+                      include={[]}
+                      excluded={[]}
+                      loading={namesLoading}
+                      onOpen={ensureJockeyNamesLoaded}
+                      onPick={(next) => {
+                        onJockey(next)
+                        setSection("summary")
+                      }}
+                    />
+                  </div>
+                </section>
+
+                {report.summary.starts === 0 ? (
+                  <div className="space-y-3 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center">
+                    <p className="text-base font-bold text-[#1B4332]">
+                      {isJockeyFiltered ? "この重賞での騎乗データがありません" : "この重賞の出走データはありません。"}
+                    </p>
+                    {isJockeyFiltered ? (
+                      <>
+                        <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">
+                          {jockeyName}騎手は、対象期間（{slashDate(dataset.from)} 〜 {slashDate(dataset.to)}）の{item?.name}での騎乗データがありません。
+                        </p>
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onJockey("")
+                              setSection("summary")
+                            }}
+                            className="inline-flex min-h-10 cursor-pointer items-center rounded-full bg-[#1B4332] px-4 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#143527] sm:text-sm"
+                          >
+                            {item?.name}の全体成績に戻る
+                          </button>
+                        </div>
+                      </>
+                    ) : null}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    {effectiveSection === "summary" && (
+                      <>
+                        <SummaryCard
+                          heading={
+                            isJockeyFiltered
+                              ? `${jockeyName}（${item?.name ?? ""}限定）`
+                              : `${item?.venue ?? ""} ${surfaceShort(item?.surface ?? "芝")}${item?.distance ?? 0}m（全${dataset.editions}回）`
+                          }
+                          badge={isJockeyFiltered ? "騎手絞り込み" : item?.grade}
+                          summary={report.summary}
+                          from={report.from}
+                          to={report.to}
+                          truncated={report.truncated}
+                        />
+                        <BiasCard buys={report.buys} fades={report.fades} minStarts={report.minStarts} />
+                      </>
+                    )}
+
+                    {effectiveSection === "course_trend" && (
+                      <RaceTrendCard
+                        gates={report.gates}
+                        styles={report.styles}
+                        popularities={report.popularities}
+                        speedRanks={report.speedRanks}
+                        speedRankReady={report.speedRankReady}
+                        className="lg:col-span-2"
+                      />
+                    )}
+
+                    {effectiveSection === "rotation" && (
+                      <RotationFormCard
+                        prevFinishes={report.prevFinishes}
+                        distanceChanges={report.distanceChanges}
+                        weightDiffs={report.weightDiffs}
+                        years={report.years}
+                        rotations={report.rotations}
+                        rideStreaks={report.rideStreaks}
+                        className="lg:col-span-2"
+                      />
+                    )}
+
+                    {effectiveSection === "jockey_sire" &&
+                      (isJockeyFiltered ? (
+                        <JockeyPedigreeCard
+                          sires={report.sires}
+                          broodmareSires={report.broodmareSires}
+                          className="lg:col-span-2"
+                        />
+                      ) : (
+                        <CourseRankingCard
+                          jockeys={report.jockeys}
+                          sires={report.sires}
+                          broodmareSires={report.broodmareSires}
+                          className="lg:col-span-2"
+                        />
+                      ))}
+                  </div>
+                )}
+              </div>
             ) : null}
           </>
         )}

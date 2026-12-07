@@ -122,6 +122,35 @@ export type CourseReport = {
   fades: BiasItem[]
 }
 
+export type StakesReport = {
+  id: string
+  name: string
+  grade: string
+  editions: number
+  from: string
+  to: string
+  truncated: boolean
+  jockeyFilter: string
+  minStarts: number
+  summary: Summary
+  years: StatLine[]
+  gates: StatLine[]
+  styles: StatLine[]
+  popularities: StatLine[]
+  jockeys: StatLine[]
+  sires: StatLine[]
+  broodmareSires: StatLine[]
+  speedRanks: StatLine[]
+  speedRankReady: boolean
+  prevFinishes: StatLine[]
+  weightDiffs: StatLine[]
+  rideStreaks: StatLine[]
+  rotations: StatLine[]
+  distanceChanges: StatLine[]
+  buys: BiasItem[]
+  fades: BiasItem[]
+}
+
 const POP_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11+"]
 const GATE_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8"]
 const PREV_KEYS = ["1", "2", "4", "6", "10"]
@@ -686,6 +715,72 @@ export function buildCourseReport(
     broodmareSires: broodmareSireAll.slice(0, 15),
     speedRanks: speedRankLines(rows),
     speedRankReady,
+    prevFinishes,
+    weightDiffs,
+    rideStreaks,
+    rotations,
+    distanceChanges,
+    buys,
+    fades,
+  }
+}
+
+export function buildStakesReport(
+  id: string,
+  name: string,
+  grade: string,
+  editions: number,
+  rows: SlimStart[],
+  from: string,
+  to: string,
+  jockeyFilter = ""
+): StakesReport {
+  const features = classifyRowFeatures(rows, jockeyFilter ? "jockey" : "course")
+  const gates = gateLines(rows)
+  const styles = styleLines(rows).filter((line) => line.key !== "その他" || line.summary.starts > 0)
+  const popularities = popularityLines(rows)
+  const prevFinishes = prevFinishLines(rows)
+  const weightDiffs = weightDiffLines(rows)
+  const rideStreaks = rideStreakLines(rows, features)
+  const rotations = rotationLines(rows, features)
+  const distanceChanges = distanceChangeLines(rows, features)
+  const jockeyAll = nameLines(rows, "jockey")
+  const sireAll = nameLines(rows, "sire")
+  const broodmareSireAll = nameLines(rows, "broodmareSire")
+  const minStarts = jockeyFilter ? 3 : 5
+  const axes = [
+    { axis: "乗り替わり", lines: rideStreaks },
+    { axis: "ローテーション", lines: rotations },
+    { axis: "距離変更", lines: distanceChanges },
+    { axis: "枠順", lines: gates },
+    { axis: "脚質", lines: styles },
+    { axis: "人気", lines: popularities },
+    ...(!jockeyFilter ? [{ axis: "騎手", lines: jockeyAll }] : []),
+    { axis: "種牡馬", lines: sireAll },
+    { axis: "前走着順", lines: prevFinishes },
+    { axis: "馬体重", lines: weightDiffs },
+  ]
+  const { buys, fades } = biasLists(axes, minStarts)
+  return {
+    id,
+    name,
+    grade,
+    editions,
+    from,
+    to,
+    truncated: false,
+    jockeyFilter,
+    minStarts,
+    summary: sum(rows),
+    years: from && to ? yearLines(rows, from, to).filter((line) => line.summary.starts > 0) : [],
+    gates,
+    styles,
+    popularities,
+    jockeys: jockeyAll.slice(0, 15),
+    sires: sireAll.slice(0, 15),
+    broodmareSires: broodmareSireAll.slice(0, 15),
+    speedRanks: speedRankLines(rows),
+    speedRankReady: false,
     prevFinishes,
     weightDiffs,
     rideStreaks,
