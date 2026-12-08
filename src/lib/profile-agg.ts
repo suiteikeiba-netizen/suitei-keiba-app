@@ -726,7 +726,6 @@ export function buildCourseReport(
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
-      { axis: "クラス", lines: classes },
       { axis: "騎手", lines: jockeyAll },
       { axis: "種牡馬", lines: sireAll },
       { axis: "前走着順", lines: prevFinishes },
