@@ -1,5 +1,5 @@
 ﻿# Windows タスクスケジューラへ登録する。
-# 出馬表は木曜・金曜・土曜の 11:00。確定成績は土日の 18:00。
+# 出馬表は木曜 17:00（出走確定後・土日両日）・金曜 11:00・土曜 11:00。確定成績は土日の 18:00。
 # 馬体重などの当日更新は土日 8:00 から 10 分おきで、11:00 の変更とは別タスク。
 # PC にログオンしているときだけ実行する。管理者でなくても登録できる。
 # 使い方: powershell -NoProfile -ExecutionPolicy Bypass -File scripts\register_jravan_tasks.ps1
@@ -7,7 +7,7 @@
 $ErrorActionPreference = "Stop"
 $ps1 = Join-Path $PSScriptRoot "auto_update_jravan.ps1"
 $tasks = @(
-  @{ Name = "SuiteiJvlinkThu"; Day = "THU"; Mode = "saturday-card"; Time = "11:00" },
+  @{ Name = "SuiteiJvlinkThu"; Day = "THU"; Mode = "sunday-card"; Time = "17:00" },
   @{ Name = "SuiteiJvlinkFri"; Day = "FRI"; Mode = "sunday-card"; Time = "11:00" },
   @{ Name = "SuiteiJvlinkSatCard"; Day = "SAT"; Mode = "sunday-card"; Time = "11:00" },
   @{ Name = "SuiteiJvlinkSat"; Day = "SAT"; Mode = "saturday-results"; Time = "18:00" },

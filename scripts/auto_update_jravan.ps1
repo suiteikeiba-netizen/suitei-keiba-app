@@ -1,6 +1,6 @@
 ﻿# 翠蹄の JRA-VAN 自動取り込み。日本時間の PC 時計で動かす。
-# -Mode saturday-card    木曜 11:00。枠順確定前でも、公開済みの土曜出馬表と推奨印を保存
-# -Mode sunday-card      金曜 11:00は枠順確定後の土曜と、その時点の日曜。土曜 11:00は日曜の確定分だけ
+# -Mode saturday-card    土曜分のみ取得したいときの手動用
+# -Mode sunday-card      木曜 17:00は出走確定後の土日両日（枠順確定前）、金曜 11:00は枠順確定後の土曜と日曜、土曜 11:00は日曜確定分だけ
 # -Mode saturday-results 土曜 18:00。土曜の確定成績と払戻
 # -Mode sunday-results   日曜 18:00。日曜の確定成績と払戻、5年/10年の削除
 # -Mode weights          土日 8:00 から 10 分おき。馬体重・馬場・取消・騎手変更を反映し、印を再計算する
@@ -35,7 +35,7 @@ switch ($Mode) {
       $raceFrom = $sunday
       $raceTo = $sunday
     } else {
-      # 金曜 11:00 は枠順確定後。確定した土曜枠と、公開済みの日曜分を同じ実行で取る。
+      # 木曜 17:00（出走確定後・枠順確定前）および金曜 11:00（土曜枠順確定後）は、土日両日分を同じ実行で取る。
       $raceFrom = Coming([DayOfWeek]::Saturday)
       $raceTo = $sunday
     }

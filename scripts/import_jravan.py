@@ -2636,32 +2636,148 @@ def roi_log_cutoff(today: date | None = None) -> str:
     return aged_iso if aged_iso > LOG_START else LOG_START
 
 
+def is_timeout_error_message(message: str) -> bool:
+    lowered = message.lower()
+    return "57014" in message or "statement timeout" in lowered or "timed out" in lowered
+
+
+def fetch_table_ids(table: str, query: str, env: dict[str, str]) -> list[str]:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。古い出走を削除できません。")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/{table}?select=id&{query}",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"古い出走の確認に失敗しました（HTTP {error.code}）。{detail}") from error
+    if not isinstance(payload, list):
+        return []
+    return [str(row.get("id", "")) for row in payload if row.get("id")]
+
+
+def fetch_min_date(table: str, date_col: str, env: dict[str, str]) -> str | None:
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。古い出走を削除できません。")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/{table}?select={date_col}&order={date_col}.asc&limit=1",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=60) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="ignore")[:300]
+        raise RuntimeError(f"古い出走の日付確認に失敗しました（HTTP {error.code}）。{detail}") from error
+    if not isinstance(payload, list) or not payload:
+        return None
+    raw = str(payload[0].get(date_col) or "").strip()
+    return raw[:10] if len(raw) >= 10 else None
+
+
+def encode_postgrest_in_values(values: list[str]) -> str:
+    encoded: list[str] = []
+    for item in values:
+        escaped = item.replace("\\", "\\\\").replace('"', '\\"')
+        encoded.append(urllib.parse.quote(f'"{escaped}"', safe=""))
+    return ",".join(encoded)
+
+
+def delete_ids_in_batches(table: str, ids: list[str], env: dict[str, str], chunk_size: int = 150) -> int:
+    deleted = 0
+    index = 0
+    current_size = max(1, chunk_size)
+    while index < len(ids):
+        chunk = ids[index : index + current_size]
+        listed = encode_postgrest_in_values(chunk)
+        try:
+            delete_query(f"id=in.({listed})", env, table)
+            deleted += len(chunk)
+            index += len(chunk)
+        except RuntimeError as error:
+            if is_timeout_error_message(str(error)) and current_size > 25:
+                current_size = max(25, current_size // 2)
+                time.sleep(0.5)
+                continue
+            raise
+    return deleted
+
+
+def delete_by_date_windows(
+    table: str,
+    date_col: str,
+    cutoff_iso: str,
+    extra_query: str,
+    env: dict[str, str],
+    window_days: int = 90,
+    batch_size: int = 200,
+) -> int:
+    min_iso = fetch_min_date(table, date_col, env)
+    if not min_iso or min_iso >= cutoff_iso:
+        return 0
+    cursor = date.fromisoformat(min_iso)
+    cutoff_date = date.fromisoformat(cutoff_iso)
+    total_deleted = 0
+    current_days = max(1, window_days)
+
+    while cursor < cutoff_date:
+        window_end = min(cursor + timedelta(days=current_days), cutoff_date)
+        query = f"{date_col}=gte.{cursor.isoformat()}&{date_col}=lt.{window_end.isoformat()}"
+        if extra_query:
+            query = f"{query}&{extra_query}"
+        try:
+            ids = fetch_table_ids(table, f"{query}&limit={batch_size}", env)
+        except RuntimeError as error:
+            if is_timeout_error_message(str(error)) and current_days > 1:
+                current_days = max(1, current_days // 2)
+                time.sleep(0.5)
+                continue
+            raise
+        if not ids:
+            cursor = window_end
+            if current_days < window_days:
+                current_days = min(window_days, current_days * 2)
+            continue
+        total_deleted += delete_ids_in_batches(table, ids, env, chunk_size=150)
+        if len(ids) < batch_size:
+            cursor = window_end
+    return total_deleted
+
+
 def delete_old_roi_logs(env: dict[str, str], today: date | None = None) -> None:
     cutoff = roi_log_cutoff(today)
     try:
-        delete_query(f"race_date=lt.{cutoff}", env, "ai_mark_logs")
+        removed = delete_by_date_windows("ai_mark_logs", "race_date", cutoff, "", env)
     except RuntimeError as error:
         message = str(error)
         if "ai_mark_logs" in message or "PGRST205" in message or "42P01" in message:
             print("ai_mark_logs がまだないため、回収率実績の削除は飛ばしました。")
             return
         raise
-    print(f"注目馬10選・AI推奨印の回収率実績は {cutoff} より前を削除しました。直近5年は残しています。")
+    print(f"注目馬10選・AI推奨印の回収率実績は {cutoff} より前を {removed} 件削除しました。直近5年は残しています。")
 
 
 def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
     if flat_iso > LOG_START or stakes_iso > LOG_START:
         print(f"保持境界が {LOG_START} 以降です。推奨印ログの開始日より新しい成績は、境界より古いものだけ消します。")
     stakes = urllib.parse.quote(STAKES_CLASS)
-    delete_query(f"date=lt.{flat_iso}&race_class=neq.{stakes}", env)
-    print(f"平場・特別は {flat_iso} より前を削除しました。")
-    delete_query(f"date=lt.{stakes_iso}&race_class=eq.{stakes}", env)
-    print(f"重賞は {stakes_iso} より前を削除しました。")
+    flat_removed = delete_by_date_windows("race_entries", "date", flat_iso, f"race_class=neq.{stakes}", env)
+    print(f"平場・特別は {flat_iso} より前を {flat_removed} 走削除しました。")
+    stakes_removed = delete_by_date_windows("race_entries", "date", stakes_iso, f"race_class=eq.{stakes}", env)
+    print(f"重賞は {stakes_iso} より前を {stakes_removed} 走削除しました。")
     try:
-        delete_query(f"date=lt.{stakes_iso}", env, "race_payouts")
-        print(f"払戻は {stakes_iso} より前を削除しました。")
+        payouts_removed = delete_by_date_windows("race_payouts", "date", stakes_iso, "", env)
+        print(f"払戻は {stakes_iso} より前を {payouts_removed} 件削除しました。")
     except RuntimeError as error:
-        if "race_payouts" not in str(error):
+        message = str(error)
+        if "race_payouts" not in message and "PGRST205" not in message and "42P01" not in message:
             raise
         print("race_payouts がまだないため、古い払戻の削除は飛ばしました。")
 
@@ -3371,8 +3487,11 @@ def main() -> int:
     if args.test:
         print("テスト実行では、古い出走は削除しません。")
     elif args.cleanup:
-        delete_outside(iso_from_ymd(flat_start), iso_from_ymd(stakes_start), env)
-        delete_old_roi_logs(env)
+        try:
+            delete_outside(iso_from_ymd(flat_start), iso_from_ymd(stakes_start), env)
+            delete_old_roi_logs(env)
+        except RuntimeError as error:
+            print(f"古い出走の削除中にエラーが発生したためスキップしました（成績・払戻の登録は完了しています）: {error}")
     else:
         print("古い出走の削除はしていません。日曜の自動実行が --cleanup を付けます。")
     if args.test:
