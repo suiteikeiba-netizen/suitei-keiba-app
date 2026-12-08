@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import dynamic from "next/dynamic"
+import { AdminWeekdayXPost } from "@/components/admin-weekday-x-post"
 import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
@@ -578,6 +579,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               <SiteMenu current="lab" />
             </div>
           </header>
+          <AdminWeekdayXPost />
 
           <section aria-label="主な導線" className="relative z-20 mx-auto w-full max-w-7xl px-3.5 pt-4 pb-1.5 sm:px-6 sm:pt-5 sm:pb-2 lg:px-8">
             <div className="relative mt-2.5 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-3.5 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:mt-3.5 sm:px-5 sm:pb-4">
