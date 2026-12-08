@@ -7,9 +7,9 @@ const title = "翠蹄 -SUITEI TURF LAB- | 本格競馬データ分析・AI全頭
 const description =
   "PCI・スピード指数など15以上の指標で過去成績を即集計し、出走馬を全頭一括スコア化。期待値・回収率・波乱度までわかる本格競馬データ分析ラボ、翠蹄（SUITEI TURF LAB）。"
 const ogImage = {
-  url: "/og-image.png",
-  width: 1024,
-  height: 384,
+  url: "/ogp.png?v=2",
+  width: 1672,
+  height: 941,
   alt: "SUITEI TURF LAB 翠蹄。競馬データで、勝ちを導く。",
   type: "image/png",
 }

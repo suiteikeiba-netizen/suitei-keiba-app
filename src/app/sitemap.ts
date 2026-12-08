@@ -10,7 +10,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       lastModified: "2026-12-02",
       changeFrequency: "daily",
       priority: 1,
-      images: [`${SITE_URL}/og-image.png`],
+      images: [`${SITE_URL}/ogp.png?v=2`],
     },
     {
       url: `${SITE_URL}/blog`,
