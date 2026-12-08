@@ -1,5 +1,7 @@
-import { readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { createHash } from "node:crypto"
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type {
   AiHorsePredictionRecord,
@@ -18,6 +20,58 @@ import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upco
 
 const LOG_START = "2026-12-12"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+
+function jstTodayIso(): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date())
+}
+
+function localCacheDir(): string {
+  const base = process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "suitei-keiba", "cache") : join(tmpdir(), "suitei-keiba-cache")
+  try {
+    mkdirSync(base, { recursive: true })
+  } catch {
+    // ignore mkdir errors
+  }
+  return base
+}
+
+function pruneOldCacheFiles(dir: string, keepDay: string) {
+  try {
+    for (const file of readdirSync(dir)) {
+      if (!file.startsWith("freeze-")) continue
+      if (file.includes(keepDay)) continue
+      try {
+        unlinkSync(join(dir, file))
+      } catch {
+        // ignore individual delete failures
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function readJsonCache<T>(path: string): T | null {
+  if (!existsSync(path)) return null
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T
+  } catch {
+    return null
+  }
+}
+
+function writeJsonCache(path: string, data: unknown) {
+  try {
+    writeFileSync(path, JSON.stringify(data), "utf8")
+  } catch {
+    // ignore write failures
+  }
+}
 
 function envValue(name: string) {
   const line = readFileSync(resolve(root, ".env.local"), "utf8")
@@ -542,21 +596,73 @@ async function main() {
     return
   }
   const existingById = await loadExistingMarkLogs(dates)
+  const drawnRaces = loadedRaces.filter((race) => !isPreDrawRace(race))
+  if (drawnRaces.length === 0) {
+    console.log("枠順確定済みのレースがないため、過去走取得とロック更新をスキップしました。")
+    return
+  }
+  const allMarksLocked = drawnRaces.every((race) => existingById.get(`marks|${race.id}`)?.payload.locked === true)
+  const requiredTop10Days = [...new Set(drawnRaces.map((r) => r.meetingDate).filter((d) => d >= LOG_START))]
+  const allTop10Locked = requiredTop10Days.every((day) => existingById.get(`top10|${day}`)?.payload.locked === true)
+  if (allMarksLocked && allTop10Locked) {
+    console.log("全レース・注目馬10選が確定ロック済みのため、Supabase過去走取得をスキップしました。")
+    return
+  }
+
+  const runDay = jstTodayIso()
+  const cacheDir = localCacheDir()
+  pruneOldCacheFiles(cacheDir, runDay)
+
+  const priorsCachePath = join(cacheDir, `freeze-priors-${runDay}.json`)
+  const priorsCache = readJsonCache<Record<string, Record<string, unknown>[]>>(priorsCachePath) ?? {}
+  let priorsDirty = false
+
   const targets = loadedRaces.flatMap((race) =>
     race.horses.map((horse) => ({ date: race.meetingDate, name: horse.name, jockey: horse.jockey }))
   )
   const form = await collectPriors(targets, async (from, to, names) => {
+    const cacheKey = `${from}|${to}|${[...names].sort().join(",")}`
+    if (Object.prototype.hasOwnProperty.call(priorsCache, cacheKey)) {
+      return priorsCache[cacheKey]
+    }
     const list = names.map((name) => encodeURIComponent(name)).join(",")
     const columns =
       "date,horse,jockey,finish,distance,venue,surface,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
     const rows = (await rest(
       `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&horse=in.(${list})&finish=gt.0&order=date.desc&limit=1000`
     )) as Record<string, unknown>[] | null
-    return rows ?? []
+    const safeRows = rows ?? []
+    priorsCache[cacheKey] = safeRows
+    priorsDirty = true
+    return safeRows
   })
+  if (priorsDirty) {
+    writeJsonCache(priorsCachePath, priorsCache)
+  }
+
   const races = applyHorseForm(loadedRaces, form.priors, form.complete)
+  const beforeDate = dates.slice().sort()[0]
+  const entriesFingerprint = createHash("sha256")
+    .update(
+      JSON.stringify({
+        beforeDate,
+        venues: [...new Set(races.map((r) => r.venue).filter(Boolean))].sort(),
+        sires: [...new Set(races.flatMap((r) => r.horses.map((h) => h.sire)).filter((n) => n && n !== "不明"))].sort(),
+        jockeys: [...new Set(races.flatMap((r) => r.horses.map((h) => h.jockey)).filter(Boolean))].sort(),
+      })
+    )
+    .digest("hex")
+    .slice(0, 12)
+  const entriesCachePath = join(cacheDir, `freeze-entries-${runDay}-${entriesFingerprint}.json`)
+  const cachedEntries = readJsonCache<RaceEntry[]>(entriesCachePath)
+
   const [entries, aiByRaceId] = await Promise.all([
-    loadEntries(dates.slice().sort()[0], races),
+    cachedEntries
+      ? Promise.resolve(cachedEntries)
+      : loadEntries(beforeDate, races).then((loaded) => {
+          writeJsonCache(entriesCachePath, loaded)
+          return loaded
+        }),
     loadAiPredictions(dates),
   ])
   const { logs, protectedLockedCount, newlyLockedCount, updatedUnlockedCount } = logsFor(

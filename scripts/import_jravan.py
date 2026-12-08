@@ -1827,8 +1827,14 @@ def keep_in_range(rows: list[dict], read_ymd: str, flat_ymd: str, stakes_ymd: st
     flat_from = iso_from_ymd(flat_ymd)
     stakes_from = iso_from_ymd(stakes_ymd)
     end = iso_from_ymd(end_ymd) if end_ymd else ""
+    jra_venues = set(VENUES.values())
     kept = []
+    skipped_non_jra = 0
     for row in rows:
+        venue = str(row.get("venue") or "").strip()
+        if venue not in jra_venues:
+            skipped_non_jra += 1
+            continue
         raw = str(row.get("date") or "")[:10]
         floor = stakes_from if row.get("race_class") == STAKES_CLASS else flat_from
         if read_from > floor:
@@ -1838,6 +1844,8 @@ def keep_in_range(rows: list[dict], read_ymd: str, flat_ymd: str, stakes_ymd: st
         if end and raw > end:
             continue
         kept.append(row)
+    if skipped_non_jra:
+        print(f"JRA中央10場以外の {skipped_non_jra} 走は登録対象から除外しました。")
     return kept
 
 
@@ -2767,6 +2775,11 @@ def delete_old_roi_logs(env: dict[str, str], today: date | None = None) -> None:
 def delete_outside(flat_iso: str, stakes_iso: str, env: dict[str, str]) -> None:
     if flat_iso > LOG_START or stakes_iso > LOG_START:
         print(f"保持境界が {LOG_START} 以降です。推奨印ログの開始日より新しい成績は、境界より古いものだけ消します。")
+    jra_in = ",".join(urllib.parse.quote(v) for v in VENUES.values())
+    non_jra_cutoff = (date.today() + timedelta(days=365)).isoformat()
+    non_jra_removed = delete_by_date_windows("race_entries", "date", non_jra_cutoff, f"venue=not.in.({jra_in})", env)
+    if non_jra_removed:
+        print(f"JRA中央10場以外の不要な出走を {non_jra_removed} 走削除しました。")
     stakes = urllib.parse.quote(STAKES_CLASS)
     flat_removed = delete_by_date_windows("race_entries", "date", flat_iso, f"race_class=neq.{stakes}", env)
     print(f"平場・特別は {flat_iso} より前を {flat_removed} 走削除しました。")

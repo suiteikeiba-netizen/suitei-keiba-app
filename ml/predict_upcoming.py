@@ -194,6 +194,15 @@ def has_real_market_odds(race_rows: pd.DataFrame) -> bool:
     return has_pos_odds
 
 
+UPCOMING_PREDICT_COLUMNS = (
+    "id,race_id,race_label,venue,race_no,surface,distance,direction,"
+    "track_condition,gate,horse_number,horse,sex,age,impost,jockey,"
+    "trainer,sire,running_style,prev_speed_index,"
+    "popularity,win_odds,body_weight,body_weight_diff,"
+    "cushion_value,is_scratched"
+)
+
+
 def fetch_upcoming_races_from_supabase(
     env: dict[str, str],
     date_from: str | None = None,
@@ -201,23 +210,43 @@ def fetch_upcoming_races_from_supabase(
 ) -> list[dict[str, Any]]:
     url = env["NEXT_PUBLIC_SUPABASE_URL"].rstrip("/")
     key = env["SUPABASE_SERVICE_ROLE_KEY"]
-    rows: list[dict[str, Any]] = []
-    offset = 0
-    page_size = 1000
-    while True:
-        query = f"{url}/rest/v1/upcoming_races?select=*&order=race_id.asc,horse_number.asc&limit={page_size}&offset={offset}"
-        req = urllib.request.Request(
-            query,
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-        )
-        with urllib.request.urlopen(req, timeout=20) as resp:
-            batch = json.loads(resp.read().decode("utf-8"))
-        if not batch:
-            break
-        rows.extend(batch)
-        if len(batch) < page_size:
-            break
-        offset += page_size
+    date_filters = ""
+    if date_from:
+        date_filters += f"&race_id=gte.{urllib.parse.quote(f'{date_from}|', safe='')}"
+    if date_to:
+        next_day_iso = (pd.Timestamp(date_to) + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        date_filters += f"&race_id=lt.{urllib.parse.quote(f'{next_day_iso}|', safe='')}"
+
+    def _fetch_with_select(select_expr: str) -> list[dict[str, Any]]:
+        collected: list[dict[str, Any]] = []
+        offset = 0
+        page_size = 1000
+        while True:
+            query = (
+                f"{url}/rest/v1/upcoming_races?select={select_expr}{date_filters}"
+                f"&order=race_id.asc,horse_number.asc&limit={page_size}&offset={offset}"
+            )
+            req = urllib.request.Request(
+                query,
+                headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            )
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                batch = json.loads(resp.read().decode("utf-8"))
+            if not batch:
+                break
+            collected.extend(batch)
+            if len(batch) < page_size:
+                break
+            offset += page_size
+        return collected
+
+    try:
+        rows = _fetch_with_select(UPCOMING_PREDICT_COLUMNS)
+    except urllib.error.HTTPError as err:
+        if err.code == 400:
+            rows = _fetch_with_select("*")
+        else:
+            raise
 
     if not rows:
         return []

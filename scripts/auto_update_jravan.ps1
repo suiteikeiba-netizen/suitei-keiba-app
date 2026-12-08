@@ -130,7 +130,9 @@ if ($code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode 
     [System.IO.File]::AppendAllText($log, "---- AI Inference ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
     $prevErr = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
-    cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$mlScript`" >> `"$log`" 2>&1"
+    $aiFrom = $raceFrom.ToString("yyyy-MM-dd")
+    $aiTo = $raceTo.ToString("yyyy-MM-dd")
+    cmd /c "chcp 65001 >nul & `"$mlPy`" -u `"$mlScript`" --from $aiFrom --to $aiTo >> `"$log`" 2>&1"
     $aiCode = $LASTEXITCODE
     $ErrorActionPreference = $prevErr
     if ($aiCode -ne 0) {
