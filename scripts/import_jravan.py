@@ -167,6 +167,7 @@ COLUMNS = [
     "weight_diff",
     "impost",
     "prev_finish",
+    "prev_surface",
     "finish_time_sec",
     "best_course_time_sec",
     "best_course_going",
@@ -1180,6 +1181,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "weight_diff": runner["weight_diff"],
             "impost": runner.get("impost"),
             "prev_finish": None,
+            "prev_surface": None,
             "finish_time_sec": runner["finish_time_sec"],
             "best_course_time_sec": None,
             "best_course_going": None,
@@ -1237,6 +1239,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
                 cur_date = row["date"]
                 days = _days_between(prev_date, cur_date)
                 row["prev_finish"] = previous["finish"]
+                row["prev_surface"] = previous["surface"]
                 row["distance_change"] = distance_change(previous["distance"], row["distance"])
                 row["interval"] = interval_label(days)
                 row["jockey_change"] = "あり" if previous["_jockey_code"] != row["_jockey_code"] else "なし"
@@ -1403,6 +1406,8 @@ CSV_ALIASES = {
     "馬体重": "body_weight",
     "増減": "weight_diff",
     "前走着順": "prev_finish",
+    "前走馬場": "prev_surface",
+    "前走芝ダ": "prev_surface",
     "走破タイム": "finish_time_sec",
     "タイム": "finish_time_sec",
     "持ちタイム": "best_course_time_sec",
@@ -1513,6 +1518,7 @@ def normalize_csv_rows(raw_rows: list[dict]) -> list[dict]:
             "body_weight": _csv_int(source.get("body_weight")) or 0,
             "weight_diff": _csv_int(source.get("weight_diff")) or 0,
             "prev_finish": _csv_int(source.get("prev_finish")),
+            "prev_surface": source.get("prev_surface") or None,
             "finish_time_sec": _csv_float(source.get("finish_time_sec")),
             "best_course_time_sec": _csv_float(source.get("best_course_time_sec")),
             "best_course_going": source.get("best_course_going") or None,
@@ -1573,6 +1579,8 @@ def _rotate_csv(staged: list[dict]) -> list[dict]:
         for row in starts:
             if previous and row["prev_finish"] is None:
                 row["prev_finish"] = previous["finish"]
+                if not row.get("prev_surface"):
+                    row["prev_surface"] = previous["surface"]
                 row["distance_change"] = distance_change(previous["distance"], row["distance"])
                 row["interval"] = interval_label(_days_between(previous["date"], row["date"]))
                 if previous["_jockey_code"] != row["_jockey_code"]:
@@ -1720,6 +1728,8 @@ def test_rows() -> list[dict]:
     second = next(row for row in rows if row["horse"] == "翠風テスト" and row["date"] == "2026-01-31")
     if second["interval"] != "中2週" or second["distance_change"] != "距離延長" or second["jockey_change"] != "あり":
         raise RuntimeError("前走からの間隔・距離・乗り替わりを組み立てられませんでした。")
+    if second.get("prev_surface") != "芝":
+        raise RuntimeError(f"前走馬場種別を組み立てられませんでした（{second.get('prev_surface')}）。")
     if second["ride_streak"] != "テン乗り":
         raise RuntimeError("乗り替わりをテン乗りにできませんでした。")
     continued = next(row for row in rows if row["horse"] == "翠蹄テスト" and row["date"] == "2026-01-31")
@@ -3050,6 +3060,31 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             row["layoff_places"] = sum(1 for item in layoff if int(item.get("finish") or 99) <= 3)
 
 
+def enrich_entry_prev_surface(rows: list[dict], env: dict[str, str]) -> None:
+    """短期差分取り込み時に前走馬場種別（prev_surface）が欠けている出走をDBの直前走から補完する。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        return
+    grouped: dict[str, list[dict]] = defaultdict(list)
+    for row in rows:
+        if row.get("prev_surface"):
+            continue
+        name = str(row.get("horse") or "").strip()
+        day = str(row.get("date") or "")[:10]
+        if name and len(day) == 10:
+            grouped[day].append(row)
+    for day, group in grouped.items():
+        history = form_history(url, key, day, [str(row.get("horse") or "") for row in group])
+        for row in group:
+            starts = history.get(str(row.get("horse") or ""), [])
+            if not starts:
+                continue
+            prev_surf = str(starts[0].get("surface") or "").strip()
+            if prev_surf in {"芝", "ダート", "障害"}:
+                row["prev_surface"] = prev_surf
+
+
 def freeze_marks(dates: list[str]) -> None:
     if not dates:
         print("固定する出馬表がないため、推奨印は保存しません。")
@@ -3183,6 +3218,11 @@ def main() -> int:
         return 0
     env = load_env(ENV_PATH)
     if rows:
+        if not args.test and _short_window(args.from_date, args.to_date):
+            try:
+                enrich_entry_prev_surface(rows, env)
+            except Exception as error:
+                print(f"前走馬場種別の補完は飛ばしました（{error}）。")
         upsert(rows, env)
         print("Supabase への登録が完了しました。同じ id は上書きされます。")
     else:

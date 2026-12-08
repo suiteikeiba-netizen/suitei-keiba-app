@@ -27,6 +27,8 @@ export type SlimStart = {
   broodmareSire: string
   venue: string
   surface: string
+  /** 前走の馬場種別（芝 / ダート / 障害）。初出走または不明は空文字。 */
+  prevSurface?: string
   distance: number
   interval: string
   distanceChange: string
@@ -62,6 +64,7 @@ export type CourseSlice = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  surfaceChanges: StatLine[]
   sires: StatLine[]
   broodmareSires: StatLine[]
   buys: BiasItem[]
@@ -88,6 +91,7 @@ export type JockeyReport = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  surfaceChanges: StatLine[]
   sires: StatLine[]
   broodmareSires: StatLine[]
   buys: BiasItem[]
@@ -118,6 +122,7 @@ export type CourseReport = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  surfaceChanges: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -147,6 +152,7 @@ export type StakesReport = {
   rideStreaks: StatLine[]
   rotations: StatLine[]
   distanceChanges: StatLine[]
+  surfaceChanges: StatLine[]
   buys: BiasItem[]
   fades: BiasItem[]
 }
@@ -159,6 +165,7 @@ const WEIGHT_KEYS = ["m10", "m4", "even", "p4", "p10"]
 const RIDE_STREAK_KEYS = ["first", "second", "third_plus"] as const
 const ROTATION_KEYS = ["tight", "w1", "w2_3", "w4_8", "layoff"] as const
 const DIST_CHANGE_KEYS = ["longer_400", "longer_200", "same", "shorter_200", "shorter_400"] as const
+const SURFACE_CHANGE_KEYS = ["turf_to_dirt", "dirt_to_turf", "turf_to_turf", "dirt_to_dirt"] as const
 
 function rideStreakLabel(key: string) {
   if (key === "first") return "テン乗り（初騎乗）"
@@ -183,6 +190,24 @@ function distanceChangeLabel(key: string) {
   if (key === "shorter_200") return "距離短縮（-200m以下）"
   if (key === "shorter_400") return "距離短縮（-400m以下）"
   return key
+}
+
+function surfaceChangeLabel(key: string) {
+  if (key === "turf_to_dirt") return "芝→ダート"
+  if (key === "dirt_to_turf") return "ダート→芝"
+  if (key === "turf_to_turf") return "芝→芝"
+  if (key === "dirt_to_dirt") return "ダート→ダート"
+  return key
+}
+
+function surfaceChangeKey(row: SlimStart) {
+  const prev = (row.prevSurface ?? "").trim()
+  const cur = row.surface.trim()
+  if (prev === "芝" && cur === "ダート") return "turf_to_dirt"
+  if (prev === "ダート" && cur === "芝") return "dirt_to_turf"
+  if (prev === "芝" && cur === "芝") return "turf_to_turf"
+  if (prev === "ダート" && cur === "ダート") return "dirt_to_dirt"
+  return ""
 }
 
 function sum(rows: SlimStart[]) {
@@ -463,6 +488,10 @@ function distanceChangeLines(rows: SlimStart[], features: Map<string, RowFeature
   return linesFrom(rows, DIST_CHANGE_KEYS, (row) => features.get(row.id)?.distChange ?? "same", distanceChangeLabel)
 }
 
+function surfaceChangeLines(rows: SlimStart[]) {
+  return linesFrom(rows, SURFACE_CHANGE_KEYS, surfaceChangeKey, surfaceChangeLabel)
+}
+
 const JRA_VENUE_CODE_MAP: Record<string, (typeof VENUES)[number]> = {
   "01": "札幌",
   "1": "札幌",
@@ -535,6 +564,7 @@ function courseSlice(
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const surfaceChanges = surfaceChangeLines(rows)
   const sires = nameLines(rows, "sire").slice(0, 15)
   const broodmareSires = nameLines(rows, "broodmareSire").slice(0, 15)
   const { buys, fades } = biasLists(
@@ -542,6 +572,7 @@ function courseSlice(
       { axis: "乗り替わり", lines: rideStreaks },
       { axis: "ローテーション", lines: rotations },
       { axis: "距離変更", lines: distanceChanges },
+      { axis: "コース替わり", lines: surfaceChanges },
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
@@ -567,6 +598,7 @@ function courseSlice(
     rideStreaks,
     rotations,
     distanceChanges,
+    surfaceChanges,
     sires,
     broodmareSires,
     buys,
@@ -592,6 +624,7 @@ export function buildJockeyReport(
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const surfaceChanges = surfaceChangeLines(rows)
   const sires = nameLines(rows, "sire").slice(0, 15)
   const broodmareSires = nameLines(rows, "broodmareSire").slice(0, 15)
   const venues = linesFrom(
@@ -607,6 +640,7 @@ export function buildJockeyReport(
       { axis: "乗り替わり", lines: rideStreaks },
       { axis: "ローテーション", lines: rotations },
       { axis: "距離変更", lines: distanceChanges },
+      { axis: "コース替わり", lines: surfaceChanges },
       { axis: "競馬場", lines: venues },
       { axis: "距離", lines: distances },
       { axis: "枠順", lines: gates },
@@ -650,6 +684,7 @@ export function buildJockeyReport(
     rideStreaks,
     rotations,
     distanceChanges,
+    surfaceChanges,
     sires,
     broodmareSires,
     buys,
@@ -677,6 +712,7 @@ export function buildCourseReport(
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const surfaceChanges = surfaceChangeLines(rows)
   const classes = classLines(rows).filter((line) => line.summary.starts > 0)
   const jockeyAll = nameLines(rows, "jockey")
   const sireAll = nameLines(rows, "sire")
@@ -686,6 +722,7 @@ export function buildCourseReport(
       { axis: "乗り替わり", lines: rideStreaks },
       { axis: "ローテーション", lines: rotations },
       { axis: "距離変更", lines: distanceChanges },
+      { axis: "コース替わり", lines: surfaceChanges },
       { axis: "枠順", lines: gates },
       { axis: "脚質", lines: styles },
       { axis: "人気", lines: popularities },
@@ -720,6 +757,7 @@ export function buildCourseReport(
     rideStreaks,
     rotations,
     distanceChanges,
+    surfaceChanges,
     buys,
     fades,
   }
@@ -744,6 +782,7 @@ export function buildStakesReport(
   const rideStreaks = rideStreakLines(rows, features)
   const rotations = rotationLines(rows, features)
   const distanceChanges = distanceChangeLines(rows, features)
+  const surfaceChanges = surfaceChangeLines(rows)
   const jockeyAll = nameLines(rows, "jockey")
   const sireAll = nameLines(rows, "sire")
   const broodmareSireAll = nameLines(rows, "broodmareSire")
@@ -752,6 +791,7 @@ export function buildStakesReport(
     { axis: "乗り替わり", lines: rideStreaks },
     { axis: "ローテーション", lines: rotations },
     { axis: "距離変更", lines: distanceChanges },
+    { axis: "コース替わり", lines: surfaceChanges },
     { axis: "枠順", lines: gates },
     { axis: "脚質", lines: styles },
     { axis: "人気", lines: popularities },
@@ -786,6 +826,7 @@ export function buildStakesReport(
     rideStreaks,
     rotations,
     distanceChanges,
+    surfaceChanges,
     buys,
     fades,
   }

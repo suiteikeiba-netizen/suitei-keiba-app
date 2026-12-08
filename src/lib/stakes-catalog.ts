@@ -1455,5 +1455,5 @@ export function stakesByMonth(month: number): StakesCatalogItem[] {
 }
 
 export function stakesDataUrl(id: string): string {
-  return `/data/stakes/${encodeURIComponent(id)}.json?v=1`
+  return `/data/stakes/${encodeURIComponent(id)}.json?v=2`
 }

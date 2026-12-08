@@ -38,7 +38,7 @@ STUB_RE = re.compile(r"^(札幌|函館|福島|新潟|東京|中山|中京|京都
 COLUMNS = (
     "id,date,race_name,horse,finish,win_odds,place_odds,gate,running_style,"
     "popularity,prev_finish,weight_diff,jockey,jockey_change,sire,"
-    "broodmare_sire,venue,surface,distance,interval,distance_change,ride_streak"
+    "broodmare_sire,venue,surface,distance,interval,distance_change,ride_streak,prev_surface"
 )
 JRA_VENUES = "札幌,函館,福島,新潟,東京,中山,中京,京都,阪神,小倉"
 
@@ -141,16 +141,13 @@ def main() -> int:
     current_year = date.today().year
     start_year = current_year - 10  # 10 full years lookback (e.g., 2016..2026)
 
+    import calendar
+
     chunks = []
     for y in range(start_year, current_year + 1):
-        chunks.extend(
-            [
-                (y, f"{y}-01-01", f"{y}-03-31"),
-                (y, f"{y}-04-01", f"{y}-06-30"),
-                (y, f"{y}-07-01", f"{y}-09-30"),
-                (y, f"{y}-10-01", f"{y}-12-31"),
-            ]
-        )
+        for m in range(1, 13):
+            last_day = calendar.monthrange(y, m)[1]
+            chunks.append((y, f"{y}-{m:02d}-01", f"{y}-{m:02d}-{last_day:02d}"))
 
     def fetch_chunk(args):
         y, d1, d2 = args
@@ -170,15 +167,15 @@ def main() -> int:
                 req_url,
                 headers={"apikey": key, "Authorization": f"Bearer {key}"},
             )
-            for attempt in range(4):
+            for attempt in range(5):
                 try:
-                    with urllib.request.urlopen(req, timeout=25) as resp:
+                    with urllib.request.urlopen(req, timeout=45) as resp:
                         data = json.loads(resp.read().decode("utf-8"))
                     break
                 except Exception:
-                    if attempt == 3:
+                    if attempt == 4:
                         raise
-                    time.sleep(0.8 * (attempt + 1))
+                    time.sleep(1.5 * (attempt + 1))
             for r in data:
                 rn = str(r.get("race_name") or "").strip()
                 if rn and not STUB_RE.match(rn):
@@ -190,7 +187,7 @@ def main() -> int:
 
     t0 = time.time()
     all_rows = []
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=3) as ex:
         for part in ex.map(fetch_chunk, chunks):
             all_rows.extend(part)
     print(f"Fetched {len(all_rows)} rows across {start_year}-{current_year} in {time.time() - t0:.2f}s")
@@ -238,7 +235,7 @@ def main() -> int:
         # Compact tuple encoding:
         # [id, date, horse, finish, winOdds, placeOdds, gate, runningStyle, popularity,
         #  prevFinish, weightDiff, jockey, jockeyChange, sire, broodmareSire,
-        #  venue, surface, distance, interval, distanceChange, rideStreak]
+        #  venue, surface, distance, interval, distanceChange, rideStreak, prevSurface]
         compact_rows = [
             [
                 str(r.get("id") or ""),
@@ -262,6 +259,7 @@ def main() -> int:
                 str(r.get("interval") or "").strip(),
                 str(r.get("distance_change") or "").strip(),
                 str(r.get("ride_streak") or "").strip(),
+                str(r.get("prev_surface") or "").strip(),
             ]
             for r in deduped
         ]

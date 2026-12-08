@@ -682,6 +682,7 @@ function RaceTrendCard({
 function RotationFormCard({
   prevFinishes,
   distanceChanges,
+  surfaceChanges,
   weightDiffs,
   years,
   rotations,
@@ -690,6 +691,7 @@ function RotationFormCard({
 }: {
   prevFinishes: StatLine[]
   distanceChanges?: StatLine[]
+  surfaceChanges?: StatLine[]
   weightDiffs: StatLine[]
   years?: StatLine[]
   rotations?: StatLine[]
@@ -699,6 +701,7 @@ function RotationFormCard({
   const tabs = [
     { id: "prevFinishes", label: "前走着順" },
     ...(distanceChanges ? [{ id: "distanceChanges", label: "距離変更" }] : []),
+    ...(surfaceChanges ? [{ id: "surfaceChanges", label: "コース替わり" }] : []),
     { id: "weightDiffs", label: "馬体重" },
     ...(years ? [{ id: "years", label: "年別" }] : []),
     ...(rotations ? [{ id: "rotations", label: "ローテ" }] : []),
@@ -708,6 +711,7 @@ function RotationFormCard({
   const activeTab = tabs.some((tab) => tab.id === selectedTab) ? selectedTab : tabs[0].id
 
   const showFormNote = activeTab === "prevFinishes" || activeTab === "weightDiffs"
+  const showSurfaceNote = activeTab === "surfaceChanges"
 
   return (
     <DashboardCard
@@ -720,6 +724,7 @@ function RotationFormCard({
       <div className="space-y-2.5">
         {activeTab === "prevFinishes" ? <StatTableBody head="前走着順" lines={prevFinishes} /> : null}
         {activeTab === "distanceChanges" && distanceChanges ? <StatTableBody head="距離変更" lines={distanceChanges} /> : null}
+        {activeTab === "surfaceChanges" && surfaceChanges ? <StatTableBody head="コース替わり" lines={surfaceChanges} /> : null}
         {activeTab === "weightDiffs" ? <StatTableBody head="馬体重" lines={weightDiffs} /> : null}
         {activeTab === "years" && years ? <StatTableBody head="年" lines={years} /> : null}
         {activeTab === "rotations" && rotations ? <StatTableBody head="ローテ" lines={rotations} /> : null}
@@ -727,6 +732,11 @@ function RotationFormCard({
         {showFormNote ? (
           <p className="text-sm leading-relaxed text-[#4A5568]">
             前走が無い馬は前走着順に含みません。馬体重の -9kg、-3kg、+3kg、+9kg は5区分のあいだなので、この表には入れていません。
+          </p>
+        ) : null}
+        {showSurfaceNote ? (
+          <p className="text-sm leading-relaxed text-[#4A5568]">
+            前走が無い馬や障害戦が絡む出走はコース替わりに含みません。
           </p>
         ) : null}
       </div>
@@ -1427,7 +1437,7 @@ export function JockeyLab({
     if (!name) return
     let cancel = false
     const requested = name
-    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=11`)
+    cachedJson<{ report?: JockeyReport; error?: string }>(`/api/profile?kind=jockey&name=${encodeURIComponent(requested)}&v=12`)
       .then((data) => {
         if (cancel) return
         if (!data.report) {
@@ -1492,6 +1502,7 @@ export function JockeyLab({
         rideStreaks: selected.rideStreaks,
         rotations: selected.rotations,
         distanceChanges: selected.distanceChanges,
+        surfaceChanges: selected.surfaceChanges,
         sires: selected.sires ?? [],
         broodmareSires: selected.broodmareSires ?? [],
         years: selected.years ?? [],
@@ -1517,6 +1528,7 @@ export function JockeyLab({
           rideStreaks: ready.rideStreaks,
           rotations: ready.rotations,
           distanceChanges: ready.distanceChanges,
+          surfaceChanges: ready.surfaceChanges,
           sires: ready.sires ?? [],
           broodmareSires: ready.broodmareSires ?? [],
           years: ready.years,
@@ -1658,6 +1670,7 @@ export function JockeyLab({
                       <RotationFormCard
                         prevFinishes={activeSlice.prevFinishes}
                         distanceChanges={activeSlice.distanceChanges}
+                        surfaceChanges={activeSlice.surfaceChanges}
                         weightDiffs={activeSlice.weightDiffs}
                         years={activeSlice.years}
                         rotations={activeSlice.rotations}
@@ -1834,7 +1847,7 @@ export function CourseLab({
       venue,
       surface,
       distance: distanceText,
-      v: "11",
+      v: "12",
     })
     cachedJson<{ report?: CourseReport; error?: string }>(`/api/profile?${params.toString()}`)
       .then((data) => {
@@ -1973,6 +1986,7 @@ export function CourseLab({
                     <RotationFormCard
                       prevFinishes={ready.prevFinishes}
                       distanceChanges={ready.distanceChanges}
+                      surfaceChanges={ready.surfaceChanges}
                       weightDiffs={ready.weightDiffs}
                       years={ready.years}
                       rotations={ready.rotations}
@@ -2458,6 +2472,7 @@ export function StakesLab({
                       <RotationFormCard
                         prevFinishes={report.prevFinishes}
                         distanceChanges={report.distanceChanges}
+                        surfaceChanges={report.surfaceChanges}
                         weightDiffs={report.weightDiffs}
                         years={report.years}
                         rotations={report.rotations}

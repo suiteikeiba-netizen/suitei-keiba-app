@@ -27,6 +27,7 @@ export type CompactStakesRow = [
   interval: string,
   distanceChange: string,
   rideStreak: string,
+  prevSurface?: string,
 ]
 
 export type RawStakesDataset = {
@@ -83,6 +84,7 @@ export function decodeStakesDataset(raw: RawStakesDataset): DecodedStakesDataset
       broodmareSire: String(r[14] ?? "").trim(),
       venue: String(r[15] ?? "").trim(),
       surface: canonicalSurface(String(r[16] ?? "")) || String(r[16] ?? ""),
+      prevSurface: canonicalSurface(String(r[21] ?? "")) || String(r[21] ?? "").trim(),
       distance: Number(r[17]) || 0,
       interval: String(r[18] ?? "").trim(),
       distanceChange: String(r[19] ?? "").trim(),
