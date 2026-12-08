@@ -179,7 +179,7 @@ export function RaceForecastPanel({
             )}
           </section>
           <section>
-            <BubbleHeading>データ分析見解</BubbleHeading>
+            <BubbleHeading>AI展開予想・分析見解</BubbleHeading>
             <p className="mt-2 text-sm leading-7 text-foreground">{forecast.commentary}</p>
           </section>
           <section>

@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect } from "react"
+import { useEffect, useState } from "react"
 import { GateBadge } from "@/components/gate-badge"
 import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
@@ -9,6 +9,12 @@ import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
+import {
+  MAX_WATCHLIST_MEMO,
+  removeWatchlistEntry,
+  upsertWatchlistEntry,
+  useWatchlist,
+} from "@/lib/watchlist"
 
 const RANK_CLASS: Record<CardRank, string> = {
   S: "bg-[#f4e4b3] text-[#6d5316]",
@@ -85,6 +91,35 @@ export function HorseDetailModal({
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
 
+  const watchlist = useWatchlist()
+  const watched = watchlist.get(horse.name)
+  const [memoDraft, setMemoDraft] = useState(() => watched?.memo ?? "")
+  const [lastHorseName, setLastHorseName] = useState(horse.name)
+  const [memoFeedback, setMemoFeedback] = useState("")
+  if (lastHorseName !== horse.name) {
+    setLastHorseName(horse.name)
+    setMemoDraft(watched?.memo ?? "")
+    setMemoFeedback("")
+  }
+
+  function handleToggleWatch() {
+    if (watched) {
+      removeWatchlistEntry(horse.name)
+      setMemoFeedback("注目馬から解除しました")
+    } else {
+      upsertWatchlistEntry(horse.name, memoDraft)
+      setMemoFeedback("注目馬に登録しました")
+    }
+    window.setTimeout(() => setMemoFeedback(""), 2200)
+  }
+
+  function handleSaveMemo(event: React.FormEvent) {
+    event.preventDefault()
+    upsertWatchlistEntry(horse.name, memoDraft)
+    setMemoFeedback("注目馬メモを保存しました")
+    window.setTimeout(() => setMemoFeedback(""), 2200)
+  }
+
   return (
     <div
       role="dialog"
@@ -153,6 +188,63 @@ export function HorseDetailModal({
         </div>
 
         <div className="space-y-4 p-4 sm:p-5">
+          {/* My注目馬メモ（端末内保存） */}
+          <form
+            onSubmit={handleSaveMemo}
+            className={cn(
+              "rounded-xl border p-3 transition-colors",
+              watched ? "border-[#B7791F]/55 bg-[#FDF6E7]/65" : "border-[#E2E8E4] bg-[#F8F9F6]"
+            )}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold tracking-wide text-[#1B4332]">My注目馬メモ</span>
+                {watched ? (
+                  <span className="rounded border border-[#B7791F]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                    [注目] 登録中
+                  </span>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                onClick={handleToggleWatch}
+                className={cn(
+                  "inline-flex h-8 cursor-pointer items-center gap-1 rounded-full px-3 text-xs font-bold transition-colors",
+                  watched
+                    ? "border border-[#B7791F] bg-[#B7791F] text-white hover:bg-[#975A16]"
+                    : "border border-[#1B4332]/30 bg-white text-[#1B4332] hover:bg-[#E8F1EC]"
+                )}
+              >
+                <span>{watched ? "★ 登録済み（解除）" : "★ 注目馬に登録"}</span>
+              </button>
+            </div>
+            <div className="mt-2.5 flex items-center gap-1.5">
+              <input
+                type="text"
+                value={memoDraft}
+                onChange={(event) => setMemoDraft(event.target.value)}
+                placeholder="例：前走直線詰まり、東京なら買い（最大50文字）"
+                maxLength={MAX_WATCHLIST_MEMO}
+                aria-label={`${horse.name}の注目馬メモ`}
+                className="h-9 min-w-0 flex-1 rounded-lg border border-[#CBD5CE] bg-white px-2.5 text-xs text-[#1A202C] placeholder:text-[#718096] focus:border-[#1B4332] focus:outline-none"
+              />
+              <button
+                type="submit"
+                className="h-9 shrink-0 cursor-pointer rounded-lg bg-[#1B4332] px-3 text-xs font-bold text-white transition-colors hover:bg-[#143527]"
+              >
+                保存
+              </button>
+            </div>
+            <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
+              <span className={cn("font-medium", memoFeedback ? "text-[#15803D]" : "text-[#4A5568]")}>
+                {memoFeedback || "端末内に保存され、次走以降の出走表に自動で表示されます。"}
+              </span>
+              <span className="shrink-0 tabular-nums text-[#718096]">
+                {memoDraft.length}/{MAX_WATCHLIST_MEMO}
+              </span>
+            </div>
+          </form>
+
           {/* AI機械学習モデル予測＆市場期待値 */}
           <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

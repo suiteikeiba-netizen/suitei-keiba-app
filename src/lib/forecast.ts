@@ -356,10 +356,156 @@ export function evaluateRaceStrategy(
   }
 }
 
-function sentence(part: string) {
-  const text = part.trim()
-  if (!text) return ""
-  return /[。！？]$/.test(text) ? text : `${text}。`
+function courseCharacterNote(race: UpcomingRace, entries: RaceEntry[]): string {
+  const exact = entries.filter(
+    (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance
+  )
+  const insights: string[] = []
+
+  if (exact.length >= 24) {
+    const inner = summarize(exact.filter((e) => e.gate >= 1 && e.gate <= 3))
+    const outer = summarize(exact.filter((e) => e.gate >= 6 && e.gate <= 8))
+    if (inner.starts >= 8 && outer.starts >= 8) {
+      if (inner.showRate - outer.showRate >= 4.5) {
+        insights.push("内枠（1〜3枠）の好走率が目立つコース傾向")
+      } else if (outer.showRate - inner.showRate >= 4.5) {
+        insights.push("外枠（6〜8枠）が伸びやすいコース傾向")
+      }
+    }
+    const front = summarize(exact.filter((e) => e.runningStyle === "逃げ" || e.runningStyle === "先行"))
+    const back = summarize(exact.filter((e) => e.runningStyle === "差し" || e.runningStyle === "追込"))
+    if (front.starts >= 10 && back.starts >= 10) {
+      if (front.showRate - back.showRate >= 8) {
+        insights.push("先行勢の粘りが利く舞台")
+      } else if (back.showRate - front.showRate >= 6) {
+        insights.push("直線で差し脚が届きやすい舞台")
+      }
+    }
+  }
+
+  if (insights.length === 0) {
+    if (race.surface === "芝") {
+      if (race.venue === "東京" || (race.venue === "新潟" && race.distance >= 1600)) {
+        insights.push("直線の長いコース形態で末脚の質とトップスピードの持続力が問われる舞台")
+      } else if (race.venue === "中山" || race.venue === "福島" || race.venue === "小倉" || race.venue === "函館" || race.venue === "札幌") {
+        insights.push("コーナーワークと機動力が物を言う小回り寄りのコース形態")
+      } else if (race.venue === "京都" || race.venue === "阪神" || race.venue === "中京") {
+        insights.push("立ち回りの巧さと直線でのギアチェンジ性能が試される舞台")
+      }
+    } else if (race.surface === "ダート") {
+      if (race.distance <= 1400) {
+        insights.push("テンからスピードと先行ポジションの確保が重要になるダート短距離戦")
+      } else {
+        insights.push("道中の立ち回りと持続的なスタミナが問われるダート中長距離戦")
+      }
+    }
+  }
+
+  const going = (race.trackCondition ?? "").trim()
+  if (going === "重" || going === "不良") {
+    insights.push(
+      race.surface === "芝"
+        ? `${going}馬場で時計を要するタフな馬場状態のため、パワー型と道悪適性を重視したい`
+        : `${going}馬場で脚抜きの良い高速決着になりやすく、前付けできるスピード型に警戒したい`
+    )
+  } else if (going === "稍重" && race.surface === "芝") {
+    insights.push("稍重馬場で通常より持続力が求められるコンディション")
+  }
+
+  if (insights.length === 0) return ""
+  return `${race.venue}${race.surface}${race.distance}mは${insights.join("。")}。`
+}
+
+function paceAnalysisNote(race: UpcomingRace, active: ScoredHorse[]): { text: string; pace: "fast" | "middle" | "slow" } {
+  const esc = active.filter((r) => r.horse.runningStyle === "逃げ")
+  const stalk = active.filter((r) => r.horse.runningStyle === "先行")
+  const mid = active.filter((r) => r.horse.runningStyle === "差し")
+  const close = active.filter((r) => r.horse.runningStyle === "追込")
+  const total = active.length || 1
+  const frontRatio = (esc.length + stalk.length) / total
+  const escNames = esc
+    .slice(0, 3)
+    .map((r) => horseRef(r.horse.number, r.horse.name))
+    .join("・")
+
+  if (esc.length >= 3 || (esc.length >= 2 && frontRatio >= 0.55)) {
+    return {
+      pace: "fast",
+      text: `展開面は${escNames}らハナ主張が複数揃い、前半からハイペース必至の構図。先行勢の消耗戦になれば差し・追込勢（${mid.length + close.length}頭）の台頭に警戒したい。`,
+    }
+  }
+  if (esc.length === 2) {
+    return {
+      pace: "middle",
+      text: `展開面は${escNames}の2頭が先行争いの中心。無理に競り合わなければ締まったミドルペースに落ち着きやすく、好位で脚を溜められる先行〜差しタイプに展開が向きやすい。`,
+    }
+  }
+  if (esc.length === 1) {
+    return {
+      pace: "slow",
+      text: `展開面は${escNames}の単騎逃げ濃厚。序盤はマイペースのスロー寄りから直線での瞬発力勝負になりやすく、前残りと好位抜け出しに注意を払いたい。`,
+    }
+  }
+  if (frontRatio <= 0.35) {
+    return {
+      pace: "slow",
+      text: `明確な逃げ馬不在のメンバー構成で、前半はスローペースが濃厚。位置取りの利を活かせる先行勢（${stalk.length}頭）の押し切りと、上がり性能に優れた馬の決め手比べを想定したい。`,
+    }
+  }
+  return {
+    pace: "middle",
+    text: `明確な逃げ馬は不在ながら先行勢が${stalk.length}頭と厚く、淀みない平均ペースで流れる見立て。道中の立ち回りと直線の持続力を兼ね備えたタイプが浮上しやすい。`,
+  }
+}
+
+function honmeiEvidenceNote(
+  race: UpcomingRace,
+  top: MarkPick,
+  topRow: ScoredHorse | undefined,
+  rival: MarkPick | undefined,
+  pace: "fast" | "middle" | "slow",
+  preDraw: boolean
+): string {
+  const ref = horseRef(top.number, top.name)
+  const strengths: string[] = []
+
+  if (topRow) {
+    const pillars = [
+      { key: "コース適性", item: topRow.evaluation.course },
+      { key: "騎手適性", item: topRow.evaluation.jockey },
+      { key: "血統背景", item: topRow.evaluation.blood },
+      { key: "ローテ・近走", item: topRow.evaluation.rotation },
+    ].sort((a, b) => b.item.score - a.item.score)
+
+    if (pillars[0] && pillars[0].item.score >= 62) {
+      strengths.push(`${pillars[0].key}（${pillars[0].item.score}点）の裏付け`)
+    }
+    if (pillars[1] && pillars[1].item.score >= 60) {
+      strengths.push(`${pillars[1].key}の安定感`)
+    }
+
+    if (topRow.horse.rideStreak && topRow.horse.rideStreak !== "テン乗り") {
+      strengths.push(`${topRow.horse.rideStreak}のコンビ継続`)
+    }
+    if (topRow.horse.prevSpeedIndex !== null && topRow.horse.prevSpeedIndex >= 60) {
+      strengths.push(`前走スピード指数${topRow.horse.prevSpeedIndex}の時計裏付け`)
+    }
+    const style = topRow.horse.runningStyle
+    if (
+      (pace === "fast" && (style === "差し" || style === "追込")) ||
+      (pace === "slow" && (style === "逃げ" || style === "先行"))
+    ) {
+      strengths.push(`想定ペースに噛み合う${style}脚質`)
+    }
+  }
+
+  if (top.expectedRoi && top.expectedRoi >= 100) {
+    strengths.push(`期待回収率${top.expectedRoi.toFixed(0)}%の妙味`)
+  }
+  const topEvidence = strengths.slice(0, 3).join("・") || top.reason
+  const probBit = top.winProb ? `AI勝率${(top.winProb * 100).toFixed(1)}%・` : ""
+  const rivalBit = rival ? `相手筆頭には○${horseRef(rival.number, rival.name)}を据える。` : ""
+  return `${preDraw ? "暫定本命" : "本命"}◎${ref}は${probBit}${topEvidence}を高評価。${rivalBit}`
 }
 
 function commentary(
@@ -367,34 +513,52 @@ function commentary(
   rows: ScoredHorse[],
   diagnosis: ChaosDiagnosis,
   marks: MarkPick[],
-  strategy: RaceStrategy
+  strategy: RaceStrategy,
+  entries: RaceEntry[]
 ) {
-  const reasons = diagnosis.comment
-    .split("・")
-    .map((part) => sentence(part))
-    .join("")
+  const active = rows.filter((row) => !row.horse.scratched)
   const preDraw = isPreDrawRace(race)
+  const { text: paceText, pace } = paceAnalysisNote(race, active)
+  const courseText = courseCharacterNote(race, entries)
+
   const top = marks[0]
-  const probBit = top?.winProb ? `（AI勝率${(top.winProb * 100).toFixed(1)}%）` : ""
-  const honmei = top
-    ? `${preDraw ? "暫定本命" : "本命"}は${horseRef(top.number, top.name)}です。新AI総合スコア${top.score}${probBit}で、${top.reason}を根拠に◎としました。`
-    : ""
+  const rival = marks[1]
+  const topRow = top
+    ? active.find((r) => (top.number > 0 ? r.horse.number === top.number : r.horse.name === top.name))
+    : undefined
+  const honmeiText = top ? honmeiEvidenceNote(race, top, topRow, rival, pace, preDraw) : ""
+
   const hasPopularity = hasPopularityData(race.horses)
   const dangers = hasPopularity
-    ? rows
-        .filter((row) => !row.horse.scratched && row.horse.popularity > 0 && row.horse.popularity <= 3 && row.evaluation.lowRoi)
+    ? active
+        .filter((row) => row.horse.popularity > 0 && row.horse.popularity <= 3 && row.evaluation.lowRoi)
         .sort((a, b) => a.horse.popularity - b.horse.popularity)
     : []
-  const caution = preDraw
-    ? "枠順確定前のため枠順以外の要素（過去10年学習AI・コース適性・調教・前走データ等）で暫定算出しています。金曜の枠順確定後に最終評価へ自動更新されます。"
-    : !hasPopularity
-      ? "人気順データ取得前（想定人気未確定）のため、オッズ連動の妙味・見送り判定は確定後に更新されます。"
-      : dangers.length > 0
-        ? `${dangers
-            .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
-            .join("、")}は低回収条件に該当する危険人気馬です。人気だけで軸にするのは避け、相手の一部に留める方が無難です。`
-        : "人気上位に、低回収条件へはっきり当たる馬は見当たりません。"
-  return `${race.venue}${race.surface}${race.distance}m、${race.horses.length}頭立ては「${diagnosis.level}」、勝負度判定は「${strategy.label}」です。${reasons}${honmei}${caution}`
+
+  let closing = ""
+  if (preDraw) {
+    closing =
+      "枠順確定前の暫定見解のため、金曜の枠順発表後にゲート傾向と最新オッズを織り込んで最終見解へ自動更新される。"
+  } else if (strategy.kind === "strike") {
+    closing =
+      "人気と実力のギャップが際立つ一撃勝負の構図。オッズ妙味を最大限に活かし、◎の単勝本線から強気に攻めるのが筋。"
+  } else if (strategy.kind === "solid") {
+    closing =
+      "軸の信頼度が高く力関係が明確な堅実戦。展開の大きな紛れがなければ崩れにくく、相手を絞った効率重視の馬券組み立てが合う。"
+  } else if (strategy.kind === "pass") {
+    closing =
+      "展開・力関係ともに紛れが大きく期待値が伸びにくい見送り推奨の条件。勝負資金は温存し、買う場合も少額の抑えに留めたい。"
+  } else if (!hasPopularity) {
+    closing = "オッズ・人気順の確定後に、期待値バランスと最終的な勝負度判定が自動反映される。"
+  } else if (dangers.length > 0) {
+    closing = `なお、${dangers
+      .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
+      .join("・")}は低回収条件に抵触しており過剰人気の懸念あり。軸には据えず相手評価に留めるのが得策。`
+  } else {
+    closing = `${diagnosis.level}の傾向を踏まえ、展開利が見込める上位印を軸に期待値重視で組み立てたい一戦。`
+  }
+
+  return [paceText, courseText, honmeiText, closing].filter(Boolean).join("")
 }
 
 function ticketRois(
@@ -532,7 +696,7 @@ export function buildForecast(
   const priced = ticketRois(race, diagnosis.level, entries, strategy, upsetTier)
   return {
     marks,
-    commentary: commentary(race, rows, diagnosis, marks, strategy),
+    commentary: commentary(race, rows, diagnosis, marks, strategy, entries),
     tickets: priced.tickets,
     best: priced.best,
     plan: planOf(priced.best, marks, strategy, upsetTier, isPreDrawRace(race)),

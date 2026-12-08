@@ -5,6 +5,7 @@ import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { HorseDetailModal, formatMobileBodyWeight } from "@/components/horse-detail-modal"
+import { WatchlistModal } from "@/components/watchlist-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceBoard, type RaceComment } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
@@ -21,6 +22,7 @@ import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
 import { cachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
+import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
 import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
@@ -514,6 +516,8 @@ export function CardBoard({
   const meetings = useMemo(() => days.flatMap((day) => day.venues), [days])
   const marksRaw = useSyncExternalStore(subscribeMarks, readMarksRaw, () => "")
   const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
+  const watchlist = useWatchlist()
+  const [watchlistOpen, setWatchlistOpen] = useState(false)
 
   const [racesCache, setRacesCache] = useState<Map<string, UpcomingRace>>(() => {
     const map = new Map<string, UpcomingRace>()
@@ -1024,6 +1028,57 @@ export function CardBoard({
   }
   const detailRow = race && detailKey !== null ? (rows.find((item) => horseIdentityKey(item.horse) === detailKey) ?? null) : null
   const activeSortLabel = sortOptions.find((s) => s.id === sort)?.label ?? (preDraw ? "AI暫定評価順" : "馬番順")
+  const watchedRaceIds = useMemo(() => {
+    const set = new Set<string>()
+    if (watchlist.count === 0) return set
+    for (const r of races) {
+      if (r.horses.some((h) => Boolean(watchlist.map[watchlistKey(h.name)]))) {
+        set.add(r.id)
+      }
+    }
+    return set
+  }, [races, watchlist.count, watchlist.map])
+
+  const watchedHorsesThisWeek = useMemo(() => {
+    if (watchlist.count === 0) return 0
+    const seen = new Set<string>()
+    for (const r of races) {
+      for (const h of r.horses) {
+        const key = watchlistKey(h.name)
+        if (watchlist.map[key]) seen.add(key)
+      }
+    }
+    return seen.size
+  }, [races, watchlist.count, watchlist.map])
+
+  const watchlistButton = (
+    <button
+      type="button"
+      onClick={() => setWatchlistOpen(true)}
+      className={cn(
+        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-xs font-bold whitespace-nowrap transition-colors",
+        watchedHorsesThisWeek > 0
+          ? "border-[#B7791F] bg-[#FDF6E7] text-[#975A16] hover:bg-[#FCECC9]"
+          : "border-[#DCE4DE] bg-white text-[#1B4332] hover:border-[#1B4332]/40 hover:bg-[#EDF2EE]"
+      )}
+    >
+      <span>★ My注目馬</span>
+      <span
+        className={cn(
+          "rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums",
+          watchedHorsesThisWeek > 0 ? "bg-[#B7791F] text-white" : "bg-[#E6ECE8] text-[#1B4332]"
+        )}
+      >
+        {watchlist.count}
+      </span>
+      {watchedHorsesThisWeek > 0 ? (
+        <span className="hidden rounded-full bg-[#1B4332] px-1.5 py-0.5 text-[10px] leading-none text-white sm:inline">
+          今週{watchedHorsesThisWeek}頭
+        </span>
+      ) : null}
+    </button>
+  )
+
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
     if (time === null || !Number.isFinite(time)) return best
@@ -1031,7 +1086,22 @@ export function CardBoard({
   }, null)
 
   if (!meeting) {
-    return <p className="text-sm text-muted-foreground">出走表がありません。</p>
+    return (
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-3 shadow-[0_2px_12px_rgba(27,67,50,0.05)]">
+          <p className="text-sm text-muted-foreground">出走表がありません。</p>
+          {watchlistButton}
+        </div>
+        {watchlistOpen ? (
+          <WatchlistModal
+            entries={watchlist.list}
+            races={races}
+            onSelectRace={(id) => openRace(id)}
+            onClose={() => setWatchlistOpen(false)}
+          />
+        ) : null}
+      </section>
+    )
   }
 
   return (
@@ -1041,18 +1111,21 @@ export function CardBoard({
       </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white p-4 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:p-5">
-          <button
-            type="button"
-            onClick={() => {
-              setMeetingKey(`${race.meetingDate}|${race.venue}`)
-              setRaceId(null)
-              setOpenKey(null)
-              setDetailKey(null)
-            }}
-            className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
-          >
-            ← レース一覧に戻る
-          </button>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMeetingKey(`${race.meetingDate}|${race.venue}`)
+                setRaceId(null)
+                setOpenKey(null)
+                setDetailKey(null)
+              }}
+              className="rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
+            >
+              ← レース一覧に戻る
+            </button>
+            {watchlistButton}
+          </div>
           <div className="mb-3 overflow-hidden rounded-xl ring-1 ring-foreground/8">
             <MeetingTabs
               days={days}
@@ -1236,11 +1309,14 @@ export function CardBoard({
       ) : (
         <>
         <div className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
-          <div className="border-b px-4 py-3 sm:px-5">
-            <p className="font-heading text-lg">出馬表</p>
-            <p className="text-xs leading-5 text-muted-foreground">
-              開催日と競馬場を選ぶと、1Rから12Rの波乱度付き一覧が開きます。
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5">
+            <div className="min-w-0">
+              <p className="font-heading text-lg">出馬表</p>
+              <p className="text-xs leading-5 text-muted-foreground">
+                開催日と競馬場を選ぶと、1Rから12Rの波乱度付き一覧が開きます。
+              </p>
+            </div>
+            {watchlistButton}
           </div>
           <MeetingTabs
             days={days}
@@ -1284,6 +1360,11 @@ export function CardBoard({
                       {isPreDrawRace(item) ? (
                         <span className="shrink-0 rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
                           枠順前
+                        </span>
+                      ) : null}
+                      {watchedRaceIds.has(item.id) ? (
+                        <span className="shrink-0 rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                          ★ 注目馬
                         </span>
                       ) : null}
                     </span>
@@ -1430,6 +1511,7 @@ export function CardBoard({
             const alerts = resolveHorseAlerts(horse)
             const aiHorse = aiLookup(horse)
             const mark = raceMarks[hKey] ?? ""
+            const watchedEntry = watchlist.get(horse.name)
             const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
@@ -1460,6 +1542,23 @@ export function CardBoard({
                     mark={mark}
                     onCycle={() => cycleHorseMark(hKey)}
                   />
+                  <button
+                    type="button"
+                    aria-label={watchedEntry ? `${horse.name}を注目馬から解除` : `${horse.name}を注目馬に登録`}
+                    aria-pressed={Boolean(watchedEntry)}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      toggleWatchlistEntry(horse.name)
+                    }}
+                    className={cn(
+                      "inline-flex h-6 w-full items-center justify-center rounded border text-[11px] leading-none font-bold transition-colors",
+                      watchedEntry
+                        ? "border-[#B7791F] bg-[#FDF6E7] text-[#975A16]"
+                        : "border-[#DCE4DE] bg-[#F8F9F6] text-[#94A3B8] hover:border-[#B7791F]/50 hover:text-[#975A16]"
+                    )}
+                  >
+                    ★
+                  </button>
                 </div>
 
                 {/* 中央〜右側: 3行縦整理 */}
@@ -1474,6 +1573,11 @@ export function CardBoard({
                       }}
                       className="min-w-0 text-left text-[15px] leading-snug font-bold text-[#1B4332] underline decoration-[#B7791F]/45 underline-offset-2"
                     >
+                      {watchedEntry ? (
+                        <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 align-middle text-[10px] leading-none font-bold text-[#975A16] no-underline">
+                          [注目]
+                        </span>
+                      ) : null}
                       <span className="break-words">{horse.name}</span>
                       {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                       {horse.scratched ? <span className="ml-1.5 text-xs font-normal text-rose-600">(取消)</span> : null}
@@ -1513,6 +1617,11 @@ export function CardBoard({
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
+                  {watchedEntry && watchedEntry.memo ? (
+                    <p className="truncate rounded-md border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-0.5 text-[11px] leading-4 font-semibold text-[#975A16]">
+                      [注目] {watchedEntry.memo}
+                    </p>
+                  ) : null}
                   <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#4A5568]">
                     <span>{horse.sex}{horse.age}</span>
                     <span aria-hidden className="text-[#CBD5CE]">/</span>
@@ -1641,6 +1750,7 @@ export function CardBoard({
                 const horsePreDraw = isPreDrawHorse(horse)
                 const open = openKey === hKey
                 const alerts = resolveHorseAlerts(horse)
+                const watchedEntry = watchlist.get(horse.name)
                 const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
                 return (
                   <Fragment key={hKey}>
@@ -1670,18 +1780,51 @@ export function CardBoard({
                       </td>
                       <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
                         <div className="flex flex-col items-start gap-1 py-0.5">
-                          <button
-                            type="button"
-                            className="font-medium underline-offset-2 hover:underline text-left"
-                            aria-label={`${horse.name}の詳細データを開く`}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              setDetailKey(hKey)
-                            }}
-                          >
-                            {horse.name}
-                            {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              title={watchedEntry ? "注目馬から解除" : "My注目馬に登録"}
+                              aria-label={watchedEntry ? `${horse.name}を注目馬から解除` : `${horse.name}を注目馬に登録`}
+                              aria-pressed={Boolean(watchedEntry)}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                toggleWatchlistEntry(horse.name)
+                              }}
+                              className={cn(
+                                "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border text-[11px] leading-none transition-colors",
+                                watchedEntry
+                                  ? "border-[#B7791F] bg-[#FDF6E7] font-bold text-[#975A16]"
+                                  : "border-transparent text-[#94A3B8] hover:border-[#B7791F]/40 hover:text-[#975A16]"
+                              )}
+                            >
+                              ★
+                            </button>
+                            <button
+                              type="button"
+                              className="font-medium underline-offset-2 hover:underline text-left"
+                              aria-label={`${horse.name}の詳細データを開く`}
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                setDetailKey(hKey)
+                              }}
+                            >
+                              {watchedEntry ? (
+                                <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
+                                  [注目]
+                                </span>
+                              ) : null}
+                              {horse.name}
+                              {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
+                            </button>
+                          </div>
+                          {watchedEntry && watchedEntry.memo ? (
+                            <span
+                              title={watchedEntry.memo}
+                              className="max-w-[14rem] truncate rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-[#975A16]"
+                            >
+                              {watchedEntry.memo}
+                            </span>
+                          ) : null}
                           {alerts.length > 0 ? (
                             <div className="flex flex-wrap items-center gap-1">
                               {alerts.map((badge, idx) => (
@@ -1941,6 +2084,14 @@ export function CardBoard({
           />
         )
       })() : null}
+      {watchlistOpen ? (
+        <WatchlistModal
+          entries={watchlist.list}
+          races={races}
+          onSelectRace={(id) => openRace(id)}
+          onClose={() => setWatchlistOpen(false)}
+        />
+      ) : null}
     </section>
   )
 }
