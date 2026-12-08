@@ -30,19 +30,22 @@ export function RaceForecastPanel({
   card,
   lockStatus,
   snsSource,
+  preDraw = false,
 }: {
   forecast: RaceForecast
   card?: ForecastCardInput | null
   lockStatus?: RaceLockStatus | null
   snsSource?: GradedSnsSourceInput | null
+  preDraw?: boolean
 }) {
   const [snsModalOpen, setSnsModalOpen] = useState(false)
+  const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
   const honmei = forecast.marks[0]
   const tweetHref = card
     ? buildForecastTweetHref({
         raceName: card.raceName,
         level: card.level,
-        honmei: honmei ? `${honmei.number}番${honmei.name}` : "",
+        honmei: honmei ? (honmei.number > 0 ? `${honmei.number}番${honmei.name}` : honmei.name) : "",
         bestTicket: forecast.best,
       })
     : ""
@@ -102,8 +105,12 @@ export function RaceForecastPanel({
           ) : null}
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <BubbleHeading>推奨印</BubbleHeading>
-              {lockStatus ? (
+              <BubbleHeading>{isPreDraw ? "推奨印（枠順確定前・暫定）" : "推奨印"}</BubbleHeading>
+              {isPreDraw ? (
+                <p className="inline-flex items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
+                  枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
+                </p>
+              ) : lockStatus ? (
                 <p
                   className={cn(
                     "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
@@ -125,7 +132,15 @@ export function RaceForecastPanel({
                 {forecast.marks.map((item) => (
                   <li key={item.mark} className="grid grid-cols-[1.5rem_2.5rem_minmax(0,1fr)] items-baseline gap-2 py-2">
                     <span className="font-heading text-lg text-primary">{item.mark}</span>
-                    <span className="font-semibold tabular-nums">{item.number}</span>
+                    <span className="font-semibold tabular-nums">
+                      {item.number > 0 ? (
+                        item.number
+                      ) : (
+                        <span className="inline-flex rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                          未定
+                        </span>
+                      )}
+                    </span>
                     <span className="min-w-0">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                         <span className="font-medium">{item.name}</span>

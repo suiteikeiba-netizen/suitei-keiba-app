@@ -5,12 +5,13 @@ import { buildForecast, type RaceForecast } from "@/lib/forecast"
 import { buildRaceLockStatus, type LockedHorseOdds, type RaceLockStatus } from "@/lib/race-lock"
 import type { FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingRace } from "@/lib/upcoming"
+import { horseIdentityKey, isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
 import { detectValueAlerts, type ValueAlertBadge } from "@/lib/value-alerts"
 import { inDataWindow, todayInTokyo } from "@/lib/window"
 
 export type EvaluatedHorseEntry = {
   horseNumber: number
+  horseName?: string
   evaluation: HorseEvaluation
 }
 
@@ -44,7 +45,7 @@ export function buildAlertsByNumber(
 ): Record<string, ValueAlertBadge[]> {
   const map: Record<string, ValueAlertBadge[]> = {}
   for (const horse of race.horses) {
-    map[String(horse.number)] = detectValueAlerts(horse, race, race.horses, aiPrediction)
+    map[horseIdentityKey(horse)] = detectValueAlerts(horse, race, race.horses, aiPrediction)
   }
   return map
 }
@@ -52,7 +53,7 @@ export function buildAlertsByNumber(
 export function buildOddsByNumber(race: UpcomingRace): Record<string, LockedHorseOdds> {
   const map: Record<string, LockedHorseOdds> = {}
   for (const horse of race.horses) {
-    map[String(horse.number)] = {
+    map[horseIdentityKey(horse)] = {
       winOdds: Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0,
       popularity: Number.isFinite(horse.popularity) && horse.popularity > 0 ? horse.popularity : 0,
     }
@@ -74,26 +75,38 @@ export function computeRaceAnalysis(
   aiPrediction?: RaceAiPredictionBundle | null,
   frozenSnapshot?: FrozenRaceSnapshot | null
 ): ComputedRaceAnalysis {
+  const preDraw = isPreDrawRace(race)
   const aiMeta = readAiLockMetadata(aiPrediction)
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
-  const snapAnalysis = frozenSnapshot?.analysis ?? null
+  const snapAnalysis = preDraw ? null : (frozenSnapshot?.analysis ?? null)
   const hasCompleteSnapshot = Boolean(
-    snapAnalysis &&
+    !preDraw &&
+      snapAnalysis &&
       race.horses.length > 0 &&
       race.horses.every((h) => snapAnalysis.evaluated.some((item) => item.horseNumber === h.number))
   )
 
-  const lockStatus = buildRaceLockStatus({
-    meetingDate: race.meetingDate,
-    postTime: race.postTime,
-    hasConfirmedResult,
-    lockedFromDb: Boolean(hasCompleteSnapshot && frozenSnapshot?.locked),
-    hasVerifiedSnapshot: hasCompleteSnapshot,
-    lockedAt: hasCompleteSnapshot ? (frozenSnapshot?.lockedAt ?? frozenSnapshot?.frozenAt ?? aiMeta.lockedAt ?? null) : null,
-    updatedAt: hasCompleteSnapshot
-      ? (frozenSnapshot?.updatedAt ?? aiMeta.updatedAt ?? frozenSnapshot?.frozenAt ?? null)
-      : (aiMeta.updatedAt ?? null),
-  })
+  const lockStatus: RaceLockStatus = preDraw
+    ? {
+        locked: false,
+        pastCutoff: false,
+        hasVerifiedSnapshot: false,
+        lockCutoffAt: null,
+        timestampAt: aiMeta.updatedAt ?? null,
+        timeLabel: "",
+        statusText: "枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます",
+      }
+    : buildRaceLockStatus({
+        meetingDate: race.meetingDate,
+        postTime: race.postTime,
+        hasConfirmedResult,
+        lockedFromDb: Boolean(hasCompleteSnapshot && frozenSnapshot?.locked),
+        hasVerifiedSnapshot: hasCompleteSnapshot,
+        lockedAt: hasCompleteSnapshot ? (frozenSnapshot?.lockedAt ?? frozenSnapshot?.frozenAt ?? aiMeta.lockedAt ?? null) : null,
+        updatedAt: hasCompleteSnapshot
+          ? (frozenSnapshot?.updatedAt ?? aiMeta.updatedAt ?? frozenSnapshot?.frozenAt ?? null)
+          : (aiMeta.updatedAt ?? null),
+      })
 
   // 発走10分前ロック済みかつフルスナップショットがある場合は、完全固定済みの評価・印・AI予測・オッズ・アラートをそのまま返す
   if (lockStatus.locked && snapAnalysis) {
@@ -125,6 +138,7 @@ export function computeRaceAnalysis(
 
   const evaluated: EvaluatedHorseEntry[] = rows.map((row) => ({
     horseNumber: row.horse.number,
+    horseName: row.horse.name,
     evaluation: row.evaluation,
   }))
   const alertsByNumber = buildAlertsByNumber(race, aiPrediction)

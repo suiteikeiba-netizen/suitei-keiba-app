@@ -271,16 +271,23 @@ def map_upcoming_to_raw_rows(
 
     lookups = _build_lookup_maps(hist_raw)
 
-    # Check market odds validity per race_id on active runners
+    # Check market odds validity and pre-draw status per race_id on active runners
     valid_market_races: dict[str, bool] = {}
+    pre_draw_races: dict[str, bool] = {}
     for rid, grp in up_df[~up_df["is_scratched"]].groupby("race_id", sort=False):
-        valid_market_races[str(rid)] = has_real_market_odds(grp)
+        rid_s = str(rid)
+        h_nums = pd.to_numeric(grp["horse_number"], errors="coerce").fillna(0).astype(int)
+        g_nums = pd.to_numeric(grp["gate"], errors="coerce").fillna(0).astype(int)
+        is_pre = bool((h_nums <= 0).any() or (g_nums <= 0).any())
+        pre_draw_races[rid_s] = is_pre
+        valid_market_races[rid_s] = False if is_pre else has_real_market_odds(grp)
 
     active = up_df[~up_df["is_scratched"]].copy().reset_index(drop=True)
     field_sizes = active.groupby("race_id")["horse_number"].transform("count").astype("int64")
 
     mapped_rows: list[dict[str, Any]] = []
     map_meta: list[dict[str, Any]] = []
+    pre_slot_counter: dict[str, int] = {}
     for idx, row in active.iterrows():
         rid = str(row["race_id"])
         rdate = str(row["race_date"])
@@ -288,8 +295,18 @@ def map_upcoming_to_raw_rows(
         venue = str(row["venue"])
         vcode = VENUE_TO_CODE.get(venue, "00")
         rno = int(row["race_no"])
-        hno = int(row["horse_number"])
-        synth_id = f"{ymd}-{vcode}-{rno:02d}-{hno:02d}"
+        orig_hno = int(pd.to_numeric(row.get("horse_number"), errors="coerce") or 0)
+        is_pre = pre_draw_races.get(rid, False)
+        if is_pre or orig_hno <= 0:
+            slot = pre_slot_counter.get(rid, 0) + 1
+            pre_slot_counter[rid] = slot
+            hno_for_feat = slot
+            gate_for_feat = 0
+        else:
+            hno_for_feat = orig_hno
+            gate_raw = int(pd.to_numeric(row.get("gate"), errors="coerce") or 1)
+            gate_for_feat = gate_raw if 1 <= gate_raw <= 8 else 1
+        synth_id = f"{ymd}-{vcode}-{rno:02d}-{hno_for_feat:02d}"
         race_key = f"{ymd}-{vcode}-{rno:02d}"
 
         surface = str(row.get("surface", "芝"))
@@ -345,7 +362,7 @@ def map_upcoming_to_raw_rows(
                 "trainer": str(row.get("trainer") or ""),
                 "center": lookups["horse_center"].get(horse_name, "美浦"),
                 "owner": lookups["horse_owner"].get(horse_name, "個人"),
-                "gate": int(row.get("gate") or 1),
+                "gate": gate_for_feat,
                 "finish": 99,
                 "win_odds": win_odds_val,
                 "popularity": pop_val,
@@ -369,6 +386,8 @@ def map_upcoming_to_raw_rows(
                 "synth_id": synth_id,
                 "orig_id": str(row["id"]),
                 "orig_race_id": rid,
+                "orig_horse_number": 0 if is_pre else orig_hno,
+                "is_pre_draw": is_pre,
                 "race_key": race_key,
                 "race_date": rdate,
                 "has_market_odds": mkt_ok,
@@ -426,6 +445,15 @@ def predict_upcoming_races(
             feat_up["prev1_speed_index"],
         )
 
+    # 枠順確定前（馬番未確定）レースは枠順・馬番特徴量を完全に中立化（NaN）し、枠順バイアスなしで暫定勝率を算出する
+    if "is_pre_draw" in feat_up.columns:
+        pre_mask = feat_up["is_pre_draw"].fillna(False).astype(bool)
+        if pre_mask.any():
+            for col in ("gate", "horse_number", "gate_ratio"):
+                if col in feat_up.columns:
+                    feat_up[col] = feat_up[col].astype("float64")
+                    feat_up.loc[pre_mask, col] = np.nan
+
     # Load Phase 3 / Phase 4 / Phase 7 win models + Ensemble Calibrator
     lgbm_meta = json.loads((LGBM_DIR / "metadata.json").read_text(encoding="utf-8"))
     ens_cfg = json.loads((ENS_DIR / "ensemble_config.json").read_text(encoding="utf-8"))
@@ -454,7 +482,7 @@ def predict_upcoming_races(
     top_p = pred_df.groupby("race_key", sort=False)["ai_win_prob"].transform("max")
     pred_df["ai_prob_diff_from_top"] = (top_p - pred_df["ai_win_prob"]).astype("float32")
     pred_df = pred_df.merge(
-        feat_up[["id", "orig_id", "orig_race_id", "race_date", "has_market_odds"]],
+        feat_up[["id", "orig_id", "orig_race_id", "orig_horse_number", "is_pre_draw", "race_date", "has_market_odds"]],
         on="id",
         how="left",
         validate="one_to_one",
@@ -482,6 +510,7 @@ def predict_upcoming_races(
         orig_race_id=("orig_race_id", "first"),
         race_date=("race_date", "first"),
         has_market_odds=("has_market_odds", "first"),
+        is_pre_draw=("is_pre_draw", "any"),
         top_win_gap=("ai_top2_prob_gap", "first"),
     )
     race_feats = race_feats.merge(race_meta_map, on="race_key", how="left")
@@ -559,12 +588,17 @@ def predict_upcoming_races(
 
     # Build per-race training benchmark badges & viewpoint flags (no emojis!)
     training_meta_by_race: dict[str, dict[str, Any]] = {}
+    training_meta_by_name_race: dict[str, dict[str, Any]] = {}
     overseas_by_race: dict[str, list[int]] = {}
+    overseas_names_by_race: dict[str, list[str]] = {}
     maiden_trap_by_race: dict[str, list[int]] = {}
+    maiden_trap_names_by_race: dict[str, list[str]] = {}
     streak4_by_race: dict[str, list[int]] = {}
+    streak4_names_by_race: dict[str, list[str]] = {}
     for _, fh in feat_up.iterrows():
         rk_val = str(fh["race_key"])
-        hno_val = int(fh["horse_number"])
+        orig_hno_val = int(pd.to_numeric(fh.get("orig_horse_number"), errors="coerce") or 0)
+        hname_val = str(fh.get("horse") or "").strip()
         z_val = fh.get("train_bench_zscore")
         ct_val = str(fh.get("train_course_type") or "欠損")
         if pd.notna(z_val) and np.isfinite(float(z_val)) and ct_val != "欠損" and "_" in ct_val:
@@ -585,22 +619,38 @@ def predict_upcoming_races(
             }
             badge = evaluate_training_badge(wo_mock, comp_mock, str(fh.get("race_class") or ""))
             if badge:
-                training_meta_by_race.setdefault(rk_val, {})[str(hno_val)] = badge
+                if orig_hno_val > 0:
+                    training_meta_by_race.setdefault(rk_val, {})[str(orig_hno_val)] = badge
+                if hname_val:
+                    training_meta_by_name_race.setdefault(rk_val, {})[hname_val] = badge
         if int(fh.get("is_return_from_overseas") or 0) == 1:
-            overseas_by_race.setdefault(rk_val, []).append(hno_val)
+            if orig_hno_val > 0:
+                overseas_by_race.setdefault(rk_val, []).append(orig_hno_val)
+            if hname_val:
+                overseas_names_by_race.setdefault(rk_val, []).append(hname_val)
         if int(fh.get("is_maiden_career1") or 0) == 1 and float(fh.get("maiden_c1_overrated_risk") or 0.0) >= 3.0:
-            maiden_trap_by_race.setdefault(rk_val, []).append(hno_val)
+            if orig_hno_val > 0:
+                maiden_trap_by_race.setdefault(rk_val, []).append(orig_hno_val)
+            if hname_val:
+                maiden_trap_names_by_race.setdefault(rk_val, []).append(hname_val)
         if int(fh.get("ride_streak_ge4_flag") or 0) == 1:
-            streak4_by_race.setdefault(rk_val, []).append(hno_val)
+            if orig_hno_val > 0:
+                streak4_by_race.setdefault(rk_val, []).append(orig_hno_val)
+            if hname_val:
+                streak4_names_by_race.setdefault(rk_val, []).append(hname_val)
 
     race_records: list[dict[str, Any]] = []
     for i, r in race_feats.iterrows():
         rk_str = str(r["race_key"])
         orig_rid = str(r["orig_race_id"])
+        is_pre_race = bool(r.get("is_pre_draw"))
         lock_info = race_lock_meta_by_id.get(
             orig_rid,
             {"locked": False, "lockCutoffAt": None, "lockedAt": None, "updatedAt": now_iso},
         )
+        # 枠順確定前（仮データ）は絶対に確定ロック対象にしない
+        effective_locked = False if is_pre_race else bool(lock_info["locked"])
+        effective_locked_at = None if is_pre_race else lock_info["lockedAt"]
         race_records.append(
             {
                 "race_id": orig_rid,
@@ -619,18 +669,23 @@ def predict_upcoming_races(
                 "top_win_gap": round(float(r["top_win_gap"]), 6) if pd.notna(r["top_win_gap"]) else 0.0,
                 "horse_count": int(r["actual_field_size"]),
                 "metadata": {
+                    "preDraw": is_pre_race,
                     "ai_top1_prob": round(float(r["ai_top1_prob"]), 6),
                     "ai_top2_prob": round(float(r["ai_top2_prob"]), 6) if pd.notna(r["ai_top2_prob"]) else None,
                     "ai_effective_contenders": round(float(r["ai_effective_contenders"]), 3),
                     "pace_pressure_index": round(float(r["pace_pressure_index"]), 4),
                     "ai_market_top1_match": bool(r["ai_market_top1_match"] == 1) if pd.notna(r["ai_market_top1_match"]) else None,
                     "trainingByHorse": training_meta_by_race.get(rk_str, {}),
+                    "trainingByHorseName": training_meta_by_name_race.get(rk_str, {}),
                     "overseasReturnHorses": overseas_by_race.get(rk_str, []),
+                    "overseasReturnHorseNames": overseas_names_by_race.get(rk_str, []),
                     "maidenTrapHorses": maiden_trap_by_race.get(rk_str, []),
+                    "maidenTrapHorseNames": maiden_trap_names_by_race.get(rk_str, []),
                     "rideStreak4Horses": streak4_by_race.get(rk_str, []),
-                    "locked": bool(lock_info["locked"]),
+                    "rideStreak4HorseNames": streak4_names_by_race.get(rk_str, []),
+                    "locked": effective_locked,
                     "lockCutoffAt": lock_info["lockCutoffAt"],
-                    "lockedAt": lock_info["lockedAt"],
+                    "lockedAt": effective_locked_at,
                     "updatedAt": lock_info["updatedAt"],
                 },
                 "predicted_at": now_iso,
@@ -655,7 +710,7 @@ def predict_upcoming_races(
                 "race_id": str(h["orig_race_id"]),
                 "race_key": str(h["race_key"]),
                 "race_date": str(h["race_date"]),
-                "horse_number": int(h["horse_number"]),
+                "horse_number": int(pd.to_numeric(h.get("orig_horse_number"), errors="coerce") or 0),
                 "horse": str(h["horse"]),
                 "is_scratched": False,
                 "model_version": str(h["model_version"]),
@@ -694,7 +749,7 @@ def predict_upcoming_races(
                 "race_id": rid,
                 "race_key": race_key,
                 "race_date": rdate,
-                "horse_number": int(s["horse_number"]),
+                "horse_number": int(pd.to_numeric(s.get("horse_number"), errors="coerce") or 0),
                 "horse": str(s["horse"]),
                 "is_scratched": True,
                 "model_version": ens_cfg["model_version"],
@@ -1081,6 +1136,29 @@ def sync_predictions_to_supabase(
     for rid, patched_meta in lock_patches:
         if _patch_race_lock_metadata(env, rid, patched_meta):
             newly_locked += 1
+
+    # 木曜の枠順未確定仮行（horse_number=0）が金曜の枠順確定後に残って二重化しないよう、更新対象レースの仮行を先に削除
+    upsert_rids = sorted({str(r.get("race_id") or "") for r in races_to_upsert if r.get("race_id")})
+    if upsert_rids:
+        url_base = env["NEXT_PUBLIC_SUPABASE_URL"].rstrip("/")
+        key_srv = env["SUPABASE_SERVICE_ROLE_KEY"]
+        for offset in range(0, len(upsert_rids), 25):
+            chunk = upsert_rids[offset : offset + 25]
+            quoted = ",".join(urllib.parse.quote(r, safe="|") for r in chunk)
+            del_req = urllib.request.Request(
+                f"{url_base}/rest/v1/ai_horse_predictions?race_id=in.({quoted})&horse_number=eq.0",
+                headers={
+                    "apikey": key_srv,
+                    "Authorization": f"Bearer {key_srv}",
+                    "Prefer": "return=minimal",
+                },
+                method="DELETE",
+            )
+            try:
+                with urllib.request.urlopen(del_req, timeout=30):
+                    pass
+            except Exception:
+                pass
 
     ok_r, msg_r = _upsert_supabase_table(
         env, "ai_race_predictions", races_to_upsert, "race_id", chunk_size=40

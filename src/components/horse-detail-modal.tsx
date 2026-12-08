@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import type { CardRank, HorseEvaluation, ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
 
@@ -79,6 +79,7 @@ export function HorseDetailModal({
     return () => window.removeEventListener("keydown", onKeyDown)
   }, [onClose])
 
+  const horsePreDraw = isPreDrawHorse(horse)
   const hasValidOdds = hasPopularity && horse.winOdds > 0
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
@@ -99,12 +100,20 @@ export function HorseDetailModal({
         <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white/95 px-4 py-3 backdrop-blur-sm sm:px-5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <GateBadge gate={horse.gate} />
-              <span className="text-sm font-bold tabular-nums text-[#1A202C]">{horse.number}番</span>
+              {horsePreDraw ? (
+                <span className="inline-flex h-5 items-center rounded border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 text-[11px] leading-none font-bold text-[#975A16]">
+                  枠順前
+                </span>
+              ) : (
+                <>
+                  <GateBadge gate={horse.gate} />
+                  <span className="text-sm font-bold tabular-nums text-[#1A202C]">{horse.number}番</span>
+                </>
+              )}
               <button
                 type="button"
                 onClick={onCycleMark}
-                aria-label={`${horse.number}番${horse.name}の予想印を変更`}
+                aria-label={`${horsePreDraw ? "" : `${horse.number}番`}${horse.name}の予想印を変更`}
                 className={cn(
                   "inline-flex h-7 min-w-7 items-center justify-center rounded-md border bg-[#F8F9F6] px-1.5 text-sm font-bold",
                   mark ? cn("border-[#B7791F]/55", MARK_TONE[mark] ?? "text-[#1A202C]") : "border-[#CBD5CE] text-xs text-[#4A5568]"

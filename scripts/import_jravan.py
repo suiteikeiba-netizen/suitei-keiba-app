@@ -728,11 +728,15 @@ class Bundle:
         venue_code = text_of(raw, 20, 2)
         race_no = int_of(raw, 26, 2) or 0
         umaban = int_of(raw, 29, 2) or 0
+        blood_id = text_of(raw, 31, 10)
+        horse_name = text_of(raw, 41, 36)
         finish = int_of(raw, 335, 2) or 0
         abnormal = text_of(raw, 332, 1)
         scratched = abnormal in {"1", "2", "3"}
         unfinished = (not scratched) and abnormal in {"", "0"} and finish <= 0
-        if umaban <= 0 or (not scratched and not unfinished and (abnormal not in {"", "0"} or finish <= 0)):
+        # 木曜夕方の「出走馬確定（枠順・馬番未確定）」は umaban=0 / gate=0 の未確定 SE として受け入れる
+        is_pre_draw = unfinished and umaban <= 0 and bool(blood_id.strip("0") or horse_name)
+        if (umaban <= 0 and not is_pre_draw) or (not scratched and not unfinished and (abnormal not in {"", "0"} or finish <= 0)):
             return
         if scratched:
             finish = 0
@@ -743,7 +747,12 @@ class Bundle:
         previous_jockey = text_of(raw, 302, 5)
         jockey_code = text_of(raw, 297, 5)
         changed = bool(previous_jockey.strip("0")) and previous_jockey != jockey_code
-        key = (year, mmdd, venue_code, race_no, umaban)
+        gate_raw = int_of(raw, 28, 1) or 0
+        key = (
+            (year, mmdd, venue_code, race_no, f"pre:{blood_id.strip('0') or horse_name}")
+            if is_pre_draw
+            else (year, mmdd, venue_code, race_no, umaban)
+        )
         rank = {"7": 7, "6": 6, "5": 5, "4": 4, "3": 3, "2": 2, "1": 1}.get(kubun, 0)
         store = self.cards if unfinished else self.runners
         current = store.get(key)
@@ -752,10 +761,10 @@ class Bundle:
         store[key] = {
             "rank": rank,
             "race_key": (year, mmdd, venue_code, race_no),
-            "blood_id": text_of(raw, 31, 10),
-            "horse": text_of(raw, 41, 36),
-            "gate": int_of(raw, 28, 1) or 1,
-            "umaban": umaban,
+            "blood_id": blood_id,
+            "horse": horse_name,
+            "gate": 0 if is_pre_draw else (gate_raw if 1 <= gate_raw <= 8 else 1),
+            "umaban": 0 if is_pre_draw else umaban,
             "impost": impost_of(raw),
             "sex": SEXES.get(text_of(raw, 79, 1), "牡"),
             "age": int_of(raw, 83, 2) or 0,
@@ -1058,56 +1067,85 @@ def build_upcoming_race_label(race: dict, latest_weather: str | None = None) -> 
 
 
 def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
-    """着順の無い SE を出馬表にする。中央10場だけ。id は race_id-馬番。"""
-    rows: list[dict] = []
+    """着順の無い SE を出馬表にする。中央10場だけ。
+    枠順確定後は id=race_id-馬番、木曜夕方の枠順確定前（馬番0）は id=race_id-pre-<血統ID/連番>・gate=0・horse_number=0。
+    同一レースに確定行と未確定行が混在する場合は確定行のみ採用する。
+    """
+    by_race: dict[tuple, list[dict]] = defaultdict(list)
     for runner in bundle.cards.values():
-        race = bundle.races.get(runner["race_key"])
+        by_race[runner["race_key"]].append(runner)
+
+    rows: list[dict] = []
+    for race_key, members in by_race.items():
+        race = bundle.races.get(race_key)
         if not race or not race.get("date") or race.get("venue_code") not in VENUES:
             continue
         venue = race["venue"]
         race_no = int(race["race_no"])
-        number = int(runner["umaban"])
         race_id = f"{race['date']}|{venue}|{race_no}"
         going_info = bundle.goings.get((race["date"], venue), {})
         label = build_upcoming_race_label(race, going_info.get("weather"))
-        master = bundle.horses.get(runner["blood_id"], {})
-        rows.append(
-            {
-                "id": f"{race_id}-{number}",
-                "race_id": race_id,
-                "race_label": label,
-                "venue": venue,
-                "race_no": race_no,
-                "surface": race["surface"] if race["surface"] in {"芝", "ダート", "障害"} else "芝",
-                "distance": int(race["distance"] or 0),
-                "direction": race["direction"] if race["direction"] in {"右", "左", "直線"} else "右",
-                "track_condition": race["track_condition"] or "良",
-                "gate": min(max(int(runner["gate"]), 1), 8),
-                "horse_number": number,
-                "horse": runner["horse"] or "不明",
-                "sex": runner["sex"] if runner["sex"] in {"牡", "牝", "セン"} else "牡",
-                "age": int(runner["age"] or 0),
-                "impost": runner.get("impost") or 55.0,
-                "jockey": runner["jockey"] or "不明",
-                "trainer": runner["trainer"] or master.get("trainer") or "不明",
-                "sire": master.get("sire") or "不明",
-                "prev_finish": None,
-                "running_style": runner["running_style"] or "先行",
-                "interval": "休み明け",
-                "ride_streak": "テン乗り",
-                "prev_speed_index": None,
-                "layoff_starts": 0,
-                "layoff_places": 0,
-                "distance_change": "同距離",
-                "popularity": int(runner["popularity"] or (bundle.odds.get(f"{race_id}-{number}", {}).get("popularity") or 0)),
-                "win_odds": runner["win_odds"] or (bundle.odds.get(f"{race_id}-{number}", {}).get("win_odds") or 0),
-                "best_course_time_sec": None,
-                "best_course_going": None,
-                "prev_margin_sec": None,
-                "prev_margin_label": None,
-            }
-        )
-    rows.sort(key=lambda item: (item["race_id"], item["horse_number"]))
+
+        confirmed_members = [r for r in members if int(r.get("umaban") or 0) > 0]
+        use_members = confirmed_members if confirmed_members else members
+        is_pre_draw = len(confirmed_members) == 0
+
+        if is_pre_draw:
+            use_members = sorted(use_members, key=lambda r: (str(r.get("horse") or ""), str(r.get("blood_id") or "")))
+        else:
+            use_members = sorted(use_members, key=lambda r: int(r.get("umaban") or 0))
+
+        used_ids: set[str] = set()
+        for idx, runner in enumerate(use_members, start=1):
+            number = 0 if is_pre_draw else int(runner["umaban"])
+            if is_pre_draw:
+                blood_token = re.sub(r"[^0-9A-Za-z]", "", str(runner.get("blood_id") or "").strip("0"))
+                base_id = f"{race_id}-pre-{blood_token or f'h{idx:02d}'}"
+                row_id = base_id if base_id not in used_ids else f"{base_id}-{idx:02d}"
+            else:
+                row_id = f"{race_id}-{number}"
+            used_ids.add(row_id)
+
+            master = bundle.horses.get(runner["blood_id"], {})
+            gate_val = 0 if is_pre_draw else min(max(int(runner["gate"]), 1), 8)
+            odds_key = f"{race_id}-{number}" if number > 0 else ""
+            rows.append(
+                {
+                    "id": row_id,
+                    "race_id": race_id,
+                    "race_label": label,
+                    "venue": venue,
+                    "race_no": race_no,
+                    "surface": race["surface"] if race["surface"] in {"芝", "ダート", "障害"} else "芝",
+                    "distance": int(race["distance"] or 0),
+                    "direction": race["direction"] if race["direction"] in {"右", "左", "直線"} else "右",
+                    "track_condition": race["track_condition"] or "良",
+                    "gate": gate_val,
+                    "horse_number": number,
+                    "horse": runner["horse"] or "不明",
+                    "sex": runner["sex"] if runner["sex"] in {"牡", "牝", "セン"} else "牡",
+                    "age": int(runner["age"] or 0),
+                    "impost": runner.get("impost") or 55.0,
+                    "jockey": runner["jockey"] or "不明",
+                    "trainer": runner["trainer"] or master.get("trainer") or "不明",
+                    "sire": master.get("sire") or "不明",
+                    "prev_finish": None,
+                    "running_style": runner["running_style"] or "先行",
+                    "interval": "休み明け",
+                    "ride_streak": "テン乗り",
+                    "prev_speed_index": None,
+                    "layoff_starts": 0,
+                    "layoff_places": 0,
+                    "distance_change": "同距離",
+                    "popularity": int(runner["popularity"] or (bundle.odds.get(odds_key, {}).get("popularity") or 0)) if odds_key else 0,
+                    "win_odds": (runner["win_odds"] or (bundle.odds.get(odds_key, {}).get("win_odds") or 0)) if odds_key else 0.0,
+                    "best_course_time_sec": None,
+                    "best_course_going": None,
+                    "prev_margin_sec": None,
+                    "prev_margin_label": None,
+                }
+            )
+    rows.sort(key=lambda item: (item["race_id"], item["horse_number"], item["horse"]))
     return rows
 
 
@@ -2448,6 +2486,77 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
         start += 200
 
 
+def sync_upcoming_rows(upcoming: list[dict], env: dict[str, str]) -> list[dict]:
+    """upcoming_races へ安全に反映する。
+    - すでに枠順確定データ（horse_number > 0）がDBにあるレースは、木曜の枠順未確定データで上書きしない。
+    - 枠順確定データ（または最新の枠順未確定データ）を登録する前に、同レースの古い仮行（horse_number = 0）を削除して二重化を防ぐ。
+    """
+    if not upcoming:
+        return []
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        upsert_rows("upcoming_races", upcoming, env, "出馬表")
+        return upcoming
+
+    by_race: dict[str, list[dict]] = defaultdict(list)
+    for row in upcoming:
+        rid = str(row.get("race_id") or "")
+        if rid:
+            by_race[rid].append(row)
+
+    incoming_confirmed: set[str] = set()
+    incoming_pre_draw: set[str] = set()
+    for rid, group in by_race.items():
+        if any(int(item.get("horse_number") or 0) > 0 for item in group):
+            incoming_confirmed.add(rid)
+        else:
+            incoming_pre_draw.add(rid)
+
+    db_confirmed: set[str] = set()
+    db_pre_draw: set[str] = set()
+    all_rids = sorted(by_race.keys())
+    for offset in range(0, len(all_rids), 25):
+        chunk = all_rids[offset : offset + 25]
+        quoted = ",".join(urllib.parse.quote(r, safe="|") for r in chunk)
+        req = urllib.request.Request(
+            f"{url}/rest/v1/upcoming_races?select=race_id,horse_number&race_id=in.({quoted})&limit=2000",
+            headers={"apikey": key, "Authorization": f"Bearer {key}"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                existing = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            existing = []
+        for item in existing if isinstance(existing, list) else []:
+            rid = str(item.get("race_id") or "")
+            if not rid:
+                continue
+            if int(item.get("horse_number") or 0) > 0:
+                db_confirmed.add(rid)
+            else:
+                db_pre_draw.add(rid)
+
+    # すでに枠順確定済みのレースは、未確定データで上書きしない
+    protected_rids = incoming_pre_draw & db_confirmed
+    if protected_rids:
+        print(f"枠順確定済みの {len(protected_rids)} レースは枠順未確定データで上書きせず保護しました。")
+
+    # 枠順確定へ移行するレース・木曜未確定を更新するレースの古い仮行（horse_number=0）を先に削除
+    cleanup_rids = sorted((incoming_confirmed & db_pre_draw) | ((incoming_pre_draw - protected_rids) & db_pre_draw))
+    for offset in range(0, len(cleanup_rids), 25):
+        chunk = cleanup_rids[offset : offset + 25]
+        quoted = ",".join(urllib.parse.quote(r, safe="|") for r in chunk)
+        delete_query(f"race_id=in.({quoted})&horse_number=eq.0", env, table="upcoming_races")
+    if cleanup_rids:
+        print(f"枠順確定前の仮出馬表 {len(cleanup_rids)} レース分を最新データへ入れ替えました。")
+
+    to_upsert = [row for row in upcoming if str(row.get("race_id") or "") not in protected_rids]
+    if to_upsert:
+        upsert_rows("upcoming_races", to_upsert, env, "出馬表")
+    return to_upsert
+
+
 def upsert(rows: list[dict], env: dict[str, str]) -> None:
     upsert_rows("race_entries", rows, env, "登録")
 
@@ -3252,7 +3361,7 @@ def main() -> int:
             enrich_priors(upcoming, env)
         except Exception as error:
             print(f"前走斤量と休み明けの付与は飛ばしました（{error}）。")
-        upsert_rows("upcoming_races", upcoming, env, "出馬表")
+        sync_upcoming_rows(upcoming, env)
         print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
     if args.freeze and not args.skip_freeze and not args.test:
         dates = {row["race_id"].split("|", 1)[0] for row in upcoming}

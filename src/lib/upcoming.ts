@@ -52,6 +52,24 @@ export type UpcomingHorse = {
   layoffPlaces: number | null
 }
 
+/** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */
+export function isPreDrawHorse(horse: Pick<UpcomingHorse, "number" | "gate">): boolean {
+  return !Number.isFinite(horse.number) || horse.number <= 0 || !Number.isFinite(horse.gate) || horse.gate <= 0
+}
+
+/** 枠順確定前（馬番未確定）のレースか判定する。サマリー時は preDraw フラグを参照する。 */
+export function isPreDrawRace(race: Pick<UpcomingRace, "horses" | "preDraw">): boolean {
+  if (race.horses.length > 0) {
+    return race.horses.some((horse) => !Number.isFinite(horse.number) || horse.number <= 0)
+  }
+  return race.preDraw === true
+}
+
+/** レース内で各馬を一意に識別するキー。確定後は馬番文字列（従来と100%互換）、枠順確定前は馬名キー。 */
+export function horseIdentityKey(horse: Pick<UpcomingHorse, "number" | "name">): string {
+  return Number.isFinite(horse.number) && horse.number > 0 ? String(horse.number) : `name:${horse.name}`
+}
+
 /**
  * オッズ・人気順データが実際に取得済みかを判定する。
  * popularity が 0 / 未設定、または単勝オッズが全頭0のまま馬番と同じ値が仮保存されている場合は未取得とみなす。
@@ -106,6 +124,8 @@ export type UpcomingRace = {
   results?: ConfirmedResult[] | null
   /** サマリー取得時の頭数（horsesが空配列でも頭数表示できるようにする） */
   horseCount?: number
+  /** 枠順確定前（馬番0・未確定）レースのフラグ */
+  preDraw?: boolean
   horses: UpcomingHorse[]
 }
 
@@ -309,7 +329,9 @@ function text(row: UpcomingRow, key: string) {
 
 function num(row: UpcomingRow, key: string) {
   const value = row[key]
-  return typeof value === "number" ? value : Number(value)
+  if (value === null || value === undefined || value === "") return 0
+  const parsed = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : 0
 }
 
 function rideStreakOf(value: string): RideStreak {
@@ -415,8 +437,15 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
     })
     groups.set(id, race)
   }
-  return [...groups.values()].map((race) => ({
-    ...race,
-    horses: [...race.horses].sort((a, b) => a.number - b.number),
-  }))
+  return [...groups.values()].map((race) => {
+    const preDraw = race.horses.length > 0 && race.horses.some((horse) => !Number.isFinite(horse.number) || horse.number <= 0)
+    const horses = [...race.horses].sort((a, b) =>
+      preDraw ? a.name.localeCompare(b.name, "ja") : a.number - b.number || a.name.localeCompare(b.name, "ja")
+    )
+    return {
+      ...race,
+      preDraw,
+      horses,
+    }
+  })
 }

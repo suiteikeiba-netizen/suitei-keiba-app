@@ -2,6 +2,7 @@ import { attachHorseForm } from "@/lib/horse-form-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
+  isPreDrawRace,
   racesFromRows,
   type UpcomingRace,
 } from "@/lib/upcoming"
@@ -100,6 +101,7 @@ function summariesFromFullRaces(fullRaces: UpcomingRace[]): UpcomingRace[] {
     payouts: null,
     results: null,
     horseCount: race.horses.length,
+    preDraw: isPreDrawRace(race),
     horses: [],
   }))
 }

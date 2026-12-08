@@ -3,7 +3,7 @@ import { MAX_HONMEI_ODDS, type HorseEvaluation } from "@/lib/card"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
-import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 export type ForecastMark = (typeof MARKS)[number]
@@ -115,12 +115,19 @@ function take(chosen: ScoredHorse[], row: ScoredHorse | undefined) {
   chosen.push(row)
 }
 
-function buildAiMap(aiPrediction?: RaceAiPredictionBundle | null) {
-  const map = new Map<number, AiHorsePredictionRecord>()
+function buildAiLookup(aiPrediction?: RaceAiPredictionBundle | null) {
+  const byNumber = new Map<number, AiHorsePredictionRecord>()
+  const byName = new Map<string, AiHorsePredictionRecord>()
   for (const item of aiPrediction?.horses ?? []) {
-    map.set(item.horseNumber, item)
+    if (item.horseNumber > 0) byNumber.set(item.horseNumber, item)
+    if (item.horse) byName.set(item.horse.trim(), item)
   }
-  return map
+  return (horse: { number: number; name: string }) =>
+    horse.number > 0 ? byNumber.get(horse.number) : byName.get(horse.name.trim())
+}
+
+function horseRef(number: number, name: string) {
+  return number > 0 ? `${number}番${name}` : name
 }
 
 function effectiveUpsetTier(
@@ -143,22 +150,22 @@ export function selectMarks(
   rows: ScoredHorse[],
   aiPrediction?: RaceAiPredictionBundle | null
 ): MarkPick[] {
-  const aiByNumber = buildAiMap(aiPrediction)
+  const aiFor = buildAiLookup(aiPrediction)
   const active = rows.filter((row) => !row.horse.scratched)
   const hasAi = active.some((row) => {
-    const ai = aiByNumber.get(row.horse.number)
+    const ai = aiFor(row.horse)
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
 
   const ranked = [...active].sort((a, b) => {
     const scoreDiff = b.evaluation.score - a.evaluation.score
     if (scoreDiff !== 0) return scoreDiff
-    const probA = aiByNumber.get(a.horse.number)?.aiWinProb ?? 0
-    const probB = aiByNumber.get(b.horse.number)?.aiWinProb ?? 0
+    const probA = aiFor(a.horse)?.aiWinProb ?? 0
+    const probB = aiFor(b.horse)?.aiWinProb ?? 0
     if (probB !== probA) return probB - probA
     const baseDiff = b.evaluation.baseScore - a.evaluation.baseScore
     if (baseDiff !== 0) return baseDiff
-    return a.horse.number - b.horse.number
+    return a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
   })
 
   const honmeiEligible = (row: ScoredHorse) => !(row.horse.winOdds >= MAX_HONMEI_ODDS)
@@ -203,7 +210,7 @@ export function selectMarks(
   }
 
   return chosen.map((row, index) => {
-    const ai = aiByNumber.get(row.horse.number) ?? null
+    const ai = aiFor(row.horse) ?? null
     return {
       mark: MARKS[index],
       number: row.horse.number,
@@ -226,10 +233,10 @@ export function evaluateRaceStrategy(
   diagnosis: ChaosDiagnosis,
   aiPrediction?: RaceAiPredictionBundle | null
 ): RaceStrategy {
-  const aiByNumber = buildAiMap(aiPrediction)
+  const aiFor = buildAiLookup(aiPrediction)
   const active = rows.filter((row) => !row.horse.scratched)
   const aiHorses = active
-    .map((row) => aiByNumber.get(row.horse.number))
+    .map((row) => aiFor(row.horse))
     .filter((item): item is AiHorsePredictionRecord => Boolean(item && item.aiWinProb > 0))
     .sort((a, b) => b.aiWinProb - a.aiWinProb)
 
@@ -242,9 +249,11 @@ export function evaluateRaceStrategy(
   const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
 
   const honmei = marks[0] ?? null
-  const honmeiRow = honmei ? active.find((r) => r.horse.number === honmei.number) ?? null : null
+  const honmeiRow = honmei
+    ? active.find((r) => (honmei.number > 0 ? r.horse.number === honmei.number : r.horse.name === honmei.name)) ?? null
+    : null
   const honmeiOdds = honmeiRow && honmeiRow.horse.winOdds > 0 ? honmeiRow.horse.winOdds : null
-  const honmeiAi = honmei ? aiByNumber.get(honmei.number) ?? null : null
+  const honmeiAi = honmei ? aiFor(honmei) ?? null : null
   const secondMark = marks[1] ?? null
 
   const isSprintChaos = race.distance <= 1400 && upsetTier === "高波乱"
@@ -290,12 +299,15 @@ export function evaluateRaceStrategy(
 
   if (isSolidZone && honmei) {
     const gapText = top2Gap !== null && top2Gap >= 0.15 ? `2位と${(top2Gap * 100).toFixed(1)}%差の` : ""
+    const honmeiLabel = horseRef(honmei.number, honmei.name)
     return {
       kind: "solid",
       label: "勝負レース（堅実軸）",
       shortLabel: "堅実軸",
-      summary: `低波乱かつ◎${honmei.number}番${honmei.name}が${gapText}予測勝率${(topAiProb * 100).toFixed(1)}%と抜けた評価。複勝圏の安定感が高い軸向きレースです。`,
-      advice: `◎${honmei.number}番を軸に、馬連・3連複や少点数の馬単・3連単まで組み立てやすい条件です。`,
+      summary: `低波乱かつ◎${honmeiLabel}が${gapText}予測勝率${(topAiProb * 100).toFixed(1)}%と抜けた評価。複勝圏の安定感が高い軸向きレースです。`,
+      advice: honmei.number > 0
+        ? `◎${honmei.number}番を軸に、馬連・3連複や少点数の馬単・3連単まで組み立てやすい条件です。`
+        : `◎${honmei.name}を暫定軸候補として、金曜の枠順確定後に買い目を組み立てやすい条件です。`,
     }
   }
 
@@ -332,7 +344,7 @@ export function evaluateRaceStrategy(
       : ""
   const advice =
     upsetTier === "低波乱"
-      ? `低波乱寄りのため、◎${honmei ? `${honmei.number}番` : ""}を中心に単勝・馬連・3連複で手堅く狙えます。${valueSecondNote}`
+      ? `低波乱寄りのため、◎${honmei ? (honmei.number > 0 ? `${honmei.number}番` : honmei.name) : ""}を中心に単勝・馬連・3連複で手堅く狙えます。${valueSecondNote}`
       : `${upsetTier}のため頭固定（馬単・3連単）は控え、複勝・馬連・3連複流しで相手へ広げる買い方が無難です。${valueSecondNote}`
 
   return {
@@ -361,10 +373,11 @@ function commentary(
     .split("・")
     .map((part) => sentence(part))
     .join("")
+  const preDraw = isPreDrawRace(race)
   const top = marks[0]
   const probBit = top?.winProb ? `（AI勝率${(top.winProb * 100).toFixed(1)}%）` : ""
   const honmei = top
-    ? `本命は${top.number}番${top.name}です。新AI総合スコア${top.score}${probBit}で、${top.reason}を根拠に◎としました。`
+    ? `${preDraw ? "暫定本命" : "本命"}は${horseRef(top.number, top.name)}です。新AI総合スコア${top.score}${probBit}で、${top.reason}を根拠に◎としました。`
     : ""
   const hasPopularity = hasPopularityData(race.horses)
   const dangers = hasPopularity
@@ -372,13 +385,15 @@ function commentary(
         .filter((row) => !row.horse.scratched && row.horse.popularity > 0 && row.horse.popularity <= 3 && row.evaluation.lowRoi)
         .sort((a, b) => a.horse.popularity - b.horse.popularity)
     : []
-  const caution = !hasPopularity
-    ? "人気順データ取得前（想定人気未確定）のため、オッズ連動の妙味・見送り判定は確定後に更新されます。"
-    : dangers.length > 0
-      ? `${dangers
-          .map((row) => `${row.horse.number}番${row.horse.name}（${row.horse.popularity}番人気）`)
-          .join("、")}は低回収条件に該当する危険人気馬です。人気だけで軸にするのは避け、相手の一部に留める方が無難です。`
-      : "人気上位に、低回収条件へはっきり当たる馬は見当たりません。"
+  const caution = preDraw
+    ? "枠順確定前のため枠順以外の要素（過去10年学習AI・コース適性・調教・前走データ等）で暫定算出しています。金曜の枠順確定後に最終評価へ自動更新されます。"
+    : !hasPopularity
+      ? "人気順データ取得前（想定人気未確定）のため、オッズ連動の妙味・見送り判定は確定後に更新されます。"
+      : dangers.length > 0
+        ? `${dangers
+            .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
+            .join("、")}は低回収条件に該当する危険人気馬です。人気だけで軸にするのは避け、相手の一部に留める方が無難です。`
+        : "人気上位に、低回収条件へはっきり当たる馬は見当たりません。"
   return `${race.venue}${race.surface}${race.distance}m、${race.horses.length}頭立ては「${diagnosis.level}」、勝負度判定は「${strategy.label}」です。${reasons}${honmei}${caution}`
 }
 
@@ -445,8 +460,17 @@ function planOf(
   best: TicketName,
   marks: MarkPick[],
   strategy: RaceStrategy,
-  upsetTier: "低波乱" | "中波乱" | "高波乱"
+  upsetTier: "低波乱" | "中波乱" | "高波乱",
+  preDraw = false
 ) {
+  if (preDraw || marks.some((item) => item.number <= 0)) {
+    const topNames = marks
+      .slice(0, 3)
+      .map((item) => `${item.mark}${item.name}`)
+      .join("・")
+    if (!topNames) return "出走馬がいないため、暫定評価は作れません。"
+    return `枠順確定前（AI暫定評価）のため買い目番号は未確定です。現時点の上位候補は ${topNames}（中心券種目安：${best}）。金曜の枠順確定後に最終評価と買い目プランへ自動更新されます。`
+  }
   const numbers = marks.map((item) => item.number)
   const [a, b, c, d, e, f] = numbers
   if (!a) return "出走馬がいないため、買い目は作れません。"
@@ -511,7 +535,7 @@ export function buildForecast(
     commentary: commentary(race, rows, diagnosis, marks, strategy),
     tickets: priced.tickets,
     best: priced.best,
-    plan: planOf(priced.best, marks, strategy, upsetTier),
+    plan: planOf(priced.best, marks, strategy, upsetTier, isPreDrawRace(race)),
     basis: priced.basis,
     strategy,
   }

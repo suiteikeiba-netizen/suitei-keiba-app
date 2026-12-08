@@ -7,7 +7,7 @@ import { attachConfirmedToTop10Picks, loadFrozenTop10ForDates } from "@/lib/roi-
 import { loadUpcomingRaces, loadUpcomingWeekRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
-import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
+import { isPreDrawRace, meetingDays, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow, todayInTokyo } from "@/lib/window"
 
 const TTL_MS = 5 * 60 * 1000
@@ -78,7 +78,8 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
 
   spotlightPending = (async (): Promise<SpotlightBody> => {
     const week = await loadUpcomingWeekRaw()
-    const eligibleRaces = week.rawRaces
+    // 枠順確定前（馬番未確定）のレースは注目馬10選および実績集計の対象外とする
+    const eligibleRaces = week.rawRaces.filter((r) => !isPreDrawRace(r))
     if (eligibleRaces.length === 0) {
       return { days: [], source: week.source }
     }

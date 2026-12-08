@@ -24,13 +24,26 @@ function readMetadataNumberSet(meta: Record<string, unknown>, key: string): Set<
   return new Set<number>(raw.map(Number).filter(Number.isFinite))
 }
 
+function readMetadataStringSet(meta: Record<string, unknown>, key: string): Set<string> {
+  const raw = meta[key]
+  if (!Array.isArray(raw)) return new Set<string>()
+  return new Set<string>(raw.map((v) => String(v ?? "").trim()).filter(Boolean))
+}
+
 function readTrainingInfo(
   meta: Record<string, unknown>,
-  horseNumber: number
+  horseNumber: number,
+  horseName: string
 ): { grade?: string; zscore?: number; summary?: string } | null {
-  const map = meta.trainingByHorse
-  if (!map || typeof map !== "object" || Array.isArray(map)) return null
-  const entry = (map as Record<string, unknown>)[String(horseNumber)]
+  const mapByNum = meta.trainingByHorse
+  const mapByName = meta.trainingByHorseName
+  const entry =
+    (horseNumber > 0 && mapByNum && typeof mapByNum === "object" && !Array.isArray(mapByNum)
+      ? (mapByNum as Record<string, unknown>)[String(horseNumber)]
+      : undefined) ??
+    (mapByName && typeof mapByName === "object" && !Array.isArray(mapByName)
+      ? (mapByName as Record<string, unknown>)[horseName.trim()]
+      : undefined)
   if (!entry || typeof entry !== "object" || Array.isArray(entry)) return null
   const obj = entry as Record<string, unknown>
   return {
@@ -86,7 +99,10 @@ export function evaluateValueAlertState(
   const odds = Number.isFinite(winOdds) && winOdds > 0 ? winOdds : 0
 
   const allAiHorses = aiPrediction?.horses ?? []
-  const aiHorse = allAiHorses.find((item) => item.horseNumber === horse.number) ?? null
+  const aiHorse =
+    allAiHorses.find((item) =>
+      horse.number > 0 ? item.horseNumber === horse.number : item.horse.trim() === horse.name.trim()
+    ) ?? null
   const aiWinRank = aiHorse?.aiWinRank ?? null
   const expectedRoi =
     aiHorse && typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)
@@ -96,9 +112,12 @@ export function evaluateValueAlertState(
   const raceMeta = aiPrediction?.racePrediction?.metadata ?? {}
 
   const maidenTrapSet = readMetadataNumberSet(raceMeta, "maidenTrapHorses")
+  const maidenTrapNameSet = readMetadataStringSet(raceMeta, "maidenTrapHorseNames")
   const overseasSet = readMetadataNumberSet(raceMeta, "overseasReturnHorses")
+  const overseasNameSet = readMetadataStringSet(raceMeta, "overseasReturnHorseNames")
   const streak4Set = readMetadataNumberSet(raceMeta, "rideStreak4Horses")
-  const trainInfo = readTrainingInfo(raceMeta, horse.number)
+  const streak4NameSet = readMetadataStringSet(raceMeta, "rideStreak4HorseNames")
+  const trainInfo = readTrainingInfo(raceMeta, horse.number, horse.name)
 
   // レース内スピード指数順位
   const validSpeeds = peers
@@ -121,7 +140,8 @@ export function evaluateValueAlertState(
   const isMaidenWeakClock =
     pop !== null &&
     pop <= 3 &&
-    (maidenTrapSet.has(horse.number) ||
+    ((horse.number > 0 && maidenTrapSet.has(horse.number)) ||
+      maidenTrapNameSet.has(horse.name.trim()) ||
       (isMaidenRace &&
         prevFinish !== null &&
         prevFinish <= 5 &&
@@ -138,7 +158,7 @@ export function evaluateValueAlertState(
   }
 
   // (2) 海外帰り初戦
-  if (overseasSet.has(horse.number)) {
+  if ((horse.number > 0 && overseasSet.has(horse.number)) || overseasNameSet.has(horse.name.trim())) {
     excluded = true
     fades.push({
       type: "fade",
@@ -214,7 +234,10 @@ export function evaluateValueAlertState(
   // =========================================================================
   if (!excluded) {
     const topEv = isTopEvInRace(aiHorse, allAiHorses)
-    const isStreak4 = streak4Set.has(horse.number) || horse.rideStreak === "5戦目以上"
+    const isStreak4 =
+      (horse.number > 0 && streak4Set.has(horse.number)) ||
+      streak4NameSet.has(horse.name.trim()) ||
+      horse.rideStreak === "5戦目以上"
 
     // 買い条件A: 芝 × AI1〜3位 × レース内EV1位（EV100%以上）× 単勝6.0〜30.0倍
     if (

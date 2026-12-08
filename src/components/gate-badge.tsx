@@ -13,6 +13,19 @@ const GATE_TONE: Record<number, { bg: string; fg: string; ring?: string }> = {
 }
 
 export function GateBadge({ gate, className }: { gate: number; className?: string }) {
+  if (!Number.isFinite(gate) || gate <= 0) {
+    return (
+      <span
+        className={cn(
+          "inline-flex h-5 min-w-5 items-center justify-center rounded-[3px] border border-[#B7791F]/40 bg-[#FDF6E7] px-1 text-[10px] leading-none font-bold text-[#975A16]",
+          className,
+        )}
+        aria-label="枠順未定"
+      >
+        —
+      </span>
+    )
+  }
   const tone = GATE_TONE[gate]
   if (!tone) {
     return <span className={cn("font-bold tabular-nums", className)}>{gate}</span>

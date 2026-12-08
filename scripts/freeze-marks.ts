@@ -14,7 +14,7 @@ import { topExpectancy } from "../src/lib/expectancy"
 import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis"
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import type { RaceEntry } from "../src/lib/types"
-import { racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
+import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
 const LOG_START = "2026-12-12"
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -357,6 +357,8 @@ function logsFor(
   let updatedUnlockedCount = 0
 
   for (const race of races) {
+    // 枠順確定前（馬番未確定）の暫定評価は確定ロック・回収率実績の対象から完全に除外する
+    if (isPreDrawRace(race)) continue
     const id = `marks|${race.id}`
     const prev = existingById.get(id)
     const cutoff = lockCutoffMs(race.meetingDate, race.postTime)
@@ -453,10 +455,11 @@ function logsFor(
     updatedUnlockedCount += 1
   }
 
-  // 注目馬10選（top10）は本番集計開始日（2026-12-12）以降のみ記録し、最初のレースの発走10分前で完全ロック
+  // 注目馬10選（top10）は本番集計開始日（2026-12-12）以降・枠順確定済みレースのみ記録し、最初のレースの発走10分前で完全ロック
   const byDate = new Map<string, UpcomingRace[]>()
   for (const race of races) {
     if (race.meetingDate < LOG_START) continue
+    if (isPreDrawRace(race)) continue
     const list = byDate.get(race.meetingDate) ?? []
     list.push(race)
     byDate.set(race.meetingDate, list)

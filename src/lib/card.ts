@@ -3,7 +3,7 @@ import { sameJockeyName } from "@/lib/jockey-name"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
-import { hasPopularityData, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { detectValueAlerts, isValueExcludedHorse } from "@/lib/value-alerts"
 
 export type CardRank = "S" | "A" | "B" | "C"
@@ -144,19 +144,22 @@ export function evaluateHorse(
     horse.rideStreak
   )
   const riderScore = rider.score * 0.7 + streak.score * 0.3
-  const gate = blended(
-    courseRows.filter((entry) => entry.gate === horse.gate),
-    trackRows.filter((entry) => entry.gate === horse.gate),
-    `${horse.gate}枠の同コース`,
-    `${horse.gate}枠の同競馬場`
-  )
+  const hasGate = Number.isFinite(horse.gate) && horse.gate >= 1 && horse.gate <= 8
+  const gate = hasGate
+    ? blended(
+        courseRows.filter((entry) => entry.gate === horse.gate),
+        trackRows.filter((entry) => entry.gate === horse.gate),
+        `${horse.gate}枠の同コース`,
+        `${horse.gate}枠の同競馬場`
+      )
+    : { score: 50, note: "枠順確定前のため未反映" }
   const style = blended(
     courseRows.filter((entry) => entry.runningStyle === horse.runningStyle),
     trackRows.filter((entry) => entry.runningStyle === horse.runningStyle),
     `${horse.runningStyle}の同コース`,
     `${horse.runningStyle}の同競馬場`
   )
-  const courseScore = (gate.score + style.score) / 2
+  const courseScore = hasGate ? (gate.score + style.score) / 2 : style.score
   const previous = previousScore(horse, entries)
   const spacing = simpleFactor(entries.filter((entry) => entry.interval === horse.interval), horse.interval)
   const route = simpleFactor(
@@ -198,7 +201,7 @@ export function evaluateHorse(
     marginBand === "前走1着(0.3秒以上圧勝)" ? "前走圧勝" : "",
     blood.score >= 68 ? "種牡馬好走" : "",
     rider.score >= 68 ? "騎手好相性" : "",
-    gate.score >= 68 ? "枠順プラス" : "",
+    hasGate && gate.score >= 68 ? "枠順プラス" : "",
     style.score >= 68 ? "脚質合致" : "",
     previous.score >= 68 ? "前走好走" : "",
     spacing.score >= 68 ? "間隔良好" : "",
@@ -234,7 +237,9 @@ export function evaluateHorse(
     course: factor(
       "コース適性点",
       courseScore,
-      `枠 ${Math.round(gate.score)}点（${gate.note}） / 脚質 ${Math.round(style.score)}点（${style.note}）`
+      hasGate
+        ? `枠 ${Math.round(gate.score)}点（${gate.note}） / 脚質 ${Math.round(style.score)}点（${style.note}）`
+        : `枠順確定前（脚質のみで暫定算出） / 脚質 ${Math.round(style.score)}点（${style.note}）`
     ),
     rotation: factor(
       "ローテ点",
@@ -543,13 +548,25 @@ export function evaluateRace(
   aiPrediction?: RaceAiPredictionBundle | null
 ) {
   const aiByNumber = new Map<number, AiHorsePredictionRecord>()
+  const aiByName = new Map<string, AiHorsePredictionRecord>()
   for (const item of aiPrediction?.horses ?? []) {
-    aiByNumber.set(item.horseNumber, item)
+    if (item.horseNumber > 0) aiByNumber.set(item.horseNumber, item)
+    if (item.horse) aiByName.set(item.horse.trim(), item)
   }
+  const aiFor = (horse: Pick<UpcomingHorse, "number" | "name">) =>
+    horse.number > 0 ? aiByNumber.get(horse.number) : aiByName.get(horse.name.trim())
+
   const raceMetaObj = aiPrediction?.racePrediction?.metadata ?? {}
   const trainingByHorse =
     raceMetaObj.trainingByHorse && typeof raceMetaObj.trainingByHorse === "object"
       ? (raceMetaObj.trainingByHorse as Record<
+          string,
+          { bonus?: number; tag?: string; grade?: string; summary?: string }
+        >)
+      : {}
+  const trainingByHorseName =
+    raceMetaObj.trainingByHorseName && typeof raceMetaObj.trainingByHorseName === "object"
+      ? (raceMetaObj.trainingByHorseName as Record<
           string,
           { bonus?: number; tag?: string; grade?: string; summary?: string }
         >)
@@ -559,9 +576,19 @@ export function evaluateRace(
       ? (raceMetaObj.overseasReturnHorses as unknown[]).map(Number).filter(Number.isFinite)
       : []
   )
+  const overseasNameSet = new Set<string>(
+    Array.isArray(raceMetaObj.overseasReturnHorseNames)
+      ? (raceMetaObj.overseasReturnHorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
+      : []
+  )
   const maidenTrapSet = new Set<number>(
     Array.isArray(raceMetaObj.maidenTrapHorses)
       ? (raceMetaObj.maidenTrapHorses as unknown[]).map(Number).filter(Number.isFinite)
+      : []
+  )
+  const maidenTrapNameSet = new Set<string>(
+    Array.isArray(raceMetaObj.maidenTrapHorseNames)
+      ? (raceMetaObj.maidenTrapHorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
       : []
   )
   const streak4Set = new Set<number>(
@@ -569,9 +596,14 @@ export function evaluateRace(
       ? (raceMetaObj.rideStreak4Horses as unknown[]).map(Number).filter(Number.isFinite)
       : []
   )
+  const streak4NameSet = new Set<string>(
+    Array.isArray(raceMetaObj.rideStreak4HorseNames)
+      ? (raceMetaObj.rideStreak4HorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
+      : []
+  )
   const hasAi = race.horses.some((horse) => {
     if (horse.scratched) return false
-    const ai = aiByNumber.get(horse.number)
+    const ai = aiFor(horse)
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
   const hasPopularity = hasPopularityData(race.horses)
@@ -581,18 +613,24 @@ export function evaluateRace(
     if (!hasAi || horse.scratched) {
       return { horse, evaluation: legacy }
     }
-    const ai = aiByNumber.get(horse.number)
+    const ai = aiFor(horse)
     if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
       return { horse, evaluation: legacy }
     }
-    const trainInfo = trainingByHorse[String(horse.number)]
+    const trainInfo =
+      horse.number > 0
+        ? (trainingByHorse[String(horse.number)] ?? trainingByHorseName[horse.name.trim()])
+        : trainingByHorseName[horse.name.trim()]
     const trainBonus =
       trainInfo && typeof trainInfo.bonus === "number" && Number.isFinite(trainInfo.bonus)
         ? clamp(trainInfo.bonus, -4, 4)
         : 0
-    const isOverseasReturn = overseasSet.has(horse.number)
-    const isMaidenTrap = maidenTrapSet.has(horse.number)
-    const isStreak4 = streak4Set.has(horse.number)
+    const isOverseasReturn =
+      (horse.number > 0 && overseasSet.has(horse.number)) || overseasNameSet.has(horse.name.trim())
+    const isMaidenTrap =
+      (horse.number > 0 && maidenTrapSet.has(horse.number)) || maidenTrapNameSet.has(horse.name.trim())
+    const isStreak4 =
+      (horse.number > 0 && streak4Set.has(horse.number)) || streak4NameSet.has(horse.name.trim())
     const extraAdj =
       trainBonus +
       (isOverseasReturn ? -2 : 0) +
@@ -649,17 +687,17 @@ export function evaluateRace(
     .sort((a, b) => {
       const scoreDiff = b.evaluation.score - a.evaluation.score
       if (scoreDiff !== 0) return scoreDiff
-      const probA = aiByNumber.get(a.horse.number)?.aiWinProb ?? 0
-      const probB = aiByNumber.get(b.horse.number)?.aiWinProb ?? 0
+      const probA = aiFor(a.horse)?.aiWinProb ?? 0
+      const probB = aiFor(b.horse)?.aiWinProb ?? 0
       if (probB !== probA) return probB - probA
       const baseDiff = b.evaluation.baseScore - a.evaluation.baseScore
       if (baseDiff !== 0) return baseDiff
-      return a.horse.number - b.horse.number
+      return a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
     })
 
-  const evalRankByNumber = new Map<number, number>()
+  const evalRankByKey = new Map<string, number>()
   rankedActive.forEach((row, idx) => {
-    evalRankByNumber.set(row.horse.number, idx + 1)
+    evalRankByKey.set(horseIdentityKey(row.horse), idx + 1)
   })
 
   const top5Base = new Set(
@@ -669,15 +707,16 @@ export function evaluateRace(
         (a, b) =>
           b.evaluation.baseScore - a.evaluation.baseScore ||
           b.evaluation.score - a.evaluation.score ||
-          a.horse.number - b.horse.number
+          a.horse.number - b.horse.number ||
+          a.horse.name.localeCompare(b.horse.name, "ja")
       )
       .slice(0, 5)
   )
 
   return rows.map((row) => {
     if (row.horse.scratched) return row
-    const evalRank = evalRankByNumber.get(row.horse.number) ?? 99
-    const ai = aiByNumber.get(row.horse.number)
+    const evalRank = evalRankByKey.get(horseIdentityKey(row.horse)) ?? 99
+    const ai = aiFor(row.horse)
     const aiWinRank = ai?.aiWinRank ?? null
     const winOdds = row.horse.winOdds
     const isLongshot = winOdds >= MAX_HONMEI_ODDS

@@ -26,7 +26,7 @@ import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { formatBodyWeight, formatTrack, hasPopularityData, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
+import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
@@ -146,6 +146,13 @@ const SORTS: { id: CardSort; label: string }[] = [
   { id: "time", label: "持ちタイム順" },
 ]
 
+const PRE_DRAW_SORTS: { id: CardSort; label: string }[] = [
+  { id: "score", label: "AI暫定評価順" },
+  { id: "number", label: "馬名順" },
+  { id: "speed", label: "スピード指数順" },
+  { id: "time", label: "持ちタイム順" },
+]
+
 const MARK_SORT_ORDER: Record<string, number> = {
   "◎": 0,
   "〇": 1,
@@ -158,39 +165,42 @@ const MARK_SORT_ORDER: Record<string, number> = {
 }
 
 function compareRows(
-  a: { horse: { number: number; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
-  b: { horse: { number: number; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  a: { horse: { number: number; name: string; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
+  b: { horse: { number: number; name: string; scratched: boolean; prevSpeedIndex: number | null; bestCourseTimeSec: number | null }; evaluation: { score: number } },
   sort: CardSort,
   raceMarks: Record<string, PickedMark>,
-  aiByNumber: Map<number, AiHorsePredictionRecord>
+  aiLookup: (horse: { number: number; name: string }) => AiHorsePredictionRecord | null,
+  preDraw: boolean
 ) {
-  if (sort === "number") return a.horse.number - b.horse.number
-  if (sort === "speed") return compareHigh(a.horse.prevSpeedIndex, b.horse.prevSpeedIndex, a.horse.number, b.horse.number)
-  if (sort === "time") return compareLow(a.horse.bestCourseTimeSec, b.horse.bestCourseTimeSec, a.horse.number, b.horse.number)
+  const tieBreak = () =>
+    preDraw ? a.horse.name.localeCompare(b.horse.name, "ja") : a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
+  if (sort === "number") return tieBreak()
+  if (sort === "speed") return compareHigh(a.horse.prevSpeedIndex, b.horse.prevSpeedIndex, tieBreak)
+  if (sort === "time") return compareLow(a.horse.bestCourseTimeSec, b.horse.bestCourseTimeSec, tieBreak)
   if (a.horse.scratched !== b.horse.scratched) return a.horse.scratched ? 1 : -1
-  const markA = MARK_SORT_ORDER[raceMarks[String(a.horse.number)] ?? ""] ?? 6
-  const markB = MARK_SORT_ORDER[raceMarks[String(b.horse.number)] ?? ""] ?? 6
+  const markA = MARK_SORT_ORDER[raceMarks[horseIdentityKey(a.horse)] ?? ""] ?? 6
+  const markB = MARK_SORT_ORDER[raceMarks[horseIdentityKey(b.horse)] ?? ""] ?? 6
   if (markA !== markB) return markA - markB
   const scoreDiff = b.evaluation.score - a.evaluation.score
   if (scoreDiff !== 0) return scoreDiff
-  const probA = aiByNumber.get(a.horse.number)?.aiWinProb ?? 0
-  const probB = aiByNumber.get(b.horse.number)?.aiWinProb ?? 0
+  const probA = aiLookup(a.horse)?.aiWinProb ?? 0
+  const probB = aiLookup(b.horse)?.aiWinProb ?? 0
   if (probB !== probA) return probB - probA
-  return a.horse.number - b.horse.number
+  return tieBreak()
 }
 
-function compareHigh(a: number | null, b: number | null, aNumber: number, bNumber: number) {
-  if (a === null && b === null) return aNumber - bNumber
+function compareHigh(a: number | null, b: number | null, fallback: () => number) {
+  if (a === null && b === null) return fallback()
   if (a === null) return 1
   if (b === null) return -1
-  return b - a || aNumber - bNumber
+  return b - a || fallback()
 }
 
-function compareLow(a: number | null, b: number | null, aNumber: number, bNumber: number) {
-  if (a === null && b === null) return aNumber - bNumber
+function compareLow(a: number | null, b: number | null, fallback: () => number) {
+  if (a === null && b === null) return fallback()
   if (a === null) return 1
   if (b === null) return -1
-  return a - b || aNumber - bNumber
+  return a - b || fallback()
 }
 
 const CHAOS_CLASS: Record<ChaosLevel, string> = {
@@ -220,7 +230,7 @@ function MarkButton({
   return (
     <button
       type="button"
-      aria-label={`${number}番${name}の予想印。現在は${mark || "無印"}。タップで切り替え`}
+      aria-label={`${number > 0 ? `${number}番` : ""}${name}の予想印。現在は${mark || "無印"}。タップで切り替え`}
       onClick={(event) => {
         event.stopPropagation()
         onCycle()
@@ -565,15 +575,18 @@ export function CardBoard({
   const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
-  const [sort, setSort] = useState<CardSort>("number")
-  const [openNumber, setOpenNumber] = useState<number | null>(null)
-  const [detailNumber, setDetailNumber] = useState<number | null>(null)
+  const [userSort, setUserSort] = useState<CardSort | null>(null)
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const [detailKey, setDetailKey] = useState<string | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
 
   const targetRace = raceId ? (racesCache.get(raceId) ?? races.find((item) => item.id === raceId) ?? null) : null
   const isFullData = Boolean(targetRace && targetRace.horses.some((h) => h.name !== ""))
   const race = isFullData ? targetRace : null
+  const preDraw = Boolean(race && isPreDrawRace(race))
+  const sort: CardSort = userSort ?? (preDraw ? "score" : "number")
+  const sortOptions = preDraw ? PRE_DRAW_SORTS : SORTS
   const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
   const hasCustomMarks = Boolean(race && Object.prototype.hasOwnProperty.call(markMap, race.id))
   const customRaceMarks = useMemo(
@@ -588,12 +601,15 @@ export function CardBoard({
   )
   const lockedOddsByNumber = currentAnalysis?.lockStatus.locked ? (currentAnalysis.lockedOddsByNumber ?? null) : null
   const alertsByNumber = currentAnalysis?.alertsByNumber ?? null
-  const aiByNumber = useMemo(() => {
-    const map = new Map<number, AiHorsePredictionRecord>()
+  const aiLookup = useMemo(() => {
+    const byNumber = new Map<number, AiHorsePredictionRecord>()
+    const byName = new Map<string, AiHorsePredictionRecord>()
     for (const h of currentAiBundle?.horses ?? []) {
-      map.set(h.horseNumber, h)
+      if (h.horseNumber > 0) byNumber.set(h.horseNumber, h)
+      if (h.horse) byName.set(h.horse.trim(), h)
     }
-    return map
+    return (horse: { number: number; name: string }) =>
+      horse.number > 0 ? (byNumber.get(horse.number) ?? null) : (byName.get(horse.name.trim()) ?? null)
   }, [currentAiBundle])
   const hasPopularity = useMemo(() => {
     if (!race) return false
@@ -804,11 +820,15 @@ export function CardBoard({
   const evaluated = useMemo(() => {
     if (!race) return []
     if (currentAnalysis) {
-      const byNumber = new Map(currentAnalysis.evaluated.map((item) => [item.horseNumber, item.evaluation]))
-      if (race.horses.every((h) => byNumber.has(h.number))) {
+      const byKey = new Map<string, (typeof currentAnalysis.evaluated)[number]["evaluation"]>()
+      for (const item of currentAnalysis.evaluated) {
+        if (item.horseNumber > 0) byKey.set(String(item.horseNumber), item.evaluation)
+        if (item.horseName) byKey.set(`name:${item.horseName}`, item.evaluation)
+      }
+      if (race.horses.every((h) => byKey.has(horseIdentityKey(h)))) {
         return race.horses.map((horse) => ({
           horse,
-          evaluation: byNumber.get(horse.number)!,
+          evaluation: byKey.get(horseIdentityKey(horse))!,
         }))
       }
     }
@@ -827,7 +847,7 @@ export function CardBoard({
     const sourceMarks = forecast?.marks ?? (race ? selectMarks(evaluated, currentAiBundle) : [])
     for (const item of sourceMarks) {
       const picked = asPickedMark(item.mark)
-      if (picked) map[String(item.number)] = picked
+      if (picked) map[horseIdentityKey(item)] = picked
     }
     return map
   }, [currentAiBundle, evaluated, forecast, race])
@@ -837,8 +857,8 @@ export function CardBoard({
     [aiMarkByNumber, customRaceMarks, hasCustomMarks]
   )
   const rows = useMemo(
-    () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiByNumber)),
-    [aiByNumber, evaluated, raceMarks, sort]
+    () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiLookup, preDraw)),
+    [aiLookup, evaluated, preDraw, raceMarks, sort]
   )
   useEffect(() => {
     const scroller = tableScrollRef.current
@@ -881,6 +901,17 @@ export function CardBoard({
   const lockStatus = useMemo<RaceLockStatus | null>(() => {
     if (!race) return null
     if (currentAnalysis?.lockStatus) return currentAnalysis.lockStatus
+    if (preDraw) {
+      return {
+        locked: false,
+        pastCutoff: false,
+        hasVerifiedSnapshot: false,
+        lockCutoffAt: null,
+        timestampAt: currentAiBundle?.racePrediction?.predictedAt ?? null,
+        timeLabel: "",
+        statusText: "枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます",
+      }
+    }
     const meta = currentAiBundle?.racePrediction?.metadata ?? {}
     const hasConfirmedResult = Boolean((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0)
     return buildRaceLockStatus({
@@ -895,7 +926,7 @@ export function CardBoard({
           ? meta.updatedAt
           : (currentAiBundle?.racePrediction?.predictedAt ?? null),
     })
-  }, [currentAiBundle, currentAnalysis, race])
+  }, [currentAiBundle, currentAnalysis, preDraw, race])
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
   const shareHref =
@@ -932,9 +963,8 @@ export function CardBoard({
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [instantBoard, raceId])
 
-  function cycleHorseMark(number: number) {
+  function cycleHorseMark(key: string) {
     if (!race) return
-    const key = String(number)
     const next = nextMark(raceMarks[key] ?? "")
     const marks = { ...raceMarks }
     if (next) marks[key] = next
@@ -957,7 +987,8 @@ export function CardBoard({
   }
 
   function resolveDisplayOdds(horse: UpcomingRace["horses"][number], aiHorse: AiHorsePredictionRecord | null) {
-    const lockedOdds = lockedOddsByNumber?.[String(horse.number)] ?? null
+    const hKey = horseIdentityKey(horse)
+    const lockedOdds = lockedOddsByNumber?.[hKey] ?? null
     if (lockedOdds && lockedOdds.winOdds > 0) {
       return {
         winOdds: lockedOdds.winOdds,
@@ -978,7 +1009,7 @@ export function CardBoard({
 
   function resolveHorseAlerts(horse: UpcomingRace["horses"][number]) {
     if (!race) return []
-    const cached = alertsByNumber?.[String(horse.number)]
+    const cached = alertsByNumber?.[horseIdentityKey(horse)]
     if (cached) return cached
     return detectValueAlerts(horse, race, race.horses, currentAiBundle)
   }
@@ -988,11 +1019,11 @@ export function CardBoard({
     if (!next) return
     setMeetingKey(`${next.meetingDate}|${next.venue}`)
     setRaceId(next.id)
-    setOpenNumber(null)
-    setDetailNumber(null)
+    setOpenKey(null)
+    setDetailKey(null)
   }
-  const detailRow = race && detailNumber !== null ? (rows.find((item) => item.horse.number === detailNumber) ?? null) : null
-  const activeSortLabel = SORTS.find((s) => s.id === sort)?.label ?? "馬番順"
+  const detailRow = race && detailKey !== null ? (rows.find((item) => horseIdentityKey(item.horse) === detailKey) ?? null) : null
+  const activeSortLabel = sortOptions.find((s) => s.id === sort)?.label ?? (preDraw ? "AI暫定評価順" : "馬番順")
   const fastestTime = rows.reduce<number | null>((best, row) => {
     const time = row.horse.bestCourseTimeSec
     if (time === null || !Number.isFinite(time)) return best
@@ -1015,8 +1046,8 @@ export function CardBoard({
             onClick={() => {
               setMeetingKey(`${race.meetingDate}|${race.venue}`)
               setRaceId(null)
-              setOpenNumber(null)
-              setDetailNumber(null)
+              setOpenKey(null)
+              setDetailKey(null)
             }}
             className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
           >
@@ -1058,6 +1089,11 @@ export function CardBoard({
                 <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
                 <span className="min-w-0 font-bold break-words">{race.raceName}</span>
                 <GradeBadge race={race} />
+                {preDraw ? (
+                  <span className="shrink-0 rounded-md border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 py-0.5 text-[11px] leading-none font-bold text-[#975A16]">
+                    枠順前
+                  </span>
+                ) : null}
               </p>
               {race.raceCondition ? (
                 <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-5">
@@ -1094,7 +1130,11 @@ export function CardBoard({
                     : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
                 </span>
               </p>
-              {lockStatus ? (
+              {preDraw ? (
+                <p className="mt-1.5 inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
+                  枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
+                </p>
+              ) : lockStatus ? (
                 <p
                   className={cn(
                     "mt-1.5 inline-flex max-w-full items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
@@ -1122,7 +1162,7 @@ export function CardBoard({
               ) : null}
             </div>
             <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#F4F6F3] p-1 ring-1 ring-[#DCE4DE] lg:w-[22.5rem] lg:shrink-0">
-              {SORTS.map((item) => {
+              {sortOptions.map((item) => {
                 const selected = sort === item.id
                 return (
                   <button
@@ -1130,7 +1170,7 @@ export function CardBoard({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    onClick={() => setSort(item.id)}
+                    onClick={() => setUserSort(item.id)}
                     className={cn(
                       "flex h-10 items-center justify-center rounded-lg px-2 text-center text-xs leading-none whitespace-nowrap",
                       selected
@@ -1151,7 +1191,7 @@ export function CardBoard({
             type="button"
             onClick={() => {
               setRaceId(null)
-              setOpenNumber(null)
+              setOpenKey(null)
             }}
             className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
           >
@@ -1212,12 +1252,12 @@ export function CardBoard({
               if (!next) return
               setMeetingKey(next.key)
               setRaceId(null)
-              setOpenNumber(null)
+              setOpenKey(null)
             }}
             onSelectVenue={(item) => {
               setMeetingKey(item.key)
               setRaceId(null)
-              setOpenNumber(null)
+              setOpenKey(null)
             }}
             onPrefetchVenue={(item) => prefetchMeetingByKey(item.key)}
           />
@@ -1241,6 +1281,11 @@ export function CardBoard({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <span className="min-w-0 truncate text-sm font-medium">{item.raceName}</span>
                       <GradeBadge race={item} />
+                      {isPreDrawRace(item) ? (
+                        <span className="shrink-0 rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                          枠順前
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
@@ -1300,6 +1345,11 @@ export function CardBoard({
                   <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
                   <span className="min-w-0 font-bold break-words">{race.raceName}</span>
                   <GradeBadge race={race} />
+                  {preDraw ? (
+                    <span className="shrink-0 rounded-md border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                      枠順前
+                    </span>
+                  ) : null}
                 </p>
                 <span className={cn(infoBadgeClass, "shrink-0")}>{race.horses.length}頭</span>
               </div>
@@ -1313,6 +1363,11 @@ export function CardBoard({
                 </span>
                 <span className="text-muted-foreground">{formatWeatherAndTrack(race)}</span>
               </div>
+              {preDraw ? (
+                <p className="mt-1 rounded-lg border border-[#B7791F]/40 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
+                  枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
+                </p>
+              ) : null}
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
@@ -1327,25 +1382,25 @@ export function CardBoard({
               >
                 <button
                   type="button"
-                  aria-pressed={sort === "number"}
-                  onClick={() => setSort("number")}
+                  aria-pressed={sort === (preDraw ? "score" : "number")}
+                  onClick={() => setUserSort(preDraw ? "score" : "number")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "number" ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
+                    sort === (preDraw ? "score" : "number") ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
                   )}
                 >
-                  馬番順
+                  {preDraw ? "AI暫定評価順" : "馬番順"}
                 </button>
                 <button
                   type="button"
-                  aria-pressed={sort === "score"}
-                  onClick={() => setSort("score")}
+                  aria-pressed={sort === (preDraw ? "number" : "score")}
+                  onClick={() => setUserSort(preDraw ? "number" : "score")}
                   className={cn(
                     "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === "score" ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
+                    sort === (preDraw ? "number" : "score") ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
                   )}
                 >
-                  AI評価・印順
+                  {preDraw ? "馬名順" : "AI評価・印順"}
                 </button>
               </div>
               <span className="rounded-md bg-[#F4F6F3] px-2 py-1 text-[10px] font-semibold text-[#1B4332] ring-1 ring-[#DCE4DE]">
@@ -1370,16 +1425,18 @@ export function CardBoard({
         {/* スマホ表示: JRA公式スマホサイト風の縦並びカードレイアウト（横スクロールなし） */}
         <div className="divide-y divide-border overflow-x-hidden md:hidden">
           {rows.map(({ horse, evaluation }) => {
+            const hKey = horseIdentityKey(horse)
+            const horsePreDraw = isPreDrawHorse(horse)
             const alerts = resolveHorseAlerts(horse)
-            const aiHorse = aiByNumber.get(horse.number) ?? null
-            const mark = raceMarks[String(horse.number)] ?? ""
-            const confirmedFinish = finishByNumber.get(horse.number) ?? null
+            const aiHorse = aiLookup(horse)
+            const mark = raceMarks[hKey] ?? ""
+            const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
             return (
               <div
-                key={horse.number}
-                onClick={() => setDetailNumber(horse.number)}
+                key={hKey}
+                onClick={() => setDetailKey(hKey)}
                 className={cn(
                   "flex cursor-pointer items-stretch gap-2.5 px-3 py-2.5 transition-colors active:bg-accent/40",
                   horse.scratched && "opacity-45"
@@ -1387,15 +1444,21 @@ export function CardBoard({
               >
                 {/* 左側: 枠・馬番・印 */}
                 <div className="flex w-[3.85rem] shrink-0 flex-col items-center justify-between gap-1.5 border-r border-border/70 pr-2">
-                  <div className="flex items-center gap-1">
-                    <GateBadge gate={horse.gate} />
-                    <span className="text-sm font-bold tabular-nums text-[#1A202C]">{horse.number}</span>
-                  </div>
+                  {horsePreDraw ? (
+                    <span className="inline-flex h-5 items-center justify-center rounded border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 text-[10px] leading-none font-bold whitespace-nowrap text-[#975A16]">
+                      枠順前
+                    </span>
+                  ) : (
+                    <div className="flex items-center gap-1">
+                      <GateBadge gate={horse.gate} />
+                      <span className="text-sm font-bold tabular-nums text-[#1A202C]">{horse.number}</span>
+                    </div>
+                  )}
                   <MarkButton
                     name={horse.name}
                     number={horse.number}
                     mark={mark}
-                    onCycle={() => cycleHorseMark(horse.number)}
+                    onCycle={() => cycleHorseMark(hKey)}
                   />
                 </div>
 
@@ -1407,7 +1470,7 @@ export function CardBoard({
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation()
-                        setDetailNumber(horse.number)
+                        setDetailKey(hKey)
                       }}
                       className="min-w-0 text-left text-[15px] leading-snug font-bold text-[#1B4332] underline decoration-[#B7791F]/45 underline-offset-2"
                     >
@@ -1574,25 +1637,35 @@ export function CardBoard({
             </thead>
             <tbody>
               {rows.map(({ horse, evaluation }) => {
-                const open = openNumber === horse.number
+                const hKey = horseIdentityKey(horse)
+                const horsePreDraw = isPreDrawHorse(horse)
+                const open = openKey === hKey
                 const alerts = resolveHorseAlerts(horse)
-                const confirmedFinish = finishByNumber.get(horse.number) ?? null
+                const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
                 return (
-                  <Fragment key={horse.number}>
+                  <Fragment key={hKey}>
                     <tr
                       className={cn("group cursor-pointer border-t hover:bg-accent/40", horse.scratched && "opacity-45")}
-                      onClick={() => setOpenNumber(open ? null : horse.number)}
+                      onClick={() => setOpenKey(open ? null : hKey)}
                     >
                       <td className={cn(bodyCell, "text-center")}>
-                        <GateBadge gate={horse.gate} />
+                        <GateBadge gate={horsePreDraw ? 0 : horse.gate} />
                       </td>
-                      <td className={cn(bodyCell, stickyNumber, "text-center font-medium whitespace-nowrap tabular-nums")}>{horse.number}</td>
+                      <td className={cn(bodyCell, stickyNumber, "text-center font-medium whitespace-nowrap tabular-nums")}>
+                        {horsePreDraw ? (
+                          <span className="inline-flex rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                            未定
+                          </span>
+                        ) : (
+                          horse.number
+                        )}
+                      </td>
                       <td className={cn(bodyCell, stickyMark, "p-0")}>
                         <MarkButton
                           name={horse.name}
                           number={horse.number}
-                          mark={raceMarks[String(horse.number)] ?? ""}
-                          onCycle={() => cycleHorseMark(horse.number)}
+                          mark={raceMarks[hKey] ?? ""}
+                          onCycle={() => cycleHorseMark(hKey)}
                         />
                       </td>
                       <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
@@ -1603,7 +1676,7 @@ export function CardBoard({
                             aria-label={`${horse.name}の詳細データを開く`}
                             onClick={(event) => {
                               event.stopPropagation()
-                              setDetailNumber(horse.number)
+                              setDetailKey(hKey)
                             }}
                           >
                             {horse.name}
@@ -1783,6 +1856,7 @@ export function CardBoard({
           key={`forecast-${race.id}`}
           forecast={forecast}
           lockStatus={lockStatus}
+          preDraw={preDraw}
           snsSource={
             diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
               ? ({
@@ -1842,7 +1916,8 @@ export function CardBoard({
         </div>
       ) : null}
       {race && detailRow ? (() => {
-        const detailAiHorse = aiByNumber.get(detailRow.horse.number) ?? null
+        const detailHorseKey = horseIdentityKey(detailRow.horse)
+        const detailAiHorse = aiLookup(detailRow.horse)
         const detailOdds = resolveDisplayOdds(detailRow.horse, detailAiHorse)
         const displayDetailHorse = {
           ...detailRow.horse,
@@ -1858,9 +1933,9 @@ export function CardBoard({
             alerts={resolveHorseAlerts(detailRow.horse)}
             hasPopularity={hasPopularity}
             fastestTime={fastestTime}
-            mark={raceMarks[String(detailRow.horse.number)] ?? ""}
-            onCycleMark={() => cycleHorseMark(detailRow.horse.number)}
-            onClose={() => setDetailNumber(null)}
+            mark={raceMarks[detailHorseKey] ?? ""}
+            onCycleMark={() => cycleHorseMark(detailHorseKey)}
+            onClose={() => setDetailKey(null)}
             onOpenJockey={onOpenJockey}
             onOpenCourse={onOpenCourse}
           />
