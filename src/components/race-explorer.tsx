@@ -7,7 +7,8 @@ import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
 import { SubpageNavBar } from "@/components/subpage-nav-bar"
-import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, stakesLabQuery, type CourseTarget } from "@/components/lab-profiles"
+import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, pedigreeLabQuery, stakesLabQuery, type CourseTarget } from "@/components/lab-profiles"
+import type { PedigreeKind } from "@/lib/pedigree-catalog"
 import { findStakesById } from "@/lib/stakes-catalog"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson } from "@/lib/client-cache"
@@ -49,6 +50,10 @@ const StakesLab = dynamic(() => import("@/components/lab-profiles").then((m) => 
   loading: () => <LoadingPanel label="重賞データを読み込み中…" />,
 })
 
+const PedigreeLab = dynamic(() => import("@/components/lab-profiles").then((m) => m.PedigreeLab), {
+  loading: () => <LoadingPanel label="血統データを読み込み中…" />,
+})
+
 const RoiChart = dynamic(() => import("@/components/roi-chart").then((m) => m.RoiChart), {
   loading: () => <LoadingPanel label="回収率実績を読み込み中…" />,
 })
@@ -77,7 +82,7 @@ function readCommentsRaceId() {
   return params.get("race") ?? ""
 }
 
-type LabView = "jockey" | "course" | "stakes"
+type LabView = "jockey" | "course" | "stakes" | "pedigree"
 
 function readLabSearch(search: string): {
   key: string
@@ -89,12 +94,17 @@ function readLabSearch(search: string): {
   distance: number
   stakes: string
   sjockey: string
+  pkind: PedigreeKind
+  pedigree: string
+  pcourse: string
 } | null {
   const params = new URLSearchParams(search)
   if (params.get("tab") === "comments" || params.get("view") === "card") return null
   const lab = params.get("lab")
-  if (lab !== "jockey" && lab !== "course" && lab !== "stakes") return null
+  if (lab !== "jockey" && lab !== "course" && lab !== "stakes" && lab !== "pedigree") return null
   const distance = Number(params.get("distance"))
+  const pkindRaw = params.get("pkind")
+  const pkind: PedigreeKind = pkindRaw === "broodmareSire" ? "broodmareSire" : "sire"
   return {
     key: labQueryFrom(params),
     lab,
@@ -105,6 +115,9 @@ function readLabSearch(search: string): {
     distance,
     stakes: params.get("stakes") ?? "",
     sjockey: params.get("sjockey") ?? "",
+    pkind,
+    pedigree: params.get("pedigree") ?? "",
+    pcourse: params.get("pcourse") ?? "",
   }
 }
 
@@ -122,6 +135,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [courseTarget, setCourseTarget] = useState<CourseTarget | null>(null)
   const [stakesId, setStakesId] = useState("")
   const [stakesJockey, setStakesJockey] = useState("")
+  const [pedigreeKind, setPedigreeKind] = useState<PedigreeKind>("sire")
+  const [pedigreeName, setPedigreeName] = useState("")
+  const [pedigreeCourse, setPedigreeCourse] = useState("")
   const [fromCard, setFromCard] = useState(false)
   const [inLabSubpage, setInLabSubpage] = useState(false)
   const [jockeySearchOpen, setJockeySearchOpen] = useState(false)
@@ -140,6 +156,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       if (labBoot.venue && labBoot.surface && Number.isInteger(labBoot.distance)) {
         setCourseTarget({ venue: labBoot.venue, surface: labBoot.surface, distance: labBoot.distance })
       }
+    } else if (labBoot.lab === "pedigree") {
+      setView("pedigree")
+      setPedigreeKind(labBoot.pkind)
+      setPedigreeName(labBoot.pedigree)
+      setPedigreeCourse(labBoot.pcourse)
     } else {
       setView("stakes")
       setStakesId(labBoot.stakes)
@@ -253,7 +274,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function writeLab(query: string) {
     const params = new URLSearchParams(window.location.search)
-    for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey"]) params.delete(key)
+    for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey", "pkind", "pedigree", "pcourse"]) params.delete(key)
     new URLSearchParams(query).forEach((value, key) => {
       if (value) params.set(key, value)
     })
@@ -317,6 +338,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       writeLab(stakesLabQuery("", ""))
       return
     }
+    if (view === "pedigree" && pedigreeName) {
+      setPedigreeName("")
+      setPedigreeCourse("")
+      writeLab(pedigreeLabQuery(pedigreeKind, "", ""))
+      return
+    }
     goTop()
   }
 
@@ -330,7 +357,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? jockeyLabQuery(jockeyName, jockeyCourse)
         : lab === "course"
           ? courseLabQuery(courseTarget)
-          : stakesLabQuery(stakesId, stakesJockey)
+          : lab === "pedigree"
+            ? pedigreeLabQuery(pedigreeKind, pedigreeName, pedigreeCourse)
+            : stakesLabQuery(stakesId, stakesJockey)
     )
   }
 
@@ -343,6 +372,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setCourseTarget(null)
     setStakesId("")
     setStakesJockey("")
+    setPedigreeName("")
+    setPedigreeCourse("")
     setJockeyName(trimmed)
     setJockeyCourse("")
     setLab("jockey")
@@ -359,6 +390,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setJockeyCourse("")
     setStakesId("")
     setStakesJockey("")
+    setPedigreeName("")
+    setPedigreeCourse("")
     setCourseTarget(course)
     setLab("course")
     setView("course")
@@ -376,8 +409,15 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       setCourseTarget(null)
       setStakesId("")
       setStakesJockey("")
+      setPedigreeName("")
+      setPedigreeCourse("")
+      if (next === "pedigree") setPedigreeKind("sire")
     }
-    const nextInSubpage = next === "course" || next === "stakes" || (!switching && Boolean(jockeyName))
+    const nextInSubpage =
+      next === "course" ||
+      next === "stakes" ||
+      next === "pedigree" ||
+      (!switching && Boolean(jockeyName))
     setInLabSubpage(nextInSubpage)
     setLab(next)
     setView(next)
@@ -386,12 +426,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? ""
         : next === "course"
           ? courseLabQuery(null)
-          : stakesLabQuery("")
+          : next === "pedigree"
+            ? pedigreeLabQuery("sire", "", "")
+            : stakesLabQuery("")
       : next === "jockey"
         ? jockeyLabQuery(jockeyName, jockeyCourse)
         : next === "course"
           ? courseLabQuery(courseTarget)
-          : stakesLabQuery(stakesId, stakesJockey)
+          : next === "pedigree"
+            ? pedigreeLabQuery(pedigreeKind, pedigreeName, pedigreeCourse)
+            : stakesLabQuery(stakesId, stakesJockey)
     writeLab(query)
     scrollIntent.current = nextInSubpage ? "lab" : null
   }
@@ -513,12 +557,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const isLabFocusMode =
     view !== "racecard" &&
     !isTop10Open &&
-    (view === "course" || view === "stakes" || Boolean(jockeyName) || jockeySearchOpen)
+    (view === "course" || view === "stakes" || view === "pedigree" || Boolean(jockeyName) || jockeySearchOpen)
 
   const showSubpageNav =
     isTop10Open ||
     view === "course" ||
     view === "stakes" ||
+    view === "pedigree" ||
     (view === "jockey" && (Boolean(jockeyName) || fromCard || inLabSubpage))
 
   const isHomeView = view !== "racecard" && !showSubpageNav && !isLabFocusMode
@@ -534,13 +579,17 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? courseTarget
           ? `${courseTarget.venue}${courseTarget.surface}${courseTarget.distance}m`
           : "データ検索"
-        : view === "stakes"
-          ? selectedStakesItem
-            ? stakesJockey
-              ? `${selectedStakesItem.name}・${stakesJockey}`
-              : `${selectedStakesItem.name}（${selectedStakesItem.grade}）`
+        : view === "pedigree"
+          ? pedigreeName
+            ? `${pedigreeName}（${pedigreeKind === "sire" ? "種牡馬" : "母父"}）`
             : "データ検索"
-          : ""
+          : view === "stakes"
+            ? selectedStakesItem
+              ? stakesJockey
+                ? `${selectedStakesItem.name}・${stakesJockey}`
+                : `${selectedStakesItem.name}（${selectedStakesItem.grade}）`
+              : "データ検索"
+            : ""
 
   return (
     <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#FAF9F5] text-[#1A202C]">
@@ -759,6 +808,38 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 onJockey={(next) => {
                   setStakesJockey(next)
                   writeLab(stakesLabQuery(stakesId, next))
+                }}
+                onBackToCard={
+                  fromCard
+                    ? () => {
+                        scrollIntent.current = "racecard"
+                        setView("racecard")
+                        writeLab("")
+                      }
+                    : undefined
+                }
+              />
+            ) : null}
+            {view === "pedigree" ? (
+              <PedigreeLab
+                kind={pedigreeKind}
+                name={pedigreeName}
+                courseKey={pedigreeCourse}
+                onKind={(next) => {
+                  setPedigreeKind(next)
+                  setPedigreeName("")
+                  setPedigreeCourse("")
+                  writeLab(pedigreeLabQuery(next, "", ""))
+                }}
+                onName={(next) => {
+                  setInLabSubpage(Boolean(next))
+                  setPedigreeName(next)
+                  setPedigreeCourse("")
+                  writeLab(pedigreeLabQuery(pedigreeKind, next, ""))
+                }}
+                onCourse={(key) => {
+                  setPedigreeCourse(key)
+                  writeLab(pedigreeLabQuery(pedigreeKind, pedigreeName, key))
                 }}
                 onBackToCard={
                   fromCard

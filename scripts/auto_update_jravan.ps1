@@ -183,5 +183,23 @@ if ($code -eq 0 -and -not $SkipAiInference -and $Mode -like "*-results") {
   }
 }
 
+if ($code -eq 0 -and $Mode -eq "sunday-results") {
+  $pedigreeScript = Join-Path $root "scripts\export_pedigree_data.py"
+  $stakesScript = Join-Path $root "scripts\export_stakes_data.py"
+  $prevErrStatic = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  if (Test-Path $pedigreeScript) {
+    Write-Host "血統別データの静的JSONを再生成します..."
+    [System.IO.File]::AppendAllText($log, "---- Pedigree JSON Export ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+    cmd /c "chcp 65001 >nul & python -u `"$pedigreeScript`" >> `"$log`" 2>&1"
+  }
+  if (Test-Path $stakesScript) {
+    Write-Host "重賞検索の静的JSONを再生成します..."
+    [System.IO.File]::AppendAllText($log, "---- Stakes JSON Export ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+    cmd /c "chcp 65001 >nul & python -u `"$stakesScript`" >> `"$log`" 2>&1"
+  }
+  $ErrorActionPreference = $prevErrStatic
+}
+
 Write-Host "ログ: $log"
 exit $code

@@ -7,6 +7,15 @@ import { COURSE_CATALOG, courseLabel, isKnownVenue, surfaceShort } from "@/lib/c
 import type { NameCount } from "@/lib/name-rank"
 import type { BiasItem, CourseReport, CourseSlice, JockeyReport, StatLine } from "@/lib/profile-agg"
 import {
+  findPedigreeByName,
+  pedigreeDataUrl,
+  pedigreeIndexUrl,
+  pedigreeNameCounts,
+  type PedigreeIndex,
+  type PedigreeKind,
+} from "@/lib/pedigree-catalog"
+import type { PedigreeReport, PedigreeTrackConditions } from "@/lib/pedigree-report"
+import {
   findStakesById,
   STAKES_MONTHS,
   stakesByMonth,
@@ -25,8 +34,15 @@ import { recordLabel, type Summary } from "@/lib/stats"
 import { cn } from "@/lib/utils"
 
 type CourseTarget = { venue: string; surface: string; distance: number }
-type LabTab = "jockey" | "course" | "stakes"
+type LabTab = "jockey" | "course" | "stakes" | "pedigree"
 type DashboardSection = "summary" | "course_trend" | "rotation" | "jockey_sire" | "search"
+
+const LAB_TABS = [
+  { id: "jockey", label: "騎手別" },
+  { id: "pedigree", label: "血統別" },
+  { id: "course", label: "コース別" },
+  { id: "stakes", label: "重賞検索" },
+] as const
 
 type LabSwitchHandler = (value: LabTab) => void
 
@@ -76,9 +92,17 @@ export function stakesLabQuery(stakesId: string, jockeyName = "") {
   return params.toString()
 }
 
+export function pedigreeLabQuery(kind: PedigreeKind | "", name = "", course = "") {
+  const params = new URLSearchParams({ lab: "pedigree" })
+  if (kind) params.set("pkind", kind)
+  if (name) params.set("pedigree", name)
+  if (name && course) params.set("pcourse", course)
+  return params.toString()
+}
+
 export function labQueryFrom(params: URLSearchParams) {
   const next = new URLSearchParams()
-  for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey"]) {
+  for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey", "pkind", "pedigree", "pcourse"]) {
     const value = params.get(key)
     if (value) next.set(key, value)
   }
@@ -256,8 +280,13 @@ const MOBILE_NAV_ITEMS: { id: DashboardSection; label: string }[] = [
 
 function navItemsFor(labMode: LabTab, hideJockeyRanking = false) {
   return NAV_ITEMS.map((item) => {
-    if (item.id === "jockey_sire" && (labMode === "jockey" || hideJockeyRanking)) {
-      return { ...item, label: "血統データ（種牡馬・母父）", short: "血統データ（種牡馬・母父）" }
+    if (item.id === "jockey_sire") {
+      if (labMode === "pedigree") {
+        return { ...item, label: "相性（ニックス・騎手）", short: "相性（ニックス・騎手）" }
+      }
+      if (labMode === "jockey" || hideJockeyRanking) {
+        return { ...item, label: "血統データ（種牡馬・母父）", short: "血統データ（種牡馬・母父）" }
+      }
     }
     if (item.id === "search") {
       if (labMode === "jockey") {
@@ -266,12 +295,20 @@ function navItemsFor(labMode: LabTab, hideJockeyRanking = false) {
       if (labMode === "stakes") {
         return { ...item, label: "重賞検索", short: "重賞検索" }
       }
+      if (labMode === "pedigree") {
+        return { ...item, label: "血統検索", short: "血統検索" }
+      }
     }
     return item
   })
 }
 
 function mobileNavItemsFor(labMode: LabTab, hideJockeyRanking = false) {
+  if (labMode === "pedigree") {
+    return MOBILE_NAV_ITEMS.map((item) =>
+      item.id === "jockey_sire" ? { ...item, label: "相性（ニックス・騎手）" } : item
+    )
+  }
   if (labMode !== "jockey" && !hideJockeyRanking) return MOBILE_NAV_ITEMS
   return MOBILE_NAV_ITEMS.map((item) =>
     item.id === "jockey_sire" ? { ...item, label: "血統データ（種牡馬・母父）" } : item
@@ -829,6 +866,88 @@ function JockeyPedigreeCard({
   )
 }
 
+function TrackConditionCard({
+  trackConditions,
+  className,
+}: {
+  trackConditions: PedigreeTrackConditions
+  className?: string
+}) {
+  const tabs = [
+    { id: "all", label: "全体" },
+    { id: "turf", label: "芝のみ" },
+    { id: "dirt", label: "ダートのみ" },
+  ] as const
+  const [activeTab, setActiveTab] = useState<(typeof tabs)[number]["id"]>("all")
+  const lines = trackConditions[activeTab] ?? []
+
+  return (
+    <DashboardCard
+      title="馬場状態別"
+      tabs={[...tabs]}
+      activeTab={activeTab}
+      onTabChange={(next) => setActiveTab(next as (typeof tabs)[number]["id"])}
+      className={className}
+    >
+      {lines.every((line) => line.summary.starts === 0) ? (
+        <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-6 text-center text-sm leading-relaxed text-[#4A5568]">
+          この条件の馬場状態データはありません。
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <StatTableBody head="馬場" lines={lines} />
+          <p className="text-sm leading-relaxed text-[#4A5568]">
+            良・稍重・重・不良の4区分です。芝のみ／ダートのみは対象馬場に絞った内訳です。
+          </p>
+        </div>
+      )}
+    </DashboardCard>
+  )
+}
+
+function PedigreeAffinityCard({
+  kind,
+  nicks,
+  jockeys,
+  className,
+}: {
+  kind: PedigreeKind
+  nicks: StatLine[]
+  jockeys: StatLine[]
+  className?: string
+}) {
+  const nickLabel = kind === "sire" ? "母父（ニックス）" : "種牡馬（ニックス）"
+  const [activeTab, setActiveTab] = useState<"nicks" | "jockeys">("nicks")
+  const lines = activeTab === "nicks" ? nicks : jockeys
+  const head = activeTab === "nicks" ? nickLabel : "騎手"
+
+  return (
+    <DashboardCard
+      title="相性（ニックス・騎手）"
+      tabs={[
+        { id: "nicks", label: nickLabel },
+        { id: "jockeys", label: "騎手" },
+      ]}
+      activeTab={activeTab}
+      onTabChange={(next) => setActiveTab(next as "nicks" | "jockeys")}
+      className={className}
+    >
+      {lines.length === 0 ? (
+        <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-6 text-center text-sm leading-relaxed text-[#4A5568]">
+          この条件の相性データはありません。
+        </div>
+      ) : (
+        <div className="space-y-2.5">
+          <StatTableBody head={head} lines={lines} />
+          <p className="text-sm leading-relaxed text-[#4A5568]">
+            出走数の多い順（最大15件）です。種牡馬なら相手の母父、母父なら相手の種牡馬を表示します。
+          </p>
+        </div>
+      )}
+    </DashboardCard>
+  )
+}
+
 function JockeyVenueDistanceCard({
   venues,
   distances,
@@ -896,7 +1015,7 @@ function CourseChips({
   selected,
   onSelect,
 }: {
-  courses: CourseSlice[]
+  courses: { key: string; venue: string; surface: string; distance: number; summary: Summary }[]
   selected: string
   onSelect: (key: string) => void
 }) {
@@ -1087,14 +1206,8 @@ function DashboardShell({
         {switchLab ? (
           <div className="border-b border-[#E2E8E4] px-3 py-3">
             <p className="mb-1.5 px-1 text-[11px] font-bold tracking-wider text-[#4A5568]">分析モード</p>
-            <div className="grid grid-cols-3 gap-1 rounded-xl border border-[#E2E8E4] bg-white p-1">
-              {(
-                [
-                  { id: "jockey", label: "騎手別" },
-                  { id: "course", label: "コース別" },
-                  { id: "stakes", label: "重賞検索" },
-                ] as const
-              ).map((tab) => {
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#E2E8E4] bg-white p-1">
+              {LAB_TABS.map((tab) => {
                 const active = labMode === tab.id
                 return (
                   <button
@@ -1225,15 +1338,9 @@ function DashboardShell({
                 <div
                   role="tablist"
                   aria-label="データラボ"
-                  className="inline-flex max-w-full items-center gap-1 rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-1"
+                  className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-0.5 sm:gap-1 sm:p-1"
                 >
-                  {(
-                    [
-                      { id: "jockey", label: "騎手別" },
-                      { id: "course", label: "コース別" },
-                      { id: "stakes", label: "重賞検索" },
-                    ] as const
-                  ).map((tab) => {
+                  {LAB_TABS.map((tab) => {
                     const selected = labMode === tab.id
                     return (
                       <button
@@ -1243,7 +1350,7 @@ function DashboardShell({
                         aria-selected={selected}
                         onClick={() => switchLab(tab.id)}
                         className={cn(
-                          "min-h-8 cursor-pointer rounded-full px-3 text-xs whitespace-nowrap transition-colors sm:min-h-9 sm:px-4 sm:text-sm",
+                          "min-h-8 cursor-pointer rounded-full px-1.5 text-[10px] whitespace-nowrap transition-colors sm:min-h-9 sm:px-3 sm:text-sm",
                           selected
                             ? "bg-[#1B4332] font-bold text-white shadow-xs"
                             : "font-medium text-[#4A5568] hover:text-[#1B4332]"
@@ -2499,6 +2606,355 @@ export function StakesLab({
                   </div>
                 )}
               </div>
+            ) : null}
+          </>
+        )}
+      </DashboardShell>
+    </section>
+  )
+}
+
+export function PedigreeLab({
+  kind,
+  name,
+  courseKey,
+  onKind,
+  onName,
+  onCourse,
+  onBackToCard,
+}: {
+  kind: PedigreeKind
+  name: string
+  courseKey: string
+  onKind: (kind: PedigreeKind) => void
+  onName: (name: string) => void
+  onCourse: (key: string) => void
+  onBackToCard?: () => void
+}) {
+  const [index, setIndex] = useState<PedigreeIndex | null>(null)
+  const [indexLoaded, setIndexLoaded] = useState(false)
+  const [indexLoading, setIndexLoading] = useState(false)
+  const [indexError, setIndexError] = useState("")
+  const [section, setSection] = useState<DashboardSection>("summary")
+  const [lastName, setLastName] = useState(name)
+  if (lastName !== name) {
+    setLastName(name)
+    setSection("summary")
+  }
+
+  const [state, setState] = useState<{
+    key: string
+    report: PedigreeReport | null
+    error: string
+  }>({ key: "", report: null, error: "" })
+
+  function ensureIndexLoaded() {
+    if (indexLoaded || indexLoading) return
+    setIndexLoading(true)
+    setIndexError("")
+    cachedJson<PedigreeIndex>(pedigreeIndexUrl())
+      .then((data) => {
+        setIndex(data)
+        setIndexLoaded(true)
+      })
+      .catch((reason: unknown) => {
+        setIndexError(reason instanceof Error ? reason.message : "血統名簿を取得できませんでした。")
+      })
+      .finally(() => {
+        setIndexLoading(false)
+      })
+  }
+
+  useEffect(() => {
+    if (!name) return
+    const item = findPedigreeByName(index, kind, name)
+    if (!item && !indexLoaded) {
+      ensureIndexLoaded()
+      return
+    }
+    if (!item) {
+      setState({ key: `${kind}:${name}`, report: null, error: "候補にない血統名です。" })
+      return
+    }
+    let cancel = false
+    const requested = `${kind}:${item.id}`
+    cachedJson<PedigreeReport>(pedigreeDataUrl(kind, item.id))
+      .then((report) => {
+        if (cancel) return
+        setState({ key: requested, report, error: "" })
+      })
+      .catch((reason: unknown) => {
+        if (!cancel) {
+          setState({
+            key: requested,
+            report: null,
+            error: reason instanceof Error ? reason.message : "血統データを取得できませんでした。",
+          })
+        }
+      })
+    return () => {
+      cancel = true
+    }
+  }, [kind, name, index, indexLoaded])
+
+  const catalogItem = findPedigreeByName(index, kind, name)
+  const stateKey = catalogItem ? `${kind}:${catalogItem.id}` : `${kind}:${name}`
+  const settled = Boolean(name) && state.key === stateKey
+  const loading = Boolean(name) && !settled
+  const ready = settled ? state.report : null
+  const error = settled ? state.error : ""
+  const selected = ready?.courses.find((course) => course.key === courseKey && listedCourse(course)) ?? null
+  const effectiveSection: DashboardSection = !name ? "search" : section
+  const showAnalysisNav = Boolean(name && ready && !loading && ready.summary.starts > 0 && effectiveSection !== "search")
+
+  const names = pedigreeNameCounts(kind === "sire" ? index?.sires ?? [] : index?.broodmareSires ?? [])
+  const activeSlice = selected && ready
+    ? {
+        heading: courseLabel(selected.venue, selected.surface, selected.distance),
+        badge: `${selected.summary.starts}走`,
+        summary: selected.summary,
+        buys: selected.buys,
+        fades: selected.fades,
+        minStarts: 8,
+        venues: undefined as StatLine[] | undefined,
+        distances: undefined as StatLine[] | undefined,
+        gates: selected.gates,
+        styles: selected.styles,
+        popularities: selected.popularities,
+        classes: selected.classes,
+        prevFinishes: selected.prevFinishes,
+        distanceChanges: selected.distanceChanges,
+        surfaceChanges: selected.surfaceChanges,
+        weightDiffs: selected.weightDiffs,
+        years: selected.years.length > 0 ? selected.years : ready.years,
+        rotations: selected.rotations,
+        rideStreaks: selected.rideStreaks,
+        trackConditions: selected.trackConditions,
+        nicks: selected.nicks.length > 0 ? selected.nicks : ready.nicks,
+        jockeys: selected.jockeys.length > 0 ? selected.jockeys : ready.jockeys,
+      }
+    : ready
+      ? {
+          heading: ready.name,
+          badge: kind === "sire" ? "種牡馬・通算" : "母父・通算",
+          summary: ready.summary,
+          buys: ready.buys,
+          fades: ready.fades,
+          minStarts: 20,
+          venues: ready.venues,
+          distances: ready.distances,
+          gates: ready.gates,
+          styles: ready.styles,
+          popularities: ready.popularities,
+          classes: ready.classes,
+          prevFinishes: ready.prevFinishes,
+          distanceChanges: ready.distanceChanges,
+          surfaceChanges: ready.surfaceChanges,
+          weightDiffs: ready.weightDiffs,
+          years: ready.years,
+          rotations: ready.rotations,
+          rideStreaks: ready.rideStreaks,
+          trackConditions: ready.trackConditions,
+          nicks: ready.nicks,
+          jockeys: ready.jockeys,
+        }
+      : null
+
+  const filteredVenues = ready
+    ? COURSE_CATALOG.map(({ venue }) => {
+        const found = ready.venues.find((line) => line.key === venue)
+        return found ?? { key: venue, label: venue, summary: EMPTY_SUMMARY }
+      })
+    : []
+
+  return (
+    <section aria-label={name && effectiveSection !== "search" ? `${name}詳細` : "血統別データ"}>
+      <DashboardShell
+        labMode="pedigree"
+        title={!name || effectiveSection === "search" ? "血統別データ" : name}
+        badge={
+          name && effectiveSection !== "search"
+            ? kind === "sire"
+              ? "種牡馬・過去5年"
+              : "母父・過去5年"
+            : undefined
+        }
+        section={effectiveSection}
+        onSectionChange={(next) => {
+          if (!name && next !== "search") return
+          setSection(next)
+        }}
+        showAnalysisNav={showAnalysisNav}
+        headerActions={<BackToCard onClick={onBackToCard} />}
+      >
+        {effectiveSection === "search" ? (
+          <div className="space-y-4">
+            <div className="rounded-2xl border border-[#E2E8E4] bg-white p-3.5 shadow-[0_2px_10px_rgba(27,67,50,0.05)] sm:p-4">
+              <p className="mb-2 text-xs font-bold tracking-wide text-[#1B4332] sm:text-sm">種牡馬 / 母父を選ぶ</p>
+              <div className="mb-3 inline-flex rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-1">
+                {(
+                  [
+                    { id: "sire" as const, label: "種牡馬" },
+                    { id: "broodmareSire" as const, label: "母父" },
+                  ]
+                ).map((tab) => {
+                  const active = kind === tab.id
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        onKind(tab.id)
+                        onName("")
+                        ensureIndexLoaded()
+                      }}
+                      className={cn(
+                        "min-h-8 cursor-pointer rounded-full px-3 text-xs font-medium transition-colors sm:min-h-9 sm:px-4 sm:text-sm",
+                        active ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:text-[#1B4332]"
+                      )}
+                    >
+                      {tab.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <NameSuggest
+                field="sires"
+                label={kind === "sire" ? "種牡馬" : "母父"}
+                placeholder={kind === "sire" ? "種牡馬名" : "母父名"}
+                stats={names}
+                include={name ? [name] : []}
+                excluded={[]}
+                loading={indexLoading}
+                onOpen={ensureIndexLoaded}
+                onPick={(next) => {
+                  onName(next)
+                  setSection("summary")
+                }}
+              />
+              {indexError ? <p className="mt-2 text-sm text-amber-700">{indexError}</p> : null}
+              <p className="mt-3 text-xs leading-relaxed text-[#4A5568] sm:text-sm">
+                過去5年・中央10場の出走数上位200頭（種牡馬・母父それぞれ）を静的データから表示します。
+              </p>
+            </div>
+          </div>
+        ) : (
+          <>
+            {loading ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center text-sm text-[#4A5568]"
+              >
+                <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#DCE4DE] border-t-[#1B4332]" />
+                <span>血統データを読み込み中…</span>
+              </div>
+            ) : null}
+            {error ? (
+              <p className="rounded-2xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>
+            ) : null}
+            {ready && !loading ? (
+              ready.summary.starts === 0 ? (
+                <p className="rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center text-sm text-[#4A5568]">
+                  この期間の血統データはありません。
+                </p>
+              ) : activeSlice ? (
+                <div className="space-y-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onName("")
+                        setSection("search")
+                      }}
+                      className="inline-flex min-h-9 cursor-pointer items-center rounded-full border border-[#1B4332]/25 bg-white px-3.5 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+                    >
+                      ← 血統一覧
+                    </button>
+                    <NameSuggest
+                      field="sires"
+                      label={kind === "sire" ? "種牡馬" : "母父"}
+                      placeholder={kind === "sire" ? "種牡馬名" : "母父名"}
+                      stats={names}
+                      include={[name]}
+                      excluded={[]}
+                      loading={indexLoading}
+                      onOpen={ensureIndexLoaded}
+                      onPick={(next) => {
+                        if (next !== name) onName(next)
+                      }}
+                    />
+                  </div>
+
+                  <CourseChips
+                    key={`${kind}:${name}`}
+                    courses={ready.courses.filter(listedCourse)}
+                    selected={selected && listedCourse(selected) ? selected.key : ""}
+                    onSelect={onCourse}
+                  />
+
+                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+                    {effectiveSection === "summary" && (
+                      <>
+                        <SummaryCard
+                          heading={activeSlice.heading}
+                          badge={activeSlice.badge}
+                          summary={activeSlice.summary}
+                          from={ready.from}
+                          to={ready.to}
+                          truncated={false}
+                        />
+                        <BiasCard buys={activeSlice.buys} fades={activeSlice.fades} minStarts={activeSlice.minStarts} />
+                        {activeSlice.venues && activeSlice.distances ? (
+                          <JockeyVenueDistanceCard
+                            venues={filteredVenues}
+                            distances={activeSlice.distances}
+                            className="lg:col-span-2"
+                          />
+                        ) : null}
+                      </>
+                    )}
+
+                    {effectiveSection === "course_trend" && (
+                      <>
+                        <RaceTrendCard
+                          gates={activeSlice.gates}
+                          styles={activeSlice.styles}
+                          popularities={activeSlice.popularities}
+                          classes={activeSlice.classes}
+                          speedRanks={[]}
+                          speedRankReady={false}
+                          className="lg:col-span-2"
+                        />
+                        <TrackConditionCard trackConditions={activeSlice.trackConditions} className="lg:col-span-2" />
+                      </>
+                    )}
+
+                    {effectiveSection === "rotation" && (
+                      <RotationFormCard
+                        prevFinishes={activeSlice.prevFinishes}
+                        distanceChanges={activeSlice.distanceChanges}
+                        surfaceChanges={activeSlice.surfaceChanges}
+                        weightDiffs={activeSlice.weightDiffs}
+                        years={activeSlice.years}
+                        rotations={activeSlice.rotations}
+                        rideStreaks={activeSlice.rideStreaks}
+                        className="lg:col-span-2"
+                      />
+                    )}
+
+                    {effectiveSection === "jockey_sire" && (
+                      <PedigreeAffinityCard
+                        kind={kind}
+                        nicks={activeSlice.nicks}
+                        jockeys={activeSlice.jockeys}
+                        className="lg:col-span-2"
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : null
             ) : null}
           </>
         )}
