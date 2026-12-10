@@ -218,15 +218,15 @@ export function GradedSnsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="graded-sns-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] items-end justify-center overflow-hidden bg-black/60 px-0 pt-0 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[94vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
-        {/* モーダルヘッダー */}
-        <div className="shrink-0 border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6">
+        {/* モーダルヘッダー（スクロールしても画面上部に固定） */}
+        <div className="sticky top-0 z-30 shrink-0 border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-[11px] font-bold tracking-[0.14em] text-[#E4C56A]">
@@ -246,7 +246,8 @@ export function GradedSnsModal({
             <button
               type="button"
               onClick={onClose}
-              className="shrink-0 cursor-pointer rounded-lg border border-[#E4C56A]/45 bg-white/10 px-3 py-1.5 text-xs font-bold text-[#F6F3EA] hover:bg-white/20"
+              aria-label="閉じる"
+              className="min-h-11 shrink-0 cursor-pointer rounded-lg border border-[#E4C56A]/45 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-[#F6F3EA] hover:bg-white/20"
             >
               × 閉じる
             </button>
@@ -326,8 +327,8 @@ export function GradedSnsModal({
           </div>
         </div>
 
-        {/* モーダル本文（スクロール領域） */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-4 sm:p-6">
+        {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
+        <div className="space-y-5 p-4 sm:p-6">
           {/* iPhone Safari・保存案内バナー */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B7791F]/35 bg-[#FDF6E7] px-3.5 py-2.5 text-xs text-[#7C4A10]">
             <p className="font-medium leading-relaxed">
