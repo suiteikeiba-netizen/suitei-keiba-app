@@ -3,11 +3,9 @@
 import { useState } from "react"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
-import { ShareLink } from "@/components/share-link"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
-import { downloadForecastCard, type ForecastCardInput } from "@/lib/forecast-image"
+import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
-import { buildForecastTweetHref } from "@/lib/share"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { cn } from "@/lib/utils"
 
@@ -27,7 +25,6 @@ const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
 
 export function RaceForecastPanel({
   forecast,
-  card,
   lockStatus,
   snsSource,
   preDraw = false,
@@ -40,15 +37,6 @@ export function RaceForecastPanel({
 }) {
   const [snsModalOpen, setSnsModalOpen] = useState(false)
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
-  const honmei = forecast.marks[0]
-  const tweetHref = card
-    ? buildForecastTweetHref({
-        raceName: card.raceName,
-        level: card.level,
-        honmei: honmei ? (honmei.number > 0 ? `${honmei.number}番${honmei.name}` : honmei.name) : "",
-        bestTicket: forecast.best,
-      })
-    : ""
   const strategy = forecast.strategy
   return (
     <section className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
@@ -68,20 +56,8 @@ export function RaceForecastPanel({
               onClick={() => setSnsModalOpen(true)}
               className="gold-shimmer cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-sm"
             >
-              📸 重賞SNS投稿セット作成（Instagram / X）
+              重賞SNS投稿セット作成（Instagram / X）
             </button>
-          ) : null}
-          {card ? (
-            <>
-              <button
-                type="button"
-                onClick={() => downloadForecastCard(card)}
-                className="cursor-pointer rounded-full bg-[oklch(0.32_0.055_163)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[oklch(0.38_0.06_163)]"
-              >
-                𝕏 投稿用レポート画像を保存
-              </button>
-              <ShareLink href={tweetHref} label="レポートを投稿" />
-            </>
           ) : null}
         </div>
       </div>
