@@ -242,6 +242,16 @@
   -webkit-animation: pill-gloss 5s linear infinite;
 }
 
+.pill-shine-gold > .pill-gloss {
+  -webkit-animation-delay: 0s;
+  animation-delay: 0s;
+}
+
+.pill-shine-turf > .pill-gloss {
+  -webkit-animation-delay: 2.5s;
+  animation-delay: 2.5s;
+}
+
 .pill-shine-gold {
   border: 1px solid #e6d3a4;
   color: #1c1408;
@@ -360,5 +370,15 @@
   .pill-shine > .pill-gloss {
     -webkit-animation: pill-gloss 5s linear infinite !important;
     animation: pill-gloss 5s linear infinite !important;
+  }
+
+  .pill-shine-gold > .pill-gloss {
+    -webkit-animation-delay: 0s !important;
+    animation-delay: 0s !important;
+  }
+
+  .pill-shine-turf > .pill-gloss {
+    -webkit-animation-delay: 2.5s !important;
+    animation-delay: 2.5s !important;
   }
 }
