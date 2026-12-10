@@ -307,7 +307,7 @@ export function GradedSnsModal({
                     : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
                 )}
               >
-                𝕏（旧Twitter）用（3:4・4枚＋投稿文）
+                𝕏（旧Twitter）用（3:4・1枚＋投稿文）
               </button>
             </div>
 
@@ -398,7 +398,7 @@ export function GradedSnsModal({
                 </a>
               </div>
               <p className="mt-2 text-[11px] text-[#4A5568]">
-                ※Xの仕様上、ポスト画面起動後に保存した4枚の画像を添付して投稿してください（3:4の縦長はタイムラインで大きく表示されます）。
+                ※Xの仕様上、ポスト画面起動後に保存した画像を添付して投稿してください（3:4の縦長はタイムラインで大きく表示されます）。
               </p>
             </section>
           ) : null}
@@ -409,7 +409,7 @@ export function GradedSnsModal({
               <h3 className="text-sm font-bold text-[#1B4332]">
                 {mode === "instagram"
                   ? "Instagram カルーセルプレビュー（4:5 ／ 全7枚）"
-                  : "𝕏 4枚セットプレビュー（3:4 ／ タイムラインで大きく表示）"}
+                  : "𝕏 レポートプレビュー（3:4 ／ 1080×1440）"}
               </h3>
               <span className="text-xs text-[#4A5568]">
                 画像をクリック/タップすると高解像度で拡大確認できます
@@ -426,7 +426,7 @@ export function GradedSnsModal({
                   "grid gap-4",
                   mode === "instagram"
                     ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
-                    : "grid-cols-1 md:grid-cols-2"
+                    : "mx-auto grid w-full max-w-[520px] grid-cols-1"
                 )}
               >
                 {activeSlides.map((slide) => (

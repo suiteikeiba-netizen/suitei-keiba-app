@@ -1571,431 +1571,222 @@ function drawIgSlide7Closing(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) 
   ctx.fillText("7 / 7", IG_WIDTH / 2, IG_HEIGHT - 58)
 }
 
-// =============================================================================
-// X (Twitter) 3:4 (1080 x 1440) 全4枚
-// =============================================================================
+function fillClamped(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+  fill: string | CanvasGradient,
+  stroke?: string
+) {
+  if (!(w > 4) || !(h > 4)) return
+  fillRoundRect(ctx, x, y, w, h, Math.max(0, Math.min(r, w / 2, h / 2)), fill, stroke, 1.5)
+}
 
-function drawXSlide1Cover(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
-  drawDarkBase(ctx, X_WIDTH, X_HEIGHT)
-  const padX = 56
-  const contentW = X_WIDTH - padX * 2
+function paintXMarks(ctx: CanvasRenderingContext2D, b: GradedSnsBundle, x: number, y: number, w: number, h: number) {
+  const marks = b.marks.slice(0, 6)
+  if (marks.length === 0) {
+    ctx.textAlign = "left"
+    ctx.textBaseline = "middle"
+    ctx.fillStyle = C.muted
+    ctx.font = `600 22px ${FONT_SANS}`
+    ctx.fillText("推奨印はまだありません", x, y + Math.min(28, h / 2))
+    return
+  }
 
+  const rowH = h / marks.length
+  const fontSize = rowH >= 58 ? 26 : rowH >= 46 ? 22 : 18
+  marks.forEach((mark, index) => {
+    const mid = y + rowH * index + rowH / 2
+    ctx.textBaseline = "middle"
+    ctx.textAlign = "center"
+    ctx.fillStyle = MARK_COLORS[mark.mark] ?? C.forest
+    ctx.font = `700 ${fontSize + 4}px ${FONT_SERIF}`
+    ctx.fillText(mark.mark, x + 16, mid)
+
+    const box = Math.max(22, Math.min(36, Math.floor(rowH - 12)))
+    const numberText = mark.number > 0 ? String(mark.number) : "-"
+    drawGateBox(ctx, mark.gate, numberText, x + 38, mid - box / 2, box, Math.max(14, Math.round(box * 0.5)))
+
+    const scoreText = Number.isFinite(mark.score) ? String(Math.round(mark.score)) : "-"
+    ctx.font = `700 ${fontSize}px ${FONT_SANS}`
+    const scoreW = ctx.measureText(scoreText).width
+    ctx.textAlign = "right"
+    ctx.fillStyle = mark.mark === "◎" ? C.goldDark : C.forest
+    ctx.fillText(scoreText, x + w, mid)
+
+    const oddsText = mark.winOdds ? `${mark.winOdds.toFixed(1)}倍` : mark.jockey || ""
+    const oddsMax = 140
+    ctx.font = `600 ${Math.max(15, fontSize - 4)}px ${FONT_SANS}`
+    ctx.fillStyle = C.muted
+    ctx.fillText(truncateText(ctx, oddsText, oddsMax), x + w - scoreW - 14, mid)
+
+    const nameX = x + 38 + box + 12
+    const nameMax = Math.max(72, w - (nameX - x) - scoreW - oddsMax - 28)
+    ctx.textAlign = "left"
+    ctx.fillStyle = C.ink
+    ctx.font = `700 ${fontSize}px ${FONT_SANS}`
+    ctx.fillText(truncateText(ctx, mark.name, nameMax), nameX, mid)
+  })
+}
+
+function paintXCommentary(ctx: CanvasRenderingContext2D, b: GradedSnsBundle, x: number, y: number, w: number, h: number) {
+  const text = (b.commentary || b.strategy.summary || "").trim() || "分析見解は準備中です"
+  const lineH = h >= 110 ? 32 : 26
+  const fontSize = h >= 110 ? 22 : 18
+  ctx.textAlign = "left"
   ctx.textBaseline = "top"
-  ctx.textAlign = "left"
-  ctx.fillStyle = C.gold
-  ctx.font = `700 22px ${FONT_SANS}`
-  ctx.fillText("SUITEI TURF LAB  ·  GRADED STAKES AI REPORT", padX, 48)
-
-  ctx.textAlign = "right"
-  ctx.fillStyle = C.softWhiteMuted
-  ctx.font = `600 20px ${FONT_SANS}`
-  ctx.fillText(`${b.lockLabel}   |   1 / 4`, X_WIDTH - padX, 50)
-
-  ctx.textAlign = "left"
-  const bw = drawPill(ctx, b.gradeBadge, padX, 104, {
-    bg: C.gold,
-    fg: C.darkGreen,
-    fontSize: 28,
-    padX: 22,
-    height: 48,
+  ctx.fillStyle = C.ink
+  ctx.font = `600 ${fontSize}px ${FONT_SANS}`
+  const maxLines = Math.max(1, Math.floor(h / lineH))
+  wrapLines(ctx, text, w, maxLines).forEach((line, index) => {
+    const lineY = y + index * lineH
+    if (lineY + fontSize <= y + h) ctx.fillText(line, x, lineY)
   })
-  ctx.fillStyle = C.softWhite
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, `${b.dateLabel}  ${b.venue}${b.raceNo}R`, contentW - bw - 28), padX + bw + 16, 114)
+}
 
-  ctx.fillStyle = C.white
-  ctx.font = `700 60px ${FONT_SERIF}`
-  const nameLines = wrapLines(ctx, b.raceName, contentW, 2)
-  let ny = 176
-  for (const line of nameLines) {
-    ctx.fillText(line, padX, ny)
-    ny += 72
+function paintXTickets(ctx: CanvasRenderingContext2D, b: GradedSnsBundle, x: number, y: number, w: number, h: number) {
+  const tickets = b.tickets.slice(0, 6)
+  ctx.textAlign = "left"
+  ctx.textBaseline = "top"
+  if (tickets.length === 0) {
+    ctx.fillStyle = C.muted
+    ctx.font = `600 20px ${FONT_SANS}`
+    ctx.fillText("券種データはまだありません", x, y)
+    return
   }
 
-  ctx.fillStyle = C.gold
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, b.courseDetail, contentW), padX, ny + 6)
-  ctx.fillStyle = C.softWhiteMuted
-  ctx.font = `600 22px ${FONT_SANS}`
-  ctx.fillText(
-    truncateText(ctx, `${b.trackSummary}${b.postTime ? `  /  発走 ${b.postTime}` : ""}`, contentW),
-    padX,
-    ny + 44
-  )
+  const cols = 2
+  const rows = Math.ceil(tickets.length / cols)
+  const rowH = h / rows
+  const colW = w / cols
+  const scale = Math.max(130, ...tickets.map((ticket) => (Number.isFinite(ticket.roi) ? ticket.roi : 0)))
 
-  const footTop = X_HEIGHT - 128
-  const panelH = 500
-  let panelY = ny + 92
-  const minCardH = 292
-  if (footTop - 18 - (panelY + panelH) < minCardH) {
-    panelY = Math.max(ny + 78, footTop - 18 - minCardH - panelH)
-  }
-  fillRoundRect(
-    ctx,
-    padX,
-    panelY,
-    contentW,
-    panelH,
-    26,
-    "rgba(255,255,255,0.055)",
-    "rgba(228,197,106,0.35)",
-    2
-  )
+  tickets.forEach((ticket, index) => {
+    const col = index % cols
+    const row = Math.floor(index / cols)
+    const cellX = x + col * colW
+    const cellY = y + row * rowH
+    const cellW = colW - 18
+    const roi = Number.isFinite(ticket.roi) ? ticket.roi : 0
+    const hot = roi >= 100
+    const isBest = ticket.name === b.bestTicket
+    const labelY = cellY + 2
 
-  ctx.textAlign = "center"
-  ctx.fillStyle = C.gold
-  ctx.font = `700 24px ${FONT_SANS}`
-  ctx.fillText("AI 波乱度スピードメーター", X_WIDTH / 2, panelY + 22)
+    ctx.textAlign = "left"
+    ctx.fillStyle = isBest ? C.goldDark : C.ink
+    ctx.font = `700 22px ${FONT_SANS}`
+    ctx.fillText(truncateText(ctx, ticket.name, cellW - 84), cellX, labelY)
 
-  drawChaosSpeedometer(ctx, X_WIDTH / 2, panelY + 300, 198, b.chaos.meterValue, b.chaos.level, b.chaos.upsetTier)
-
-  ctx.fillStyle = C.softWhiteMuted
-  ctx.font = `600 20px ${FONT_SANS}`
-  const extraLine =
-    b.chaos.courseFavWinRate !== null
-      ? `過去同条件 1番人気勝率 ${b.chaos.courseFavWinRate.toFixed(1)}%`
-      : diagnosisCommentShort(b.chaos.comment)
-  ctx.fillText(truncateText(ctx, extraLine, contentW - 48), X_WIDTH / 2, panelY + panelH - 44)
-
-  const cardY = panelY + panelH + 18
-  const cardH = footTop - 16 - cardY
-  fillRoundRect(ctx, padX, cardY, contentW, cardH, 22, "rgba(255,255,255,0.065)", "rgba(228,197,106,0.32)", 1.5)
-
-  const tone = drawStrategyTone(b.strategy.kind)
-  ctx.textAlign = "left"
-  const sw = drawPill(ctx, `勝負度：${b.strategy.label}`, padX + 24, cardY + 22, {
-    bg: tone.bg,
-    fg: tone.fg,
-    border: tone.border,
-    fontSize: 20,
-    padX: 16,
-    height: 40,
-  })
-  if (b.chaos.probFav1Loses !== null) {
-    const pill2 = `1人気敗退予測 ${(b.chaos.probFav1Loses * 100).toFixed(0)}%`
+    ctx.textAlign = "right"
+    ctx.fillStyle = hot ? C.profit : C.muted
     ctx.font = `700 20px ${FONT_SANS}`
-    const pill2w = ctx.measureText(pill2).width + 32
-    if (padX + 24 + sw + 12 + pill2w < padX + contentW - 24) {
-      drawPill(ctx, pill2, padX + 24 + sw + 12, cardY + 22, {
-        bg: "rgba(255,255,255,0.12)",
-        fg: C.softWhite,
-        border: "rgba(228,197,106,0.4)",
-        fontSize: 20,
-        padX: 14,
-        height: 40,
-      })
+    ctx.fillText(`${roi.toFixed(0)}%`, cellX + cellW, labelY)
+
+    const barY = labelY + 28
+    const barH = 12
+    if (barY + barH <= cellY + rowH - 2) {
+      fillClamped(ctx, cellX, barY, cellW, barH, 6, "#ebe9df")
+      const fillW = Math.max(6, Math.min(cellW, (roi / scale) * cellW))
+      fillClamped(ctx, cellX, barY, fillW, barH, 6, hot ? C.profit : "#5c6b7a")
+      const markerX = cellX + Math.min(cellW - 2, (100 / scale) * cellW)
+      ctx.fillStyle = C.goldRich
+      ctx.fillRect(markerX, barY - 2, 2, barH + 4)
     }
-  }
-
-  ctx.textAlign = "left"
-  ctx.textBaseline = "top"
-  ctx.fillStyle = C.softWhite
-  ctx.font = `600 22px ${FONT_SANS}`
-  const sumLines = wrapLines(ctx, b.strategy.summary, contentW - 48, 2)
-  sumLines.forEach((line, i) => {
-    ctx.fillText(line, padX + 24, cardY + 78 + i * 32)
   })
+}
 
-  const trendY = cardY + 156
-  if (trendY + 112 < cardY + cardH) {
-    ctx.fillStyle = "rgba(228,197,106,0.28)"
-    ctx.fillRect(padX + 24, trendY, contentW - 48, 1.5)
-    ctx.fillStyle = C.gold
-    ctx.font = `700 20px ${FONT_SANS}`
-    ctx.fillText(`コース傾向（${b.courseTrends.spanLabel}）`, padX + 24, trendY + 16)
-    ctx.fillStyle = C.softWhite
-    ctx.font = `700 24px ${FONT_SANS}`
-    ctx.fillText(truncateText(ctx, `有利脚質：${b.courseTrends.bestStyleLabel}`, contentW - 48), padX + 24, trendY + 52)
-    ctx.fillText(truncateText(ctx, `好走枠：${b.courseTrends.bestGateLabel}`, contentW - 48), padX + 24, trendY + 88)
-  }
-
-  ctx.fillStyle = "rgba(228,197,106,0.35)"
-  ctx.fillRect(padX, footTop, contentW, 1.5)
+function paintXPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundle, x: number, y: number, w: number, h: number) {
   ctx.textAlign = "left"
-  ctx.textBaseline = "middle"
-  ctx.fillStyle = C.gold
-  ctx.font = `700 22px ${FONT_SANS}`
-  ctx.fillText("翠蹄 - SUITEI TURF LAB", padX, footTop + 26)
-  ctx.textAlign = "right"
-  ctx.fillStyle = C.softWhite
-  ctx.font = `700 20px ${FONT_SANS}`
-  ctx.fillText("1 / 4", X_WIDTH - padX, footTop + 26)
-
-  ctx.textAlign = "center"
   ctx.textBaseline = "top"
+  ctx.fillStyle = C.goldDark
+  ctx.font = `700 22px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, `中心券種：${b.bestTicket}`, w), x, y)
+
+  const lineH = 30
+  const fontSize = 20
+  ctx.fillStyle = C.ink
+  ctx.font = `600 ${fontSize}px ${FONT_SANS}`
+  const maxLines = Math.max(1, Math.floor((h - 34) / lineH))
+  wrapLines(ctx, b.plan || b.strategy.advice || "", w, maxLines).forEach((line, index) => {
+    const lineY = y + 34 + index * lineH
+    if (lineY + fontSize <= y + h) ctx.fillText(line, x, lineY)
+  })
+}
+
+/** Xタイムライン向け 3:4 1枚。レース情報・推奨印・見解・券種回収率・買い目を収める。 */
+function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
+  const W = X_WIDTH
+  const H = X_HEIGHT
+  drawDarkBase(ctx, W, H)
+
+  const pad = 48
+  const inner = W - pad * 2
+  const footerTop = H - 86
+
+  ctx.save()
+  ctx.textBaseline = "top"
+  ctx.textAlign = "left"
+
+  let y = 32
+  ctx.fillStyle = C.gold
+  ctx.font = `700 20px ${FONT_SANS}`
+  ctx.fillText("SUITEI TURF LAB", pad, y)
+  ctx.textAlign = "right"
   ctx.fillStyle = C.softWhiteMuted
   ctx.font = `600 18px ${FONT_SANS}`
-  ctx.fillText("suitei-keiba-app.vercel.app", X_WIDTH / 2, footTop + 46)
-  ctx.font = `600 16px ${FONT_SANS}`
-  ctx.fillText(IMAGE_ODDS_NOTE, X_WIDTH / 2, footTop + 72)
-}
-
-function drawXSlide2EliminationDanger(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
-  drawLightBase(ctx, X_WIDTH, X_HEIGHT)
-  const padX = 56
-  const y = drawLightHeader(ctx, X_WIDTH, b, "ELIMINATION & RISK", "コース消去データ ＆ 低回収危険馬", 2, 4, false)
-  const contentW = X_WIDTH - padX * 2
-  const bottom = X_HEIGHT - 76
-  const sectionGap = 16
-  const avail = Math.max(480, bottom - y - sectionGap)
-  const elimH = Math.round(avail * 0.48)
-  const dangerTop = y + elimH + sectionGap
-  const dangerH = bottom - dangerTop
-
-  fillRoundRect(ctx, padX, y, contentW, elimH, 20, C.white, C.border, 2)
+  ctx.fillText(truncateText(ctx, b.lockLabel || "", Math.floor(inner * 0.48)), W - pad, y + 1)
   ctx.textAlign = "left"
-  ctx.textBaseline = "top"
-  ctx.fillStyle = C.forest
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, `コース消去データ（${b.courseTrends.spanLabel}）`, contentW * 0.52), padX + 22, y + 18)
-  ctx.textAlign = "right"
-  ctx.fillStyle = C.muted
-  ctx.font = `600 16px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, "単回収60%未満・複回収80%未満", contentW * 0.4), padX + contentW - 22, y + 24)
-  ctx.textAlign = "left"
+  y += 38
 
-  const elims = b.courseTrends.eliminations.slice(0, 4)
-  const elimInnerTop = y + 64
-  const elimInnerH = elimH - 80
-  if (elims.length === 0) {
-    ctx.fillStyle = C.muted
-    ctx.font = `700 26px ${FONT_SANS}`
-    ctx.textAlign = "center"
-    ctx.textBaseline = "middle"
-    ctx.fillText("顕著なコース消去条件なし", padX + contentW / 2, y + elimH / 2 + 10)
-    ctx.textAlign = "left"
-    ctx.textBaseline = "top"
-  } else {
-    const eGap = 10
-    const eH = Math.min(168, Math.floor((elimInnerH - eGap * (elims.length - 1)) / elims.length))
-    elims.forEach((item, idx) => {
-      const ey = elimInnerTop + idx * (eH + eGap)
-      fillRoundRect(ctx, padX + 16, ey, contentW - 32, eH, 14, "#fdfafa", C.dangerBorder, 1.5)
-      fillRoundRect(ctx, padX + 16, ey, 8, eH, 4, C.danger)
-
-      const pillW = drawPill(ctx, `消去${idx + 1}`, padX + 36, ey + 12, {
-        bg: C.dangerBg,
-        fg: C.danger,
-        border: C.dangerBorder,
-        fontSize: 16,
-        padX: 12,
-        height: 30,
-      })
-      ctx.textAlign = "left"
-      ctx.textBaseline = "middle"
-      ctx.fillStyle = C.muted
-      ctx.font = `700 18px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, item.axis, Math.max(80, contentW - pillW - 140)), padX + 36 + pillW + 12, ey + 27)
-
-      ctx.textBaseline = "top"
-      ctx.fillStyle = C.ink
-      ctx.font = `700 26px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, item.label, contentW - 430), padX + 36, ey + 52)
-
-      ctx.textAlign = "right"
-      ctx.fillStyle = C.danger
-      ctx.font = `700 18px ${FONT_SANS}`
-      const statText = `複勝${item.showRate.toFixed(1)}%  単${Math.round(item.winRoi)}% 複${Math.round(item.placeRoi)}%`
-      ctx.fillText(truncateText(ctx, statText, 300), padX + contentW - 36, ey + 56)
-      ctx.textAlign = "left"
-
-      const matchedText =
-        item.matchedHorses.length > 0
-          ? "該当：" +
-            item.matchedHorses
-              .slice(0, 4)
-              .map((h) => `${h.number}番${h.name}`)
-              .join(" / ") +
-            (item.matchedHorses.length > 4 ? ` 他${item.matchedHorses.length - 4}` : "")
-          : "今回該当馬なし"
-      ctx.fillStyle = item.matchedHorses.length > 0 ? C.danger : C.profit
-      ctx.font = `700 18px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, matchedText, contentW - 72), padX + 36, ey + Math.max(90, eH - 32))
-    })
-  }
-
-  fillRoundRect(ctx, padX, dangerTop, contentW, dangerH, 20, C.white, C.dangerBorder, 2)
-  ctx.textAlign = "left"
-  ctx.textBaseline = "top"
-  ctx.fillStyle = C.danger
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.fillText("低回収条件の危険馬", padX + 22, dangerTop + 18)
-  ctx.textAlign = "right"
-  ctx.fillStyle = C.muted
-  ctx.font = `600 16px ${FONT_SANS}`
-  ctx.fillText(
-    truncateText(ctx, "回収50%以下が3項目以上、または危険人気馬", contentW * 0.56),
-    padX + contentW - 22,
-    dangerTop + 24
-  )
-  ctx.textAlign = "left"
-
-  const dangers = b.dangerHorses.length > 0 ? b.dangerHorses.slice(0, 4) : b.cautionHorses.slice(0, 4)
-  if (dangers.length === 0) {
-    ctx.textAlign = "center"
-    ctx.fillStyle = C.profit
-    ctx.font = `700 28px ${FONT_SANS}`
-    ctx.fillText("該当する危険馬なし", padX + contentW / 2, dangerTop + dangerH / 2 - 16)
-    ctx.fillStyle = C.forest
-    ctx.font = `600 20px ${FONT_SANS}`
-    ctx.fillText("極端な割引条件に当てはまる馬は見当たりません", padX + contentW / 2, dangerTop + dangerH / 2 + 24)
-    ctx.textAlign = "left"
-  } else {
-    const dGap = 10
-    const dInnerTop = dangerTop + 64
-    const dInnerH = dangerH - 80
-    const dH = Math.min(176, Math.floor((dInnerH - dGap * (dangers.length - 1)) / dangers.length))
-    dangers.forEach((horse, idx) => {
-      drawDangerHorseCard(ctx, horse, padX + 16, dInnerTop + idx * (dH + dGap), contentW - 32, dH, dH < 148)
-    })
-  }
-
-  drawLightFooter(ctx, X_WIDTH, X_HEIGHT, b, 2, 4, false)
-}
-
-function drawXSlide3AiMarks(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
-  drawLightBase(ctx, X_WIDTH, X_HEIGHT)
-  const padX = 56
-  let y = drawLightHeader(ctx, X_WIDTH, b, "AI TOP 6 PICKS", "AI推奨6頭（◎○▲☆△×）＆ 総合スコアバー", 3, 4, false)
-
-  ctx.textBaseline = "top"
-  ctx.textAlign = "left"
-  ctx.fillStyle = C.muted
-  ctx.font = `600 20px ${FONT_SANS}`
-  ctx.fillText(
-    truncateText(ctx, "学習済みAI勝率（7割）＋ コース適性・調教・買い条件（3割）の総合評価トップ6", X_WIDTH - padX * 2),
-    padX,
-    y
-  )
-  y += 36
-
-  const marks = b.marks.slice(0, 6)
-  const bottom = X_HEIGHT - 78
-  const gap = 12
-  const count = Math.max(marks.length, 1)
-  const rowH = Math.min(176, Math.floor((bottom - y - gap * (count - 1)) / count))
-  marks.forEach((mark, idx) => {
-    drawScoreRowCard(ctx, mark, padX, y + idx * (rowH + gap), X_WIDTH - padX * 2, rowH, true)
+  const badgeW = drawPill(ctx, b.gradeBadge || "重賞", pad, y, {
+    bg: C.gold,
+    fg: C.darkGreen,
+    fontSize: 22,
+    padX: 14,
+    height: 40,
   })
-
-  drawLightFooter(ctx, X_WIDTH, X_HEIGHT, b, 3, 4, false)
-}
-
-function drawXSlide4HonmeiCta(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
-  drawLightBase(ctx, X_WIDTH, X_HEIGHT)
-  const padX = 56
-  const y = drawLightHeader(ctx, X_WIDTH, b, "HONMEI & APP", "◎本命馬の評価根拠 ＆ おすすめ戦略", 4, 4, false)
-  const contentW = X_WIDTH - padX * 2
-  const bottom = X_HEIGHT - 78
-
-  const headBlock = 116
-  const fh = 118
-  const fGap = 14
-  const noteH = 120
-  const honmeiH = headBlock + (fh + fGap) * 2 + noteH + 16
-
-  if (b.honmei) {
-    const hm = b.honmei.mark
-    fillRoundRect(ctx, padX, y, contentW, honmeiH, 22, C.white, C.goldRich, 2.5)
-    fillRoundRect(ctx, padX, y, contentW, 10, 5, C.goldRich)
-
-    ctx.textAlign = "left"
-    ctx.textBaseline = "top"
-    ctx.fillStyle = MARK_COLORS["◎"]
-    ctx.font = `700 46px ${FONT_SERIF}`
-    ctx.fillText("◎", padX + 24, y + 24)
-    drawGateBox(ctx, hm.gate, String(hm.number), padX + 82, y + 28, 46, 24)
-
-    ctx.fillStyle = C.forest
-    ctx.font = `700 36px ${FONT_SANS}`
-    ctx.fillText(truncateText(ctx, hm.name, contentW - 340), padX + 144, y + 30)
-
-    fillRoundRect(ctx, padX + contentW - 168, y + 22, 146, 64, 14, C.forest)
-    ctx.textAlign = "center"
-    ctx.fillStyle = C.gold
-    ctx.font = `600 14px ${FONT_SANS}`
-    ctx.fillText("AI SCORE", padX + contentW - 95, y + 30)
-    ctx.fillStyle = C.white
-    ctx.font = `700 28px ${FONT_SANS}`
-    ctx.fillText(`${hm.score}点`, padX + contentW - 95, y + 50)
-
-    const sub = [
-      hm.jockey,
-      hm.sire ? `父:${hm.sire}` : "",
-      hm.winOdds ? `${hm.winOdds.toFixed(1)}倍` : "",
-      hm.winProb && hm.winProb > 0 ? `AI勝率 ${(hm.winProb * 100).toFixed(1)}%` : "",
-      hm.expectedRoi && hm.expectedRoi > 0 ? `期待値 ${Math.round(hm.expectedRoi)}%` : "",
-    ].filter(Boolean)
-    ctx.textAlign = "left"
-    ctx.fillStyle = C.muted
-    ctx.font = `700 18px ${FONT_SANS}`
-    ctx.fillText(truncateText(ctx, sub.join("  ·  "), contentW - 48), padX + 24, y + 96)
-
-    const fy0 = y + headBlock
-    const fw = (contentW - 48 - fGap) / 2
-    b.honmei.factors.slice(0, 4).forEach((fac, idx) => {
-      const col = idx % 2
-      const row = Math.floor(idx / 2)
-      const fx = padX + 24 + col * (fw + fGap)
-      const fy = fy0 + row * (fh + fGap)
-      fillRoundRect(ctx, fx, fy, fw, fh, 14, C.ivory, C.border, 1.5)
-
-      ctx.textAlign = "left"
-      ctx.fillStyle = C.forest
-      ctx.font = `700 20px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, fac.label, fw - 120), fx + 16, fy + 12)
-
-      ctx.textAlign = "right"
-      ctx.fillStyle = C.goldDark
-      ctx.font = `700 22px ${FONT_SANS}`
-      ctx.fillText(`${fac.score}点`, fx + fw - 16, fy + 10)
-
-      const bx = fx + 16
-      const barW = fw - 32
-      fillRoundRect(ctx, bx, fy + 44, barW, 12, 6, "#e5e3da")
-      fillRoundRect(ctx, bx, fy + 44, Math.max(8, (Math.min(100, fac.score) / 100) * barW), 12, 6, C.forest)
-
-      ctx.textAlign = "left"
-      ctx.fillStyle = C.muted
-      ctx.font = `600 16px ${FONT_SANS}`
-      wrapLines(ctx, fac.note, barW, 2).forEach((line, li) => {
-        ctx.fillText(line, bx, fy + 66 + li * 22)
-      })
-    })
-
-    const noteY = fy0 + (fh + fGap) * 2 + 4
-    fillRoundRect(ctx, padX + 24, noteY, contentW - 48, noteH, 14, C.goldSoft, C.goldRich, 1.5)
-    ctx.textAlign = "left"
-    ctx.fillStyle = C.goldDark
-    ctx.font = `700 18px ${FONT_SANS}`
-    ctx.fillText("AI分析見解", padX + 40, noteY + 12)
-    ctx.fillStyle = C.ink
-    ctx.font = `600 18px ${FONT_SANS}`
-    wrapLines(ctx, b.commentary, contentW - 88, 3).forEach((line, li) => {
-      ctx.fillText(line, padX + 40, noteY + 40 + li * 24)
-    })
-  }
-
-  const afterHonmei = b.honmei ? y + honmeiH + 16 : y
-  const planH = 196
-  const ctaY = afterHonmei + planH + 16
-  const ctaH = Math.max(180, bottom - ctaY)
-
-  fillRoundRect(ctx, padX, afterHonmei, contentW, planH, 20, C.white, C.border, 2)
-  ctx.textAlign = "left"
   ctx.textBaseline = "top"
-  ctx.fillStyle = C.forest
-  ctx.font = `700 24px ${FONT_SANS}`
-  ctx.fillText("おすすめ券種 ＆ 買い目プラン", padX + 24, afterHonmei + 16)
+  ctx.textAlign = "left"
+  ctx.fillStyle = C.softWhite
+  ctx.font = `700 22px ${FONT_SANS}`
+  ctx.fillText(
+    truncateText(ctx, `${b.dateLabel}   ${b.venue}${b.raceNo}R`, inner - badgeW - 18),
+    pad + badgeW + 14,
+    y + 8
+  )
+  y += 54
+
+  ctx.fillStyle = C.white
+  ctx.font = `700 52px ${FONT_SERIF}`
+  const nameLines = wrapLines(ctx, b.raceName || "重賞", inner, 2)
+  for (const line of nameLines) {
+    ctx.fillText(line, pad, y)
+    y += 62
+  }
+  y += 6
+
+  ctx.fillStyle = C.gold
+  ctx.font = `700 22px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, b.courseDetail || b.courseSummary, inner), pad, y)
+  y += 32
+
+  const metaBits = [
+    b.trackSummary,
+    b.postTime ? `発走 ${b.postTime}` : "",
+    b.horseCount > 0 ? `${b.horseCount}頭` : "",
+  ].filter(Boolean)
+  ctx.fillStyle = C.softWhiteMuted
+  ctx.font = `600 20px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, metaBits.join("   "), inner), pad, y)
+  y += 34
 
   const tone = drawStrategyTone(b.strategy.kind)
-  let pillLabel = `中心：${b.bestTicket}  /  ${b.strategy.shortLabel}`
   ctx.font = `700 18px ${FONT_SANS}`
-  const maxPill = contentW - 72
-  if (ctx.measureText(pillLabel).width + 28 > maxPill) {
-    pillLabel = truncateText(ctx, pillLabel, maxPill - 28)
-  }
-  drawPill(ctx, pillLabel, padX + 24, afterHonmei + 54, {
+  const strategyText = truncateText(ctx, `勝負度 ${b.strategy.label}`, Math.min(440, Math.floor(inner * 0.5)))
+  const strategyW = drawPill(ctx, strategyText, pad, y, {
     bg: tone.bg,
     fg: tone.fg,
     border: tone.border,
@@ -2003,48 +1794,68 @@ function drawXSlide4HonmeiCta(ctx: CanvasRenderingContext2D, b: GradedSnsBundle)
     padX: 14,
     height: 36,
   })
-
-  ctx.fillStyle = C.ink
-  ctx.font = `600 20px ${FONT_SANS}`
-  wrapLines(ctx, b.plan, contentW - 48, 3).forEach((line, li) => {
-    ctx.fillText(line, padX + 24, afterHonmei + 104 + li * 28)
-  })
-
-  const ctaGrad = ctx.createLinearGradient(padX, ctaY, padX + contentW, ctaY + ctaH)
-  ctaGrad.addColorStop(0, "#19483b")
-  ctaGrad.addColorStop(1, "#0d261f")
-  fillRoundRect(ctx, padX, ctaY, contentW, ctaH, 22, ctaGrad, C.gold, 2)
-
-  const blockH = 236
-  const ctaMid = ctaY + Math.max(12, Math.floor((ctaH - blockH) / 2))
-  ctx.textAlign = "center"
-  ctx.fillStyle = C.gold
-  ctx.font = `700 20px ${FONT_SANS}`
-  ctx.fillText("SUITEI TURF LAB", X_WIDTH / 2, ctaMid + 8)
-  ctx.fillStyle = C.white
-  ctx.font = `700 36px ${FONT_SERIF}`
-  ctx.fillText("全頭スコア・重賞掲示板", X_WIDTH / 2, ctaMid + 42)
-  ctx.fillStyle = C.softWhiteMuted
-  ctx.font = `600 20px ${FONT_SANS}`
-  ctx.fillText("発走10分前の最終確定データまで", X_WIDTH / 2, ctaMid + 96)
-  ctx.fillText("数値の内訳は『翠蹄』で公開しています", X_WIDTH / 2, ctaMid + 128)
-
-  const urlW = Math.min(640, contentW - 80)
-  fillRoundRect(ctx, X_WIDTH / 2 - urlW / 2, ctaMid + 168, urlW, 52, 26, C.gold)
-  ctx.fillStyle = C.darkGreen
-  ctx.font = `700 24px ${FONT_SANS}`
-  ctx.textBaseline = "middle"
-  ctx.fillText("suitei-keiba-app.vercel.app", X_WIDTH / 2, ctaMid + 194)
   ctx.textBaseline = "top"
+  ctx.textAlign = "left"
+  ctx.fillStyle = C.softWhite
+  ctx.font = `700 20px ${FONT_SANS}`
+  const chaosBits = [`波乱度 ${b.chaos.level}`]
+  if (b.chaos.probFav1Loses !== null) {
+    chaosBits.push(`1人気敗退予測 ${Math.round(b.chaos.probFav1Loses * 100)}%`)
+  }
+  ctx.fillText(truncateText(ctx, chaosBits.join("   "), inner - strategyW - 18), pad + strategyW + 14, y + 7)
+  y += 52
+
+  const gap = 12
+  const weights = [0.42, 0.16, 0.24, 0.18]
+  const usable = Math.max(0, footerTop - 16 - y - gap * (weights.length - 1))
+  const heights = weights.map((weight) => Math.floor(usable * weight))
+  const assigned = heights.reduce((sum, value) => sum + value, 0)
+  heights[heights.length - 1] = (heights[heights.length - 1] ?? 0) + (usable - assigned)
+
+  const sections: Array<{ title: string; paint: (x: number, y: number, w: number, h: number) => void }> = [
+    { title: "推奨印", paint: (x, top, w, h) => paintXMarks(ctx, b, x, top, w, h) },
+    { title: "データ分析見解", paint: (x, top, w, h) => paintXCommentary(ctx, b, x, top, w, h) },
+    { title: "券種別期待回収率", paint: (x, top, w, h) => paintXTickets(ctx, b, x, top, w, h) },
+    { title: "おすすめ買い目プラン", paint: (x, top, w, h) => paintXPlan(ctx, b, x, top, w, h) },
+  ]
+
+  sections.forEach((section, index) => {
+    const blockH = heights[index] ?? 0
+    if (blockH < 56) return
+    fillClamped(ctx, pad, y, inner, blockH, 18, C.ivory, "rgba(228,197,106,0.55)")
+    ctx.save()
+    ctx.beginPath()
+    ctx.rect(pad + 1, y + 1, inner - 2, blockH - 2)
+    ctx.clip()
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+    ctx.fillStyle = C.forest
+    ctx.font = `700 26px ${FONT_SANS}`
+    ctx.fillText(section.title, pad + 22, y + 14)
+    ctx.fillStyle = C.goldRich
+    ctx.fillRect(pad + 22, y + 46, 64, 3)
+    const contentH = blockH - 74
+    if (contentH > 20) section.paint(pad + 22, y + 58, inner - 44, contentH)
+    ctx.restore()
+    y += blockH + gap
+  })
+  ctx.restore()
+
+  ctx.fillStyle = "rgba(228,197,106,0.4)"
+  ctx.fillRect(pad, footerTop, inner, 1.5)
+  ctx.textBaseline = "middle"
+  ctx.textAlign = "left"
+  ctx.fillStyle = C.gold
+  ctx.font = `700 18px ${FONT_SANS}`
+  ctx.fillText("翠蹄 - SUITEI TURF LAB", pad, footerTop + 26)
+  ctx.textAlign = "right"
   ctx.fillStyle = C.softWhite
   ctx.font = `600 16px ${FONT_SANS}`
-  ctx.fillText("詳細な数値はサイトで確認できます", X_WIDTH / 2, ctaMid + 230)
-
-  drawLightFooter(ctx, X_WIDTH, X_HEIGHT, b, 4, 4, false)
-}
-
-function diagnosisCommentShort(comment: string) {
-  return comment.split("・").slice(0, 2).join(" / ")
+  ctx.fillText("suitei-keiba-app.vercel.app", W - pad, footerTop + 26)
+  ctx.textAlign = "center"
+  ctx.fillStyle = C.softWhiteMuted
+  ctx.font = `600 14px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, IMAGE_ODDS_NOTE, inner), W / 2, footerTop + 52)
 }
 
 function renderToDataUrl(width: number, height: number, draw: (ctx: CanvasRenderingContext2D) => void): string {
@@ -2128,46 +1939,28 @@ export function renderInstagramSlides(bundle: GradedSnsBundle): RenderedSnsSlide
 
 export function renderXSlides(bundle: GradedSnsBundle): RenderedSnsSlide[] {
   const slug = safeFileSlug(bundle)
-  const specs: Array<{
-    id: string
-    title: string
-    subtitle: string
-    draw: (ctx: CanvasRenderingContext2D) => void
-  }> = [
+  const dataUrl = renderToDataUrl(X_WIDTH, X_HEIGHT, (ctx) => {
+    try {
+      drawXPoster(ctx, bundle)
+    } catch {
+      drawLightBase(ctx, X_WIDTH, X_HEIGHT)
+      ctx.textAlign = "left"
+      ctx.textBaseline = "top"
+      ctx.fillStyle = C.forest
+      ctx.font = `700 42px ${FONT_SANS}`
+      ctx.fillText(bundle.raceName || "重賞", 48, 80)
+    }
+  })
+  return [
     {
       id: "x-1",
-      title: "1枚目：表紙＆波乱度メーター",
-      subtitle: "3:4 表紙・勝負度・コース有利傾向",
-      draw: (ctx) => drawXSlide1Cover(ctx, bundle),
-    },
-    {
-      id: "x-2",
-      title: "2枚目：消去データ＆危険馬",
-      subtitle: "過去5年消し条件・低回収危険馬リスト",
-      draw: (ctx) => drawXSlide2EliminationDanger(ctx, bundle),
-    },
-    {
-      id: "x-3",
-      title: "3枚目：AI推奨6頭＆スコアバー",
-      subtitle: "◎○▲☆△× 縦型スコア比較",
-      draw: (ctx) => drawXSlide3AiMarks(ctx, bundle),
-    },
-    {
-      id: "x-4",
-      title: "4枚目：本命根拠＆アプリ誘導",
-      subtitle: "◎4大評価・おすすめ券種・翠蹄CTA",
-      draw: (ctx) => drawXSlide4HonmeiCta(ctx, bundle),
+      index: 1,
+      title: "重賞レポート",
+      subtitle: "3:4  レース情報・推奨印・見解・券種回収率・買い目",
+      filename: `suitei-x-${slug}.png`,
+      width: X_WIDTH,
+      height: X_HEIGHT,
+      dataUrl,
     },
   ]
-
-  return specs.map((spec, idx) => ({
-    id: spec.id,
-    index: idx + 1,
-    title: spec.title,
-    subtitle: spec.subtitle,
-    filename: `suitei-x-${slug}-${String(idx + 1).padStart(2, "0")}.png`,
-    width: X_WIDTH,
-    height: X_HEIGHT,
-    dataUrl: renderToDataUrl(X_WIDTH, X_HEIGHT, spec.draw),
-  }))
 }
