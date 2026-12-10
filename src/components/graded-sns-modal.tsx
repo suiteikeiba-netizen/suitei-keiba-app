@@ -229,12 +229,9 @@ export function GradedSnsModal({
         <div className="sticky top-0 z-30 shrink-0 border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-bold tracking-[0.14em] text-[#E4C56A]">
-                SUITEI TURF LAB · 重賞専用SNS投稿ジェネレーター
-              </p>
               <h2
                 id="graded-sns-modal-title"
-                className="mt-0.5 flex flex-wrap items-center gap-2 font-heading text-lg font-bold text-white sm:text-xl"
+                className="flex flex-wrap items-center gap-2 font-heading text-xl font-bold text-white sm:text-2xl"
               >
                 <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
                   {bundle.gradeBadge}
@@ -247,7 +244,7 @@ export function GradedSnsModal({
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="min-h-11 shrink-0 cursor-pointer rounded-lg border border-[#E4C56A]/45 bg-white/10 px-3.5 py-2.5 text-xs font-bold text-[#F6F3EA] hover:bg-white/20"
+              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
             >
               × 閉じる
             </button>
