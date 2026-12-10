@@ -218,11 +218,11 @@ export function GradedSnsModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="graded-sns-modal-title"
-      className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] items-end justify-center overflow-hidden bg-black/60 px-0 pt-0 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] items-start justify-center overflow-hidden bg-black/60 px-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xs sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90dvh] w-full max-w-5xl flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-5xl flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:max-h-[90dvh] sm:rounded-2xl"
         onClick={(event) => event.stopPropagation()}
       >
         {/* モーダルヘッダー（スクロールしても画面上部に固定） */}
