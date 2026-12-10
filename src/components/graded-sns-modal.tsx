@@ -320,7 +320,11 @@ export function GradedSnsModal({
               onClick={handleDownloadAll}
               className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
             >
-              {downloadingAll ? "保存中..." : "保存"}
+              {downloadingAll
+                ? "保存中..."
+                : mode === "instagram"
+                  ? "⬇ 全7枚をまとめて保存"
+                  : "保存"}
             </button>
           </div>
         </div>
