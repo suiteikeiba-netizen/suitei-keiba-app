@@ -621,11 +621,14 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               decoding="async"
               className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
             />
-            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3.5 py-2.5 sm:px-6 sm:py-3 lg:px-8">
-              <p className="min-w-0 flex-1 text-sm leading-relaxed font-medium text-[#2A302B]">
+            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-6 sm:py-3.5 lg:px-8">
+              <p className="intro-copy text-sm leading-relaxed font-medium text-[#2A302B] sm:min-w-0 sm:flex-1">
                 過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
               </p>
-              <SiteMenu current="lab" />
+              <div className="flex items-center gap-3 border-t border-[#1B4332]/12 pt-2 sm:shrink-0 sm:border-0 sm:pt-0">
+                <span aria-hidden className="h-px flex-1 bg-[#C6A15A]/70 sm:hidden" />
+                <SiteMenu current="lab" />
+              </div>
             </div>
           </header>
           <AdminWeekdayXPost />
@@ -644,7 +647,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     onClick={openRaceCard}
                     onPointerEnter={prefetchCardBoard}
                     onTouchStart={prefetchCardBoard}
-                    className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap shadow-[0_4px_14px_rgba(183,121,31,0.22)] active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
+                    className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
                   >
                     <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
                       今日の出走表・AI全頭評価を見る
