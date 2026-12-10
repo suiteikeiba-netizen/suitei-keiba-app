@@ -623,9 +623,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             />
             <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center gap-2.5 px-3.5 py-3 sm:px-6 sm:py-3.5 lg:px-8">
               <p className="intro-copy text-center text-sm leading-relaxed font-medium text-[#2A302B]">
-                {"独自AIの勝率×期待値診断とプロ仕様データ検索。"}
+                <span className="whitespace-nowrap">独自AIの勝率×期待値診断とデータ検索。</span>
                 <br />
-                {"感覚を排除し、データで勝ちを導く競馬ラボ。"}
+                <span className="whitespace-nowrap">感覚を排除し、データで勝ちを導く競馬ラボ。</span>
               </p>
               <SiteMenu current="lab" />
             </div>
