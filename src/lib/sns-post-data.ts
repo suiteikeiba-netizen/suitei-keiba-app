@@ -8,7 +8,7 @@ import type { BiasItem, CourseReport, StatLine } from "@/lib/profile-agg"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { SITE_URL } from "@/lib/share"
 import { raceGradeLabel } from "@/lib/stakes"
-import { formatTrack, hasPopularityData, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { formatTrack, hasPopularityData, horseIdentityKey, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
 
 export type GradedSnsSourceInput = {
@@ -199,7 +199,7 @@ function resolveOddsForHorse(
   lockedOddsByNumber: Record<string, LockedHorseOdds> | null,
   locked: boolean
 ) {
-  const lockedOdds = locked ? lockedOddsByNumber?.[String(horse.number)] : null
+  const lockedOdds = locked ? readHorseRecord(lockedOddsByNumber, horse.number, horse.name) : null
   if (lockedOdds && lockedOdds.winOdds > 0) {
     return {
       winOdds: lockedOdds.winOdds,
@@ -215,6 +215,29 @@ function resolveOddsForHorse(
   return {
     winOdds: horse.winOdds > 0 ? horse.winOdds : null,
     popularity: horse.popularity > 0 ? horse.popularity : null,
+  }
+}
+
+function readHorseRecord<T>(map: Record<string, T> | null | undefined, number: number, name: string): T | null {
+  if (!map) return null
+  const key = horseIdentityKey({ number, name })
+  if (Object.prototype.hasOwnProperty.call(map, key)) return map[key] ?? null
+  if (number > 0 && Object.prototype.hasOwnProperty.call(map, String(number))) return map[String(number)] ?? null
+  return null
+}
+
+function indexAiHorses(horses: AiHorsePredictionRecord[] | undefined) {
+  const byNumber = new Map<number, AiHorsePredictionRecord>()
+  const byName = new Map<string, AiHorsePredictionRecord>()
+  for (const horse of horses ?? []) {
+    if (horse.horseNumber > 0) byNumber.set(horse.horseNumber, horse)
+    const name = horse.horse.trim()
+    if (name) byName.set(name, horse)
+  }
+  return (number: number, name: string) => {
+    const named = name.trim() ? byName.get(name.trim()) : undefined
+    if (number > 0) return byNumber.get(number) ?? named ?? null
+    return named ?? null
   }
 }
 
@@ -399,20 +422,21 @@ function buildXPostText(args: {
   const metaLine = `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
   const shortMeta = `波乱度：${args.chaosLevel}（${args.strategyShort}）`
 
+  const seat = (mark: SnsMarkRow) => (mark.number > 0 ? `${mark.number}番 ${mark.name}` : mark.name)
   const honmeiRich = honmei
     ? honmei.winProb && honmei.winProb > 0
-      ? `◎ ${honmei.number}番 ${honmei.name}（勝率${(honmei.winProb * 100).toFixed(1)}% / ${honmei.score}点）`
-      : `◎ ${honmei.number}番 ${honmei.name}（${honmei.score}点）`
+      ? `◎ ${seat(honmei)}（AI勝率${(honmei.winProb * 100).toFixed(1)}% / 総合${honmei.score}点）`
+      : `◎ ${seat(honmei)}（総合${honmei.score}点）`
     : ""
-  const honmeiSimple = honmei ? `◎ ${honmei.number}番 ${honmei.name}` : ""
-  const taikouLine = taikou ? `○ ${taikou.number}番 ${taikou.name}` : ""
-  const tananaLine = tanana ? `▲ ${tanana.number}番 ${tanana.name}` : ""
+  const honmeiSimple = honmei ? `◎ ${seat(honmei)}` : ""
+  const taikouLine = taikou ? `○ ${seat(taikou)}` : ""
+  const tananaLine = tanana ? `▲ ${seat(tanana)}` : ""
 
   const dangerLine =
     args.popularDangerNames.length > 0
-      ? `⚠ 危険人気馬あり（${args.popularDangerNames.slice(0, 2).join("・")}）`
+      ? `注意: 人気でも低回収条件に該当（${args.popularDangerNames.slice(0, 2).join("・")}）`
       : args.dangerCount > 0
-        ? `⚠ 低回収条件の危険馬${args.dangerCount}頭あり`
+        ? `注意: 低回収条件の該当馬 ${args.dangerCount}頭`
         : ""
 
   const footer = (tags: string) => `${ODDS_UPDATE_NOTICE}\n${SITE_URL}\n${tags}`
@@ -449,27 +473,28 @@ function buildIgCaptionText(args: {
   const tanana = args.marks[2]
   const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `（${args.gradeBadge}）` : ""
 
+  const seat = (mark: SnsMarkRow) => (mark.number > 0 ? `${mark.number}番 ${mark.name}` : mark.name)
   const lines = [
-    `【${args.raceName}${gradeSuffix}｜AIデータ予想レポート】`,
+    `【${args.raceName}${gradeSuffix}｜データ分析レポート】`,
     `${args.dateLabel} ${args.courseSummary}`,
-    `📊 波乱度判定：${args.chaosLevel} ／ ${args.strategyLabel}`,
+    `波乱度: ${args.chaosLevel} / ${args.strategyLabel}`,
     "",
-    "▼ スライド内容（全7枚）",
-    "1️⃣ 表紙＆波乱度スピードメーター",
-    "2️⃣ コース攻略（脚質別・枠順別トレンド）",
-    "3️⃣ 過去5年の消去データ（消し条件）",
-    `4️⃣ 低回収条件（7項目中3つ以上）危険馬リスト${args.dangerCount > 0 ? `（${args.dangerCount}頭）` : ""}`,
-    "5️⃣ AI推奨6頭（◎○▲☆△×）＆スコアバー",
-    `6️⃣ ◎本命馬徹底解剖＆おすすめ券種（中心：${args.bestTicket}）`,
-    "7️⃣ アプリ無料公開のご案内",
+    "掲載内容（全7枚）",
+    "1. 表紙と波乱度",
+    "2. コース傾向（脚質・枠順）",
+    "3. 過去5年の消去条件",
+    `4. 低回収条件（7項目中3つ以上）${args.dangerCount > 0 ? ` 該当${args.dangerCount}頭` : ""}`,
+    "5. AI推奨6頭（◎○▲☆△×）と総合スコア",
+    `6. ◎本命の評価内訳と券種（中心: ${args.bestTicket}）`,
+    "7. 数値の参照先",
     "",
-    "▼ AI上位評価ピックアップ",
-    honmei ? `◎ ${honmei.number}番 ${honmei.name}（スコア${honmei.score}）` : "",
-    taikou ? `○ ${taikou.number}番 ${taikou.name}（スコア${taikou.score}）` : "",
-    tanana ? `▲ ${tanana.number}番 ${tanana.name}（スコア${tanana.score}）` : "",
+    "AI上位",
+    honmei ? `◎ ${seat(honmei)}（総合${honmei.score}点${honmei.winProb && honmei.winProb > 0 ? ` / AI勝率${(honmei.winProb * 100).toFixed(1)}%` : ""}）` : "",
+    taikou ? `○ ${seat(taikou)}（総合${taikou.score}点）` : "",
+    tanana ? `▲ ${seat(tanana)}（総合${tanana.score}点）` : "",
     "",
-    "📌 レース前の見返しに「保存」しておくと便利です！",
-    "全頭AIスコア・当日馬体重反映（発走10分前確定）・重賞掲示板はプロフィールのリンク『翠蹄 - SUITEI TURF LAB』で無料公開中。",
+    "発走前の確認用に保存できます。",
+    "全頭のAIスコア、発走10分前までの馬体重、重賞の集計は『翠蹄 - SUITEI TURF LAB』で公開しています。",
     "",
     ODDS_UPDATE_NOTICE,
     SITE_URL,
@@ -495,14 +520,10 @@ export function buildGradedSnsBundle(
 ): GradedSnsBundle {
   const { race, evaluated, diagnosis, forecast, aiPrediction, alertsByNumber, lockedOddsByNumber, lockStatus } = input
   const locked = Boolean(lockStatus?.locked)
-  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
-  for (const h of aiPrediction?.horses ?? []) {
-    aiByNumber.set(h.horseNumber, h)
-  }
-
-  const evalByNumber = new Map<number, { horse: UpcomingHorse; evaluation: HorseEvaluation }>()
+  const aiFor = indexAiHorses(aiPrediction?.horses)
+  const evalByKey = new Map<string, { horse: UpcomingHorse; evaluation: HorseEvaluation }>()
   for (const row of evaluated) {
-    evalByNumber.set(row.horse.number, row)
+    evalByKey.set(horseIdentityKey(row.horse), row)
   }
 
   const hasPop = locked && lockedOddsByNumber
@@ -512,7 +533,7 @@ export function buildGradedSnsBundle(
   const activePairs = evaluated
     .filter((row) => !row.horse.scratched)
     .map((row) => {
-      const ai = aiByNumber.get(row.horse.number) ?? null
+      const ai = aiFor(row.horse.number, row.horse.name)
       const odds = resolveOddsForHorse(row.horse, ai, lockedOddsByNumber, locked)
       return {
         horse: row.horse,
@@ -558,7 +579,7 @@ export function buildGradedSnsBundle(
   }))
 
   const allRiskCandidates: SnsDangerHorse[] = activePairs.map((item) => {
-    const alerts = alertsByNumber?.[String(item.horse.number)] ?? []
+    const alerts = readHorseRecord(alertsByNumber, item.horse.number, item.horse.name) ?? []
     const fadeAlerts = alerts.filter((a) => a.type === "fade").map((a) => a.text)
     const count = item.evaluation.lowRoiCount ?? item.evaluation.lowRoiReasons?.length ?? 0
     const isPopularDanger =
@@ -602,10 +623,10 @@ export function buildGradedSnsBundle(
     .slice(0, 4)
 
   const marks: SnsMarkRow[] = forecast.marks.slice(0, 6).map((m) => {
-    const pair = evalByNumber.get(m.number)
+    const pair = evalByKey.get(horseIdentityKey({ number: m.number, name: m.name }))
     const horse = pair?.horse
     const evaluation = pair?.evaluation
-    const ai = aiByNumber.get(m.number) ?? null
+    const ai = aiFor(m.number, m.name)
     const resolved = horse
       ? resolveOddsForHorse(horse, ai, lockedOddsByNumber, locked)
       : { winOdds: m.winOdds ?? null, popularity: m.popularity ?? null }
@@ -631,8 +652,8 @@ export function buildGradedSnsBundle(
   })
 
   const topMark = marks[0] ?? null
-  const topPair = topMark ? evalByNumber.get(topMark.number) : undefined
-  const topAlerts = topMark ? (alertsByNumber?.[String(topMark.number)] ?? []) : []
+  const topPair = topMark ? evalByKey.get(horseIdentityKey({ number: topMark.number, name: topMark.name })) : undefined
+  const topAlerts = topMark ? (readHorseRecord(alertsByNumber, topMark.number, topMark.name) ?? []) : []
   const honmei: SnsHonmeiDetail | null =
     topMark && topPair
       ? {

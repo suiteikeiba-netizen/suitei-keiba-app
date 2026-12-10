@@ -52,12 +52,19 @@ export function topExpectancyByRace(
   for (const race of races) {
     const entries = entriesByRaceId.get(race.id) ?? []
     const aiBundle = aiByRaceId?.get(race.id) ?? null
-    const aiHorseMap = new Map((aiBundle?.horses ?? []).map((h) => [h.horseNumber, h]))
+    const aiByNumber = new Map<number, NonNullable<typeof aiBundle>["horses"][number]>()
+    const aiByName = new Map<string, NonNullable<typeof aiBundle>["horses"][number]>()
+    for (const horse of aiBundle?.horses ?? []) {
+      if (horse.horseNumber > 0) aiByNumber.set(horse.horseNumber, horse)
+      const name = horse.horse.trim()
+      if (name) aiByName.set(name, horse)
+    }
     for (const row of evaluateRace(race, entries, aiBundle)) {
       if (row.horse.scratched) continue
       // 50倍以上の無理な大穴は注目馬10選から除外
       if (row.horse.winOdds >= MAX_HONMEI_ODDS) continue
-      const aiHorse = aiHorseMap.get(row.horse.number) ?? null
+      const named = aiByName.get(row.horse.name.trim())
+      const aiHorse = row.horse.number > 0 ? (aiByNumber.get(row.horse.number) ?? named ?? null) : (named ?? null)
       const candidate: RankedPick = {
         place: 0,
         venue: race.venue,

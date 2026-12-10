@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -336,6 +337,43 @@ def lap_type(first_3f: float | None, last_3f: float | None) -> str:
     if gap <= -1.0:
         return "後傾ラップ"
     return "ミドルペース"
+
+
+def normalize_blood_id(value: str) -> str:
+    """血統登録番号の空白を除き、10桁未満の数字はゼロ埋めで揃える。"""
+    token = re.sub(r"[\s\u3000]+", "", str(value or ""))
+    if token.isdigit() and len(token) <= 10:
+        return token.zfill(10)
+    return token
+
+
+def normalize_jockey_code(value: str) -> str:
+    """騎手コードの空白を除き、5桁ゼロ埋めに揃える。全ゼロ・空は未設定。"""
+    digits = "".join(ch for ch in str(value or "") if ch.isdigit())
+    if not digits or set(digits) <= {"0"}:
+        return ""
+    if len(digits) > 5:
+        digits = digits[-5:]
+    return digits.zfill(5)
+
+
+def jockey_name_key(value: str) -> str:
+    """空白・全角半角・先頭イニシャルを除いた騎手名。空は同一騎手にしない。"""
+    text = unicodedata.normalize("NFKC", str(value or ""))
+    text = re.sub(r"[\s\u3000]+", "", text)
+    text = re.sub(r"^[A-Za-z]+[.・･]+", "", text)
+    return text.replace(".", "").replace("・", "").replace("･", "")
+
+
+def same_jockey_identity(previous_code: str, current_code: str, previous_name: str, current_name: str) -> bool:
+    """コードが両方あればゼロ埋め後のコードで比較する。違う騎手は継続にしない。"""
+    prev_code = normalize_jockey_code(previous_code)
+    cur_code = normalize_jockey_code(current_code)
+    if prev_code and cur_code:
+        return prev_code == cur_code
+    prev_name = jockey_name_key(previous_name)
+    cur_name = jockey_name_key(current_name)
+    return bool(prev_name) and prev_name == cur_name
 
 
 def ride_streak_label(same_before: int, has_previous: bool) -> str:
@@ -728,7 +766,7 @@ class Bundle:
         venue_code = text_of(raw, 20, 2)
         race_no = int_of(raw, 26, 2) or 0
         umaban = int_of(raw, 29, 2) or 0
-        blood_id = text_of(raw, 31, 10)
+        blood_id = normalize_blood_id(text_of(raw, 31, 10))
         horse_name = text_of(raw, 41, 36)
         finish = int_of(raw, 335, 2) or 0
         abnormal = text_of(raw, 332, 1)
@@ -744,12 +782,12 @@ class Bundle:
         weight_delta = int_of(raw, 329, 3) or 0
         if weight_sign == "-":
             weight_delta = -weight_delta
-        previous_jockey = text_of(raw, 302, 5)
-        jockey_code = text_of(raw, 297, 5)
-        changed = bool(previous_jockey.strip("0")) and previous_jockey != jockey_code
+        previous_jockey = normalize_jockey_code(text_of(raw, 302, 5))
+        jockey_code = normalize_jockey_code(text_of(raw, 297, 5))
+        changed = bool(previous_jockey) and previous_jockey != jockey_code
         gate_raw = int_of(raw, 28, 1) or 0
         key = (
-            (year, mmdd, venue_code, race_no, f"pre:{blood_id.strip('0') or horse_name}")
+            (year, mmdd, venue_code, race_no, f"pre:{blood_id or horse_name}")
             if is_pre_draw
             else (year, mmdd, venue_code, race_no, umaban)
         )
@@ -818,7 +856,7 @@ class Bundle:
     def add_um(self, raw: bytes) -> None:
         if text_of(raw, 3, 1) == "0":
             return
-        blood_id = text_of(raw, 12, 10)
+        blood_id = normalize_blood_id(text_of(raw, 12, 10))
         if not blood_id.strip("0"):
             return
         # DIFN は 1609 バイト・繁殖登録番号10桁。DIFF は 1577 バイト・8桁で、血統の位置が違う。
@@ -915,9 +953,7 @@ class Bundle:
         if not race_id or number <= 0:
             return
         name = text_of(raw, 82, 34)
-        code = text_of(raw, 77, 5)
-        if code.strip("0") == "":
-            code = ""
+        code = normalize_jockey_code(text_of(raw, 77, 5))
         weight = int_of(raw, 74, 3)
         impost = round(weight / 10, 1) if weight and 400 <= weight <= 700 else None
         if not name or name == "未定":
@@ -1099,14 +1135,14 @@ def upcoming_rows_from_bundle(bundle: Bundle) -> list[dict]:
         for idx, runner in enumerate(use_members, start=1):
             number = 0 if is_pre_draw else int(runner["umaban"])
             if is_pre_draw:
-                blood_token = re.sub(r"[^0-9A-Za-z]", "", str(runner.get("blood_id") or "").strip("0"))
+                blood_token = re.sub(r"[^0-9A-Za-z]", "", normalize_blood_id(str(runner.get("blood_id") or "")))
                 base_id = f"{race_id}-pre-{blood_token or f'h{idx:02d}'}"
                 row_id = base_id if base_id not in used_ids else f"{base_id}-{idx:02d}"
             else:
                 row_id = f"{race_id}-{number}"
             used_ids.add(row_id)
 
-            master = bundle.horses.get(runner["blood_id"], {})
+            master = bundle.horses.get(normalize_blood_id(str(runner.get("blood_id") or "")), {})
             gate_val = 0 if is_pre_draw else min(max(int(runner["gate"]), 1), 8)
             odds_key = f"{race_id}-{number}" if number > 0 else ""
             rows.append(
@@ -1183,7 +1219,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
         race = bundle.races.get(runner["race_key"])
         if not race or not race["date"] or race.get("venue_code") not in VENUES:
             continue
-        master = bundle.horses.get(runner["blood_id"], {})
+        master = bundle.horses.get(normalize_blood_id(str(runner.get("blood_id") or "")), {})
         payout = bundle.payouts.get(runner["race_key"], {"win": {}, "place": {}})
         finish = runner["finish"]
         win_payout = payout["win"].get(runner["umaban"], 0) if finish == 1 else 0
@@ -1280,8 +1316,14 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
                 row["prev_surface"] = previous["surface"]
                 row["distance_change"] = distance_change(previous["distance"], row["distance"])
                 row["interval"] = interval_label(days)
-                row["jockey_change"] = "あり" if previous["_jockey_code"] != row["_jockey_code"] else "なし"
-                if previous["_jockey_code"] == row["_jockey_code"]:
+                same_rider = same_jockey_identity(
+                    previous.get("_jockey_code") or "",
+                    row.get("_jockey_code") or "",
+                    previous.get("jockey") or "",
+                    row.get("jockey") or "",
+                )
+                row["jockey_change"] = "なし" if same_rider else "あり"
+                if same_rider:
                     same = int(previous.get("_same_jockey") or 0) + 1
             row["_same_jockey"] = same
             row["ride_streak"] = ride_streak_label(same, previous is not None)
@@ -1621,7 +1663,12 @@ def _rotate_csv(staged: list[dict]) -> list[dict]:
                     row["prev_surface"] = previous["surface"]
                 row["distance_change"] = distance_change(previous["distance"], row["distance"])
                 row["interval"] = interval_label(_days_between(previous["date"], row["date"]))
-                if previous["_jockey_code"] != row["_jockey_code"]:
+                if not same_jockey_identity(
+                    previous.get("_jockey_code") or "",
+                    row.get("_jockey_code") or "",
+                    previous.get("jockey") or "",
+                    row.get("jockey") or "",
+                ):
                     row["jockey_change"] = "あり"
             previous = row
             ready.append(row)
@@ -3031,10 +3078,13 @@ def _shift_day(day: str, delta: int) -> str:
 
 
 def _same_jockeys(jockey: str, starts: list[dict]) -> int:
-    current = jockey.strip()
+    current = jockey_name_key(jockey)
+    if not current:
+        return 0
     same = 0
     for item in starts:
-        if str(item.get("jockey") or "").strip() != current:
+        past = jockey_name_key(str(item.get("jockey") or ""))
+        if not past or past != current:
             break
         same += 1
     return same

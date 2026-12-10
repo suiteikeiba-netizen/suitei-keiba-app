@@ -272,20 +272,37 @@ function drawLightHeader(
   ctx.textBaseline = "middle"
   ctx.fillText(pageText, w - padX - pageW / 2, topY - 4 + (compact ? 16 : 18))
 
-  // メイン見出し
+  // メイン見出しと右上のレース名が重ならないよう、入るまで文字サイズだけを下げる
+  const titleY = topY + (compact ? 28 : 34)
+  const raceRight = `${bundle.raceName} (${bundle.gradeBadge}) · ${bundle.courseSummary}`
+  const gap = compact ? 24 : 32
+  let titleSize = compact ? 34 : 40
+  let raceSize = compact ? 18 : 20
+  const fits = () => {
+    ctx.font = `700 ${titleSize}px ${FONT_SANS}`
+    const titleW = ctx.measureText(title).width
+    ctx.font = `700 ${raceSize}px ${FONT_SANS}`
+    const raceW = ctx.measureText(raceRight).width
+    return titleW + raceW + gap <= w - padX * 2
+  }
+  while (!fits() && (raceSize > 14 || titleSize > 26)) {
+    if (raceSize > 14) raceSize -= 1
+    else titleSize -= 1
+  }
+  ctx.font = `700 ${raceSize}px ${FONT_SANS}`
+  const raceW = Math.min(ctx.measureText(raceRight).width, Math.floor((w - padX * 2) * 0.42))
+  const titleMax = Math.max(160, w - padX * 2 - raceW - gap)
+
   ctx.textAlign = "left"
   ctx.textBaseline = "top"
   ctx.fillStyle = C.forest
-  ctx.font = `700 ${compact ? 34 : 42}px ${FONT_SANS}`
-  const titleY = topY + (compact ? 28 : 34)
-  ctx.fillText(truncateText(ctx, title, w - padX * 2 - 220), padX, titleY)
+  ctx.font = `700 ${titleSize}px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, title, titleMax), padX, titleY)
 
-  // 右下：レース名サブ表示
   ctx.textAlign = "right"
   ctx.fillStyle = C.muted
-  ctx.font = `700 ${compact ? 19 : 22}px ${FONT_SANS}`
-  const raceRight = `${bundle.raceName} (${bundle.gradeBadge}) · ${bundle.courseSummary}`
-  ctx.fillText(truncateText(ctx, raceRight, compact ? 520 : 420), w - padX, titleY + (compact ? 10 : 14))
+  ctx.font = `700 ${raceSize}px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, raceRight, raceW), w - padX, titleY + Math.max(4, Math.round((titleSize - raceSize) / 2)))
 
   // アンダーライン
   const lineY = titleY + (compact ? 48 : 58)
@@ -996,7 +1013,7 @@ function drawDangerHorseCard(
     ctx.textAlign = "right"
     ctx.fillStyle = C.warn
     ctx.font = `700 ${compact ? 17 : 20}px ${FONT_SANS}`
-    ctx.fillText("⚠ 危険アラート点灯", rightX, y + (compact ? 22 : 28))
+    ctx.fillText("注意: 危険条件に該当", rightX, y + (compact ? 22 : 28))
   }
 
   // 下段：危険人気馬バッジ ＋ 該当理由タグ
@@ -1005,7 +1022,7 @@ function drawDangerHorseCard(
   const maxTagRight = x + w - pad
 
   if (isHotDanger) {
-    const wPill = drawPill(ctx, "⚠ 危険人気馬", tagX, tagY, {
+    const wPill = drawPill(ctx, "危険人気馬", tagX, tagY, {
       bg: C.danger,
       fg: C.white,
       fontSize: compact ? 15 : 18,
@@ -1558,7 +1575,7 @@ function drawIgSlide7Closing(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) 
   // 保存誘導フッター＆オッズ注記
   ctx.fillStyle = C.softWhite
   ctx.font = `700 25px ${FONT_SANS}`
-  ctx.fillText("📌 レース前の見返しに「保存」しておくと便利です", IG_WIDTH / 2, IG_HEIGHT - 134)
+  ctx.fillText("発走前の確認用に保存できます", IG_WIDTH / 2, IG_HEIGHT - 134)
   ctx.fillStyle = C.softWhiteMuted
   ctx.font = `600 17px ${FONT_SANS}`
   ctx.fillText(IMAGE_ODDS_NOTE, IG_WIDTH / 2, IG_HEIGHT - 92)
@@ -1967,7 +1984,7 @@ function drawXSlide4HonmeiCta(ctx: CanvasRenderingContext2D, b: GradedSnsBundle)
   ctx.fillStyle = C.softWhiteMuted
   ctx.font = `600 20px ${FONT_SANS}`
   ctx.fillText("発走10分前の最終確定データまで", rx + rightW / 2, ctaMid + 100)
-  ctx.fillText("『翠蹄』で完全無料公開中！", rx + rightW / 2, ctaMid + 132)
+  ctx.fillText("数値の内訳は『翠蹄』で公開しています", rx + rightW / 2, ctaMid + 132)
 
   fillRoundRect(ctx, rx + 34, ctaMid + 178, rightW - 68, 58, 29, C.gold)
   ctx.fillStyle = C.darkGreen
@@ -1978,7 +1995,7 @@ function drawXSlide4HonmeiCta(ctx: CanvasRenderingContext2D, b: GradedSnsBundle)
   ctx.textBaseline = "top"
   ctx.fillStyle = C.softWhite
   ctx.font = `600 17px ${FONT_SANS}`
-  ctx.fillText("ポスト内リンクから今すぐチェック 👆", rx + rightW / 2, ctaMid + 252)
+  ctx.fillText("詳細な数値はサイトで確認できます", rx + rightW / 2, ctaMid + 252)
 
   drawLightFooter(ctx, X_WIDTH, X_HEIGHT, b, 4, 4, true)
 }

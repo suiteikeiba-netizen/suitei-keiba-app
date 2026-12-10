@@ -1,3 +1,4 @@
+import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { speedIndexFromClock } from "@/lib/time"
 import { canonicalGoing, RUNNING_STYLES, type DistanceChange, type Interval, type RideStreak, type RunningStyle, type Surface, type TrackCondition } from "@/lib/types"
 import { addIsoDays } from "@/lib/window"
@@ -95,10 +96,13 @@ export function intervalFromDays(days: number | null): Interval {
 
 export function rideStreakFromHistory(jockey: string, pastJockeysNewestFirst: string[]): RideStreak {
   if (pastJockeysNewestFirst.length === 0) return "テン乗り"
+  // 空白・全角半角・イニシャル表記を揃えたうえで比較する。空の騎手名は同一騎手とみなさない。
+  const current = jockeyCanonicalKey(jockey)
+  if (!current) return "テン乗り"
   let same = 0
-  const current = jockey.trim()
   for (const name of pastJockeysNewestFirst) {
-    if (name.trim() !== current) break
+    const past = jockeyCanonicalKey(name)
+    if (!past || past !== current) break
     same += 1
   }
   if (same === 0) return "テン乗り"
