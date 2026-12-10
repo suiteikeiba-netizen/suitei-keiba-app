@@ -648,6 +648,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     onTouchStart={prefetchCardBoard}
                     className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
                   >
+                    <span aria-hidden="true" className="pill-gloss" />
                     <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center gap-1.5 font-bold text-[#1C1408]">
                       今日の出走表・AI全頭評価を見る
                       <PlateArrow direction="right" />
@@ -664,6 +665,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     onClick={toggleTop10}
                     className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
                   >
+                    <span aria-hidden="true" className="pill-gloss" />
                     <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
                       {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
                     </span>
