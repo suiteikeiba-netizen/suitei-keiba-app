@@ -110,7 +110,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
     ctx.fillText(mark.mark, 64, y)
     ctx.fillStyle = WHITE
     ctx.font = `700 28px ${FONT}`
-    ctx.fillText(`${mark.number}番  ${mark.name}`, 118, y)
+    ctx.fillText(mark.number > 0 ? `${mark.number}番  ${mark.name}` : mark.name, 118, y)
     ctx.textAlign = "right"
     ctx.fillText(String(mark.score), WIDTH - 64, y)
     ctx.textAlign = "left"

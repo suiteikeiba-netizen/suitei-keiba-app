@@ -259,7 +259,7 @@ export function GradedSnsModal({
               </span>
             ) : bundle.courseTrends.ready ? (
               <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35">
-                ✓ コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
+                コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
               </span>
             ) : (
               <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-200">
@@ -307,7 +307,7 @@ export function GradedSnsModal({
                     : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
                 )}
               >
-                𝕏（旧Twitter）用（3:4・1枚＋投稿文）
+                X（旧Twitter）用（3:4・1枚＋投稿文）
               </button>
             </div>
 
@@ -320,7 +320,7 @@ export function GradedSnsModal({
               {downloadingAll
                 ? "保存中..."
                 : mode === "instagram"
-                  ? "⬇ 全7枚をまとめて保存"
+                  ? "全7枚をまとめて保存"
                   : "保存"}
             </button>
           </div>
@@ -328,23 +328,12 @@ export function GradedSnsModal({
 
         {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
         <div className="space-y-5 p-4 sm:p-6">
-          {/* iPhone Safari・保存案内バナー */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B7791F]/35 bg-[#FDF6E7] px-3.5 py-2.5 text-xs text-[#7C4A10]">
-            <p className="font-medium leading-relaxed">
-              📱 <strong>iPhone Safari対応：</strong>
-              各画像の<strong>「保存」ボタン</strong>に加え、画像をそのまま<strong>長押し →「“写真”に保存」</strong>もできます。画像タップで拡大表示します。
-            </p>
-            <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#1B4332] ring-1 ring-[#DCE4DE]">
-              {mode === "instagram" ? "解像度 1080×1350 (4:5)" : "解像度 1080×1440 (3:4)"}
-            </span>
-          </div>
-
           {/* Xモード：自動生成投稿文＆アクション */}
           {mode === "x" ? (
             <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-[#1B4332]">𝕏 投稿テキスト（自動生成・編集可）</h3>
+                  <h3 className="text-sm font-bold text-[#1B4332]">X 投稿テキスト（自動生成・編集可）</h3>
                   <p className="text-[11px] text-[#4A5568]">
                     レース名・波乱度・注目馬・トップURL・ハッシュタグを自動挿入しています。
                   </p>
@@ -386,7 +375,7 @@ export function GradedSnsModal({
                       : "border border-[#1B4332] bg-white text-[#1B4332] hover:bg-[#ECFDF5]"
                   )}
                 >
-                  {copiedTarget === "x" ? "✓ 投稿文をコピーしました！" : "📋 投稿文をコピー"}
+                  {copiedTarget === "x" ? "投稿文をコピーしました" : "投稿文をコピー"}
                 </button>
                 <a
                   href={xIntentHref}
@@ -394,12 +383,55 @@ export function GradedSnsModal({
                   rel="noopener noreferrer"
                   className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
                 >
-                  <span>𝕏 この内容でポストする（Xアプリ起動）</span>
+                  <span>X この内容でポストする（Xアプリ起動）</span>
                 </a>
               </div>
               <p className="mt-2 text-[11px] text-[#4A5568]">
                 ※Xの仕様上、ポスト画面起動後に保存した画像を添付して投稿してください（3:4の縦長はタイムラインで大きく表示されます）。
               </p>
+            </section>
+          ) : null}
+
+          {/* Instagramモード：キャプション＆ハッシュタグ自動生成 */}
+          {mode === "instagram" ? (
+            <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1B4332]">
+                    Instagram キャプション ＆ ハッシュタグ（自動生成・編集可）
+                  </h3>
+                  <p className="text-[11px] text-[#4A5568]">
+                    7枚カルーセルの目次・注目馬・ハッシュタグをワンタップでコピーできます。
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIgCaptionOverride(null)}
+                  className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                >
+                  自動文に戻す
+                </button>
+              </div>
+              <textarea
+                value={igCaption}
+                onChange={(e) => setIgCaptionOverride(e.target.value)}
+                rows={9}
+                className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => copyText("ig", igCaption)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
+                    copiedTarget === "ig"
+                      ? "bg-[#15803D] text-white"
+                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                  )}
+                >
+                  {copiedTarget === "ig" ? "キャプションをコピーしました" : "キャプション＆ハッシュタグをコピー"}
+                </button>
+              </div>
             </section>
           ) : null}
 
@@ -409,7 +441,7 @@ export function GradedSnsModal({
               <h3 className="text-sm font-bold text-[#1B4332]">
                 {mode === "instagram"
                   ? "Instagram カルーセルプレビュー（4:5 ／ 全7枚）"
-                  : "𝕏 レポートプレビュー（3:4 ／ 1080×1440）"}
+                  : "X レポートプレビュー（3:4 ／ 1080×1440）"}
               </h3>
               <span className="text-xs text-[#4A5568]">
                 画像をクリック/タップすると高解像度で拡大確認できます
@@ -468,7 +500,7 @@ export function GradedSnsModal({
                         onClick={() => saveSingleSlide(slide)}
                         className="cursor-pointer rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#235340]"
                       >
-                        ⬇ この画像を保存
+                        この画像を保存
                       </button>
                     </div>
                   </article>
@@ -477,48 +509,17 @@ export function GradedSnsModal({
             )}
           </section>
 
-          {/* Instagramモード：キャプション＆ハッシュタグ自動生成 */}
-          {mode === "instagram" ? (
-            <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-bold text-[#1B4332]">
-                    Instagram キャプション ＆ ハッシュタグ（自動生成・編集可）
-                  </h3>
-                  <p className="text-[11px] text-[#4A5568]">
-                    7枚カルーセルの目次・注目馬・ハッシュタグをワンタップでコピーできます。
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIgCaptionOverride(null)}
-                  className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
-                >
-                  自動文に戻す
-                </button>
-              </div>
-              <textarea
-                value={igCaption}
-                onChange={(e) => setIgCaptionOverride(e.target.value)}
-                rows={9}
-                className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
-              />
-              <div className="mt-3 flex flex-wrap items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => copyText("ig", igCaption)}
-                  className={cn(
-                    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
-                    copiedTarget === "ig"
-                      ? "bg-[#15803D] text-white"
-                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
-                  )}
-                >
-                  {copiedTarget === "ig" ? "✓ キャプションをコピーしました！" : "📋 キャプション＆ハッシュタグをコピー"}
-                </button>
-              </div>
-            </section>
-          ) : null}
+          {/* iPhone Safari・保存案内バナー */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B7791F]/35 bg-[#FDF6E7] px-3.5 py-2.5 text-xs text-[#7C4A10]">
+            <p className="font-medium leading-relaxed">
+              <strong>iPhone Safari対応：</strong>
+              各画像の<strong>「保存」ボタン</strong>に加え、画像をそのまま<strong>長押し →「“写真”に保存」</strong>もできます。画像タップで拡大表示します。
+            </p>
+            <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#1B4332] ring-1 ring-[#DCE4DE]">
+              {mode === "instagram" ? "解像度 1080×1350 (4:5)" : "解像度 1080×1440 (3:4)"}
+            </span>
+          </div>
+
         </div>
       </div>
 
@@ -543,7 +544,7 @@ export function GradedSnsModal({
                   onClick={() => saveSingleSlide(zoomSlide)}
                   className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F]"
                 >
-                  ⬇ 保存
+                  保存
                 </button>
                 <button
                   type="button"
