@@ -292,7 +292,7 @@ export function GradedSnsModal({
                     : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
                 )}
               >
-                𝕏（旧Twitter）用（16:9・4枚＋投稿文）
+                𝕏（旧Twitter）用（3:4・4枚＋投稿文）
               </button>
             </div>
 
@@ -336,7 +336,7 @@ export function GradedSnsModal({
               各画像の<strong>「保存」ボタン</strong>に加え、画像をそのまま<strong>長押し →「“写真”に保存」</strong>もできます。画像タップで拡大表示します。
             </p>
             <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#1B4332] ring-1 ring-[#DCE4DE]">
-              {mode === "instagram" ? "解像度 1080×1350 (4:5)" : "解像度 1600×900 (16:9)"}
+              {mode === "instagram" ? "解像度 1080×1350 (4:5)" : "解像度 1080×1440 (3:4)"}
             </span>
           </div>
 
@@ -399,7 +399,7 @@ export function GradedSnsModal({
                 </a>
               </div>
               <p className="mt-2 text-[11px] text-[#4A5568]">
-                ※Xの仕様上、ポスト画面起動後に保存した4枚の画像を添付して投稿してください（4枚とも16:9で見切れずに並びます）。
+                ※Xの仕様上、ポスト画面起動後に保存した4枚の画像を添付して投稿してください（3:4の縦長はタイムラインで大きく表示されます）。
               </p>
             </section>
           ) : null}
@@ -410,7 +410,7 @@ export function GradedSnsModal({
               <h3 className="text-sm font-bold text-[#1B4332]">
                 {mode === "instagram"
                   ? "Instagram カルーセルプレビュー（4:5 ／ 全7枚）"
-                  : "𝕏 4枚セットプレビュー（16:9 ／ タイムライン2×2並び）"}
+                  : "𝕏 4枚セットプレビュー（3:4 ／ タイムラインで大きく表示）"}
               </h3>
               <span className="text-xs text-[#4A5568]">
                 画像をクリック/タップすると高解像度で拡大確認できます
@@ -458,7 +458,7 @@ export function GradedSnsModal({
                         style={{ WebkitTouchCallout: "default" }}
                         className={cn(
                           "w-full cursor-zoom-in rounded-lg border border-black/10 bg-[#14382F] object-contain shadow-sm",
-                          mode === "instagram" ? "aspect-[4/5]" : "aspect-video"
+                          mode === "instagram" ? "aspect-[4/5]" : "aspect-[3/4]"
                         )}
                       />
                     </div>
