@@ -253,8 +253,26 @@ export function GradedSnsModal({
             </button>
           </div>
 
+          {/* コース統計バッジは切替タブのすぐ上 */}
+          <div className="mt-3 text-[11px]">
+            {courseLoading ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
+                <span className="size-3 animate-spin rounded-full border-2 border-[#E4C56A] border-t-transparent" />
+                過去5年コースデータ読込中...
+              </span>
+            ) : bundle.courseTrends.ready ? (
+              <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35">
+                ✓ コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-200">
+                {courseError ?? "基本データで生成済"}
+              </span>
+            )}
+          </div>
+
           {/* 2モード切替タブ */}
-          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div
               role="tablist"
               aria-label="SNSモード切替"
@@ -296,34 +314,14 @@ export function GradedSnsModal({
               </button>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11px]">
-              {courseLoading ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
-                  <span className="size-3 animate-spin rounded-full border-2 border-[#E4C56A] border-t-transparent" />
-                  過去5年コースデータ読込中...
-                </span>
-              ) : bundle.courseTrends.ready ? (
-                <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35">
-                  ✓ コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
-                </span>
-              ) : (
-                <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-200">
-                  {courseError ?? "基本データで生成済"}
-                </span>
-              )}
-              <button
-                type="button"
-                disabled={downloadingAll || activeSlides.length === 0}
-                onClick={handleDownloadAll}
-                className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
-              >
-                {downloadingAll
-                  ? "保存中..."
-                  : mode === "instagram"
-                    ? "⬇ 全7枚をまとめて保存"
-                    : "⬇ 全4枚をまとめて保存"}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={downloadingAll || activeSlides.length === 0}
+              onClick={handleDownloadAll}
+              className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+            >
+              {downloadingAll ? "保存中..." : "保存"}
+            </button>
           </div>
         </div>
 
