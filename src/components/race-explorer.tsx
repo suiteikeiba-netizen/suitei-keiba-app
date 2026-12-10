@@ -621,14 +621,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               decoding="async"
               className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
             />
-            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col gap-2.5 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-8 sm:px-6 sm:py-3.5 lg:px-8">
-              <p className="intro-copy text-sm leading-relaxed font-medium text-[#2A302B] sm:min-w-0 sm:flex-1">
-                過去データ分析から出走表のAI全頭スコア化・波乱度診断まで備えた本格競馬データラボ。
+            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center gap-2.5 px-3.5 py-3 sm:px-6 sm:py-3.5 lg:px-8">
+              <p className="intro-copy text-center text-sm leading-relaxed font-medium text-[#2A302B]">
+                {"独自AIの勝率×期待値診断とプロ仕様データ検索。"}
+                <br />
+                {"感覚を排除し、データで勝ちを導く競馬ラボ。"}
               </p>
-              <div className="flex items-center gap-3 border-t border-[#1B4332]/12 pt-2 sm:shrink-0 sm:border-0 sm:pt-0">
-                <span aria-hidden className="h-px flex-1 bg-[#C6A15A]/70 sm:hidden" />
-                <SiteMenu current="lab" />
-              </div>
+              <SiteMenu current="lab" />
             </div>
           </header>
           <AdminWeekdayXPost />
