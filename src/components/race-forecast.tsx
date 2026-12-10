@@ -40,7 +40,7 @@ export function RaceForecastPanel({
   const strategy = forecast.strategy
   return (
     <section className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
-      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-5">
+      <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
         <div className="min-w-0 flex-1 text-left">
           <AccentTitle
             as="span"
@@ -49,7 +49,7 @@ export function RaceForecastPanel({
             titleClassName="text-lg"
           />
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 sm:max-w-[36rem] sm:shrink-0">
+        <div className="flex w-full flex-wrap items-center justify-center gap-2">
           {snsSource ? (
             <button
               type="button"
