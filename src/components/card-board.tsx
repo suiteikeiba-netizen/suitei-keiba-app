@@ -1,7 +1,9 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { HorseDetailModal, formatMobileBodyWeight } from "@/components/horse-detail-modal"
@@ -33,6 +35,18 @@ import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) => mod.JockeyLab), {
+  loading: () => (
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center text-sm text-[#4A5568]"
+    >
+      <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#DCE4DE] border-t-[#1B4332]" />
+      <span>過去5年の騎乗成績を読み込み中…</span>
+    </div>
+  ),
+})
 
 const RANK_CLASS: Record<CardRank, string> = {
   S: "bg-[#f4e4b3] text-[#6d5316]",
@@ -521,6 +535,8 @@ export function CardBoard({
   const markMap = useMemo(() => parseMarks(marksRaw), [marksRaw])
   const watchlist = useWatchlist()
   const [watchlistOpen, setWatchlistOpen] = useState(false)
+  const [listJockey, setListJockey] = useState<string | null>(null)
+  const [listJockeyCourse, setListJockeyCourse] = useState("")
 
   const [racesCache, setRacesCache] = useState<Map<string, UpcomingRace>>(() => {
     const map = new Map<string, UpcomingRace>()
@@ -1665,7 +1681,10 @@ export function CardBoard({
                         aria-label={`${horse.jockey}の騎手別データ`}
                         onClick={(event) => {
                           event.stopPropagation()
-                          onOpenJockey?.(horse.jockey)
+                          const name = horse.jockey.trim()
+                          if (!name) return
+                          setListJockeyCourse("")
+                          setListJockey(name)
                         }}
                       >
                         {horse.jockey}
@@ -1894,7 +1913,10 @@ export function CardBoard({
                           aria-label={`${horse.jockey}の騎手別データ`}
                           onClick={(event) => {
                             event.stopPropagation()
-                            onOpenJockey?.(horse.jockey)
+                            const name = horse.jockey.trim()
+                            if (!name) return
+                            setListJockeyCourse("")
+                            setListJockey(name)
                           }}
                         >
                           {horse.jockey}
@@ -2115,6 +2137,48 @@ export function CardBoard({
           />
         )
       })() : null}
+      {listJockey ? (
+        <ModalFrame
+          labelledBy="race-list-jockey-title"
+          onClose={() => {
+            setListJockey(null)
+            setListJockeyCourse("")
+          }}
+          zClassName="z-[60]"
+          panelClassName="max-w-5xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
+        >
+          <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-wide text-[#B7791F]">騎手別データ</p>
+              <h3 id="race-list-jockey-title" className="truncate font-heading text-lg font-bold text-[#1B4332]">
+                {listJockey}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setListJockey(null)
+                setListJockeyCourse("")
+              }}
+              aria-label="騎手データを閉じる"
+              className="shrink-0 cursor-pointer rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#E7EFEA]"
+            >
+              × 閉じる
+            </button>
+          </div>
+          <div className={cn(modalBodyClass, "p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
+            <JockeyLab
+              name={listJockey}
+              courseKey={listJockeyCourse}
+              onName={(next) => {
+                setListJockeyCourse("")
+                setListJockey(next)
+              }}
+              onCourse={setListJockeyCourse}
+            />
+          </div>
+        </ModalFrame>
+      ) : null}
       {watchlistOpen ? (
         <WatchlistModal
           entries={watchlist.list}
