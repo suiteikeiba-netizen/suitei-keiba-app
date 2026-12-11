@@ -4,9 +4,10 @@
 # -Mode saturday-results 土曜 18:00。土曜の確定成績と払戻
 # -Mode sunday-results   日曜 18:00。日曜の確定成績と払戻、5年/10年の削除
 # -Mode weights          土日 8:00 から 10 分おき。馬体重・馬場・取消・騎手変更を反映し、印を再計算する
+# -Mode preview-odds     金曜 18:40 以降は土曜、土曜 19:40 以降は日曜の単勝オッズだけを反映する
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights")]
+  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights", "preview-odds")]
   [string]$Mode,
   [switch]$SkipAiInference
 )
@@ -52,6 +53,17 @@ switch ($Mode) {
     $raceFrom = $today
     $raceTo = $today
   }
+  "preview-odds" {
+    # 土曜のオッズは金曜18:30、日曜のオッズは土曜19:30に発売が始まる。昼の出馬表取り込みではまだ無い。
+    if ($today.DayOfWeek -eq [DayOfWeek]::Friday) {
+      $raceFrom = Coming([DayOfWeek]::Saturday)
+    } elseif ($today.DayOfWeek -eq [DayOfWeek]::Saturday) {
+      $raceFrom = Coming([DayOfWeek]::Sunday)
+    } else {
+      $raceFrom = $today
+    }
+    $raceTo = $raceFrom
+  }
 }
 # 出馬表は開催日より前に公開される。取得開始をレース当日にすると、確定前の公開分を読み落とす。
 $openFrom = if ($Mode -like "*-card") { $raceFrom.AddDays(-6).ToString("yyyyMMdd") } else { $today.ToString("yyyyMMdd") }
@@ -66,6 +78,11 @@ $pyArgs = @(
 if ($Mode -eq "weights") {
   $pyArgs += "--weights"
   if (-not $SkipAiInference) { $pyArgs += "--skip-freeze" }
+}
+if ($Mode -eq "preview-odds") {
+  # オッズだけを足す。出馬表の取り直しや印の固定はしない。
+  $pyArgs += "--weights"
+  $pyArgs += "--skip-freeze"
 }
 if ($Mode -like "*-card") {
   if ($SkipAiInference) { $pyArgs += "--freeze" } else { $pyArgs += "--skip-freeze" }

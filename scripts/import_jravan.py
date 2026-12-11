@@ -1975,6 +1975,8 @@ def fetch_realtime_o1_odds(jv: object, bundle: Bundle, race_keys: list[str]) -> 
             continue
     if loaded_races > 0:
         print(f"0B31 単勝オッズ: {loaded_races} レース / {len(bundle.odds)} 頭分を取得しました。")
+    else:
+        print(f"0B31 単勝オッズ: 対象 {len(race_keys)} レースからはまだ取れていません。")
     return loaded_races
 
 
