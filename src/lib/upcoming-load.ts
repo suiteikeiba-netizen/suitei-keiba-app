@@ -3,6 +3,7 @@ import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
   isPreDrawRace,
+  raceMeta,
   racesFromRows,
   type UpcomingRace,
 } from "@/lib/upcoming"
@@ -53,6 +54,7 @@ const UPCOMING_OPTIONAL = [
 
 const PAGE_SIZE = 1000
 const MAX_PAGES = 8
+const PAGE_WAVE = 4
 const LIVE_CARD_FROM = "2026-12-01"
 const LOOKAHEAD_DAYS = 14
 const SERVER_CACHE_MS = 60 * 1000
@@ -73,6 +75,10 @@ type WeekRawCache = {
 }
 let weekRawCache: WeekRawCache | null = null
 let weekRawPending: Promise<WeekRawCache> | null = null
+
+type MeetingWindow = { meetingDate: string; weekEnd: string }
+let windowCache: { at: number; window: MeetingWindow } | null = null
+let windowPending: Promise<MeetingWindow | null> | null = null
 
 let fullRacesServerCache: { at: number; races: UpcomingRace[]; source: "database" | "sample" } | null = null
 let fullRacesServerPending: Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> | null = null
@@ -123,7 +129,77 @@ async function queryUpcomingRows(
   return null
 }
 
-/** 開催週の upcoming_races を1回（最大数ページ）のクエリで一括取得し、サマリーと各レース取得の両方で共有キャッシュする。 */
+/** 先頭ページのあと、続きのページをまとめて取る。短いページ以降は結果に含めない。 */
+async function readPages<T>(fetchPage: (page: number) => Promise<T[] | null>): Promise<T[] | null> {
+  const first = await fetchPage(0)
+  if (!first) return null
+  if (first.length < PAGE_SIZE) return first
+  const rows = [...first]
+  for (let page = 1; page < MAX_PAGES; ) {
+    const count = Math.min(PAGE_WAVE, MAX_PAGES - page)
+    const chunks = await Promise.all(Array.from({ length: count }, (_, index) => fetchPage(page + index)))
+    let done = false
+    for (const chunk of chunks) {
+      if (!chunk) return null
+      rows.push(...chunk)
+      if (chunk.length < PAGE_SIZE) {
+        done = true
+        break
+      }
+    }
+    if (done) break
+    page += count
+  }
+  return rows
+}
+
+/** 直近の開催週の開始日。出走表の全件取得と初期レース特定で1回だけ共有する。 */
+async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
+  const now = Date.now()
+  if (windowCache && now - windowCache.at < SERVER_CACHE_MS) return windowCache.window
+  if (windowPending) return windowPending
+
+  windowPending = (async () => {
+    const supabase = createSupabase()
+    const today = todayInTokyo()
+    const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+    const nearest = await supabase
+      .from("upcoming_races")
+      .select("race_id")
+      .gte("race_id", fromDate)
+      .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
+      .order("race_id", { ascending: true })
+      .limit(1)
+      .maybeSingle()
+    if (nearest.error || !nearest.data?.race_id) return null
+    const meetingDate = meetingDateOf(String(nearest.data.race_id))
+    if (!meetingDate) return null
+    const window = { meetingDate, weekEnd: addIsoDays(meetingDate, 7) }
+    windowCache = { at: Date.now(), window }
+    return window
+  })().finally(() => {
+    windowPending = null
+  })
+
+  return windowPending
+}
+
+function featuredIdFromLabels(rows: { race_id?: unknown; race_label?: unknown }[]) {
+  let first = ""
+  let graded = ""
+  const seen = new Set<string>()
+  for (const row of rows) {
+    const id = row.race_id == null ? "" : String(row.race_id)
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    if (!first) first = id
+    const label = row.race_label == null ? "" : String(row.race_label)
+    if (!graded && isGradedRace(raceMeta(id, label).raceName)) graded = id
+  }
+  return graded || first
+}
+
+/** 開催週の upcoming_races をページ並列で一括取得し、サマリーと各レース取得の両方で共有キャッシュする。 */
 async function loadWeekRaw(): Promise<WeekRawCache> {
   const now = Date.now()
   if (weekRawCache && now - weekRawCache.at < SERVER_CACHE_MS) {
@@ -140,39 +216,23 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
       source: "database",
     }
     try {
+      const window = await resolveMeetingWindow()
+      if (!window) return empty
       const supabase = createSupabase()
-      const today = todayInTokyo()
-      const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      const nearest = await supabase
-        .from("upcoming_races")
-        .select("race_id")
-        .gte("race_id", fromDate)
-        .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
-        .order("race_id", { ascending: true })
-        .limit(1)
-        .maybeSingle()
-      if (nearest.error || !nearest.data?.race_id) return empty
-      const meetingDate = meetingDateOf(String(nearest.data.race_id))
-      if (!meetingDate) return empty
-      const weekEnd = addIsoDays(meetingDate, 7)
-
-      const rows: Record<string, unknown>[] = []
-      for (let page = 0; page < MAX_PAGES; page += 1) {
+      const rows = await readPages((page) => {
         const from = page * PAGE_SIZE
-        const chunk = await queryUpcomingRows((cols) =>
+        return queryUpcomingRows((cols) =>
           supabase
             .from("upcoming_races")
             .select(cols)
-            .gte("race_id", meetingDate)
-            .lt("race_id", weekEnd)
+            .gte("race_id", window.meetingDate)
+            .lt("race_id", window.weekEnd)
             .order("race_id", { ascending: true })
             .order("horse_number", { ascending: true })
             .range(from, from + PAGE_SIZE - 1)
         )
-        if (!chunk) return empty
-        rows.push(...chunk)
-        if (chunk.length < PAGE_SIZE) break
-      }
+      })
+      if (!rows) return empty
 
       const rawRaces = racesFromRows(rows).map((race) => ({
         ...race,
@@ -197,6 +257,39 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
   })
 
   return weekRawPending
+}
+
+/**
+ * 初期表示するレース id（指定が無ければ重賞、無ければ先頭）。
+ * 開催週の全列取得を待たず、レース名だけを先に読んでスコア計算と重ねる。
+ */
+export async function loadFeaturedUpcomingRaceId(): Promise<string> {
+  if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS && weekRawCache.summaries.length > 0) {
+    const graded = weekRawCache.summaries.find((race) => isGradedRace(race.raceName))
+    return graded?.id ?? weekRawCache.summaries[0]?.id ?? ""
+  }
+  try {
+    const window = await resolveMeetingWindow()
+    if (!window) return ""
+    const supabase = createSupabase()
+    const rows = await readPages(async (page) => {
+      const from = page * PAGE_SIZE
+      const { data, error } = await supabase
+        .from("upcoming_races")
+        .select("race_id, race_label")
+        .gte("race_id", window.meetingDate)
+        .lt("race_id", window.weekEnd)
+        .order("race_id", { ascending: true })
+        .order("horse_number", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+      if (error || !data) return null
+      return data as { race_id: string; race_label: string }[]
+    })
+    if (!rows) return ""
+    return featuredIdFromLabels(rows)
+  } catch {
+    return ""
+  }
 }
 
 /** 1レース分の生データを取得（過去走補完は呼び出し元でスコア取得と並列実行できるように分離）。 */

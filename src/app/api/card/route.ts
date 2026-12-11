@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
 import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { SERVICE_START } from "@/lib/expectancy-roi"
@@ -9,6 +10,7 @@ import { loadRaceScoreEntries, loadScoreEntriesForRaces } from "@/lib/race-entri
 import { loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
+  loadFeaturedUpcomingRaceId,
   loadUpcomingRaceRaw,
   loadUpcomingVenueRacesRaw,
   loadUpcomingWeekRaw,
@@ -18,6 +20,16 @@ import { todayInTokyo } from "@/lib/window"
 
 const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
 const RESPONSE_CACHE_MS = 60 * 1000
+const SHARED_REVALIDATE_SECONDS = 120
+const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
+
+function errorText(error: unknown) {
+  return error instanceof Error ? error.message : String(error ?? "")
+}
+
+function json(body: unknown) {
+  return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
+}
 
 export const maxDuration = 60
 
@@ -34,7 +46,7 @@ const computedMeetingCache = new Map<string, { at: number; items: RacePayload[] 
  * 1レース分の過去走補完(attachHorseForm)・スコア用過去成績(loadRaceScoreEntries)・AI予測(loadAiPredictionsForRace)を
  * 3並列で実行し、計算済みの超軽量ペイロード（約25〜40KB）を生成する。
  */
-async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace): Promise<RacePayload> {
+async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = todayInTokyo()): Promise<RacePayload> {
   const now = Date.now()
   const hit = computedRaceCache.get(rawRace.id)
   if (hit && now - hit.at < RESPONSE_CACHE_MS) return hit.data
@@ -46,13 +58,128 @@ async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace): Promise<Rac
     loadFrozenRaceSnapshot(rawRace.id).catch(() => null),
   ])
   const race = enrichedList[0] ? { ...enrichedList[0], horseCount: enrichedList[0].horses.length } : rawRace
-  const analysis = computeRaceAnalysis(race, scoreEntries, todayInTokyo(), aiPrediction, frozenSnapshot)
+  const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
   const effectiveAiPrediction =
     analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
   const data: RacePayload = { race, analysis, aiPrediction: effectiveAiPrediction }
   computedRaceCache.set(race.id, { at: Date.now(), data })
   return data
 }
+
+function emptyBoard(source: "database" | "sample") {
+  return {
+    entries: [] as never[],
+    scoreEntries: [] as never[],
+    payouts: [] as never[],
+    races: [] as UpcomingRace[],
+    initialRace: null as UpcomingRace | null,
+    initialAnalysis: null as ComputedRaceAnalysis | null,
+    initialAiPrediction: null as RaceAiPredictionBundle | null,
+    source,
+    error: null as null,
+  }
+}
+
+/** 開催週の全件を待たず、表示レースのスコア計算を先に始める。週一覧と id が一致したときだけ採用する。 */
+async function loadEarlyRacePayload(target: string, asOf: string): Promise<RacePayload | null> {
+  try {
+    const preferred = RACE_ID.test(target) ? target : ""
+    const raceId = preferred || (await loadFeaturedUpcomingRaceId())
+    if (!raceId) return null
+    const raw = await loadUpcomingRaceRaw(raceId)
+    if (!raw) return null
+    return await buildSingleRacePayloadFromRaw(raw, asOf)
+  } catch {
+    return null
+  }
+}
+
+async function buildBoardPayload(target: string, asOf: string) {
+  const [week, early] = await Promise.all([loadUpcomingWeekRaw(), loadEarlyRacePayload(target, asOf)])
+  if (week.summaries.length === 0) return emptyBoard(week.source)
+
+  let targetId = ""
+  if (target && week.racesById.has(target)) {
+    targetId = target
+  } else {
+    const graded = week.summaries.find((race) => isGradedRace(race.raceName))
+    targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
+  }
+  let initial = early && early.race.id === targetId ? early : null
+  if (!initial && targetId) {
+    const raw = week.racesById.get(targetId) ?? null
+    if (raw) initial = await buildSingleRacePayloadFromRaw(raw, asOf)
+  }
+  return {
+    entries: [] as never[],
+    scoreEntries: [] as never[],
+    payouts: [] as never[],
+    races: week.summaries,
+    initialRace: initial?.race ?? null,
+    initialAnalysis: initial?.analysis ?? null,
+    initialAiPrediction: initial?.aiPrediction ?? null,
+    source: week.source,
+    error: null as null,
+  }
+}
+
+async function buildMeetingItems(date: string, venue: string, asOf: string): Promise<RacePayload[]> {
+  const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
+  if (rawRaces.length === 0) return []
+
+  const [enrichedRaces, scoreMap, aiByRaceId, frozenMap] = await Promise.all([
+    attachHorseForm(rawRaces),
+    loadScoreEntriesForRaces(rawRaces).catch(() => new Map()),
+    loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
+    loadFrozenRaceSnapshotsForDate(date).catch(() => new Map()),
+  ])
+
+  const stamped = Date.now()
+  return enrichedRaces
+    .map((race) => ({ ...race, horseCount: race.horses.length }))
+    .sort((a, b) => a.raceNo - b.raceNo)
+    .map((race) => {
+      const scoreEntries = scoreMap.get(race.id) ?? []
+      const aiPrediction = aiByRaceId.get(race.id) ?? null
+      const frozenSnapshot = frozenMap.get(race.id) ?? null
+      const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
+      const effectiveAiPrediction =
+        analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+      const payload: RacePayload = { race, analysis, aiPrediction: effectiveAiPrediction }
+      computedRaceCache.set(race.id, { at: stamped, data: payload })
+      return payload
+    })
+}
+
+const getCachedBoard = unstable_cache(
+  async (target: string, asOf: string) => {
+    const body = await buildBoardPayload(target, asOf)
+    if (body.races.length === 0) throw new Error("EMPTY_BOARD")
+    return body
+  },
+  ["card-board-v1"],
+  { revalidate: SHARED_REVALIDATE_SECONDS }
+)
+
+const getCachedRace = unstable_cache(
+  async (raceId: string, asOf: string) => {
+    const raw = await loadUpcomingRaceRaw(raceId)
+    if (!raw) throw new Error("EMPTY_RACE")
+    return buildSingleRacePayloadFromRaw(raw, asOf)
+  },
+  ["card-race-v1"],
+  { revalidate: SHARED_REVALIDATE_SECONDS }
+)
+
+const getCachedMeeting = unstable_cache(
+  async (date: string, venue: string, asOf: string) => {
+    const items = await buildMeetingItems(date, venue, asOf)
+    if (items.length === 0) throw new Error("EMPTY_MEETING")
+    return items
+  },
+  ["card-meeting-v1"],
+  { revalidate: SHARED_REVALIDATE_SECONDS }
+)
 
 export async function GET(request: Request) {
   await connection()
@@ -63,63 +190,45 @@ export async function GET(request: Request) {
     const raceId = url.searchParams.get("race") ?? ""
     const cached = computedRaceCache.get(raceId)
     if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
-      return Response.json(cached.data, { headers: { "Cache-Control": CACHE_CONTROL } })
+      return json(cached.data)
     }
-    const rawRace = await loadUpcomingRaceRaw(raceId)
-    if (!rawRace) {
-      return Response.json(
-        { race: null, analysis: null, aiPrediction: null },
-        { headers: { "Cache-Control": CACHE_CONTROL } }
-      )
+    const asOf = todayInTokyo()
+    try {
+      const payload = await getCachedRace(raceId, asOf)
+      computedRaceCache.set(raceId, { at: Date.now(), data: payload })
+      return json(payload)
+    } catch (error) {
+      if (errorText(error).includes("EMPTY_RACE")) {
+        return json({ race: null, analysis: null, aiPrediction: null })
+      }
+      const rawRace = await loadUpcomingRaceRaw(raceId)
+      if (!rawRace) return json({ race: null, analysis: null, aiPrediction: null })
+      return json(await buildSingleRacePayloadFromRaw(rawRace, asOf))
     }
-    const payload = await buildSingleRacePayloadFromRaw(rawRace)
-    return Response.json(payload, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 
   if (part === "meeting") {
     const date = url.searchParams.get("date") ?? ""
     const venue = url.searchParams.get("venue") ?? ""
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !venue) {
-      return Response.json({ items: [] }, { headers: { "Cache-Control": CACHE_CONTROL } })
+      return json({ items: [] })
     }
     const cacheKey = `${date}|${venue}`
     const hit = computedMeetingCache.get(cacheKey)
     if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) {
-      return Response.json({ items: hit.items }, { headers: { "Cache-Control": CACHE_CONTROL } })
+      return json({ items: hit.items })
     }
-
-    const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
-    if (rawRaces.length === 0) {
-      return Response.json({ items: [] }, { headers: { "Cache-Control": CACHE_CONTROL } })
-    }
-
-    // 過去走補完・過去成績スライス・AI予測日次一括・確定ロックログを並列で一気に取得
-    const [enrichedRaces, scoreMap, aiByRaceId, frozenMap] = await Promise.all([
-      attachHorseForm(rawRaces),
-      loadScoreEntriesForRaces(rawRaces).catch(() => new Map()),
-      loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
-      loadFrozenRaceSnapshotsForDate(date).catch(() => new Map()),
-    ])
-
     const asOf = todayInTokyo()
-    const stamped = Date.now()
-    const items: RacePayload[] = enrichedRaces
-      .map((r) => ({ ...r, horseCount: r.horses.length }))
-      .sort((a, b) => a.raceNo - b.raceNo)
-      .map((race) => {
-        const scoreEntries = scoreMap.get(race.id) ?? []
-        const aiPrediction = aiByRaceId.get(race.id) ?? null
-        const frozenSnapshot = frozenMap.get(race.id) ?? null
-        const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
-        const effectiveAiPrediction =
-          analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-        const payload: RacePayload = { race, analysis, aiPrediction: effectiveAiPrediction }
-        computedRaceCache.set(race.id, { at: stamped, data: payload })
-        return payload
-      })
-
-    computedMeetingCache.set(cacheKey, { at: stamped, items })
-    return Response.json({ items }, { headers: { "Cache-Control": CACHE_CONTROL } })
+    try {
+      const items = await getCachedMeeting(date, venue, asOf)
+      computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+      return json({ items })
+    } catch (error) {
+      if (errorText(error).includes("EMPTY_MEETING")) return json({ items: [] })
+      const items = await buildMeetingItems(date, venue, asOf)
+      if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+      return json({ items })
+    }
   }
 
   if (part === "spotlight") {
@@ -136,47 +245,16 @@ export async function GET(request: Request) {
     return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 
-  const target = url.searchParams.get("target")
-  const week = await loadUpcomingWeekRaw()
-  if (week.summaries.length === 0) {
-    return Response.json(
-      {
-        entries: [],
-        scoreEntries: [],
-        payouts: [],
-        races: [],
-        initialRace: null,
-        initialAnalysis: null,
-        initialAiPrediction: null,
-        source: week.source,
-        error: null,
-      },
-      { headers: { "Cache-Control": CACHE_CONTROL } }
-    )
+  const target = url.searchParams.get("target") ?? ""
+  const asOf = todayInTokyo()
+  try {
+    return json(await getCachedBoard(target, asOf))
+  } catch (error) {
+    if (errorText(error).includes("EMPTY_BOARD")) return json(emptyBoard("database"))
+    try {
+      return json(await buildBoardPayload(target, asOf))
+    } catch {
+      return json(emptyBoard("database"))
+    }
   }
-
-  let targetId = ""
-  if (target && week.racesById.has(target)) {
-    targetId = target
-  } else {
-    const graded = week.summaries.find((r) => isGradedRace(r.raceName))
-    targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
-  }
-  const initialRaw = targetId ? (week.racesById.get(targetId) ?? null) : null
-  const initialPayload = initialRaw ? await buildSingleRacePayloadFromRaw(initialRaw) : null
-
-  return Response.json(
-    {
-      entries: [],
-      scoreEntries: [],
-      payouts: [],
-      races: week.summaries,
-      initialRace: initialPayload?.race ?? null,
-      initialAnalysis: initialPayload?.analysis ?? null,
-      initialAiPrediction: initialPayload?.aiPrediction ?? null,
-      source: week.source,
-      error: null,
-    },
-    { headers: { "Cache-Control": CACHE_CONTROL } }
-  )
 }

@@ -429,12 +429,13 @@ async function queryScoreSlice(
   }
 }
 
+const COURSE_PAGE_WAVE = 4
+
 /** 同競馬場・芝/ダートの直近2年全件をページングで取得（件数上限による集計偏りを防ぐ）。 */
 async function queryCourseSlice(venue: string, surface: string, fromCourse: string, day: string): Promise<RaceRow[]> {
-  const rows: RaceRow[] = []
-  for (let page = 0; page < COURSE_SLICE_MAX_PAGES; page += 1) {
+  const fetchPage = (page: number) => {
     const start = page * PAGE_SIZE
-    const chunk = await queryScoreSlice((table) =>
+    return queryScoreSlice((table) =>
       table
         .select(SCORE_COLUMNS)
         .eq("venue", venue)
@@ -444,8 +445,23 @@ async function queryCourseSlice(venue: string, surface: string, fromCourse: stri
         .gt("finish", 0)
         .range(start, start + PAGE_SIZE - 1)
     )
-    rows.push(...chunk)
-    if (chunk.length < PAGE_SIZE) break
+  }
+  const first = await fetchPage(0)
+  if (first.length < PAGE_SIZE) return first
+  const rows = [...first]
+  for (let page = 1; page < COURSE_SLICE_MAX_PAGES; ) {
+    const count = Math.min(COURSE_PAGE_WAVE, COURSE_SLICE_MAX_PAGES - page)
+    const chunks = await Promise.all(Array.from({ length: count }, (_, index) => fetchPage(page + index)))
+    let done = false
+    for (const chunk of chunks) {
+      rows.push(...chunk)
+      if (chunk.length < PAGE_SIZE) {
+        done = true
+        break
+      }
+    }
+    if (done) break
+    page += count
   }
   return rows
 }

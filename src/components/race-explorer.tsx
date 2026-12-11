@@ -204,7 +204,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (prefetchedCardRef.current) return
     prefetchedCardRef.current = true
     void import("@/components/card-board").catch(() => {})
-    void cachedJson("/api/card?part=board", "low").catch(() => {
+    void cachedJson("/api/card?part=board", "auto").catch(() => {
       prefetchedCardRef.current = false
     })
   }
@@ -463,12 +463,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   useEffect(() => {
     if (view === "racecard" || commentsFast) return
-    const timer = window.setTimeout(() => {
-      prefetchCardBoard()
-    }, 800)
-    return () => {
-      window.clearTimeout(timer)
-    }
+    prefetchCardBoard()
   }, [commentsFast, view])
 
   useEffect(() => {
