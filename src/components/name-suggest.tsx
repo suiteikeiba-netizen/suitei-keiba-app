@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { GOJUON_TABS, classifyName, matchesQuery, type GojuonId } from "@/lib/gojuon"
 import type { NameCount } from "@/lib/name-rank"
 import { cn } from "@/lib/utils"
@@ -126,15 +127,13 @@ export function NameSuggest({
       </button>
       {open
         ? createPortal(
-            <div className="fixed inset-0 z-[70] flex items-end justify-center sm:items-center">
-              <button type="button" aria-label="閉じる" className="absolute inset-0 bg-black/40" onClick={() => setOpen(false)} />
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-label={`${label}を選ぶ`}
-                className="relative flex max-h-[min(82dvh,40rem)] w-full flex-col overflow-hidden rounded-t-2xl bg-card pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl sm:m-4 sm:max-w-lg sm:rounded-2xl"
-              >
-                <div className="flex shrink-0 items-center justify-between gap-3 border-b border-foreground/10 px-3 pt-3 pb-2">
+            <ModalFrame
+              label={`${label}を選ぶ`}
+              onClose={() => setOpen(false)}
+              zClassName="z-[70]"
+              panelClassName="max-w-lg bg-card pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-2xl"
+            >
+                <div className={cn(modalHeaderClass, "flex items-center justify-between gap-3 border-b border-foreground/10 bg-card px-3 pt-3 pb-2")}>
                   <p className="text-sm font-semibold text-foreground">{label}を選ぶ</p>
                   <button
                     type="button"
@@ -144,7 +143,7 @@ export function NameSuggest({
                     × 閉じる
                   </button>
                 </div>
-                <div className="px-3 pb-2">
+                <div className="shrink-0 bg-card px-3 pb-2">
                   <input
                     value={query}
                     onChange={(event) => setQuery(event.target.value)}
@@ -158,7 +157,7 @@ export function NameSuggest({
                     style={{ fontSize: "16px" }}
                   />
                 </div>
-                <div className="grid grid-cols-6 gap-1 px-3 pb-2" role="tablist" aria-label="五十音">
+                <div className="grid shrink-0 grid-cols-6 gap-1 bg-card px-3 pb-2" role="tablist" aria-label="五十音">
                   {GOJUON_TABS.map((tab) => {
                     const selected = row === tab.id
                     return (
@@ -181,7 +180,7 @@ export function NameSuggest({
                 </div>
                 <div
                   ref={listRef}
-                  className="min-h-0 max-h-[min(52dvh,28rem)] flex-1 overflow-y-auto overscroll-contain"
+                  className={modalBodyClass}
                   onScroll={(event) => {
                     if (limit >= matches.length) return
                     const el = event.currentTarget
@@ -234,8 +233,7 @@ export function NameSuggest({
                     </ul>
                   )}
                 </div>
-              </div>
-            </div>,
+            </ModalFrame>,
             document.body
           )
         : null}

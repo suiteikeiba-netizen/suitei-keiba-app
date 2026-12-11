@@ -15,6 +15,7 @@ import {
   type GradedSnsSourceInput,
 } from "@/lib/sns-post-data"
 import { SITE_URL } from "@/lib/share"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { cn } from "@/lib/utils"
 
 type SnsMode = "instagram" | "x"
@@ -214,19 +215,14 @@ export function GradedSnsModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="graded-sns-modal-title"
-      className="fixed inset-0 z-50 flex h-[100dvh] max-h-[100dvh] items-start justify-center overflow-hidden bg-black/60 px-0 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <>
+    <ModalFrame
+      labelledBy="graded-sns-modal-title"
+      onClose={onClose}
+      panelClassName="max-w-5xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
     >
-      <div
-        className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom))] w-full max-w-5xl flex-col overflow-y-auto overscroll-contain rounded-t-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl sm:max-h-[90dvh] sm:rounded-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
         {/* モーダルヘッダー（スクロールしても画面上部に固定） */}
-        <div className="sticky top-0 z-30 shrink-0 border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6">
+        <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h2
@@ -327,7 +323,7 @@ export function GradedSnsModal({
         </div>
 
         {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
-        <div className="space-y-5 p-4 sm:p-6">
+        <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
           {/* Xモード：自動生成投稿文＆アクション */}
           {mode === "x" ? (
             <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
@@ -521,22 +517,18 @@ export function GradedSnsModal({
           </div>
 
         </div>
-      </div>
+    </ModalFrame>
 
       {/* 拡大ライトボックス */}
       {zoomSlide ? (
-        <div
-          className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-black/85 p-3 sm:p-6"
-          onClick={(e) => {
-            e.stopPropagation()
-            setZoomSlideId(null)
-          }}
+        <ModalFrame
+          label={zoomSlide.title}
+          onClose={() => setZoomSlideId(null)}
+          zClassName="z-[60]"
+          backdropClassName="bg-black/85"
+          panelClassName="max-w-4xl border-0 bg-[#0B281E] text-white shadow-2xl"
         >
-          <div
-            className="flex max-h-full w-full max-w-4xl flex-col items-center gap-3"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex w-full items-center justify-between gap-2 text-white">
+            <div className={cn(modalHeaderClass, "flex items-center justify-between gap-2 bg-[#0B281E] px-3 py-2.5 text-white")}>
               <p className="truncate text-sm font-bold">{zoomSlide.title}</p>
               <div className="flex items-center gap-2">
                 <button
@@ -555,14 +547,15 @@ export function GradedSnsModal({
                 </button>
               </div>
             </div>
+            <div className={cn(modalBodyClass, "flex flex-col items-center gap-3 px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={zoomSlide.dataUrl}
               alt={zoomSlide.title}
               style={{ WebkitTouchCallout: "default" }}
-              className="max-h-[78vh] w-auto max-w-full rounded-xl border border-white/15 object-contain shadow-2xl"
+              className="max-h-[min(70dvh,calc(92dvh-8rem))] w-auto max-w-full rounded-xl border border-white/15 object-contain shadow-2xl"
             />
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-3 pb-2">
               <button
                 type="button"
                 disabled={zoomSlide.index <= 1}
@@ -589,9 +582,9 @@ export function GradedSnsModal({
                 次の画像 →
               </button>
             </div>
-          </div>
-        </div>
+            </div>
+        </ModalFrame>
       ) : null}
-    </div>
+    </>
   )
 }

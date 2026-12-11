@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react"
 import { GateBadge } from "@/components/gate-badge"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import type { CardRank, HorseEvaluation, ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
-import { isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
 import {
@@ -40,6 +41,38 @@ const MARK_TONE: Record<string, string> = {
   "△": "text-orange-600",
   "×": "text-rose-700",
   消: "text-[#4A5568]",
+}
+
+/**
+ * 画面右上に出している単勝オッズから期待回収率と市場推定勝率を出す。
+ * 期待回収率 = AI勝率 × 単勝オッズ × 100。
+ * 市場推定勝率は 1/オッズ。出走馬のオッズが揃い控除率込みの合計が 1 以上のときだけ正規化する。
+ * AIスコア・ロック済み予測そのものは書き換えない。
+ */
+export function metricsFromDisplayedOdds(aiWinProb: number, winOdds: number, fieldOdds: readonly number[]) {
+  const expectedRoi = aiWinProb * winOdds * 100
+  const raw = 1 / winOdds
+  let overround = 0
+  let contributors = 0
+  for (const odds of fieldOdds) {
+    if (!Number.isFinite(odds) || odds <= 0) continue
+    overround += 1 / odds
+    contributors += 1
+  }
+  if (contributors === 0) {
+    overround = raw
+    contributors = 1
+  }
+  const marketProb = contributors >= 2 && overround >= 1 ? raw / overround : raw
+  return { expectedRoi, marketProb }
+}
+
+function fieldOddsForDisplay(race: UpcomingRace, horse: UpcomingHorse, winOdds: number) {
+  const selfKey = horseIdentityKey(horse)
+  const original = race.horses.find((peer) => horseIdentityKey(peer) === selfKey)
+  const lockedApart = Boolean(original && original.winOdds > 0 && Math.abs(original.winOdds - winOdds) >= 0.05)
+  if (lockedApart) return [winOdds]
+  return race.horses.filter((peer) => !peer.scratched).map((peer) => (horseIdentityKey(peer) === selfKey ? winOdds : peer.winOdds))
 }
 
 export function formatMobileBodyWeight(kg: number | null, diff: number | null, scratched: boolean) {
@@ -87,6 +120,15 @@ export function HorseDetailModal({
 
   const horsePreDraw = isPreDrawHorse(horse)
   const hasValidOdds = hasPopularity && horse.winOdds > 0
+  const liveMetrics =
+    aiHorse && hasValidOdds && !horse.scratched && Number.isFinite(aiHorse.aiWinProb) && aiHorse.aiWinProb >= 0
+      ? metricsFromDisplayedOdds(aiHorse.aiWinProb, horse.winOdds, fieldOddsForDisplay(race, horse, horse.winOdds))
+      : null
+  const expectedRoi =
+    liveMetrics?.expectedRoi ??
+    (aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? aiHorse.expectedRoi : null)
+  const marketProb =
+    liveMetrics?.marketProb ?? (aiHorse && aiHorse.marketImpliedProbNorm !== null ? aiHorse.marketImpliedProbNorm : null)
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
@@ -121,18 +163,12 @@ export function HorseDetailModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="horse-detail-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <ModalFrame
+      labelledBy="horse-detail-title"
+      onClose={onClose}
+      panelClassName="max-w-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-2xl shadow-black/20"
     >
-      <div
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-2xl shadow-black/20 sm:rounded-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="sticky top-0 z-20 flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white/95 px-4 py-3 backdrop-blur-sm sm:px-5">
+        <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               {horsePreDraw ? (
@@ -187,7 +223,7 @@ export function HorseDetailModal({
           </button>
         </div>
 
-        <div className="space-y-4 p-4 sm:p-5">
+        <div className={cn(modalBodyClass, "space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
           {/* My注目馬メモ（端末内保存） */}
           <form
             onSubmit={handleSaveMemo}
@@ -269,18 +305,16 @@ export function HorseDetailModal({
                   <p
                     className={cn(
                       "mt-0.5 text-sm font-bold tabular-nums",
-                      aiHorse.evComputable && aiHorse.expectedRoi !== null && aiHorse.expectedRoi >= 100
-                        ? "text-[#B7791F]"
-                        : "text-[#1A202C]"
+                      expectedRoi !== null && expectedRoi >= 100 ? "text-[#B7791F]" : "text-[#1A202C]"
                     )}
                   >
-                    {aiHorse.evComputable && aiHorse.expectedRoi !== null ? `${aiHorse.expectedRoi.toFixed(0)}%` : "オッズ待ち"}
+                    {expectedRoi !== null ? `${expectedRoi.toFixed(0)}%` : "オッズ待ち"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
                   <p className="text-[11px] text-[#4A5568]">市場推定勝率</p>
                   <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#1A202C]">
-                    {aiHorse.marketImpliedProbNorm !== null ? `${(aiHorse.marketImpliedProbNorm * 100).toFixed(1)}%` : "—"}
+                    {marketProb !== null ? `${(marketProb * 100).toFixed(1)}%` : "—"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
@@ -410,7 +444,6 @@ export function HorseDetailModal({
             ) : null}
           </div>
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   )
 }

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import {
@@ -94,18 +95,12 @@ export function WatchlistModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="watchlist-modal-title"
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 backdrop-blur-xs sm:items-center sm:p-4"
-      onClick={onClose}
+    <ModalFrame
+      labelledBy="watchlist-modal-title"
+      onClose={onClose}
+      panelClassName="max-w-xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-2xl shadow-black/20"
     >
-      <div
-        className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-2xl shadow-black/20 sm:rounded-2xl"
-        onClick={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-[#F8F9F6] px-4 py-3.5 sm:px-5">
+        <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-[#F8F9F6] px-4 py-3.5 sm:px-5")}>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 id="watchlist-modal-title" className="font-heading text-base font-bold text-[#1B4332] sm:text-lg">
@@ -134,7 +129,7 @@ export function WatchlistModal({
           </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+        <div className={cn(modalBodyClass, "space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
           <form onSubmit={handleAdd} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3">
             <p className="text-xs font-bold text-[#1B4332]">馬名を指定して直接登録</p>
             <div className="mt-2 grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto]">
@@ -281,7 +276,6 @@ export function WatchlistModal({
             </ul>
           )}
         </div>
-      </div>
-    </div>
+    </ModalFrame>
   )
 }
