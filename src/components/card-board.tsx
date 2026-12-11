@@ -1221,12 +1221,16 @@ export function CardBoard({
                 </p>
               ) : null}
               {graded ? (
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                  {shareHref ? <ShareLink href={shareHref} label="予想・掲示板をシェア" /> : null}
+                <div className={cn("mt-3 grid w-full gap-1.5", shareHref ? "grid-cols-2" : "grid-cols-1")}>
+                  {shareHref ? (
+                    <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
+                      <ShareLink href={shareHref} label="予想・掲示板をシェア" />
+                    </div>
+                  ) : null}
                   <button
                     type="button"
                     onClick={scrollToBoardForm}
-                    className="inline-flex h-11 shrink-0 items-center justify-center rounded-lg border border-[#B7791F]/50 bg-[#FDF6E7] px-4 text-sm font-semibold whitespace-nowrap text-[#975A16] hover:border-[#B7791F] hover:bg-[#FEF3C7]"
+                    className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-[#B7791F]/50 bg-[#FDF6E7] px-1 text-[11px] font-semibold whitespace-nowrap text-[#975A16] hover:border-[#B7791F] hover:bg-[#FEF3C7]"
                   >
                     重賞掲示板を見る ↓
                   </button>
@@ -1432,11 +1436,11 @@ export function CardBoard({
             <p className="max-w-full text-xs leading-relaxed whitespace-normal text-[#4A5568] md:whitespace-nowrap">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-1">
               <div
                 role="radiogroup"
                 aria-label="出馬表並び替え"
-                className="inline-grid grid-cols-2 gap-1 rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] p-0.5"
+                className="grid w-full min-w-0 grid-cols-4 gap-0.5 rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] p-0.5"
               >
                 {sortOptions.map((item) => {
                   const selected = sort === item.id
@@ -1448,7 +1452,7 @@ export function CardBoard({
                       aria-checked={selected}
                       onClick={() => setUserSort(item.id)}
                       className={cn(
-                        "flex h-8 items-center justify-center rounded-md px-2.5 text-center text-xs font-medium whitespace-nowrap transition-colors",
+                        "flex h-8 min-w-0 items-center justify-center rounded-md px-0.5 text-center text-[10px] leading-none font-medium whitespace-nowrap transition-colors sm:px-1.5 sm:text-[11px]",
                         selected ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
                       )}
                     >
