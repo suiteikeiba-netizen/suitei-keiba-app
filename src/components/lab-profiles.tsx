@@ -1900,7 +1900,6 @@ function CourseCatalogPanel({
             distances={activeCatalog.turf}
             onPick={(distance) => {
               onSelectCourse({ venue: activeCatalog.venue, surface: "芝", distance })
-              document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
             }}
           />
         </div>
@@ -1912,7 +1911,6 @@ function CourseCatalogPanel({
             distances={activeCatalog.dirt}
             onPick={(distance) => {
               onSelectCourse({ venue: activeCatalog.venue, surface: "ダート", distance })
-              document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
             }}
           />
         </div>
@@ -2248,7 +2246,6 @@ function StakesCatalogPanel({
                   onTouchStart={() => prefetchStakesData(item.id)}
                   onClick={() => {
                     onSelectStakes(item)
-                    document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
                   }}
                   className={cn(
                     "flex min-h-13 cursor-pointer items-center justify-between gap-2.5 rounded-xl border px-3.5 py-2.5 text-left transition-colors active:translate-y-px",

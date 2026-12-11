@@ -6,6 +6,7 @@ import { AdminWeekdayXPost } from "@/components/admin-weekday-x-post"
 import type { RaceComment } from "@/components/race-board"
 import { SiteFooter } from "@/components/site-guide"
 import { SiteMenu } from "@/components/site-menu"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { SubpageNavBar } from "@/components/subpage-nav-bar"
 import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, pedigreeLabQuery, stakesLabQuery, type CourseTarget } from "@/components/lab-profiles"
 import type { PedigreeKind } from "@/lib/pedigree-catalog"
@@ -20,6 +21,26 @@ import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+type LabSearchModal =
+  | { lab: "jockey"; name: string; course: string }
+  | { lab: "course"; target: CourseTarget }
+  | { lab: "stakes"; id: string; jockey: string }
+  | { lab: "pedigree"; kind: PedigreeKind; name: string; course: string }
+
+function labSearchModalTitle(modal: LabSearchModal) {
+  if (modal.lab === "jockey") return modal.name
+  if (modal.lab === "course") return `${modal.target.venue} ${modal.target.surface}${modal.target.distance}m`
+  if (modal.lab === "pedigree") return modal.name
+  return findStakesById(modal.id)?.name ?? "重賞データ"
+}
+
+function labSearchModalLabel(modal: LabSearchModal) {
+  if (modal.lab === "jockey") return "騎手別データ"
+  if (modal.lab === "course") return "コース別データ"
+  if (modal.lab === "pedigree") return modal.kind === "sire" ? "種牡馬データ" : "母父データ"
+  return "重賞データ"
+}
 
 function LoadingPanel({ label }: { label: string }) {
   return (
@@ -141,6 +162,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [fromCard, setFromCard] = useState(false)
   const [inLabSubpage, setInLabSubpage] = useState(false)
   const [jockeySearchOpen, setJockeySearchOpen] = useState(false)
+  const [labSearchModal, setLabSearchModal] = useState<LabSearchModal | null>(null)
   const [appliedLab, setAppliedLab] = useState<string | null>(null)
   const labBoot = urlSearch ? readLabSearch(urlSearch) : null
   if (labBoot && labBoot.key !== appliedLab) {
@@ -757,6 +779,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 courseKey={jockeyCourse}
                 onSearchOpenChange={setJockeySearchOpen}
                 onName={(next) => {
+                  if (next && !jockeyName && !fromCard) {
+                    setLabSearchModal({ lab: "jockey", name: next, course: "" })
+                    return
+                  }
                   setInLabSubpage(Boolean(next))
                   setJockeyName(next)
                   setJockeyCourse("")
@@ -781,6 +807,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               <CourseLab
                 course={courseTarget}
                 onCourse={(next) => {
+                  if (next && !courseTarget && !fromCard) {
+                    setLabSearchModal({ lab: "course", target: next })
+                    return
+                  }
                   setCourseTarget(next)
                   writeLab(courseLabQuery(next))
                 }}
@@ -800,6 +830,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 stakesId={stakesId}
                 jockeyName={stakesJockey}
                 onStakes={(next) => {
+                  if (next && !stakesId && !fromCard) {
+                    setLabSearchModal({ lab: "stakes", id: next, jockey: "" })
+                    return
+                  }
                   setStakesId(next)
                   setStakesJockey("")
                   writeLab(stakesLabQuery(next, ""))
@@ -831,6 +865,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   writeLab(pedigreeLabQuery(next, "", ""))
                 }}
                 onName={(next) => {
+                  if (next && !pedigreeName && !fromCard) {
+                    setLabSearchModal({ lab: "pedigree", kind: pedigreeKind, name: next, course: "" })
+                    return
+                  }
                   setInLabSubpage(Boolean(next))
                   setPedigreeName(next)
                   setPedigreeCourse("")
@@ -855,6 +893,101 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ) : null}
         {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
       </main>
+      {labSearchModal ? (
+        <ModalFrame
+          labelledBy="lab-search-modal-title"
+          onClose={() => setLabSearchModal(null)}
+          zClassName="z-[60]"
+          panelClassName="max-w-5xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
+        >
+          <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold tracking-wide text-[#B7791F]">{labSearchModalLabel(labSearchModal)}</p>
+              <h3 id="lab-search-modal-title" className="truncate font-heading text-lg font-bold text-[#1B4332]">
+                {labSearchModalTitle(labSearchModal)}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLabSearchModal(null)}
+              aria-label="データを閉じる"
+              className="shrink-0 cursor-pointer rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#E7EFEA]"
+            >
+              × 閉じる
+            </button>
+          </div>
+          <div className={cn(modalBodyClass, "p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 [&_.top-11]:static")}>
+            {labSearchModal.lab === "jockey" ? (
+              <JockeyLab
+                name={labSearchModal.name}
+                courseKey={labSearchModal.course}
+                onName={(next) => {
+                  if (!next) {
+                    setLabSearchModal(null)
+                    return
+                  }
+                  setLabSearchModal({ lab: "jockey", name: next, course: "" })
+                }}
+                onCourse={(key) => {
+                  setLabSearchModal((current) => (current?.lab === "jockey" ? { ...current, course: key } : current))
+                }}
+              />
+            ) : null}
+            {labSearchModal.lab === "course" ? (
+              <CourseLab
+                course={labSearchModal.target}
+                onCourse={(next) => {
+                  if (!next) {
+                    setLabSearchModal(null)
+                    return
+                  }
+                  setLabSearchModal({ lab: "course", target: next })
+                }}
+              />
+            ) : null}
+            {labSearchModal.lab === "stakes" ? (
+              <StakesLab
+                stakesId={labSearchModal.id}
+                jockeyName={labSearchModal.jockey}
+                onStakes={(next) => {
+                  if (!next) {
+                    setLabSearchModal(null)
+                    return
+                  }
+                  setLabSearchModal({ lab: "stakes", id: next, jockey: "" })
+                }}
+                onJockey={(next) => {
+                  setLabSearchModal((current) => (current?.lab === "stakes" ? { ...current, jockey: next } : current))
+                }}
+              />
+            ) : null}
+            {labSearchModal.lab === "pedigree" ? (
+              <PedigreeLab
+                kind={labSearchModal.kind}
+                name={labSearchModal.name}
+                courseKey={labSearchModal.course}
+                onKind={(next) => {
+                  setLabSearchModal((current) =>
+                    current?.lab === "pedigree" ? { ...current, kind: next, name: "", course: "" } : current
+                  )
+                }}
+                onName={(next) => {
+                  if (!next) {
+                    setLabSearchModal(null)
+                    return
+                  }
+                  setLabSearchModal((current) =>
+                    current?.lab === "pedigree" ? { ...current, name: next, course: "" } : current
+                  )
+                }}
+                onCourse={(key) => {
+                  setLabSearchModal((current) => (current?.lab === "pedigree" ? { ...current, course: key } : current))
+                }}
+              />
+            ) : null}
+          </div>
+        </ModalFrame>
+      ) : null}
       <SiteFooter />
       <ScrollTopButton />
     </div>
