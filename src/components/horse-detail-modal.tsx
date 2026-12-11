@@ -502,7 +502,7 @@ export function HorseDetailModal({
             × 閉じる
           </button>
         </div>
-        <div className={cn(modalBodyClass, "p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
+        <div className={cn(modalBodyClass, "p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5 [&_.top-11]:static")}>
           <JockeyLab
             name={stackedJockey}
             courseKey={jockeyCourse}
