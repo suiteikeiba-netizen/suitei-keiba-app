@@ -1105,9 +1105,6 @@ export function CardBoard({
 
   return (
     <section id="race-sheet" className="scroll-mt-4 space-y-4">
-      <p className="text-xs leading-relaxed text-[#4A5568]">
-        ※新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で印・AIスコア・買い目プランを完全確定ロックします。馬名下の<span className="font-bold text-[#15803D]">買い条件</span>／<span className="font-bold text-[#B45309]">消し条件</span>バッジをタップすると、該当の騎手・コース詳細分析へ直接ジャンプできます。
-      </p>
       {race ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white p-4 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:p-5">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
