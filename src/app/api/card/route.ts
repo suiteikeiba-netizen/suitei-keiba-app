@@ -6,7 +6,7 @@ import { attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
-import { loadRaceScoreEntries, loadScoreEntriesForRaces } from "@/lib/race-entries"
+import { loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
@@ -20,7 +20,13 @@ import { todayInTokyo } from "@/lib/window"
 
 const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
 const RESPONSE_CACHE_MS = 60 * 1000
-const SHARED_REVALIDATE_SECONDS = 120
+/** 初期表示。オッズを含むため短めに再検証する。 */
+const LIVE_REVALIDATE_SECONDS = 120
+/**
+ * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
+ * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
+ */
+const CARD_REVALIDATE_SECONDS = 21_600
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 
 function errorText(error: unknown) {
@@ -158,7 +164,7 @@ const getCachedBoard = unstable_cache(
     return body
   },
   ["card-board-v1"],
-  { revalidate: SHARED_REVALIDATE_SECONDS }
+  { revalidate: LIVE_REVALIDATE_SECONDS }
 )
 
 const getCachedRace = unstable_cache(
@@ -168,7 +174,7 @@ const getCachedRace = unstable_cache(
     return buildSingleRacePayloadFromRaw(raw, asOf)
   },
   ["card-race-v1"],
-  { revalidate: SHARED_REVALIDATE_SECONDS }
+  { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
 const getCachedMeeting = unstable_cache(
@@ -178,7 +184,7 @@ const getCachedMeeting = unstable_cache(
     return items
   },
   ["card-meeting-v1"],
-  { revalidate: SHARED_REVALIDATE_SECONDS }
+  { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
 export async function GET(request: Request) {
@@ -194,6 +200,8 @@ export async function GET(request: Request) {
     }
     const asOf = todayInTokyo()
     try {
+      const rawRace = await loadUpcomingRaceRaw(raceId)
+      if (rawRace) await warmCourseHistory([rawRace]).catch(() => {})
       const payload = await getCachedRace(raceId, asOf)
       computedRaceCache.set(raceId, { at: Date.now(), data: payload })
       return json(payload)
@@ -220,6 +228,8 @@ export async function GET(request: Request) {
     }
     const asOf = todayInTokyo()
     try {
+      const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
+      if (rawRaces.length > 0) await warmCourseHistory(rawRaces).catch(() => {})
       const items = await getCachedMeeting(date, venue, asOf)
       computedMeetingCache.set(cacheKey, { at: Date.now(), items })
       return json({ items })

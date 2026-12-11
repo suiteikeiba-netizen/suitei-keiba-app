@@ -442,6 +442,9 @@ function MeetingTabs({
               role="tab"
               aria-selected={selected}
               onClick={() => onSelectVenue(item)}
+              onMouseEnter={() => {
+                if (!selected) onPrefetchVenue?.(item)
+              }}
               onPointerEnter={() => {
                 if (!selected) onPrefetchVenue?.(item)
               }}
@@ -579,6 +582,7 @@ export function CardBoard({
   const opening = initialRace ?? openingRace(races, meetings, boardFocus)
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
+  const seededRaceIdRef = useRef<string | null>(raceId)
   const [userSort, setUserSort] = useState<CardSort | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
@@ -675,12 +679,12 @@ export function CardBoard({
     })
   }
 
-  function prefetchMeetingByKey(key: string) {
+  function prefetchMeetingByKey(key: string): Promise<void> {
     const [date, venue] = key.split("|")
-    if (!date || !venue || prefetchedMeetingsRef.current.has(key)) return
+    if (!date || !venue || prefetchedMeetingsRef.current.has(key)) return Promise.resolve()
     prefetchedMeetingsRef.current.add(key)
     const url = `/api/card?part=meeting&date=${encodeURIComponent(date)}&venue=${encodeURIComponent(venue)}`
-    cachedJson<{ items?: RaceApiPayload[] }>(url, "low")
+    return cachedJson<{ items?: RaceApiPayload[] }>(url, "low")
       .then((data) => {
         if (Array.isArray(data.items) && data.items.length > 0) {
           storeRacePayloads(data.items)
@@ -691,10 +695,10 @@ export function CardBoard({
       })
   }
 
-  function prefetchRaceById(id: string) {
-    if (!id || (racesCache.has(id) && analysisCache.has(id))) return
+  function prefetchRaceById(id: string): Promise<void> {
+    if (!id || (racesCache.has(id) && analysisCache.has(id))) return Promise.resolve()
     const url = `/api/card?part=race&race=${encodeURIComponent(id)}`
-    cachedJson<RaceApiPayload>(url, "low")
+    return cachedJson<RaceApiPayload>(url, "low")
       .then((data) => {
         if (data.race) storeRacePayloads([data])
       })
@@ -718,6 +722,62 @@ export function CardBoard({
       window.clearTimeout(timer)
     }
   }, [analysisCache, meeting, racesCache])
+
+  /**
+   * 表示中の開催場を見ているあいだに、他場を1つずつ温める。
+   * 先に今のレース番号・1R・11R・12R（過去成績の集計を含む）を取り、続けてその開催の残りを一括取得する。
+   */
+  useEffect(() => {
+    const currentKey = meeting?.key
+    if (!currentKey || meetings.length <= 1) return
+    const currentDate = currentKey.slice(0, 10)
+    const openNo = raceId ? (races.find((item) => item.id === raceId)?.raceNo ?? null) : null
+    const others = meetings
+      .filter((item) => item.key !== currentKey)
+      .sort((a, b) => Number(b.key.startsWith(`${currentDate}|`)) - Number(a.key.startsWith(`${currentDate}|`)))
+    if (others.length === 0) return
+
+    let cancel = false
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const group of others) {
+          if (cancel) return
+          const priorityNos = new Set<number>([1, 11, 12])
+          if (openNo) priorityNos.add(openNo)
+          const priority = group.races.filter((item) => priorityNos.has(item.raceNo))
+          const lead =
+            (openNo ? priority.find((item) => item.raceNo === openNo) : undefined) ??
+            priority.find((item) => item.raceNo === 11) ??
+            priority[0]
+          if (lead) await prefetchRaceById(lead.id)
+          if (cancel) return
+          await Promise.all(priority.filter((item) => item.id !== lead?.id).map((item) => prefetchRaceById(item.id)))
+          if (cancel) return
+          await prefetchMeetingByKey(group.key)
+        }
+      })()
+    }, 1500)
+    return () => {
+      cancel = true
+      window.clearTimeout(timer)
+    }
+  }, [meeting?.key, meetings.map((item) => `${item.key}:${item.races.length}`).join("|")])
+
+  /** レース番号を変えた直後に、他場の同じ番号だけ先読みして会場切り替え先を揃える。 */
+  useEffect(() => {
+    const currentKey = meeting?.key
+    if (!currentKey || !raceId || raceId === seededRaceIdRef.current) return
+    const openNo = races.find((item) => item.id === raceId)?.raceNo
+    if (!openNo) return
+    const timer = window.setTimeout(() => {
+      for (const group of meetings) {
+        if (group.key === currentKey) continue
+        const target = group.races.find((item) => item.raceNo === openNo)
+        if (target) void prefetchRaceById(target.id)
+      }
+    }, 180)
+    return () => window.clearTimeout(timer)
+  }, [meeting?.key, raceId])
 
   useEffect(() => {
     if (!raceId) return

@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache"
 import { type ComboPayout, type RacePayout } from "@/lib/expectancy-roi"
 import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
@@ -376,6 +377,8 @@ export async function loadScoreSamples(
 
 const SCORE_CACHE_MS = 15 * 60 * 1000
 const SLICE_CACHE_MS = 30 * 60 * 1000
+/** 開催日より前の確定成績はレース当日に変わらない。約1.2万走のコース集計を翌日まで再利用する。 */
+const HISTORY_REVALIDATE_SECONDS = 86_400
 const raceScoreCache = new Map<string, { at: number; entries: RaceEntry[] }>()
 const sliceCache = new Map<string, { at: number; entries: RaceEntry[] }>()
 const slicePending = new Map<string, Promise<RaceEntry[]>>()
@@ -431,20 +434,52 @@ async function queryScoreSlice(
 
 const COURSE_PAGE_WAVE = 4
 
+/** 失敗はキャッシュしない。空配列の成功（そのページに走がない）だけを長期保持する。 */
+async function fetchCoursePage(
+  venue: string,
+  surface: string,
+  fromCourse: string,
+  day: string,
+  page: number
+): Promise<RaceRow[]> {
+  const start = page * PAGE_SIZE
+  const supabase = createSupabase()
+  const { data, error } = await supabase
+    .from("race_entries")
+    .select(SCORE_COLUMNS)
+    .eq("venue", venue)
+    .eq("surface", surface)
+    .gte("date", fromCourse)
+    .lt("date", day)
+    .gt("finish", 0)
+    .range(start, start + PAGE_SIZE - 1)
+  if (error) {
+    const message =
+      typeof error === "object" && error && "message" in error ? String((error as { message: unknown }).message) : "course slice failed"
+    throw new Error(message)
+  }
+  return (data ?? []) as unknown as RaceRow[]
+}
+
+const getCachedCoursePage = unstable_cache(
+  async (venue: string, surface: string, fromCourse: string, day: string, page: number) =>
+    fetchCoursePage(venue, surface, fromCourse, day, page),
+  ["score-course-page-v1"],
+  { revalidate: HISTORY_REVALIDATE_SECONDS }
+)
+
 /** 同競馬場・芝/ダートの直近2年全件をページングで取得（件数上限による集計偏りを防ぐ）。 */
 async function queryCourseSlice(venue: string, surface: string, fromCourse: string, day: string): Promise<RaceRow[]> {
-  const fetchPage = (page: number) => {
-    const start = page * PAGE_SIZE
-    return queryScoreSlice((table) =>
-      table
-        .select(SCORE_COLUMNS)
-        .eq("venue", venue)
-        .eq("surface", surface)
-        .gte("date", fromCourse)
-        .lt("date", day)
-        .gt("finish", 0)
-        .range(start, start + PAGE_SIZE - 1)
-    )
+  const fetchPage = async (page: number) => {
+    try {
+      return await getCachedCoursePage(venue, surface, fromCourse, day, page)
+    } catch {
+      try {
+        return await fetchCoursePage(venue, surface, fromCourse, day, page)
+      } catch {
+        return [] as RaceRow[]
+      }
+    }
   }
   const first = await fetchPage(0)
   if (first.length < PAGE_SIZE) return first
@@ -511,6 +546,29 @@ async function cachedSlice(key: string, fetcher: () => Promise<RaceRow[]>): Prom
 
   slicePending.set(key, task)
   return task
+}
+
+/**
+ * 開催場の直近2年コース成績を、出走表キャッシュの外で先に載せる。
+ * 出走表の unstable_cache の中からだと内側のキャッシュが使われないため、ここで長期キャッシュを埋めてから計算する。
+ */
+export async function warmCourseHistory(
+  races: { meetingDate: string; venue: string; surface: string }[]
+): Promise<void> {
+  const seen = new Set<string>()
+  const tasks: Promise<unknown>[] = []
+  for (const race of races) {
+    const day = race.meetingDate.length === 10 ? race.meetingDate : ""
+    if (!day || !race.venue || !race.surface) continue
+    const key = `c|${day}|${race.venue}|${race.surface}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    const hit = sliceCache.get(key)
+    if (hit && Date.now() - hit.at < SLICE_CACHE_MS) continue
+    const fromCourse = addIsoDays(day, -730)
+    tasks.push(cachedSlice(key, () => queryCourseSlice(race.venue, race.surface, fromCourse, day)))
+  }
+  if (tasks.length > 0) await Promise.all(tasks)
 }
 
 function dedupeEntries(lists: RaceEntry[][]): RaceEntry[] {

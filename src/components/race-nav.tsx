@@ -33,6 +33,9 @@ export function RaceQuickNav({
             onClick={() => {
               if (race) onSelect(race.id)
             }}
+            onMouseEnter={() => {
+              if (race && !selected) onPrefetch?.(race.id)
+            }}
             onPointerEnter={() => {
               if (race && !selected) onPrefetch?.(race.id)
             }}
