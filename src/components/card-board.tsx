@@ -1027,7 +1027,6 @@ export function CardBoard({
     setDetailKey(null)
   }
   const detailRow = race && detailKey !== null ? (rows.find((item) => horseIdentityKey(item.horse) === detailKey) ?? null) : null
-  const activeSortLabel = sortOptions.find((s) => s.id === sort)?.label ?? (preDraw ? "AI暫定評価順" : "馬番順")
   const watchedRaceIds = useMemo(() => {
     const set = new Set<string>()
     if (watchlist.count === 0) return set
@@ -1234,28 +1233,6 @@ export function CardBoard({
                 </div>
               ) : null}
             </div>
-            <div role="radiogroup" aria-label="並び順" className="grid w-full grid-cols-2 gap-1 rounded-xl bg-[#F4F6F3] p-1 ring-1 ring-[#DCE4DE] lg:w-[22.5rem] lg:shrink-0">
-              {sortOptions.map((item) => {
-                const selected = sort === item.id
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={selected}
-                    onClick={() => setUserSort(item.id)}
-                    className={cn(
-                      "flex h-10 items-center justify-center rounded-lg px-2 text-center text-xs leading-none whitespace-nowrap",
-                      selected
-                        ? "bg-[#1B4332] font-bold text-white shadow-sm"
-                        : "font-medium text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                )
-              })}
-            </div>
           </div>
         </div>
       ) : raceId && loadingRaceId === raceId ? (
@@ -1457,36 +1434,29 @@ export function CardBoard({
             </p>
             <div className="flex flex-wrap items-center gap-1.5">
               <div
-                role="group"
+                role="radiogroup"
                 aria-label="出馬表並び替え"
-                className="inline-flex h-8 shrink-0 items-center rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] p-0.5"
+                className="inline-grid grid-cols-2 gap-1 rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] p-0.5"
               >
-                <button
-                  type="button"
-                  aria-pressed={sort === (preDraw ? "score" : "number")}
-                  onClick={() => setUserSort(preDraw ? "score" : "number")}
-                  className={cn(
-                    "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === (preDraw ? "score" : "number") ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
-                  )}
-                >
-                  {preDraw ? "AI暫定評価順" : "馬番順"}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={sort === (preDraw ? "number" : "score")}
-                  onClick={() => setUserSort(preDraw ? "number" : "score")}
-                  className={cn(
-                    "h-full rounded-md px-2.5 text-xs font-medium whitespace-nowrap transition-colors",
-                    sort === (preDraw ? "number" : "score") ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
-                  )}
-                >
-                  {preDraw ? "馬名順" : "AI評価・印順"}
-                </button>
+                {sortOptions.map((item) => {
+                  const selected = sort === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => setUserSort(item.id)}
+                      className={cn(
+                        "flex h-8 items-center justify-center rounded-md px-2.5 text-center text-xs font-medium whitespace-nowrap transition-colors",
+                        selected ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  )
+                })}
               </div>
-              <span className="rounded-md bg-[#F4F6F3] px-2 py-1 text-[10px] font-semibold text-[#1B4332] ring-1 ring-[#DCE4DE]">
-                現在: {activeSortLabel}
-              </span>
               {hasCustomMarks ? (
                 <span className="rounded-md bg-[#FDF6E7] px-2 py-1 text-[10px] font-bold text-[#975A16] ring-1 ring-[#B7791F]/40">
                   マイ印編集中
