@@ -3,11 +3,11 @@
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
-/** スマホは下端寄せ。長い中身でも上のグレーは約 20px に収まる。 */
-export const modalOverlayClass = "fixed inset-0 flex items-end justify-center p-0 sm:items-center sm:p-4"
+/** スマホは 100dvh の全面。上の透けと角丸は出さない。 */
+export const modalOverlayClass = "fixed inset-0 flex h-[100dvh] max-h-[100dvh] items-stretch justify-center overflow-hidden p-0 sm:h-auto sm:max-h-none sm:items-center sm:overflow-visible sm:p-4"
 
 export const modalPanelClass =
-  "relative z-10 flex w-full max-h-[calc(100dvh-1.25rem)] flex-col overflow-hidden overscroll-contain rounded-t-2xl sm:max-h-[min(92dvh,calc(100dvh-2rem))] sm:rounded-2xl"
+  "relative z-10 flex h-[100dvh] max-h-[100dvh] w-full flex-col overflow-hidden overscroll-contain rounded-none sm:h-auto sm:max-h-[min(92dvh,calc(100dvh-2rem))] sm:rounded-2xl"
 
 /** タイトルと閉じるボタンの行。中身をスクロールしても画面外へ出さない。 */
 export const modalHeaderClass = "sticky top-0 z-20 shrink-0"

@@ -1,5 +1,6 @@
 "use client"
 
+import dynamic from "next/dynamic"
 import { useEffect, useState } from "react"
 import { GateBadge } from "@/components/gate-badge"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
@@ -16,6 +17,18 @@ import {
   upsertWatchlistEntry,
   useWatchlist,
 } from "@/lib/watchlist"
+
+const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) => mod.JockeyLab), {
+  loading: () => (
+    <div
+      role="status"
+      className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[#E2E8E4] bg-white px-4 py-10 text-center text-sm text-[#4A5568]"
+    >
+      <span aria-hidden className="inline-block size-5 animate-spin rounded-full border-2 border-[#DCE4DE] border-t-[#1B4332]" />
+      <span>過去5年の騎乗成績を読み込み中…</span>
+    </div>
+  ),
+})
 
 const RANK_CLASS: Record<CardRank, string> = {
   S: "bg-[#f4e4b3] text-[#6d5316]",
@@ -110,13 +123,22 @@ export function HorseDetailModal({
   onOpenJockey?: (name: string) => void
   onOpenCourse?: (course: { venue: string; surface: string; distance: number }) => void
 }) {
+  const [stackedJockey, setStackedJockey] = useState<string | null>(null)
+  const [jockeyCourse, setJockeyCourse] = useState("")
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
+      if (event.key !== "Escape") return
+      if (stackedJockey) {
+        setStackedJockey(null)
+        setJockeyCourse("")
+        return
+      }
+      onClose()
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [onClose])
+  }, [onClose, stackedJockey])
 
   const horsePreDraw = isPreDrawHorse(horse)
   const hasValidOdds = hasPopularity && horse.winOdds > 0
@@ -142,6 +164,20 @@ export function HorseDetailModal({
     setLastHorseName(horse.name)
     setMemoDraft(watched?.memo ?? "")
     setMemoFeedback("")
+    setStackedJockey(null)
+    setJockeyCourse("")
+  }
+
+  function closeStackedJockey() {
+    setStackedJockey(null)
+    setJockeyCourse("")
+  }
+
+  function openStackedJockey() {
+    const name = horse.jockey.trim()
+    if (!name) return
+    setJockeyCourse("")
+    setStackedJockey(name)
   }
 
   function handleToggleWatch() {
@@ -163,6 +199,7 @@ export function HorseDetailModal({
   }
 
   return (
+    <>
     <ModalFrame
       labelledBy="horse-detail-title"
       onClose={onClose}
@@ -204,10 +241,7 @@ export function HorseDetailModal({
               <button
                 type="button"
                 className="font-semibold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
-                onClick={() => {
-                  onClose()
-                  onOpenJockey?.(horse.jockey)
-                }}
+                onClick={openStackedJockey}
               >
                 {horse.jockey}
               </button>
@@ -445,5 +479,42 @@ export function HorseDetailModal({
           </div>
         </div>
     </ModalFrame>
+    {stackedJockey ? (
+      <ModalFrame
+        labelledBy="horse-jockey-modal-title"
+        onClose={closeStackedJockey}
+        zClassName="z-[60]"
+        panelClassName="max-w-5xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
+      >
+        <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold tracking-wide text-[#B7791F]">騎手別データ</p>
+            <h3 id="horse-jockey-modal-title" className="truncate font-heading text-lg font-bold text-[#1B4332]">
+              {stackedJockey}
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={closeStackedJockey}
+            aria-label="騎手データを閉じる"
+            className="shrink-0 cursor-pointer rounded-lg border border-[#DCE4DE] bg-[#F4F6F3] px-3 py-1.5 text-xs font-bold text-[#1B4332] hover:bg-[#E7EFEA]"
+          >
+            × 閉じる
+          </button>
+        </div>
+        <div className={cn(modalBodyClass, "p-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
+          <JockeyLab
+            name={stackedJockey}
+            courseKey={jockeyCourse}
+            onName={(next) => {
+              setJockeyCourse("")
+              setStackedJockey(next)
+            }}
+            onCourse={setJockeyCourse}
+          />
+        </div>
+      </ModalFrame>
+    ) : null}
+    </>
   )
 }
