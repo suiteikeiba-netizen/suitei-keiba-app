@@ -1,4 +1,5 @@
 import { attachHorseForm } from "@/lib/horse-form-load"
+import { attachNextWatch } from "@/lib/next-watch-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
@@ -234,10 +235,12 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
       })
       if (!rows) return empty
 
-      const rawRaces = racesFromRows(rows).map((race) => ({
-        ...race,
-        horseCount: race.horses.length,
-      }))
+      const rawRaces = await attachNextWatch(
+        racesFromRows(rows).map((race) => ({
+          ...race,
+          horseCount: race.horses.length,
+        }))
+      )
       const racesById = new Map<string, UpcomingRace>()
       for (const r of rawRaces) racesById.set(r.id, r)
       const built: WeekRawCache = {
@@ -311,7 +314,9 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
     )
     if (!rows) return null
     const race = racesFromRows(rows)[0] ?? null
-    return race ? { ...race, horseCount: race.horses.length } : null
+    if (!race) return null
+    const [annotated] = await attachNextWatch([{ ...race, horseCount: race.horses.length }])
+    return annotated ?? null
   } catch {
     return null
   }
@@ -334,7 +339,7 @@ export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: stri
           .order("horse_number", { ascending: true })
           .limit(500)
       )
-      targets = rows ? racesFromRows(rows) : []
+      targets = rows ? await attachNextWatch(racesFromRows(rows)) : []
     }
     return targets
       .map((race) => ({ ...race, horseCount: race.horses.length }))

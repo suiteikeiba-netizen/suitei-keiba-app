@@ -64,7 +64,7 @@ export function drawExpectancyCard(
     ctx.fillText(`${pick.venue}${pick.raceNo}R`, 156, y + 6)
     ctx.fillStyle = WHITE
     ctx.font = `700 32px ${FONT}`
-    const name = cut(ctx, `${pick.number}番  ${pick.name}`, 620)
+    const name = cut(ctx, pick.number > 0 ? `${pick.number}番  ${pick.name}` : pick.name, 620)
     ctx.fillText(name, 156, y + 34)
     ctx.fillStyle = MUTED
     ctx.font = `500 22px ${FONT}`

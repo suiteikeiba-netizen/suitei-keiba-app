@@ -104,7 +104,7 @@ export function WatchlistModal({
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 id="watchlist-modal-title" className="font-heading text-base font-bold text-[#1B4332] sm:text-lg">
-                ★ My注目馬メモ一覧
+                My注目馬メモ一覧
               </h3>
               <span className="rounded-full border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-0.5 text-[11px] font-bold tabular-nums text-[#975A16]">
                 {entries.length}頭登録
@@ -156,7 +156,7 @@ export function WatchlistModal({
                 disabled={!newName.trim()}
                 className="h-9 shrink-0 cursor-pointer rounded-lg bg-[#1B4332] px-3.5 text-xs font-bold text-white transition-colors hover:bg-[#143527] disabled:cursor-not-allowed disabled:opacity-45"
               >
-                ★ 登録
+                登録
               </button>
             </div>
             {savedToast ? (
@@ -168,7 +168,7 @@ export function WatchlistModal({
             <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-4 py-8 text-center">
               <p className="text-sm font-bold text-[#1B4332]">まだ注目馬は登録されていません</p>
               <p className="mt-1.5 text-xs leading-relaxed text-[#4A5568]">
-                出走表の各馬行や馬名タップ時の詳細画面から「★ 注目馬に登録」を押すと、次走以降の出走表に自動でアラート表示されます。
+                出走表の各馬行や馬名タップ時の詳細画面から「注目馬に登録」を押すと、次走以降の出走表に自動でアラート表示されます。
               </p>
             </div>
           ) : (
@@ -189,7 +189,7 @@ export function WatchlistModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                         <span className="inline-flex items-center rounded border border-[#B7791F]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
-                          ★ 注目
+                          [注目]
                         </span>
                         <span className="text-sm font-bold text-[#1B4332]">{entry.name}</span>
                         {matches.map((match) => (

@@ -672,7 +672,7 @@ export function buildGradedSnsBundle(
 
   const popularDangerNames = dangerHorses
     .filter((h) => h.isPopularDanger)
-    .map((h) => `${h.number}番${h.name}`)
+    .map((h) => (h.number > 0 ? `${h.number}番${h.name}` : h.name))
 
   const xPostText = buildXPostText({
     raceName: race.raceName,

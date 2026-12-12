@@ -26,10 +26,12 @@ import { cachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
+import { NextWatchBadge, OverpopularBadge } from "@/components/horse-flags"
 import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
+import { overpopularNotice } from "@/lib/overpopular"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -1180,7 +1182,7 @@ export function CardBoard({
           : "border-[#DCE4DE] bg-white text-[#1B4332] hover:border-[#1B4332]/40 hover:bg-[#EDF2EE]"
       )}
     >
-      <span>★ My注目馬</span>
+      <span>My注目馬</span>
       <span
         className={cn(
           "rounded-full px-1.5 py-0.5 text-[10px] leading-none tabular-nums",
@@ -1461,7 +1463,7 @@ export function CardBoard({
                       ) : null}
                       {watchedRaceIds.has(item.id) ? (
                         <span className="shrink-0 rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
-                          ★ 注目馬
+                          [注目]
                         </span>
                       ) : null}
                     </span>
@@ -1605,6 +1607,15 @@ export function CardBoard({
             const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
+            const displayedRoi =
+              aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? aiHorse.expectedRoi : null
+            const overpopular = overpopularNotice({
+              scratched: horse.scratched,
+              popularity: displayPopularity,
+              hasPopularity,
+              expectedRoi: displayedRoi,
+              lowRoi: evaluation.lowRoi,
+            })
             return (
               <div
                 key={hKey}
@@ -1647,7 +1658,7 @@ export function CardBoard({
                         : "border-[#DCE4DE] bg-[#F8F9F6] text-[#94A3B8] hover:border-[#B7791F]/50 hover:text-[#975A16]"
                     )}
                   >
-                    ★
+                    注目
                   </button>
                 </div>
 
@@ -1666,6 +1677,11 @@ export function CardBoard({
                       {watchedEntry ? (
                         <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 align-middle text-[10px] leading-none font-bold text-[#975A16] no-underline">
                           [注目]
+                        </span>
+                      ) : null}
+                      {horse.nextWatchReason ? (
+                        <span className="mr-1 align-middle">
+                          <NextWatchBadge reason={horse.nextWatchReason} />
                         </span>
                       ) : null}
                       <span className="break-words">{horse.name}</span>
@@ -1766,6 +1782,7 @@ export function CardBoard({
                           スピ指{horse.prevSpeedIndex}
                         </span>
                       ) : null}
+                      {overpopular ? <OverpopularBadge detail={overpopular.detail} /> : null}
                       {evaluation.lowRoi ? (
                         <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-tight font-bold text-rose-700 ring-1 ring-rose-200">
                           低回収条件
@@ -1845,6 +1862,16 @@ export function CardBoard({
                 const alerts = resolveHorseAlerts(horse)
                 const watchedEntry = watchlist.get(horse.name)
                 const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
+                const rowAi = aiLookup(horse)
+                const rowOdds = resolveDisplayOdds(horse, rowAi)
+                const rowRoi = rowAi && rowAi.evComputable && rowAi.expectedRoi !== null ? rowAi.expectedRoi : null
+                const rowOverpopular = overpopularNotice({
+                  scratched: horse.scratched,
+                  popularity: rowOdds.popularity,
+                  hasPopularity,
+                  expectedRoi: rowRoi,
+                  lowRoi: evaluation.lowRoi,
+                })
                 return (
                   <Fragment key={hKey}>
                     <tr
@@ -1884,13 +1911,13 @@ export function CardBoard({
                                 toggleWatchlistEntry(horse.name)
                               }}
                               className={cn(
-                                "inline-flex size-5 shrink-0 cursor-pointer items-center justify-center rounded border text-[11px] leading-none transition-colors",
+                                "inline-flex h-5 min-w-5 shrink-0 cursor-pointer items-center justify-center rounded border px-0.5 text-[10px] leading-none transition-colors",
                                 watchedEntry
                                   ? "border-[#B7791F] bg-[#FDF6E7] font-bold text-[#975A16]"
                                   : "border-transparent text-[#94A3B8] hover:border-[#B7791F]/40 hover:text-[#975A16]"
                               )}
                             >
-                              ★
+                              注
                             </button>
                             <button
                               type="button"
@@ -1904,6 +1931,11 @@ export function CardBoard({
                               {watchedEntry ? (
                                 <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
                                   [注目]
+                                </span>
+                              ) : null}
+                              {horse.nextWatchReason ? (
+                                <span className="mr-1">
+                                  <NextWatchBadge reason={horse.nextWatchReason} compact />
                                 </span>
                               ) : null}
                               {horse.name}
@@ -1987,6 +2019,7 @@ export function CardBoard({
                       </td>
                       <td className={cn(bodyCell, "max-md:min-w-[240px] max-md:overflow-hidden md:whitespace-normal")}>
                         <div className="flex min-w-0 flex-wrap gap-0.5">
+                          {rowOverpopular ? <OverpopularBadge detail={rowOverpopular.detail} compact /> : null}
                           {evaluation.lowRoi ? (
                             <span data-reason-tag className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
                               低回収条件あり

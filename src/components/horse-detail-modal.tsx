@@ -3,11 +3,13 @@
 import dynamic from "next/dynamic"
 import { useEffect, useState } from "react"
 import { GateBadge } from "@/components/gate-badge"
+import { NextWatchBadge, OverpopularBadge } from "@/components/horse-flags"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
+import { overpopularNotice } from "@/lib/overpopular"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
@@ -154,6 +156,13 @@ export function HorseDetailModal({
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
+  const overpopular = overpopularNotice({
+    scratched: horse.scratched,
+    popularity: horse.popularity,
+    hasPopularity,
+    expectedRoi,
+    lowRoi: evaluation.lowRoi,
+  })
 
   const watchlist = useWatchlist()
   const watched = watchlist.get(horse.name)
@@ -233,8 +242,9 @@ export function HorseDetailModal({
                 評価 {evaluation.rank} ({horse.scratched ? "取消" : `${evaluation.score}点`})
               </Badge>
             </div>
-            <h3 id="horse-detail-title" className="mt-1.5 font-heading text-lg font-bold leading-snug text-[#1B4332]">
-              {horse.name}
+            <h3 id="horse-detail-title" className="mt-1.5 flex flex-wrap items-center gap-1.5 font-heading text-lg font-bold leading-snug text-[#1B4332]">
+              {horse.nextWatchReason ? <NextWatchBadge reason={horse.nextWatchReason} /> : null}
+              <span>{horse.name}</span>
             </h3>
             <p className="mt-0.5 text-xs text-[#4A5568]">
               {race.venue} {race.raceNo}R · {horse.sex}{horse.age} · 斤量 {horse.impost}kg ·{" "}
@@ -258,6 +268,14 @@ export function HorseDetailModal({
         </div>
 
         <div className={cn(modalBodyClass, "space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-5")}>
+          {overpopular ? (
+            <div className="rounded-xl border border-[#C5A059]/70 bg-[#102820] px-3 py-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <OverpopularBadge detail={overpopular.detail} />
+              </div>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#D7E8DC]">{overpopular.detail}</p>
+            </div>
+          ) : null}
           {/* My注目馬メモ（端末内保存） */}
           <form
             onSubmit={handleSaveMemo}
@@ -285,7 +303,7 @@ export function HorseDetailModal({
                     : "border border-[#1B4332]/30 bg-white text-[#1B4332] hover:bg-[#E8F1EC]"
                 )}
               >
-                <span>{watched ? "★ 登録済み（解除）" : "★ 注目馬に登録"}</span>
+                <span>{watched ? "登録済み（解除）" : "注目馬に登録"}</span>
               </button>
             </div>
             <div className="mt-2.5 flex items-center gap-1.5">
