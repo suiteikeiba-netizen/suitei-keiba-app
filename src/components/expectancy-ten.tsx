@@ -3,7 +3,8 @@
 import { useMemo, useState } from "react"
 import { expectancyCaption, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { downloadExpectancyCard } from "@/lib/expectancy-image"
-import { downloadChunichiResultInstagram, downloadChunichiResultX, downloadExpectancyResultCard } from "@/lib/sns-result-image"
+import { buildExpectancyResultCaption, expectancyResultStats } from "@/lib/result-caption"
+import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, downloadExpectancyResultCard } from "@/lib/sns-result-image"
 import type { CardRank } from "@/lib/card"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { RaceEntry } from "@/lib/types"
@@ -36,28 +37,24 @@ export function ExpectancyTen({
     [entries, precomputedPicks, races]
   )
   const [notice, setNotice] = useState("")
-  const dayResultStats = useMemo(() => {
-    const settled = picks.filter((p) => typeof p.finish === "number" && p.finish > 0)
-    if (settled.length === 0) return null
-    const wins = settled.filter((p) => p.finish === 1).length
-    const places = settled.filter((p) => (p.finish ?? 99) <= 3).length
-    const winReturn = settled.reduce((sum, p) => sum + (p.finish === 1 ? (p.winPayout ?? 0) : 0), 0)
-    const placeReturn = settled.reduce((sum, p) => sum + ((p.finish ?? 99) <= 3 ? (p.placePayout ?? 0) : 0), 0)
-    const stake = settled.length * 100
-    return {
-      settled: settled.length,
-      wins,
-      places,
-      winRoi: stake ? (winReturn / stake) * 100 : 0,
-      placeRoi: stake ? (placeReturn / stake) * 100 : 0,
-    }
-  }, [picks])
+  const dayResultStats = useMemo(() => expectancyResultStats(picks), [picks])
+  const resultCaption = useMemo(
+    () => (dayResultStats ? buildExpectancyResultCaption({ dateLabel, picks }) : null),
+    [dateLabel, dayResultStats, picks]
+  )
+  const chunichiRace = useMemo(
+    () => (races ?? []).find((race) => race.raceName.includes("中日新聞杯")) ?? null,
+    [races]
+  )
+  const chunichiCaption = useMemo(
+    () => (fileDate.slice(0, 10) === "2026-12-12" ? chunichiLockedCaption(chunichiRace) : null),
+    [chunichiRace, fileDate]
+  )
 
-  async function copyCaption() {
-    const text = expectancyCaption(dateLabel, picks)
+  async function copyText(text: string, done = "コピーしました") {
     try {
       await navigator.clipboard.writeText(text)
-      setNotice("コピーしました！")
+      setNotice(done)
     } catch {
       setNotice("コピーできませんでした")
     }
@@ -73,32 +70,68 @@ export function ExpectancyTen({
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
             <p className="text-sm leading-relaxed text-[#4A5568]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
-              disabled={!dayResultStats}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              注目10頭結果（Instagram）
-            </button>
-            {fileDate.slice(0, 10) === "2026-12-12" ? (
-              <>
+          <div className="flex flex-wrap items-start gap-2">
+            <div className="flex flex-col items-start gap-1.5">
+              <button
+                type="button"
+                onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
+                disabled={!dayResultStats}
+                className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                注目10頭結果（Instagram）
+              </button>
+              {resultCaption ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(resultCaption.instagram)}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
+                  >
+                    結果キャプションをコピー（Instagram用）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(resultCaption.x)}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
+                  >
+                    結果投稿文をコピー（X・140文字以内）
+                  </button>
+                </>
+              ) : null}
+            </div>
+            {chunichiCaption ? (
+              <div className="flex flex-col items-start gap-1.5">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadChunichiResultInstagram()}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110"
+                  >
+                    中日新聞杯G3結果（Instagram）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadChunichiResultX()}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#C6A15A]/70 bg-[#FDF6E7] px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F8E7C0]"
+                  >
+                    中日新聞杯G3結果（X）
+                  </button>
+                </div>
                 <button
                   type="button"
-                  onClick={() => downloadChunichiResultInstagram()}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110"
+                  onClick={() => void copyText(chunichiCaption.instagram)}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
                 >
-                  中日新聞杯G3結果（Instagram）
+                  結果キャプションをコピー（Instagram用）
                 </button>
                 <button
                   type="button"
-                  onClick={() => downloadChunichiResultX()}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#C6A15A]/70 bg-[#FDF6E7] px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F8E7C0]"
+                  onClick={() => void copyText(chunichiCaption.x)}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
                 >
-                  中日新聞杯G3結果（X）
+                  結果投稿文をコピー（X・140文字以内）
                 </button>
-              </>
+              </div>
             ) : null}
             <button
               type="button"
@@ -115,7 +148,7 @@ export function ExpectancyTen({
             </button>
             <button
               type="button"
-              onClick={() => void copyCaption()}
+              onClick={() => void copyText(expectancyCaption(dateLabel, picks), "コピーしました！")}
               disabled={picks.length === 0}
               className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/35 bg-[#FDF2F8] px-3 text-xs font-semibold text-[#9D174D] hover:bg-[#FCE7F3] disabled:cursor-not-allowed disabled:opacity-40"
             >

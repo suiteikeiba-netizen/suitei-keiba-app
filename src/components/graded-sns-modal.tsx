@@ -15,7 +15,8 @@ import {
   type GradedSnsSourceInput,
 } from "@/lib/sns-post-data"
 import { SITE_URL } from "@/lib/share"
-import { downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
+import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
+import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { cn } from "@/lib/utils"
 
@@ -89,6 +90,7 @@ export function GradedSnsModal({
   const [xTextOverride, setXTextOverride] = useState<string | null>(null)
   const [igCaptionOverride, setIgCaptionOverride] = useState<string | null>(null)
   const [copiedTarget, setCopiedTarget] = useState<"x" | "ig" | null>(null)
+  const [resultCopied, setResultCopied] = useState<"x" | "ig" | null>(null)
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
 
@@ -144,6 +146,24 @@ export function GradedSnsModal({
     () => buildGradedSnsBundle(source, courseReport),
     [courseReport, source]
   )
+  const showResultImages = showChunichiResultButtons(race.raceName, race.meetingDate)
+  const resultCaption = useMemo(() => {
+    if (!showResultImages) return null
+    const confirmed = raceHasConfirmedResult(race)
+    const lockedMarks = confirmed && source.lockStatus?.locked
+      ? gradedMarksFromForecast(source.forecast.marks, race.horses)
+      : []
+    if (lockedMarks.length > 0) {
+      return buildGradedResultCaption({
+        raceName: race.raceName,
+        marks: lockedMarks,
+        results: race.results ?? [],
+        horses: race.horses,
+      })
+    }
+    if (race.raceName.includes("中日新聞杯")) return chunichiLockedCaption(race)
+    return null
+  }, [race, showResultImages, source.forecast.marks, source.lockStatus?.locked])
 
   const xText = xTextOverride ?? bundle.xPostText
   const igCaption = igCaptionOverride ?? bundle.igCaptionText
@@ -165,6 +185,25 @@ export function GradedSnsModal({
   )
   const xWeight = useMemo(() => countXWeight(xText, SITE_URL), [xText])
   const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
+
+  async function copyResult(target: "x" | "ig", text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const el = document.createElement("textarea")
+      el.value = text
+      el.style.position = "fixed"
+      el.style.opacity = "0"
+      document.body.appendChild(el)
+      el.select()
+      document.execCommand("copy")
+      document.body.removeChild(el)
+    }
+    setResultCopied(target)
+    window.setTimeout(() => {
+      setResultCopied((prev) => (prev === target ? null : prev))
+    }, 2000)
+  }
 
   async function copyText(target: "x" | "ig", text: string) {
     try {
@@ -347,6 +386,24 @@ export function GradedSnsModal({
                   X（1200×675）
                 </button>
               </div>
+              {resultCaption ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyResult("ig", resultCaption.instagram)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                  >
+                    {resultCopied === "ig" ? "コピーしました" : "結果キャプションをコピー（Instagram用）"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyResult("x", resultCaption.x)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                  >
+                    {resultCopied === "x" ? "コピーしました" : "結果投稿文をコピー（X・140文字以内）"}
+                  </button>
+                </div>
+              ) : null}
             </section>
           ) : null}
           {/* Xモード：自動生成投稿文＆アクション */}

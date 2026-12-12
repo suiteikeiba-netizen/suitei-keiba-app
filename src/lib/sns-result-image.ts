@@ -1,4 +1,6 @@
 import type { ExpectancyPick } from "@/lib/expectancy"
+import { buildGradedResultCaption, expectancyResultStats } from "@/lib/result-caption"
+import type { UpcomingRace } from "@/lib/upcoming"
 
 /** 結果報告画像。予測・出馬表の計算には関与しない。 */
 const IG_WIDTH = 1080
@@ -91,11 +93,6 @@ function paintBackdrop(ctx: CanvasRenderingContext2D, width: number, height: num
   ctx.strokeRect(28, 28, width - 56, height - 56)
 }
 
-function yen(value: number | null | undefined) {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "―"
-  return `${Math.round(value).toLocaleString("ja-JP")}円`
-}
-
 function formatMeetingDate(fileDate: string, dateLabel: string) {
   const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fileDate)
   if (!matched) return dateLabel
@@ -106,17 +103,10 @@ function formatMeetingDate(fileDate: string, dateLabel: string) {
   return `${year}年${month}月${day}日（${weekday}）`
 }
 
-function resultTotals(picks: ExpectancyPick[]) {
-  const settled = picks.filter((pick) => typeof pick.finish === "number" && pick.finish > 0)
-  const places = settled.filter((pick) => (pick.finish ?? 99) <= 3).length
-  const placeReturn = settled.reduce((sum, pick) => sum + ((pick.finish ?? 99) <= 3 ? (pick.placePayout ?? 0) : 0), 0)
-  const stake = settled.length * 100
-  return {
-    settled: settled.length,
-    places,
-    placeRate: settled.length ? (places / settled.length) * 100 : 0,
-    placeRoi: stake ? (placeReturn / stake) * 100 : 0,
-  }
+function resultMoney(value: number | null | undefined, scratched?: boolean) {
+  if (scratched) return "返還"
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "0円"
+  return `${Math.round(value).toLocaleString("ja-JP")}円`
 }
 
 function drawStatCell(
@@ -155,8 +145,9 @@ function drawExpectancyResult(
   const ctx = canvas.getContext("2d")
   if (!ctx) return
   paintBackdrop(ctx, IG_WIDTH, IG_HEIGHT)
-  const totals = resultTotals(input.picks)
+  const totals = expectancyResultStats(input.picks)
   const picks = input.picks.slice(0, 10)
+  if (!totals) return
 
   ctx.textBaseline = "top"
   ctx.fillStyle = GOLD_BRIGHT
@@ -173,11 +164,11 @@ function drawExpectancyResult(
   const statH = 112
   const gap = 16
   const statW = (IG_WIDTH - 128 - gap * 2) / 3
-  drawStatCell(ctx, 64, statY, statW, statH, "馬券内", `${totals.places}頭`)
-  drawStatCell(ctx, 64 + statW + gap, statY, statW, statH, "複勝率", `${totals.placeRate.toFixed(1)}%`)
-  drawStatCell(ctx, 64 + (statW + gap) * 2, statY, statW, statH, "複勝回収率", `${totals.placeRoi.toFixed(1)}%`)
+  drawStatCell(ctx, 64, statY, statW, statH, "馬券内率", `${totals.placeRate.toFixed(1)}%`)
+  drawStatCell(ctx, 64 + statW + gap, statY, statW, statH, "複勝回収率", `${totals.placeRoi.toFixed(1)}%`)
+  drawStatCell(ctx, 64 + (statW + gap) * 2, statY, statW, statH, "単勝回収率", `${totals.winRoi.toFixed(1)}%`)
 
-  const summary = `${totals.settled}走中${totals.places}頭馬券内・複勝率${totals.placeRate.toFixed(1)}%・複勝回収率${totals.placeRoi.toFixed(1)}%`
+  const summary = `全${totals.field}頭基準／馬券内率${totals.placeRate.toFixed(1)}%／複勝回収率${totals.placeRoi.toFixed(1)}%／単勝回収率${totals.winRoi.toFixed(1)}%`
   ctx.textBaseline = "top"
   ctx.textAlign = "center"
   ctx.fillStyle = GOLD_BRIGHT
@@ -228,15 +219,16 @@ function drawExpectancyResult(
     ctx.fillText(cut(ctx, name, 430), 136, y + 30)
 
     const finish = typeof pick.finish === "number" && pick.finish > 0 ? pick.finish : null
+    const finishLabel = pick.scratched ? "取消・除外" : finish === null ? "未確定" : `${finish}着`
     ctx.textAlign = "right"
     ctx.textBaseline = "middle"
-    ctx.font = `700 26px ${FONT}`
+    ctx.font = `700 ${pick.scratched ? 20 : 26}px ${FONT}`
     ctx.fillStyle = finish !== null && finish <= 3 ? GOLD_BRIGHT : MUTED
-    ctx.fillText(finish === null ? "未確定" : `${finish}着`, 742, y + 32)
+    ctx.fillText(finishLabel, 742, y + 32)
     ctx.font = `600 22px ${FONT}`
     ctx.fillStyle = IVORY
-    ctx.fillText(yen(pick.winPayout), 890, y + 32)
-    ctx.fillText(yen(pick.placePayout), 1016, y + 32)
+    ctx.fillText(pick.scratched || finish === null ? (pick.scratched ? "返還" : "―") : resultMoney(pick.winPayout), 890, y + 32)
+    ctx.fillText(pick.scratched || finish === null ? (pick.scratched ? "返還" : "―") : resultMoney(pick.placePayout), 1016, y + 32)
     ctx.textAlign = "left"
     ctx.textBaseline = "top"
   })
@@ -449,6 +441,32 @@ function downloadCanvas(canvas: HTMLCanvasElement, filename: string) {
     document.body.removeChild(link)
     URL.revokeObjectURL(url)
   }, "image/png")
+}
+
+export function chunichiLockedCaption(race?: UpcomingRace | null) {
+  const horses = race?.horses
+  const results =
+    race?.results && race.results.some((row) => row.finish > 0)
+      ? race.results
+      : CHUNICHI_ORDER.map((row) => ({
+          finish: row.finish,
+          number: row.number,
+          gate: 0,
+          name: row.name,
+          timeSec: null,
+          popularity: null,
+          winOdds: null,
+        }))
+  return buildGradedResultCaption({
+    raceName: "中日新聞杯",
+    marks: CHUNICHI_MARKS.map((mark) => ({
+      mark: mark.mark,
+      number: mark.number,
+      name: horses?.find((horse) => horse.number === mark.number)?.name ?? mark.name,
+    })),
+    results,
+    horses,
+  })
 }
 
 export function downloadExpectancyResultCard(input: { dateLabel: string; fileDate: string; picks: ExpectancyPick[] }) {

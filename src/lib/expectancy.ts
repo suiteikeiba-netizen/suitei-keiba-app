@@ -19,6 +19,8 @@ export type ExpectancyPick = {
   winPayout?: number | null
   /** 結果確定後の複勝払戻金（円・未的中は 0・未確定は null/undefined） */
   placePayout?: number | null
+  /** 出走取消・競走除外。ロック済みの選出はそのまま、表示だけ返す。 */
+  scratched?: boolean
 }
 
 const RANK_ORDER: Record<CardRank, number> = { S: 0, A: 1, B: 2, C: 3 }

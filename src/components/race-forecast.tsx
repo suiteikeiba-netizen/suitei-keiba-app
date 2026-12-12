@@ -1,13 +1,14 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
-import { downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
+import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
+import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { cn } from "@/lib/utils"
 
 const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
@@ -37,8 +38,39 @@ export function RaceForecastPanel({
   preDraw?: boolean
 }) {
   const [snsModalOpen, setSnsModalOpen] = useState(false)
+  const [notice, setNotice] = useState("")
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
   const strategy = forecast.strategy
+  const showResultImages = Boolean(
+    snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
+  )
+  const gradedCaption = useMemo(() => {
+    if (!snsSource || !showResultImages) return null
+    const confirmed = raceHasConfirmedResult(snsSource.race)
+    const lockedMarks = confirmed && snsSource.lockStatus?.locked
+      ? gradedMarksFromForecast(forecast.marks, snsSource.race.horses)
+      : []
+    if (lockedMarks.length > 0) {
+      return buildGradedResultCaption({
+        raceName: snsSource.race.raceName,
+        marks: lockedMarks,
+        results: snsSource.race.results ?? [],
+        horses: snsSource.race.horses,
+      })
+    }
+    if (snsSource.race.raceName.includes("中日新聞杯")) return chunichiLockedCaption(snsSource.race)
+    return null
+  }, [forecast.marks, showResultImages, snsSource])
+
+  async function copyText(text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+      setNotice("コピーしました")
+    } catch {
+      setNotice("コピーできませんでした")
+    }
+    window.setTimeout(() => setNotice(""), 2000)
+  }
   return (
     <section className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
       <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
@@ -60,25 +92,46 @@ export function RaceForecastPanel({
               重賞SNS投稿セット作成（Instagram / X）
             </button>
           ) : null}
-          {snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate) ? (
-            <>
-              <button
-                type="button"
-                onClick={() => downloadChunichiResultInstagram()}
-                className="cursor-pointer rounded-full bg-[#14382F] px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] ring-1 ring-[#E4C56A]/60"
-              >
-                中日新聞杯G3結果（Instagram）
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadChunichiResultX()}
-                className="cursor-pointer rounded-full border border-[#C6A15A] bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-              >
-                中日新聞杯G3結果（X）
-              </button>
-            </>
+          {showResultImages ? (
+            <div className="flex flex-col items-center gap-1.5">
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultInstagram()}
+                  className="cursor-pointer rounded-full bg-[#14382F] px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] ring-1 ring-[#E4C56A]/60"
+                >
+                  中日新聞杯G3結果（Instagram）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultX()}
+                  className="cursor-pointer rounded-full border border-[#C6A15A] bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                >
+                  中日新聞杯G3結果（X）
+                </button>
+              </div>
+              {gradedCaption ? (
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyText(gradedCaption.instagram)}
+                    className="cursor-pointer rounded-full border border-[#14382F]/35 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                  >
+                    結果キャプションをコピー（Instagram用）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(gradedCaption.x)}
+                    className="cursor-pointer rounded-full border border-[#14382F]/35 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                  >
+                    結果投稿文をコピー（X・140文字以内）
+                  </button>
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
+        {notice ? <p className="text-center text-xs font-medium text-primary">{notice}</p> : null}
       </div>
       <div className="space-y-5 border-t px-4 py-4 sm:px-5">
           {strategy ? (

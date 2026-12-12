@@ -460,12 +460,17 @@ export function attachConfirmedToTop10Picks(
     raceNo: number
     payouts: ConfirmedPayout[] | null
     results?: ConfirmedResult[] | null
+    horses?: ReadonlyArray<{ number: number; scratched?: boolean }>
   }[]
 ): ExpectancyPick[] {
   const byKey = new Map(racesOfDay.map((r) => [`${r.venue}|${r.raceNo}`, r]))
   return picks.map((pick) => {
     const race = byKey.get(`${pick.venue}|${pick.raceNo}`)
-    if (!race || !race.results || race.results.length === 0) return pick
+    if (!race) return pick
+    if (race.horses?.some((horse) => horse.number === pick.number && horse.scratched)) {
+      return { ...pick, scratched: true }
+    }
+    if (!race.results || race.results.length === 0) return pick
     const found = race.results.find((r) => r.number === pick.number)
     if (!found || found.finish <= 0) return pick
     const tickets = race.payouts ?? []
