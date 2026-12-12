@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { cachedJson } from "@/lib/client-cache"
+import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import type { CourseReport } from "@/lib/profile-agg"
 import {
   renderInstagramSlides,
@@ -84,7 +84,22 @@ export function GradedSnsModal({
     key: string
     report: CourseReport | null
     error: string | null
-  } | null>(null)
+  } | null>(() => {
+    const params = new URLSearchParams({
+      kind: "course",
+      venue: source.race.venue,
+      surface: source.race.surface,
+      distance: String(source.race.distance),
+    })
+    const peeked = peekCachedJson<{ report?: CourseReport; error?: string }>(`/api/profile?${params.toString()}`)
+    if (!peeked) return null
+    const key = `${source.race.venue}|${source.race.surface}|${source.race.distance}`
+    return {
+      key,
+      report: peeked.report ?? null,
+      error: peeked.report ? null : (peeked.error ?? null),
+    }
+  })
   const [igSlides, setIgSlides] = useState<RenderedSnsSlide[]>([])
   const [xSlides, setXSlides] = useState<RenderedSnsSlide[]>([])
   const [xTextOverride, setXTextOverride] = useState<string | null>(null)

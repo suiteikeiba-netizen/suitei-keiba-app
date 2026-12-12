@@ -27,6 +27,12 @@ function liveCardUrl(url: string): string {
   return `${url}${url.includes("?") ? "&" : "?"}lv=${CARD_LIVE_CACHE_VERSION}`
 }
 
+/** 期限切れでも直前の応答を返す。画面はこれを先に描き、cachedJson の更新で差し替える。 */
+export function peekCachedJson<T>(url: string): T | undefined {
+  const stored = memory.get(liveCardUrl(url))
+  return stored ? (stored.data as T) : undefined
+}
+
 export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", ttlMs?: number): Promise<T> {
   const requestUrl = liveCardUrl(url)
   const ttl = ttlMs ?? defaultTtlFor(url)

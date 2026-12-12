@@ -12,7 +12,7 @@ import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, ped
 import type { PedigreeKind } from "@/lib/pedigree-catalog"
 import { findStakesById } from "@/lib/stakes-catalog"
 import { boardTargetFromLocation } from "@/lib/share"
-import { cachedJson } from "@/lib/client-cache"
+import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { AiTicketRace, RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
@@ -541,7 +541,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (view !== "racecard" || holdHeavy) return
     let cancel = false
     const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
-    cachedJson<{
+    const boardUrl = `/api/card?part=board${targetQuery}`
+    type BoardPayload = {
       entries: RaceEntry[]
       scoreEntries?: RaceEntry[]
       payouts: RacePayout[]
@@ -551,7 +552,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       initialAiPrediction?: RaceAiPredictionBundle | null
       source: "database" | "sample"
       error: string | null
-    }>(`/api/card?part=board${targetQuery}`)
+    }
+    const peekedBoard = peekCachedJson<BoardPayload>(boardUrl)
+    if (peekedBoard) setCardBundle(peekedBoard)
+    cachedJson<BoardPayload>(boardUrl)
       .then((data) => {
         if (cancel) return
         setCardBundle(data)
@@ -592,7 +596,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
-    cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>("/api/card?part=spotlight")
+    const spotlightUrl = "/api/card?part=spotlight"
+    const peekedSpotlight = peekCachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(
+      spotlightUrl
+    )
+    if (peekedSpotlight) setSpotlight(peekedSpotlight)
+    cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(spotlightUrl)
       .then((data) => {
         if (!cancel) setSpotlight(data)
       })

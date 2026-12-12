@@ -22,7 +22,7 @@ import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
 import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
-import { cachedJson } from "@/lib/client-cache"
+import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
@@ -729,47 +729,16 @@ export function CardBoard({
       .catch(() => {})
   }
 
-  /** 表示中の開催場（1R〜12R）を裏側でこっそり一括先読みし、レース番号切替を待ち時間ゼロにする */
+  /** レース一覧と閲覧中レースの隣（前のR・次のR）だけを先読みし、番号タップを待たせない。 */
   useEffect(() => {
-    const key = meeting?.key
-    if (!key) return
-    if (prefetchedMeetingsRef.current.has(key)) return
-    const alreadyComplete = (meeting?.races ?? []).every((item) => racesCache.has(item.id) && analysisCache.has(item.id))
-    if (alreadyComplete) {
-      prefetchedMeetingsRef.current.add(key)
-      return
+    const list = meeting?.races ?? []
+    if (list.length === 0) return
+    const index = raceId ? list.findIndex((item) => item.id === raceId) : -1
+    const targets = index >= 0 ? [list[index - 1], list[index + 1]] : list.slice(0, 2)
+    for (const item of targets) {
+      if (item) void prefetchRaceById(item.id)
     }
-    const timer = window.setTimeout(() => {
-      prefetchMeetingByKey(key)
-    }, 120)
-    return () => {
-      window.clearTimeout(timer)
-    }
-  }, [analysisCache, meeting, racesCache])
-
-  /**
-   * 他場は開催単位の1リクエストだけ先読みする。
-   * レースごとの先読みを重ねると、同じ過去成績の計算が同時に走って出走表が遅くなる。
-   */
-  useEffect(() => {
-    const currentKey = meeting?.key
-    if (!currentKey || meetings.length <= 1) return
-    const currentDate = currentKey.slice(0, 10)
-    const others = meetings
-      .filter((item) => item.key !== currentKey)
-      .sort((a, b) => Number(b.key.startsWith(`${currentDate}|`)) - Number(a.key.startsWith(`${currentDate}|`)))
-    if (others.length === 0) return
-
-    let cancel = false
-    const timer = window.setTimeout(() => {
-      if (cancel) return
-      void Promise.all(others.map((group) => prefetchMeetingByKey(group.key)))
-    }, 600)
-    return () => {
-      cancel = true
-      window.clearTimeout(timer)
-    }
-  }, [meeting?.key, meetings.map((item) => `${item.key}:${item.races.length}`).join("|")])
+  }, [meeting, raceId])
 
   useEffect(() => {
     if (!raceId) return
@@ -787,12 +756,33 @@ export function CardBoard({
             next.set(raceId, data.race!)
             return next
           })
+          if (data.analysis) {
+            setAnalysisCache((prev) => {
+              const next = new Map(prev)
+              next.set(raceId, data.analysis!)
+              return next
+            })
+          }
+          if (data.aiPrediction) {
+            setAiPredictionsCache((prev) => {
+              const next = new Map(prev)
+              next.set(raceId, data.aiPrediction!)
+              return next
+            })
+          }
         })
         .catch(() => {})
     }
     const timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
-    const existing = racesCache.get(raceId)
-    const existingAnalysis = analysisCache.get(raceId)
+    const peeked = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
+    const existing = racesCache.get(raceId) ?? peeked?.race ?? null
+    const existingAnalysis = analysisCache.get(raceId) ?? peeked?.analysis ?? null
+    if (
+      peeked?.race?.horses.some((horse) => horse.name !== "") &&
+      !racesCache.get(raceId)?.horses.some((horse) => horse.name !== "")
+    ) {
+      storeRacePayloads([peeked])
+    }
     const hasAnalysis = Boolean(existingAnalysis)
     const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
     const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId)
@@ -1021,6 +1011,18 @@ export function CardBoard({
   }, [currentAiBundle, currentAnalysis, preDraw, race])
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
+  useEffect(() => {
+    if (!race || !diagnosis) return
+    const code = (race.gradeCode ?? "").trim().toUpperCase()
+    if (!graded && !["A", "B", "C", "F", "G", "H"].includes(code)) return
+    const params = new URLSearchParams({
+      kind: "course",
+      venue: race.venue,
+      surface: race.surface,
+      distance: String(race.distance),
+    })
+    void cachedJson(`/api/profile?${params.toString()}`, "low").catch(() => {})
+  }, [diagnosis, graded, race])
   const shareHref =
     race && diagnosis
       ? buildTweetHref({

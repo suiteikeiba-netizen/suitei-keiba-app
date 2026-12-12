@@ -30,6 +30,7 @@ import {
   loadUpcomingVenueRacesRaw,
   loadUpcomingWeekIndex,
 } from "@/lib/upcoming-load"
+import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
@@ -68,6 +69,92 @@ type RacePayload = {
   race: UpcomingRace
   analysis: ComputedRaceAnalysis
   aiPrediction: RaceAiPredictionBundle | null
+}
+
+/**
+ * 過去成績・馬フォーム・騎手統計など、レース中に変わらない入力。
+ * 単勝オッズ・人気・馬体重・馬場・確定着順はここへ入れず、毎回の差分で上書きする。
+ */
+const HEAVY_INPUT_TTL_MS = 6 * 60 * 60 * 1000
+
+type HeavyRaceInputs = {
+  at: number
+  signature: string
+  scoreEntries: RaceEntry[]
+  aiPrediction: RaceAiPredictionBundle | null
+  frozenSnapshot: FrozenRaceSnapshot | null
+  formedRace: UpcomingRace
+}
+
+const heavyRaceInputs = new Map<string, HeavyRaceInputs>()
+const raceRefreshInflight = new Map<string, Promise<void>>()
+const meetingRefreshInflight = new Map<string, Promise<void>>()
+
+function lineupSignature(race: UpcomingRace) {
+  return race.horses
+    .map((horse) =>
+      [horse.number, horse.name, horse.jockey, horse.gate, horse.sire, horse.impost, horse.scratched ? 1 : 0].join("|")
+    )
+    .join("\n")
+}
+
+function heavyInputsFresh(race: UpcomingRace) {
+  const heavy = heavyRaceInputs.get(race.id)
+  if (!heavy || Date.now() - heavy.at >= HEAVY_INPUT_TTL_MS) return false
+  return heavy.signature === lineupSignature(race)
+}
+
+function rememberHeavyInputs(
+  race: UpcomingRace,
+  scoreEntries: RaceEntry[],
+  aiPrediction: RaceAiPredictionBundle | null,
+  frozenSnapshot: FrozenRaceSnapshot | null
+) {
+  heavyRaceInputs.set(race.id, {
+    at: Date.now(),
+    signature: lineupSignature(race),
+    scoreEntries,
+    aiPrediction,
+    frozenSnapshot,
+    formedRace: race,
+  })
+}
+
+/** キャッシュ済みの過去走・評価用レースへ、変化する列だけを載せ替える。 */
+function copyLiveOntoFormed(formed: UpcomingRace, live: UpcomingRace): UpcomingRace {
+  const byNumber = new Map(live.horses.map((horse) => [horse.number, horse]))
+  const byName = new Map(live.horses.map((horse) => [horse.name, horse]))
+  return {
+    ...formed,
+    trackCondition: live.trackCondition,
+    goingTurf: live.goingTurf,
+    goingDirt: live.goingDirt,
+    cushionValue: live.cushionValue,
+    moisture: live.moisture,
+    payouts: live.payouts,
+    results: live.results,
+    weather: live.weather,
+    horseCount: formed.horses.length,
+    horses: formed.horses.map((horse) => {
+      const next = (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name)
+      if (!next) return horse
+      return {
+        ...horse,
+        winOdds: next.winOdds,
+        popularity: next.popularity,
+        bodyWeight: next.bodyWeight,
+        bodyWeightDiff: next.bodyWeightDiff,
+        scratched: next.scratched,
+      }
+    }),
+  }
+}
+
+function payloadFromHeavy(heavy: HeavyRaceInputs, rawRace: UpcomingRace, asOf: string): RacePayload {
+  const race = copyLiveOntoFormed(heavy.formedRace, rawRace)
+  const analysis = computeRaceAnalysis(race, heavy.scoreEntries, asOf, heavy.aiPrediction, heavy.frozenSnapshot)
+  const aiPrediction = analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : heavy.aiPrediction
+  return holdOpenRace({ race, analysis, aiPrediction })
 }
 
 /** この日以前の確定ロックは配信も再計算も変えない。 */
@@ -202,6 +289,13 @@ async function computeSingleRacePayload(
     const pinned = sealedOpenRaces.get(rawRace.id)
     if (pinned) return pinned
   }
+  if (heavyInputsFresh(rawRace)) {
+    const heavy = heavyRaceInputs.get(rawRace.id)
+    if (heavy) {
+      const patches = await loadLiveRacePatches([rawRace.id]).catch(() => new Map())
+      return payloadFromHeavy(heavy, applyLiveRacePatch(rawRace, patches.get(rawRace.id)), asOf)
+    }
+  }
 
   const [enrichedList, scoreEntries, aiPrediction] = await Promise.all([
     attachHorseForm([rawRace]),
@@ -216,6 +310,7 @@ async function computeSingleRacePayload(
   const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
   const effectiveAiPrediction =
     analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+  rememberHeavyInputs(race, scoreEntries, aiPrediction, frozenSnapshot)
   return holdOpenRace({ race, analysis, aiPrediction: effectiveAiPrediction })
 }
 
@@ -268,10 +363,22 @@ async function buildBoardPayload(target: string, asOf: string) {
   }
 }
 
-function buildMeetingItems(date: string, venue: string, asOf: string): Promise<RacePayload[]> {
+function needsLiveSeal(payload: RacePayload) {
+  return (
+    isOpenMeetingDate(payload.race.meetingDate) &&
+    !payload.analysis.lockStatus.locked &&
+    isRacePastCutoff(payload.race)
+  )
+}
+
+function buildMeetingItems(date: string, venue: string, asOf: string, refresh = false): Promise<RacePayload[]> {
   const cacheKey = `${date}|${venue}`
-  const hit = computedMeetingCache.get(cacheKey)
-  if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) return Promise.resolve(hit.items)
+  if (!refresh) {
+    const hit = computedMeetingCache.get(cacheKey)
+    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS && !hit.items.some((item) => needsLiveSeal(item))) {
+      return Promise.resolve(hit.items)
+    }
+  }
   const pending = meetingInflight.get(cacheKey)
   if (pending) return pending
   const task = computeMeetingItems(date, venue, asOf)
@@ -296,7 +403,7 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
   const now = Date.now()
   for (const race of rawRaces) {
     const hit = computedRaceCache.get(race.id)
-    if (hit && now - hit.at < RESPONSE_CACHE_MS) {
+    if (hit && now - hit.at < RESPONSE_CACHE_MS && !needsLiveSeal(hit.data)) {
       ready.push(Promise.resolve(hit.data))
       continue
     }
@@ -308,81 +415,52 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
     todo.push(race)
   }
 
-  const placeholders = new Map<string, Promise<RacePayload>>()
-  const resolvers = new Map<string, (payload: RacePayload) => void>()
-  const rejecters = new Map<string, (error: unknown) => void>()
-  for (const race of todo) {
-    let resolve!: (payload: RacePayload) => void
-    let reject!: (error: unknown) => void
-    const promise = new Promise<RacePayload>((res, rej) => {
-      resolve = res
-      reject = rej
-    })
-    placeholders.set(race.id, promise)
-    resolvers.set(race.id, resolve)
-    rejecters.set(race.id, reject)
-    raceInflight.set(race.id, promise)
+  const locked = todo.filter((race) => canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
+  const unlocked = todo.filter((race) => !canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
+  const pinnedPayloads: RacePayload[] = []
+  const heavyTodo: UpcomingRace[] = []
+  const open: UpcomingRace[] = []
+  for (const race of unlocked) {
+    const pinned = isOpenMeetingDate(race.meetingDate) ? sealedOpenRaces.get(race.id) : undefined
+    if (pinned) {
+      pinnedPayloads.push(rememberRace(pinned))
+      continue
+    }
+    if (heavyInputsFresh(race)) heavyTodo.push(race)
+    else open.push(race)
+  }
+  const lockedPayloads = locked.map((race) => rememberRace(frozenRacePayload(race, asOf, frozenMap.get(race.id) ?? null)))
+  const heavyPayloads = await Promise.all(
+    heavyTodo.map(async (race) => rememberRace(await computeSingleRacePayload(race, asOf, frozenMap.get(race.id) ?? null)))
+  )
+
+  let openPayloads: RacePayload[] = []
+  if (open.length > 0) {
+    const [enrichedRaces, scoreMap, aiByRaceId] = await Promise.all([
+      attachHorseForm(open),
+      loadScoreEntriesForRaces(open).catch(() => new Map()),
+      loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
+    ])
+    const samples = await loadJockeyRideSampleMap(date, jockeySampleNames(enrichedRaces)).catch(() => new Map())
+    openPayloads = enrichedRaces
+      .map((race) => ({ ...annotateJockeySamples(race, samples), horseCount: race.horses.length }))
+      .sort((a, b) => a.raceNo - b.raceNo)
+      .map((race) => {
+        const scoreEntries = scoreMap.get(race.id) ?? []
+        const aiPrediction = aiByRaceId.get(race.id) ?? null
+        const frozenSnapshot = frozenMap.get(race.id) ?? null
+        const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
+        const effectiveAiPrediction =
+          analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+        rememberHeavyInputs(race, scoreEntries, aiPrediction, frozenSnapshot)
+        return holdOpenRace(rememberRace({ race, analysis, aiPrediction: effectiveAiPrediction }))
+      })
   }
 
-  const releasePlaceholders = () => {
-    for (const [id, promise] of placeholders) {
-      if (raceInflight.get(id) === promise) raceInflight.delete(id)
-    }
-  }
-
-  try {
-    const locked = todo.filter((race) => canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
-    const unlocked = todo.filter((race) => !canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
-    const pinnedPayloads: RacePayload[] = []
-    const open: UpcomingRace[] = []
-    for (const race of unlocked) {
-      const pinned = isOpenMeetingDate(race.meetingDate) ? sealedOpenRaces.get(race.id) : undefined
-      if (!pinned) {
-        open.push(race)
-        continue
-      }
-      const payload = rememberRace(pinned)
-      resolvers.get(race.id)?.(payload)
-      pinnedPayloads.push(payload)
-    }
-    const lockedPayloads = locked.map((race) => {
-      const payload = rememberRace(frozenRacePayload(race, asOf, frozenMap.get(race.id) ?? null))
-      resolvers.get(race.id)?.(payload)
-      return payload
-    })
-
-    let openPayloads: RacePayload[] = []
-    if (open.length > 0) {
-      const [enrichedRaces, scoreMap, aiByRaceId] = await Promise.all([
-        attachHorseForm(open),
-        loadScoreEntriesForRaces(open).catch(() => new Map()),
-        loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
-      ])
-      const samples = await loadJockeyRideSampleMap(date, jockeySampleNames(enrichedRaces)).catch(() => new Map())
-      openPayloads = enrichedRaces
-        .map((race) => ({ ...annotateJockeySamples(race, samples), horseCount: race.horses.length }))
-        .sort((a, b) => a.raceNo - b.raceNo)
-        .map((race) => {
-          const scoreEntries = scoreMap.get(race.id) ?? []
-          const aiPrediction = aiByRaceId.get(race.id) ?? null
-          const frozenSnapshot = frozenMap.get(race.id) ?? null
-          const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
-          const effectiveAiPrediction =
-            analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-          const payload = holdOpenRace(rememberRace({ race, analysis, aiPrediction: effectiveAiPrediction }))
-          resolvers.get(race.id)?.(payload)
-          return payload
-        })
-    }
-
-    releasePlaceholders()
-    const waited = await Promise.all(ready)
-    return [...waited, ...lockedPayloads, ...pinnedPayloads, ...openPayloads].sort((a, b) => a.race.raceNo - b.race.raceNo)
-  } catch (error) {
-    for (const race of todo) rejecters.get(race.id)?.(error)
-    releasePlaceholders()
-    throw error
-  }
+  const waited = await Promise.all(ready)
+  return [...waited, ...lockedPayloads, ...pinnedPayloads, ...heavyPayloads, ...openPayloads].sort(
+    (a, b) => a.race.raceNo - b.race.raceNo
+  )
 }
 
 const getCachedBoard = unstable_cache(
@@ -399,7 +477,11 @@ const getCachedRace = unstable_cache(
   async (raceId: string, asOf: string) => {
     const raw = await loadUpcomingRaceRaw(raceId)
     if (!raw) throw new Error("EMPTY_RACE")
-    return buildSingleRacePayloadFromRaw(raw, asOf)
+    const heavy = heavyRaceInputs.get(raceId)
+    // 重い過去成績が無いときはここで集計しない。呼び出し側がキャッシュの外で計算する。
+    if (!heavy || !heavyInputsFresh(raw)) throw new Error("HEAVY_MISS")
+    const patches = await loadLiveRacePatches([raceId]).catch(() => new Map())
+    return payloadFromHeavy(heavy, applyLiveRacePatch(raw, patches.get(raceId)), asOf)
   },
   // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
   ["card-race-v2"],
@@ -408,6 +490,15 @@ const getCachedRace = unstable_cache(
 
 const getCachedMeeting = unstable_cache(
   async (date: string, venue: string, asOf: string) => {
+    const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
+    if (rawRaces.length === 0) throw new Error("EMPTY_MEETING")
+    const frozenMap = await loadFrozenRaceSnapshotsForDate(date).catch(() => new Map<string, FrozenRaceSnapshot>())
+    const pendingHeavy = rawRaces.some((race) => {
+      if (sealedOpenRaces.has(race.id)) return false
+      if (canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null)) return false
+      return !heavyInputsFresh(race)
+    })
+    if (pendingHeavy) throw new Error("HEAVY_MISS")
     const items = await buildMeetingItems(date, venue, asOf)
     if (items.length === 0) throw new Error("EMPTY_MEETING")
     return items
@@ -599,6 +690,64 @@ async function overlayBoard<T extends { initialRace: UpcomingRace | null }>(body
   }
 }
 
+function revalidateRaceInBackground(raceId: string) {
+  if (!RACE_ID.test(raceId) || !isOpenMeetingDate(raceId.slice(0, 10))) return
+  const cached = computedRaceCache.get(raceId)
+  if (cached?.data.analysis.lockStatus.locked || sealedOpenRaces.has(raceId)) return
+  if (raceRefreshInflight.has(raceId)) return
+  const task = (async () => {
+    try {
+      const asOf = todayInTokyo()
+      const raw = await loadUpcomingRaceRaw(raceId)
+      if (!raw) return
+      const frozen = await loadFrozenRaceSnapshot(raw.id).catch(() => null)
+      if (canServeFrozenAnalysis(raw, frozen)) return
+      if (heavyInputsFresh(raw)) {
+        try {
+          rememberRace(await getCachedRace(raceId, asOf))
+          return
+        } catch (error) {
+          if (!errorText(error).includes("HEAVY_MISS")) return
+        }
+      }
+      await warmOpenRaces([raw])
+      rememberRace(await computeSingleRacePayload(raw, asOf, frozen))
+    } catch {
+      // 表示中のキャッシュは残す
+    }
+  })().finally(() => {
+    if (raceRefreshInflight.get(raceId) === task) raceRefreshInflight.delete(raceId)
+  })
+  raceRefreshInflight.set(raceId, task)
+}
+
+function revalidateMeetingInBackground(date: string, venue: string) {
+  if (!isOpenMeetingDate(date)) return
+  const cacheKey = `${date}|${venue}`
+  if (meetingRefreshInflight.has(cacheKey)) return
+  const task = (async () => {
+    const asOf = todayInTokyo()
+    try {
+      const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
+      if (rawRaces.length === 0) return
+      const heavyReady = rawRaces.every((race) => heavyInputsFresh(race) || sealedOpenRaces.has(race.id))
+      if (heavyReady) {
+        const items = await getCachedMeeting(date, venue, asOf)
+        if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+        return
+      }
+      await warmOpenRaces(rawRaces)
+      const items = await buildMeetingItems(date, venue, asOf, true)
+      if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+    } catch {
+      // 表示中のキャッシュは残す
+    }
+  })().finally(() => {
+    if (meetingRefreshInflight.get(cacheKey) === task) meetingRefreshInflight.delete(cacheKey)
+  })
+  meetingRefreshInflight.set(cacheKey, task)
+}
+
 export async function GET(request: Request) {
   await connection()
   const url = new URL(request.url)
@@ -606,35 +755,33 @@ export async function GET(request: Request) {
 
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
-    const openDate = isOpenMeetingDate(raceId.slice(0, 10))
     const cached = computedRaceCache.get(raceId)
-    if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
-      const pastOpenCutoff =
-        openDate && !cached.data.analysis.lockStatus.locked && isRacePastCutoff(cached.data.race)
-      if (!pastOpenCutoff) return json(await overlayRacePayload(cached.data))
+    if (cached && !needsLiveSeal(cached.data)) {
+      if (Date.now() - cached.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
+      return json(await overlayRacePayload(cached.data))
     }
-    if (!openDate) {
-      const warm = await readWarmRace(raceId)
-      if (warm) {
-        rememberRace(warm)
-        return json(await overlayRacePayload(warm))
-      }
+    const warm = await readWarmRace(raceId)
+    if (warm && !needsLiveSeal(warm)) {
+      rememberRace(warm)
+      revalidateRaceInBackground(raceId)
+      return json(await overlayRacePayload(warm))
     }
     const asOf = todayInTokyo()
+    const rawRace = await loadUpcomingRaceRaw(raceId)
+    if (!rawRace) return json({ race: null, analysis: null, aiPrediction: null })
     try {
-      const rawRace = await loadUpcomingRaceRaw(raceId)
-      if (rawRace) await warmOpenRaces([rawRace])
-      const payload = await getCachedRace(raceId, asOf)
-      computedRaceCache.set(raceId, { at: Date.now(), data: payload })
-      return json(await overlayRacePayload(payload))
+      if (heavyInputsFresh(rawRace)) {
+        const payload = await getCachedRace(raceId, asOf)
+        rememberRace(payload)
+        return json(await overlayRacePayload(payload))
+      }
     } catch (error) {
       if (errorText(error).includes("EMPTY_RACE")) {
         return json({ race: null, analysis: null, aiPrediction: null })
       }
-      const rawRace = await loadUpcomingRaceRaw(raceId)
-      if (!rawRace) return json({ race: null, analysis: null, aiPrediction: null })
-      return json(await overlayRacePayload(await buildSingleRacePayloadFromRaw(rawRace, asOf)))
     }
+    await warmOpenRaces([rawRace])
+    return json(await overlayRacePayload(await buildSingleRacePayloadFromRaw(rawRace, asOf)))
   }
 
   if (part === "meeting") {
@@ -644,33 +791,34 @@ export async function GET(request: Request) {
       return json({ items: [] })
     }
     const cacheKey = `${date}|${venue}`
-    const openDate = isOpenMeetingDate(date)
     const hit = computedMeetingCache.get(cacheKey)
-    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) {
-      const needsFreshLock =
-        openDate && hit.items.some((item) => !item.analysis.lockStatus.locked && isRacePastCutoff(item.race))
-      if (!needsFreshLock) return json({ items: await overlayMeetingItems(hit.items) })
+    if (hit && !hit.items.some((item) => needsLiveSeal(item))) {
+      if (Date.now() - hit.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateMeetingInBackground(date, venue)
+      return json({ items: await overlayMeetingItems(hit.items) })
     }
-    if (!openDate) {
-      const warmItems = await readWarmMeeting(date, venue)
-      if (warmItems && warmItems.length > 0) {
-        computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
-        return json({ items: await overlayMeetingItems(warmItems) })
-      }
+    const warmItems = await readWarmMeeting(date, venue)
+    if (warmItems && warmItems.length > 0 && !warmItems.some((item) => needsLiveSeal(item))) {
+      computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
+      revalidateMeetingInBackground(date, venue)
+      return json({ items: await overlayMeetingItems(warmItems) })
     }
     const asOf = todayInTokyo()
-    try {
-      const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
-      await warmOpenRaces(rawRaces)
-      const items = await getCachedMeeting(date, venue, asOf)
-      computedMeetingCache.set(cacheKey, { at: Date.now(), items })
-      return json({ items: await overlayMeetingItems(items) })
-    } catch (error) {
-      if (errorText(error).includes("EMPTY_MEETING")) return json({ items: [] })
-      const items = await buildMeetingItems(date, venue, asOf)
-      if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
-      return json({ items: await overlayMeetingItems(items) })
+    const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
+    if (rawRaces.length === 0) return json({ items: [] })
+    const heavyReady = rawRaces.every((race) => heavyInputsFresh(race) || sealedOpenRaces.has(race.id))
+    if (heavyReady) {
+      try {
+        const items = await getCachedMeeting(date, venue, asOf)
+        if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+        return json({ items: await overlayMeetingItems(items) })
+      } catch (error) {
+        if (errorText(error).includes("EMPTY_MEETING")) return json({ items: [] })
+      }
     }
+    await warmOpenRaces(rawRaces)
+    const items = await buildMeetingItems(date, venue, asOf)
+    if (items.length > 0) computedMeetingCache.set(cacheKey, { at: Date.now(), items })
+    return json({ items: await overlayMeetingItems(items) })
   }
 
   if (part === "spotlight") {

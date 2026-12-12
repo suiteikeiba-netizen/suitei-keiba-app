@@ -140,7 +140,8 @@ async function loadSpotlightHeavy(): Promise<SpotlightHeavy> {
 }
 
 async function spotlightHeavyCached(): Promise<SpotlightHeavy> {
-  if (spotlightHeavy && Date.now() - spotlightHeavy.at < SPOTLIGHT_HEAVY_MS) return spotlightHeavy
+  const fresh = spotlightHeavy && Date.now() - spotlightHeavy.at < SPOTLIGHT_HEAVY_MS ? spotlightHeavy : null
+  if (fresh) return fresh
   if (!spotlightHeavyPending) {
     spotlightHeavyPending = loadSpotlightHeavy()
       .then((heavy) => {
@@ -151,6 +152,8 @@ async function spotlightHeavyCached(): Promise<SpotlightHeavy> {
         spotlightHeavyPending = null
       })
   }
+  // 事前計算または直前の重い集計があれば、再集計を待たずにそれを返し、裏側で最新化する。
+  if (spotlightHeavy) return spotlightHeavy
   return spotlightHeavyPending
 }
 

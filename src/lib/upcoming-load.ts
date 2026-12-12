@@ -12,7 +12,7 @@ import {
   type ConfirmedResult,
   type UpcomingRace,
 } from "@/lib/upcoming"
-import { canonicalGoing, type Direction, type Surface, type Venue } from "@/lib/types"
+import { canonicalGoing, type Direction, type Surface, type TrackCondition, type Venue } from "@/lib/types"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const UPCOMING_BASE = [
@@ -693,8 +693,8 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
   return loadUpcomingRaceSummaries()
 }
 
-const LIVE_BASE = ["race_id", "horse_number", "horse", "win_odds", "popularity"] as const
-const LIVE_OPTIONAL = ["body_weight", "body_weight_diff", "is_scratched", "payouts"] as const
+const LIVE_BASE = ["race_id", "horse_number", "horse", "win_odds", "popularity", "track_condition"] as const
+const LIVE_OPTIONAL = ["body_weight", "body_weight_diff", "is_scratched", "payouts", "going_turf", "going_dirt", "cushion_value", "moisture_content"] as const
 let resolvedLiveColumns: string[] | null = null
 const liveInflight = new Map<string, Promise<Map<string, LiveRacePatch>>>()
 
@@ -714,6 +714,16 @@ export type LiveRacePatch = {
   hasBodyWeight: boolean
   hasScratched: boolean
   hasPayouts: boolean
+  hasTrack: boolean
+  trackCondition: TrackCondition | null
+  hasGoingTurf: boolean
+  goingTurf: TrackCondition | null
+  hasGoingDirt: boolean
+  goingDirt: TrackCondition | null
+  hasCushion: boolean
+  cushionValue: number | null
+  hasMoisture: boolean
+  moisture: number | null
 }
 
 function liveNumber(row: Record<string, unknown>, key: string) {
@@ -727,6 +737,13 @@ function liveOptionalNumber(row: Record<string, unknown>, key: string) {
   if (value === null || value === undefined || value === "") return null
   const num = typeof value === "number" ? value : Number(value)
   return Number.isFinite(num) ? num : null
+}
+
+function liveGoing(value: unknown): TrackCondition | null {
+  if (value === null || value === undefined || value === "") return null
+  const going = canonicalGoing(String(value))
+  if (going === "良" || going === "稍重" || going === "重" || going === "不良") return going
+  return null
 }
 
 /**
@@ -754,6 +771,11 @@ async function fetchLiveRacePatches(ids: string[]): Promise<Map<string, LiveRace
   const hasBodyWeight = columns.includes("body_weight")
   const hasScratched = columns.includes("is_scratched")
   const hasPayouts = columns.includes("payouts")
+  const hasTrack = columns.includes("track_condition")
+  const hasGoingTurf = columns.includes("going_turf")
+  const hasGoingDirt = columns.includes("going_dirt")
+  const hasCushion = columns.includes("cushion_value")
+  const hasMoisture = columns.includes("moisture_content")
   const map = new Map<string, LiveRacePatch>()
   for (const part of parts) {
     for (const row of part.rows) {
@@ -766,11 +788,26 @@ async function fetchLiveRacePatches(ids: string[]): Promise<Map<string, LiveRace
         hasBodyWeight,
         hasScratched,
         hasPayouts,
+        hasTrack,
+        trackCondition: null,
+        hasGoingTurf,
+        goingTurf: null,
+        hasGoingDirt,
+        goingDirt: null,
+        hasCushion,
+        cushionValue: null,
+        hasMoisture,
+        moisture: null,
       }
       if (hasPayouts && !patch.payouts) {
         patch.payouts = confirmedPayoutsOf(row.payouts)
         patch.results = confirmedResultsOf(row.payouts)
       }
+      if (hasTrack && !patch.trackCondition) patch.trackCondition = liveGoing(row.track_condition)
+      if (hasGoingTurf && !patch.goingTurf) patch.goingTurf = liveGoing(row.going_turf)
+      if (hasGoingDirt && !patch.goingDirt) patch.goingDirt = liveGoing(row.going_dirt)
+      if (hasCushion && patch.cushionValue === null) patch.cushionValue = liveOptionalNumber(row, "cushion_value")
+      if (hasMoisture && patch.moisture === null) patch.moisture = liveOptionalNumber(row, "moisture_content")
       patch.horses.push({
         number: liveNumber(row, "horse_number"),
         winOdds: liveNumber(row, "win_odds"),
@@ -814,6 +851,11 @@ export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | un
     ...race,
     payouts: patch.hasPayouts ? patch.payouts : race.payouts,
     results: patch.hasPayouts ? patch.results : race.results,
+    ...(patch.hasTrack && patch.trackCondition ? { trackCondition: patch.trackCondition } : {}),
+    ...(patch.hasGoingTurf ? { goingTurf: patch.goingTurf } : {}),
+    ...(patch.hasGoingDirt ? { goingDirt: patch.goingDirt } : {}),
+    ...(patch.hasCushion ? { cushionValue: patch.cushionValue } : {}),
+    ...(patch.hasMoisture ? { moisture: patch.moisture } : {}),
     horses: race.horses.map((horse) => {
       const live = byNumber.get(horse.number)
       if (!live) return horse
