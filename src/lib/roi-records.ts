@@ -106,46 +106,79 @@ function singleNumberReturn(tickets: ConfirmedPayout[], type: "単勝" | "複勝
   return total
 }
 
-function parseStrategyKind(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null
-  const p = payload as Record<string, unknown>
-  const direct = p.strategy
-  if (direct && typeof direct === "object" && typeof (direct as { kind?: unknown }).kind === "string") {
-    return String((direct as { kind: string }).kind)
-  }
-  const analysis = p.analysis
-  if (analysis && typeof analysis === "object") {
-    const forecast = (analysis as { forecast?: unknown }).forecast
-    if (forecast && typeof forecast === "object") {
-      const st = (forecast as { strategy?: unknown }).strategy
-      if (st && typeof st === "object" && typeof (st as { kind?: unknown }).kind === "string") {
-        return String((st as { kind: string }).kind)
-      }
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (typeof value === "string") {
+    try {
+      return asRecord(JSON.parse(value))
+    } catch {
+      return null
     }
   }
-  return null
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null
+  return value as Record<string, unknown>
 }
 
+function strategyKindOf(value: unknown): string | null {
+  const row = asRecord(value)
+  if (!row || typeof row.kind !== "string") return null
+  return row.kind
+}
+
+/** 見送り判定だけを見る。モデル版や frozenFrom では弾かない。 */
+function parseStrategyKind(payload: unknown): string | null {
+  const root = asRecord(payload)
+  if (!root) return null
+  const direct = strategyKindOf(root.strategy)
+  if (direct) return direct
+  const analysis = asRecord(root.analysis)
+  const forecast = asRecord(analysis?.forecast) ?? asRecord(root.forecast)
+  return strategyKindOf(forecast?.strategy)
+}
+
+function markNumber(item: unknown): number {
+  const row = asRecord(item)
+  if (!row) return 0
+  const num = Number(row.number ?? row.horseNumber ?? row.horse_number ?? 0)
+  return Number.isInteger(num) && num > 0 ? num : 0
+}
+
+/** トップの marks と、フルスナップショット内の forecast.marks のどちらでも印順を読む。 */
 function parseMarksNumbers(payload: unknown): number[] {
-  if (!payload || typeof payload !== "object") return []
-  const marks = (payload as { marks?: unknown }).marks
-  if (!Array.isArray(marks)) return []
-  return marks
-    .map((item) => (item && typeof item === "object" ? Number((item as { number?: unknown }).number) : 0))
-    .filter((num) => Number.isInteger(num) && num > 0)
+  const root = asRecord(payload)
+  if (!root) return []
+  const analysis = asRecord(root.analysis)
+  const forecast = asRecord(analysis?.forecast) ?? asRecord(root.forecast)
+  const lists = [root.marks, forecast?.marks, analysis?.marks]
+  for (const marks of lists) {
+    if (!Array.isArray(marks)) continue
+    const numbers = marks.map(markNumber).filter((num) => num > 0)
+    if (numbers.length > 0) return numbers
+  }
+  return []
+}
+
+function logKind(row: Record<string, unknown>): "top10" | "marks" | "" {
+  const kind = String(row.kind ?? "")
+  if (kind === "top10" || kind === "marks") return kind
+  const id = String(row.id ?? "")
+  if (id.startsWith("top10|")) return "top10"
+  if (id.startsWith("marks|")) return "marks"
+  return ""
 }
 
 function parseTop10Picks(payload: unknown): ExpectancyPick[] {
-  if (!payload || typeof payload !== "object") return []
-  const picks = (payload as { picks?: unknown }).picks
-  if (!Array.isArray(picks)) return []
+  const root = asRecord(payload)
+  if (!root) return []
+  const analysis = asRecord(root.analysis)
+  const picks = Array.isArray(root.picks) ? root.picks : Array.isArray(analysis?.picks) ? analysis.picks : null
+  if (!picks) return []
   const parsed: ExpectancyPick[] = []
   for (const item of picks) {
     if (!item || typeof item !== "object") continue
     const row = item as Record<string, unknown>
     const venue = String(row.venue ?? "").trim()
-    const raceNo = Number(row.raceNo ?? 0)
-    const number = Number(row.number ?? 0)
+    const raceNo = Number(row.raceNo ?? row.race_no ?? 0)
+    const number = Number(row.number ?? row.horseNumber ?? row.horse_number ?? 0)
     const name = String(row.name ?? "").trim()
     if (!venue || !Number.isInteger(raceNo) || raceNo <= 0 || !Number.isInteger(number) || number <= 0 || !name) {
       continue
@@ -176,21 +209,97 @@ type UpcomingConfirmedRace = {
   runnerCount: number
 }
 
-function extractRaceNoFromEntryId(id: string): number {
-  const m = /^\d{8}-\d{2}-(\d{2})-\d{2}$/.exec(id)
-  return m ? Number(m[1]) : 0
+type MarkLogClient = ReturnType<typeof createServerSupabase>
+
+async function readMarkLogs(supabase: MarkLogClient, fromDate: string) {
+  const rows: Record<string, unknown>[] = []
+  for (let page = 0; page < 8; page += 1) {
+    const from = page * 200
+    const { data, error } = await supabase
+      .from("ai_mark_logs")
+      .select("id, kind, race_date, payload")
+      .gte("race_date", fromDate)
+      .order("race_date", { ascending: true })
+      .range(from, from + 199)
+    if (error) throw new Error(error.message)
+    const chunk = (data ?? []) as Record<string, unknown>[]
+    rows.push(...chunk)
+    if (chunk.length < 200) break
+  }
+  return rows
 }
 
-function extractHorseNumberFromEntryId(id: string): number {
-  const m = /-(\d{2})$/.exec(id)
-  return m ? Number(m[1]) : 0
+async function readUpcomingPayoutRows(supabase: MarkLogClient, fromDate: string) {
+  const columnSets = ["race_id, horse_number, is_scratched, payouts", "race_id, horse_number, payouts"]
+  let lastError = "確定払戻を読めませんでした"
+  for (const columns of columnSets) {
+    try {
+      const rows: Record<string, unknown>[] = []
+      for (let page = 0; page < 8; page += 1) {
+        const from = page * 1000
+        const { data, error } = await supabase
+          .from("upcoming_races")
+          .select(columns)
+          .gte("race_id", fromDate)
+          .order("race_id", { ascending: true })
+          .range(from, from + 999)
+        if (error) throw new Error(error.message)
+        const chunk = (data ?? []) as unknown as Record<string, unknown>[]
+        rows.push(...chunk)
+        if (chunk.length < 1000) break
+      }
+      return rows
+    } catch (error) {
+      lastError = error instanceof Error ? error.message : lastError
+    }
+  }
+  throw new Error(lastError)
+}
+
+function confirmedRacesFromRows(rows: Record<string, unknown>[], fromDate: string) {
+  const upcomingByRaceId = new Map<string, UpcomingConfirmedRace>()
+  for (const row of rows) {
+    const raceId = String(row.race_id ?? "")
+    if (!raceId) continue
+    const date = raceId.slice(0, 10)
+    if (date < fromDate) continue
+    let item = upcomingByRaceId.get(raceId)
+    if (!item) {
+      item = {
+        raceId,
+        date,
+        tickets: confirmedPayoutsOf(row.payouts) ?? [],
+        results: confirmedResultsOf(row.payouts) ?? [],
+        scratchedNumbers: new Set<number>(),
+        runnerCount: 0,
+      }
+      upcomingByRaceId.set(raceId, item)
+    }
+    if (item.tickets.length === 0) item.tickets = confirmedPayoutsOf(row.payouts) ?? []
+    if (item.results.length === 0) item.results = confirmedResultsOf(row.payouts) ?? []
+    const num = Number(row.horse_number ?? 0)
+    if (row.is_scratched === true) {
+      if (num > 0) item.scratchedNumbers.add(num)
+    } else if (num > 0) {
+      item.runnerCount += 1
+    }
+  }
+  return upcomingByRaceId
+}
+
+function raceDateOf(log: Record<string, unknown>) {
+  const raw = String(log.race_date ?? "").slice(0, 10)
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
+  const id = String(log.id ?? "")
+  return /^marks\|(\d{4}-\d{2}-\d{2})\|/.exec(id)?.[1] ?? /^top10\|(\d{4}-\d{2}-\d{2})$/.exec(id)?.[1] ?? ""
 }
 
 /**
- * 2026年12月12日以降の確定レースについて、
+ * 2026年12月12日以降の確定ロックについて、
  * ・「高期待値・注目馬10選の回収率実績」
  * ・「AI算出買い目の回収率実績」
- * の両方をサーバー側で軽量集計して返す（60秒キャッシュ）。
+ * を、保存済みの印・買い目と JRA 確定払戻だけから集計して返す（60秒キャッシュ）。
+ * モデル版や frozenFrom では絞り込まない。過去走の再検索はしない。
  */
 export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
   const now = Date.now()
@@ -203,148 +312,63 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const ticketFromDate = fromDate > TICKET_START ? fromDate : TICKET_START
     const supabase = createServerSupabase()
 
-    const [logsRes, upcomingRes, entriesRes] = await Promise.all([
-      supabase
-        .from("ai_mark_logs")
-        .select("id, kind, race_date, payload")
-        .gte("race_date", fromDate)
-        .order("race_date", { ascending: true })
-        .limit(4000),
-      supabase
-        .from("upcoming_races")
-        .select("race_id, horse_number, is_scratched, payouts")
-        .gte("race_id", fromDate)
-        .not("payouts", "is", null)
-        .limit(4000),
-      supabase
-        .from("race_entries")
-        .select("id, date, venue, horse, finish, win_payout, place_payout")
-        .gte("date", fromDate)
-        .gt("finish", 0)
-        .limit(4000),
+    const [logs, upcomingRows] = await Promise.all([
+      readMarkLogs(supabase, fromDate),
+      readUpcomingPayoutRows(supabase, fromDate),
     ])
 
-    // 1. upcoming_races から確定済みレース（tickets + results + 取消馬）を整理
-    const upcomingByRaceId = new Map<string, UpcomingConfirmedRace>()
-    for (const row of (upcomingRes.data ?? []) as Record<string, unknown>[]) {
-      const raceId = String(row.race_id ?? "")
-      if (!raceId) continue
-      const date = raceId.slice(0, 10)
-      if (date < fromDate) continue
-      let item = upcomingByRaceId.get(raceId)
-      if (!item) {
-        item = {
-          raceId,
-          date,
-          tickets: confirmedPayoutsOf(row.payouts) ?? [],
-          results: confirmedResultsOf(row.payouts) ?? [],
-          scratchedNumbers: new Set<number>(),
-          runnerCount: 0,
-        }
-        upcomingByRaceId.set(raceId, item)
-      }
-      if (item.tickets.length === 0) item.tickets = confirmedPayoutsOf(row.payouts) ?? []
-      if (item.results.length === 0) item.results = confirmedResultsOf(row.payouts) ?? []
-      const num = Number(row.horse_number ?? 0)
-      if (row.is_scratched === true) {
-        if (num > 0) item.scratchedNumbers.add(num)
-      } else if (num > 0) {
-        item.runnerCount += 1
-      }
-    }
-
-    // 2. race_entries から確定成績マップを作成（翌週以降、upcoming_races から消えた日の補完用）
-    type EntryFinish = { finish: number; winPayout: number; placePayout: number }
-    const entryByRaceHorseNo = new Map<string, EntryFinish>()
-    const entryByDateVenueName = new Map<string, EntryFinish>()
-    for (const row of (entriesRes.data ?? []) as Record<string, unknown>[]) {
-      const date = String(row.date ?? "").slice(0, 10)
-      if (date < fromDate) continue
-      const id = String(row.id ?? "")
-      const venue = String(row.venue ?? "").trim()
-      const horse = String(row.horse ?? "").trim()
-      const finish = Number(row.finish ?? 0)
-      if (finish <= 0) continue
-      const info: EntryFinish = {
-        finish,
-        winPayout: Number(row.win_payout ?? 0) || 0,
-        placePayout: Number(row.place_payout ?? 0) || 0,
-      }
-      const rno = extractRaceNoFromEntryId(id)
-      const hno = extractHorseNumberFromEntryId(id)
-      if (venue && rno > 0 && hno > 0) {
-        entryByRaceHorseNo.set(`${date}|${venue}|${rno}|${hno}`, info)
-      }
-      if (venue && horse) {
-        entryByDateVenueName.set(`${date}|${venue}|${horse}`, info)
-      }
-    }
-
-    // 3. ai_mark_logs から top10Records と ticketRaces を集計（2026-12-12以降のみ）
+    const upcomingByRaceId = confirmedRacesFromRows(upcomingRows, fromDate)
     const top10Records: Top10RoiRecord[] = []
     const ticketRaces: AiTicketRace[] = []
 
-    for (const log of (logsRes.data ?? []) as Record<string, unknown>[]) {
-      const kind = String(log.kind ?? "")
-      const raceDate = String(log.race_date ?? "").slice(0, 10)
-      if (!raceDate || raceDate < fromDate) continue
+    for (const log of logs) {
+      const kind = logKind(log)
+      const raceDate = raceDateOf(log)
+      if (!raceDate || raceDate < SERVICE_START || raceDate < fromDate) continue
+      const payload = asRecord(log.payload) ?? log.payload
 
       if (kind === "top10") {
-        const picks = parseTop10Picks(log.payload)
-        for (const pick of picks) {
+        for (const pick of parseTop10Picks(payload)) {
           const raceId = `${raceDate}|${pick.venue}|${pick.raceNo}`
           const confirmed = upcomingByRaceId.get(raceId)
-          if (confirmed && confirmed.results.length > 0) {
-            if (confirmed.scratchedNumbers.has(pick.number)) continue
-            const found = confirmed.results.find((r) => r.number === pick.number)
-            if (!found || found.finish <= 0) continue
-            const winPayout = singleNumberReturn(confirmed.tickets, "単勝", pick.number)
-            const placePayout = singleNumberReturn(confirmed.tickets, "複勝", pick.number)
-            top10Records.push({
-              date: raceDate,
-              finish: found.finish,
-              winPayout,
-              placePayout,
-            })
-            continue
-          }
-          const fallback =
-            entryByRaceHorseNo.get(`${raceDate}|${pick.venue}|${pick.raceNo}|${pick.number}`) ??
-            entryByDateVenueName.get(`${raceDate}|${pick.venue}|${pick.name}`)
-          if (fallback && fallback.finish > 0) {
-            top10Records.push({
-              date: raceDate,
-              finish: fallback.finish,
-              winPayout: fallback.winPayout,
-              placePayout: fallback.placePayout,
-            })
-          }
+          if (!confirmed || confirmed.results.length === 0) continue
+          if (confirmed.scratchedNumbers.has(pick.number)) continue
+          const found = confirmed.results.find((result) => result.number === pick.number)
+          if (!found || found.finish <= 0) continue
+          top10Records.push({
+            date: raceDate,
+            finish: found.finish,
+            winPayout: singleNumberReturn(confirmed.tickets, "単勝", pick.number),
+            placePayout: singleNumberReturn(confirmed.tickets, "複勝", pick.number),
+          })
         }
-      } else if (kind === "marks" && raceDate >= ticketFromDate) {
-        // 見送り推奨レース（pass）は除外し、勝負レース（堅実軸・通常・妙味一撃）のみ集計する
-        if (parseStrategyKind(log.payload) === "pass") continue
-        const id = String(log.id ?? "")
-        const raceId = id.startsWith("marks|") ? id.slice("marks|".length) : ""
-        if (!raceId) continue
-        const confirmed = upcomingByRaceId.get(raceId)
-        if (!confirmed || confirmed.tickets.length === 0) continue
-        const numbers = parseMarksNumbers(log.payload).slice(0, 6)
-        const hasScratchInMarks = numbers.some((n) => confirmed.scratchedNumbers.has(n))
-        const runnableCount = confirmed.results.length > 0 ? confirmed.results.length : confirmed.runnerCount
-        if (numbers.length < 6 || runnableCount < 6 || hasScratchInMarks) continue
-
-        const pickCombos = (slots: number[][]) => slots.map((combo) => combo.map((slot) => numbers[slot]!))
-        const honmei = numbers[0]!
-        const returns: Record<AiTicketName, number | null> = {
-          単勝: singleNumberReturn(confirmed.tickets, "単勝", honmei),
-          複勝: singleNumberReturn(confirmed.tickets, "複勝", honmei),
-          馬連: matchedTicketReturn(confirmed.tickets, "馬連", pickCombos(QUINELLA_SLOTS), false),
-          馬単: matchedTicketReturn(confirmed.tickets, "馬単", pickCombos(EXACTA_SLOTS), true),
-          "3連複": matchedTicketReturn(confirmed.tickets, "3連複", pickCombos(TRIO_SLOTS), false),
-          "3連単": matchedTicketReturn(confirmed.tickets, "3連単", pickCombos(TRIFECTA_SLOTS), true),
-        }
-        ticketRaces.push({ date: raceDate, returns })
+        continue
       }
+
+      if (kind !== "marks" || raceDate < ticketFromDate) continue
+      // 見送り推奨レース（pass）は除外し、勝負レース（堅実軸・通常・妙味一撃）のみ集計する
+      if (parseStrategyKind(payload) === "pass") continue
+      const id = String(log.id ?? "")
+      const raceId = id.startsWith("marks|") ? id.slice("marks|".length) : ""
+      if (!raceId) continue
+      const confirmed = upcomingByRaceId.get(raceId)
+      if (!confirmed || confirmed.tickets.length === 0) continue
+      const numbers = parseMarksNumbers(payload).slice(0, 6)
+      const hasScratchInMarks = numbers.some((n) => confirmed.scratchedNumbers.has(n))
+      const runnableCount = confirmed.results.length > 0 ? confirmed.results.length : confirmed.runnerCount
+      if (numbers.length < 6 || runnableCount < 6 || hasScratchInMarks) continue
+
+      const pickCombos = (slots: number[][]) => slots.map((combo) => combo.map((slot) => numbers[slot]!))
+      const honmei = numbers[0]!
+      const returns: Record<AiTicketName, number | null> = {
+        単勝: singleNumberReturn(confirmed.tickets, "単勝", honmei),
+        複勝: singleNumberReturn(confirmed.tickets, "複勝", honmei),
+        馬連: matchedTicketReturn(confirmed.tickets, "馬連", pickCombos(QUINELLA_SLOTS), false),
+        馬単: matchedTicketReturn(confirmed.tickets, "馬単", pickCombos(EXACTA_SLOTS), true),
+        "3連複": matchedTicketReturn(confirmed.tickets, "3連複", pickCombos(TRIO_SLOTS), false),
+        "3連単": matchedTicketReturn(confirmed.tickets, "3連単", pickCombos(TRIFECTA_SLOTS), true),
+      }
+      ticketRaces.push({ date: raceDate, returns })
     }
 
     const data: RoiRecordsBundle = {
