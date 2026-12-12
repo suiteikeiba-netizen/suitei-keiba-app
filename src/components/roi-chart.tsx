@@ -122,7 +122,7 @@ export function RoiChart({
                   setYear(nextYear)
                 }}
                 className={cn(
-                  "h-10 w-auto appearance-none rounded-lg border pr-8 pl-3 text-base font-medium tabular-nums transition-colors",
+                  "h-10 w-auto rounded-lg border pr-3 pl-3 text-base font-medium tabular-nums transition-colors",
                   year !== "all"
                     ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
                     : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
@@ -134,15 +134,6 @@ export function RoiChart({
                   </option>
                 ))}
               </select>
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs",
-                  year !== "all" ? "text-[#1B4332]" : "text-muted-foreground"
-                )}
-              >
-                ▼
-              </span>
             </span>
           </label>
           <label className="shrink-0">
@@ -163,7 +154,7 @@ export function RoiChart({
                   if (year === "all") setYear(displayYear)
                 }}
                 className={cn(
-                  "h-10 w-auto appearance-none rounded-lg border pr-8 pl-3 text-base font-medium tabular-nums transition-colors",
+                  "h-10 w-auto rounded-lg border pr-3 pl-3 text-base font-medium tabular-nums transition-colors",
                   month !== 0
                     ? "border-[#1B4332] bg-[#F4F8F5] text-[#1B4332]"
                     : "border-[#CBD5CE] bg-[#F8F9F6] text-[#1A202C]"
@@ -175,15 +166,6 @@ export function RoiChart({
                   </option>
                 ))}
               </select>
-              <span
-                aria-hidden
-                className={cn(
-                  "pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-xs",
-                  month !== 0 ? "text-[#1B4332]" : "text-muted-foreground"
-                )}
-              >
-                ▼
-              </span>
             </span>
           </label>
         </div>

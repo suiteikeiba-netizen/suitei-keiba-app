@@ -215,7 +215,7 @@ function drawExpectancyResult(
     ctx.fillText(`${pick.venue}${pick.raceNo}R`, 136, y + 4)
     ctx.fillStyle = IVORY
     ctx.font = `700 28px ${FONT}`
-    const name = pick.number > 0 ? `${pick.number}番  ${pick.name}` : pick.name
+    const name = pick.number >= 1 && pick.number <= 18 ? `${pick.number}番  ${pick.name}` : `未定 ${pick.name}`
     ctx.fillText(cut(ctx, name, 430), 136, y + 30)
 
     const finish = typeof pick.finish === "number" && pick.finish > 0 ? pick.finish : null
@@ -258,7 +258,7 @@ function drawMarkLine(
   ctx.fillText(row.mark, x, y)
   ctx.fillStyle = IVORY
   ctx.font = `700 ${compact ? 24 : 30}px ${FONT}`
-  const head = `${row.number}番`
+  const head = row.number >= 1 && row.number <= 18 ? `${row.number}番` : "未定"
   ctx.fillText(head, x + (compact ? 40 : 52), y)
   const headWidth = ctx.measureText(head).width
   if (row.name) {
@@ -329,7 +329,7 @@ function drawChunichiInstagram(canvas: HTMLCanvasElement) {
     ctx.fillText(`${row.finish}着`, x + cardW / 2, 768)
     ctx.fillStyle = IVORY
     ctx.font = `700 36px ${FONT}`
-    ctx.fillText(`${row.number}番`, x + cardW / 2, 804)
+    ctx.fillText(row.number >= 1 && row.number <= 18 ? `${row.number}番` : "未定", x + cardW / 2, 804)
     ctx.font = `600 22px ${FONT}`
     ctx.fillText(cut(ctx, row.name, cardW - 24), x + cardW / 2, 852)
     ctx.textAlign = "left"
@@ -404,7 +404,11 @@ function drawChunichiX(canvas: HTMLCanvasElement) {
     ctx.fillText(`${row.finish}着`, 656, y)
     ctx.fillStyle = IVORY
     ctx.font = `700 28px ${FONT}`
-    ctx.fillText(cut(ctx, `${row.number}番  ${row.name}`, 460), 656, y + 26)
+    ctx.fillText(
+      cut(ctx, row.number >= 1 && row.number <= 18 ? `${row.number}番  ${row.name}` : `未定 ${row.name}`, 460),
+      656,
+      y + 26
+    )
   })
 
   ctx.fillStyle = GREEN_DEEP

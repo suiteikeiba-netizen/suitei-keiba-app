@@ -59,7 +59,7 @@ export function buildExpectancyResultCaption(input: {
   const placeRoi = stats.placeRoi.toFixed(1)
   const winRoi = stats.winRoi.toFixed(1)
   const lines = picks.map((pick) => {
-    const seat = `${pick.place}. ${pick.venue}${pick.raceNo}R ${pick.number > 0 ? `${pick.number}番 ` : ""}${pick.name}`
+    const seat = `${pick.place}. ${pick.venue}${pick.raceNo}R ${numberLabel(pick.number)} ${pick.name}`
     return `${seat} ${finishPayout(pick)}`
   })
   const instagram = [
@@ -90,7 +90,7 @@ export function buildGradedResultCaption(input: {
   if (results.length === 0 || input.marks.length === 0) return null
   const tag = hashtagName(input.raceName)
   const top3 = results.filter((row) => row.finish <= 3).slice(0, 3)
-  const orderLines = top3.map((row) => `${row.finish}着 ${row.number}番 ${row.name}`)
+  const orderLines = top3.map((row) => `${row.finish}着 ${numberLabel(row.number)} ${row.name}`)
   const markLines = input.marks.map((mark) => markLine(mark, results, input.horses))
   const review = reviewSentence(input.marks, results, input.horses)
   const instagram = [
@@ -117,6 +117,10 @@ export function buildGradedResultCaption(input: {
 
 export function isLockedForecastMark(mark: string): mark is ForecastMark {
   return (MARKS as readonly string[]).includes(mark)
+}
+
+function numberLabel(number: number): string {
+  return Number.isInteger(number) && number >= 1 && number <= 18 ? `${number}番` : "未定"
 }
 
 function finishPayout(pick: ExpectancyPick) {
@@ -152,7 +156,7 @@ function markLine(
   horses?: ReadonlyArray<Pick<UpcomingHorse, "number" | "name" | "scratched">>
 ) {
   const name = horseName(mark.number, mark.name, horses)
-  const seat = `${mark.mark}${mark.number}番${name ? ` ${name}` : ""}`
+  const seat = `${mark.mark}${numberLabel(mark.number)}${name ? ` ${name}` : ""}`
   if (isScratched(mark.number, horses)) return `${seat} 取消・除外`
   const result = results.find((row) => row.number === mark.number)
   if (!result) return `${seat} 馬券外 不的中`
@@ -166,11 +170,11 @@ function honmeiBitText(
   results: ConfirmedResult[],
   horses?: ReadonlyArray<Pick<UpcomingHorse, "number" | "scratched">>
 ) {
-  if (isScratched(mark.number, horses)) return `◎${mark.number}番は取消・除外`
+  if (isScratched(mark.number, horses)) return `◎${numberLabel(mark.number)}は取消・除外`
   const result = results.find((row) => row.number === mark.number)
-  if (result?.finish === 1) return `◎${mark.number}番1着的中`
-  if (result && result.finish <= 3) return `◎${mark.number}番${result.finish}着で不的中`
-  return `◎${mark.number}番は不的中`
+  if (result?.finish === 1) return `◎${numberLabel(mark.number)}1着的中`
+  if (result && result.finish <= 3) return `◎${numberLabel(mark.number)}${result.finish}着で不的中`
+  return `◎${numberLabel(mark.number)}は不的中`
 }
 
 function reviewSentence(
@@ -183,7 +187,7 @@ function reviewSentence(
   const marked = new Set(marks.map((mark) => mark.number))
   const outsiders = results
     .filter((row) => row.finish <= 3 && !marked.has(row.number))
-    .map((row) => `${row.finish}着${row.number}番${row.name}`)
+    .map((row) => `${row.finish}着${numberLabel(row.number)}${row.name}`)
   const tail = outsiders.length > 0 ? `${outsiders.join("・")}は印外。` : ""
   return `${head}${tail}`.trim()
 }

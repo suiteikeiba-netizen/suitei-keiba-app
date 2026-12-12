@@ -7,7 +7,7 @@ export function blogPostUrl(slug: string) {
 
 export function blogTweetHref(post: { title: string; slug: string }) {
   const url = blogPostUrl(post.slug)
-  const text = `【ブログ更新】\n${post.title || "無題"}\n\n▼記事はこちらから\n${url}\n\n#競馬データ #翠蹄 #JRA`
+  const text = `【ブログ更新】\n${post.title || "無題"}\n\n記事はこちらから\n${url}\n\n#競馬データ #翠蹄 #JRA`
   return `https://twitter.com/intent/tweet?${new URLSearchParams({ text }).toString()}`
 }
 

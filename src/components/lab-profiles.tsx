@@ -1316,9 +1316,6 @@ function DashboardShell({
               )}
             >
               <span>データの見方・色の意味？</span>
-              <span aria-hidden className={cn("text-[9px] transition-transform duration-150", guideOpen && "rotate-180")}>
-                ▼
-              </span>
             </button>
           </div>
 

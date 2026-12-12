@@ -189,6 +189,40 @@ function drawLightBase(ctx: CanvasRenderingContext2D, w: number, h: number) {
   ctx.fillRect(0, 10, w, 4)
 }
 
+function drawnHorseNumber(number: number | null | undefined): number | null {
+  if (typeof number !== "number" || !Number.isInteger(number) || number < 1 || number > 18) return null
+  return number
+}
+
+function scrubUnsetHorseNumber(text: string): string {
+  return text.replace(/(?<![\d])0番(?!人気)/g, "未定")
+}
+
+function snsSeat(number: number | null | undefined, name: string): string {
+  const drawn = drawnHorseNumber(number)
+  const horse = name.trim()
+  if (drawn === null) return horse ? `未定 ${horse}` : "未定"
+  return horse ? `${drawn}番 ${horse}` : `${drawn}番`
+}
+
+function drawUnsetPlate(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  fontSize: number
+) {
+  fillRoundRect(ctx, x, y, w, h, 8, "#fdf6e7", "#b7791f", 1.5)
+  ctx.save()
+  ctx.fillStyle = "#8c5c15"
+  ctx.font = `700 ${fontSize}px ${FONT_SANS}`
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillText("未定", x + w / 2, y + h / 2 + 1)
+  ctx.restore()
+}
+
 function drawGateBox(
   ctx: CanvasRenderingContext2D,
   gate: number,
@@ -202,7 +236,7 @@ function drawGateBox(
   const tone = gateKnown
     ? (GATE_TONES[gate] ?? { bg: "#e2e8f0", fg: "#1a202c" })
     : { bg: "#f4f6f3", fg: "#1a202c", stroke: "#94a3b8" }
-  const label = numberText && numberText !== "0" ? numberText : "—"
+  const label = numberText && numberText !== "0" ? numberText : "-"
   fillRoundRect(ctx, x, y, size, size, 8, tone.bg, tone.stroke, 1.5)
   ctx.save()
   ctx.fillStyle = tone.fg
@@ -541,6 +575,43 @@ function drawSevenDots(ctx: CanvasRenderingContext2D, x: number, y: number, coun
   ctx.restore()
 }
 
+function drawInsetTitle(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  pill: string,
+  x: number,
+  y: number,
+  w: number,
+  tone: { bg: string; fg: string; border: string }
+) {
+  ctx.save()
+  ctx.textAlign = "left"
+  ctx.textBaseline = "top"
+  let pillW = 0
+  let pillLabel = pill
+  if (pill) {
+    ctx.font = `700 18px ${FONT_SANS}`
+    const maxPill = Math.max(140, Math.min(440, Math.floor(w * 0.46)))
+    pillLabel = truncateText(ctx, pill, maxPill - 28)
+    pillW = Math.min(maxPill, ctx.measureText(pillLabel).width + 28)
+  }
+  const titleMax = Math.max(140, w - pillW - (pillW > 0 ? 18 : 0))
+  ctx.fillStyle = C.forest
+  ctx.font = `700 26px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, title, titleMax), x, y + 4)
+  if (pillW > 0 && pillLabel) {
+    drawPill(ctx, pillLabel, x + w - pillW, y, {
+      bg: tone.bg,
+      fg: tone.fg,
+      border: tone.border,
+      fontSize: 18,
+      padX: 14,
+      height: 34,
+    })
+  }
+  ctx.restore()
+}
+
 function drawHorizontalStatBars(
   ctx: CanvasRenderingContext2D,
   items: SnsBarStat[],
@@ -550,11 +621,15 @@ function drawHorizontalStatBars(
   rowH: number,
   isGate: boolean
 ) {
+  ctx.save()
+  const edge = 16
   const maxShow = Math.max(45, ...items.map((i) => i.showRate))
-  const labelW = isGate ? 92 : 108
-  const rightInfoW = 248
-  const barX = x + labelW
-  const barW = Math.max(120, w - labelW - rightInfoW - 18)
+  const labelW = isGate ? 112 : 128
+  const rightInfoW = 236
+  const innerX = x + edge
+  const innerRight = x + w - edge
+  const barX = innerX + labelW
+  const barW = Math.max(88, innerRight - barX - rightInfoW)
 
   items.forEach((item, idx) => {
     const ry = y + idx * rowH
@@ -563,26 +638,24 @@ function drawHorizontalStatBars(
     ctx.textAlign = "left"
     ctx.textBaseline = "middle"
     if (isGate && item.gateNumber && item.gateNumber >= 1) {
-      drawGateBox(ctx, item.gateNumber, `${item.gateNumber}`, x, cy - 17, 34, 19)
+      drawGateBox(ctx, item.gateNumber, `${item.gateNumber}`, innerX, cy - 17, 34, 18)
       ctx.fillStyle = C.ink
       ctx.font = `700 20px ${FONT_SANS}`
-      ctx.fillText("枠", x + 44, cy + 1)
+      ctx.fillText("枠", innerX + 42, cy + 1)
     } else if (isGate) {
       ctx.fillStyle = C.muted
       ctx.font = `700 18px ${FONT_SANS}`
-      ctx.fillText("未定", x, cy + 1)
+      ctx.fillText("未定", innerX, cy + 1)
     } else {
       ctx.fillStyle = item.highlight ? C.forest : C.ink
-      ctx.font = `700 22px ${FONT_SANS}`
-      ctx.fillText(truncateText(ctx, item.label, labelW - 8), x, cy + 1)
+      ctx.font = `700 20px ${FONT_SANS}`
+      ctx.fillText(truncateText(ctx, item.label, labelW - 16), innerX, cy + 1)
     }
 
-    // トラック
-    const barH = isGate ? 18 : 24
+    const barH = isGate ? 16 : 20
     fillRoundRect(ctx, barX, cy - barH / 2, barW, barH, barH / 2, "#ebe9df")
 
-    // バー本体
-    const fillW = Math.max(10, (item.showRate / maxShow) * barW)
+    const fillW = Math.max(8, Math.min(barW, (item.showRate / maxShow) * barW))
     const barGrad = ctx.createLinearGradient(barX, 0, barX + fillW, 0)
     if (item.highlight) {
       barGrad.addColorStop(0, C.forest)
@@ -593,18 +666,38 @@ function drawHorizontalStatBars(
     }
     fillRoundRect(ctx, barX, cy - barH / 2, fillW, barH, barH / 2, barGrad)
 
-    // 右数値（複勝率 ＋ 単/複回収率）
+    const showText = `${item.showRate.toFixed(1)}%`
+    const roiText = `単${Math.round(item.winRoi)}% 複${Math.round(item.placeRoi)}%`
+    let showSize = isGate ? 18 : 20
+    let roiSize = isGate ? 16 : 17
+    const fitsRight = () => {
+      ctx.font = `700 ${showSize}px ${FONT_SANS}`
+      const showW = ctx.measureText(showText).width
+      ctx.font = `600 ${roiSize}px ${FONT_SANS}`
+      const roiW = ctx.measureText(roiText).width
+      return showW + roiW + 14 <= rightInfoW - 4
+    }
+    while (!fitsRight() && (showSize > 14 || roiSize > 13)) {
+      if (roiSize > 13) roiSize -= 1
+      else showSize -= 1
+    }
     ctx.textBaseline = "middle"
     ctx.textAlign = "right"
     ctx.fillStyle = item.highlight ? C.forest : C.ink
-    ctx.font = `700 ${isGate ? 21 : 23}px ${FONT_SANS}`
-    ctx.fillText(`${item.showRate.toFixed(1)}%`, x + w - 156, cy + 1)
-
+    ctx.font = `700 ${showSize}px ${FONT_SANS}`
+    const showW = ctx.measureText(showText).width
+    ctx.font = `600 ${roiSize}px ${FONT_SANS}`
+    const roiW = ctx.measureText(roiText).width
+    const roiLeft = innerRight - roiW
+    ctx.fillStyle = item.highlight ? C.forest : C.ink
+    ctx.font = `700 ${showSize}px ${FONT_SANS}`
+    ctx.fillText(showText, roiLeft - 12, cy + 1)
     const hotRoi = item.winRoi >= 100 || item.placeRoi >= 100
     ctx.fillStyle = hotRoi ? C.profit : C.muted
-    ctx.font = `${hotRoi ? 700 : 600} ${isGate ? 18 : 19}px ${FONT_SANS}`
-    ctx.fillText(`単${Math.round(item.winRoi)}% 複${Math.round(item.placeRoi)}%`, x + w, cy + 1)
+    ctx.font = `${hotRoi ? 700 : 600} ${roiSize}px ${FONT_SANS}`
+    ctx.fillText(truncateText(ctx, roiText, Math.max(72, rightInfoW - showW - 16)), innerRight, cy + 1)
   })
+  ctx.restore()
 }
 
 // =============================================================================
@@ -761,51 +854,40 @@ function drawIgSlide1Cover(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
 
 function drawIgSlide2CourseTrends(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   drawLightBase(ctx, IG_WIDTH, IG_HEIGHT)
-  const padX = 80
-  const inset = 40
+  const padX = 108
+  const inset = 52
   let y = drawLightHeader(ctx, IG_WIDTH, b, "COURSE ANALYTICS", "コース攻略データ（脚質・枠順）", 2, 7, false, padX)
 
   ctx.textBaseline = "top"
   ctx.textAlign = "left"
   ctx.fillStyle = C.muted
-  ctx.font = `600 20px ${FONT_SANS}`
+  ctx.font = `600 18px ${FONT_SANS}`
   const metaText = b.courseTrends.ready
     ? `集計期間：${b.courseTrends.spanLabel}（${b.courseSummary}・延べ ${b.courseTrends.totalStarts.toLocaleString()}走）｜棒グラフ＝複勝率`
     : `${b.courseSummary} のコース統計データ`
-  ctx.fillText(truncateText(ctx, metaText, IG_WIDTH - padX * 2), padX, y)
-  y += 36
+  const metaLines = wrapLines(ctx, metaText, IG_WIDTH - padX * 2, 2)
+  metaLines.forEach((line, index) => {
+    ctx.fillText(line, padX, y + index * 26)
+  })
+  y += metaLines.length * 26 + 12
 
   const styleCount = Math.max(1, b.courseTrends.styles.length)
   const styleRowH = 54
   const styleCardH = b.courseTrends.styles.length > 0 ? 86 + styleCount * styleRowH + 16 : 220
   fillRoundRect(ctx, padX, y, IG_WIDTH - padX * 2, styleCardH, 22, C.white, C.border, 2)
-  ctx.fillStyle = C.forest
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.fillText("脚質別 好走率＆回収率", padX + inset, y + 26)
-  if (b.courseTrends.bestStyleLabel !== "—") {
-    const label = `有利脚質：${b.courseTrends.bestStyleLabel}`
-    ctx.font = `700 18px ${FONT_SANS}`
-    const lw = ctx.measureText(label).width + 28
-    const pillX = Math.max(padX + inset + 280, IG_WIDTH - padX - 24 - lw)
-    drawPill(ctx, label, pillX, y + 20, {
-      bg: C.goldSoft,
-      fg: C.goldDark,
-      border: C.goldRich,
-      fontSize: 18,
-      padX: 14,
-      height: 34,
-    })
-  }
+  const innerLeft = padX + inset
+  const innerW = IG_WIDTH - padX * 2 - inset * 2
+  drawInsetTitle(
+    ctx,
+    "脚質別 好走率＆回収率",
+    b.courseTrends.bestStyleLabel !== "—" ? `有利脚質：${b.courseTrends.bestStyleLabel}` : "",
+    innerLeft,
+    y + 18,
+    innerW,
+    { bg: C.goldSoft, fg: C.goldDark, border: C.goldRich }
+  )
   if (b.courseTrends.styles.length > 0) {
-    drawHorizontalStatBars(
-      ctx,
-      b.courseTrends.styles,
-      padX + inset,
-      y + 78,
-      IG_WIDTH - padX * 2 - inset * 2,
-      styleRowH,
-      false
-    )
+    drawHorizontalStatBars(ctx, b.courseTrends.styles, innerLeft, y + 78, innerW, styleRowH, false)
   } else {
     ctx.fillStyle = C.muted
     ctx.font = `600 22px ${FONT_SANS}`
@@ -828,36 +910,18 @@ function drawIgSlide2CourseTrends(ctx: CanvasRenderingContext2D, b: GradedSnsBun
   const gateCardH =
     b.courseTrends.gates.length > 0 ? headH + gateCount * gateRowH + legendH : Math.min(280, maxCardH)
   fillRoundRect(ctx, padX, y, IG_WIDTH - padX * 2, gateCardH, 22, C.white, C.border, 2)
-  ctx.fillStyle = C.forest
-  ctx.font = `700 26px ${FONT_SANS}`
-  ctx.textAlign = "left"
-  ctx.textBaseline = "top"
-  ctx.fillText("枠順別 好走率＆回収率（1枠〜8枠）", padX + inset, y + 26)
-  if (b.courseTrends.bestGateLabel !== "—") {
-    const label = `好走枠：${b.courseTrends.bestGateLabel}`
-    ctx.font = `700 18px ${FONT_SANS}`
-    const lw = ctx.measureText(label).width + 28
-    const pillX = Math.max(padX + inset + 360, IG_WIDTH - padX - 24 - lw)
-    drawPill(ctx, label, pillX, y + 20, {
-      bg: C.profitBg,
-      fg: C.profit,
-      border: C.profitBorder,
-      fontSize: 18,
-      padX: 14,
-      height: 34,
-    })
-  }
+  drawInsetTitle(
+    ctx,
+    "枠順別 好走率＆回収率（1枠〜8枠）",
+    b.courseTrends.bestGateLabel !== "—" ? `好走枠：${b.courseTrends.bestGateLabel}` : "",
+    innerLeft,
+    y + 18,
+    innerW,
+    { bg: C.profitBg, fg: C.profit, border: C.profitBorder }
+  )
 
   if (b.courseTrends.gates.length > 0) {
-    drawHorizontalStatBars(
-      ctx,
-      b.courseTrends.gates,
-      padX + inset,
-      y + headH,
-      IG_WIDTH - padX * 2 - inset * 2,
-      gateRowH,
-      true
-    )
+    drawHorizontalStatBars(ctx, b.courseTrends.gates, innerLeft, y + headH, innerW, gateRowH, true)
   } else {
     ctx.fillStyle = C.muted
     ctx.font = `600 22px ${FONT_SANS}`
@@ -870,7 +934,11 @@ function drawIgSlide2CourseTrends(ctx: CanvasRenderingContext2D, b: GradedSnsBun
   ctx.font = `600 17px ${FONT_SANS}`
   ctx.textAlign = "left"
   ctx.textBaseline = "top"
-  ctx.fillText("※単・複の回収率が100%以上の条件は緑字で強調表示", padX + inset, y + gateCardH - 28)
+  ctx.fillText(
+    truncateText(ctx, "※単・複の回収率が100%以上の条件は緑字で強調表示", innerW),
+    innerLeft,
+    y + gateCardH - 28
+  )
 
   drawLightFooter(ctx, IG_WIDTH, IG_HEIGHT, b, 2, 7)
 }
@@ -953,7 +1021,7 @@ function drawIgSlide3Elimination(ctx: CanvasRenderingContext2D, b: GradedSnsBund
         item.matchedHorses.length > 0
           ? item.matchedHorses
               .slice(0, 5)
-              .map((h) => (h.number > 0 ? `${h.number}番${h.name}` : h.name))
+              .map((h) => (drawnHorseNumber(h.number) ? `${h.number}番${h.name}` : `未定${h.name}`))
               .join(" / ") + (item.matchedHorses.length > 5 ? ` 他${item.matchedHorses.length - 5}頭` : "")
           : "該当馬なし（クリア）"
       ctx.fillStyle = item.matchedHorses.length > 0 ? C.danger : C.profit
@@ -1018,19 +1086,12 @@ function drawDangerHorseCard(
   const pad = compact ? 18 : 24
   const boxSize = compact ? 36 : 44
   const plateY = y + (compact ? 14 : 18)
-  let plateW = boxSize
-  if (!(horse.number > 0)) {
-    plateW = boxSize + 20
-    fillRoundRect(ctx, x + pad, plateY, plateW, boxSize, 8, "#fdf6e7", "#b7791f", 1.5)
-    ctx.save()
-    ctx.fillStyle = "#8c5c15"
-    ctx.font = `700 ${compact ? 14 : 16}px ${FONT_SANS}`
-    ctx.textAlign = "center"
-    ctx.textBaseline = "middle"
-    ctx.fillText("未定", x + pad + plateW / 2, plateY + boxSize / 2 + 1)
-    ctx.restore()
+  const drawnNumber = drawnHorseNumber(horse.number)
+  const plateW = drawnNumber ? boxSize : boxSize + 20
+  if (!drawnNumber) {
+    drawUnsetPlate(ctx, x + pad, plateY, plateW, boxSize, compact ? 14 : 16)
   } else {
-    drawGateBox(ctx, horse.gate, String(horse.number), x + pad, plateY, boxSize, compact ? 20 : 24)
+    drawGateBox(ctx, horse.gate, String(drawnNumber), x + pad, plateY, boxSize, compact ? 20 : 24)
   }
 
   ctx.textBaseline = "top"
@@ -1199,12 +1260,15 @@ function drawScoreRowCard(
   ctx.font = `700 ${wide ? 40 : 42}px ${FONT_SERIF}`
   ctx.fillText(mark.mark, x + pad + 20, y + 40)
 
-  const showNumber = mark.number > 0
+  const drawnNumber = drawnHorseNumber(mark.number)
   const boxSize = 42
-  if (showNumber) {
-    drawGateBox(ctx, mark.gate, String(mark.number), x + pad + 54, y + 19, boxSize, wide ? 22 : 23)
+  const plateW = drawnNumber ? boxSize : 62
+  if (drawnNumber) {
+    drawGateBox(ctx, mark.gate, String(drawnNumber), x + pad + 54, y + 19, boxSize, wide ? 22 : 23)
+  } else {
+    drawUnsetPlate(ctx, x + pad + 54, y + 19, plateW, boxSize, 16)
   }
-  const nameInset = showNumber ? 112 : 56
+  const nameInset = drawnNumber ? 112 : 132
 
   if (wide) {
     const infoX = x + pad + nameInset
@@ -1267,7 +1331,7 @@ function drawScoreRowCard(
 
     ctx.fillStyle = C.muted
     ctx.font = `600 18px ${FONT_SANS}`
-    ctx.fillText(truncateText(ctx, mark.reason, barW), barX, y + 124)
+    ctx.fillText(truncateText(ctx, scrubUnsetHorseNumber(mark.reason), barW), barX, y + 124)
     return
   }
 
@@ -1327,7 +1391,7 @@ function drawScoreRowCard(
   // 4行目：根拠
   ctx.fillStyle = C.muted
   ctx.font = `600 18px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, mark.reason, barW), barX, y + 116)
+  ctx.fillText(truncateText(ctx, scrubUnsetHorseNumber(mark.reason), barW), barX, y + 116)
 }
 
 function drawIgSlide5AiMarks(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
@@ -1370,9 +1434,12 @@ function drawIgSlide6HonmeiPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundl
     ctx.fillStyle = MARK_COLORS["◎"]
     ctx.font = `700 48px ${FONT_SERIF}`
     ctx.fillText("◎", padX + 26, y + 26)
-    const honmeiNameX = hm.number > 0 ? padX + 150 : padX + 90
-    if (hm.number > 0) {
-      drawGateBox(ctx, hm.gate, String(hm.number), padX + 86, y + 32, 48, 26)
+    const honmeiNumber = drawnHorseNumber(hm.number)
+    const honmeiNameX = honmeiNumber ? padX + 150 : padX + 176
+    if (honmeiNumber) {
+      drawGateBox(ctx, hm.gate, String(honmeiNumber), padX + 86, y + 32, 48, 26)
+    } else {
+      drawUnsetPlate(ctx, padX + 86, y + 32, 74, 48, 18)
     }
 
     ctx.fillStyle = C.forest
@@ -1535,7 +1602,7 @@ function drawIgSlide6HonmeiPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundl
   ctx.fillText(`中心券種：${b.bestTicket}`, padX + 44, planY + 16)
   ctx.fillStyle = C.ink
   ctx.font = `600 20px ${FONT_SANS}`
-  const planLines = wrapLines(ctx, b.plan, IG_WIDTH - padX * 2 - 88, 3)
+  const planLines = wrapLines(ctx, scrubUnsetHorseNumber(b.plan), IG_WIDTH - padX * 2 - 88, 3)
   planLines.forEach((line, i) => {
     ctx.fillText(line, padX + 44, planY + 48 + i * 28)
   })
@@ -1641,7 +1708,7 @@ function xMarkDetail(mark: SnsMarkRow): string {
   const right = tags.join("・")
   if (left && right) return `${left} / ${right}`
   if (left || right) return left || right
-  return mark.reason
+  return scrubUnsetHorseNumber(mark.reason)
     .replace(jockey, "")
     .replace(/騎手[：:]/g, "")
     .replace(/\s+/g, " ")
@@ -1691,7 +1758,7 @@ function drawXMarkRows(ctx: CanvasRenderingContext2D, marks: SnsMarkRow[], x: nu
     ctx.font = `700 30px ${FONT_SERIF}`
     ctx.fillText(mark.mark, x, y)
     const markW = ctx.measureText(mark.mark).width
-    const seat = mark.number > 0 ? `${mark.number}番 ${mark.name}` : mark.name
+    const seat = snsSeat(mark.number, mark.name)
     const nameX = x + markW + 14
     ctx.fillStyle = X_WHITE
     ctx.font = `700 28px ${FONT_SANS}`
@@ -1716,7 +1783,7 @@ function drawXCommentaryBlock(
   w: number,
   maxLines: number
 ) {
-  const text = (bundle.commentary || bundle.strategy.summary || "").trim() || "分析見解は準備中です"
+  const text = scrubUnsetHorseNumber((bundle.commentary || bundle.strategy.summary || "").trim()) || "分析見解は準備中です"
   ctx.textAlign = "left"
   ctx.textBaseline = "top"
   ctx.fillStyle = X_WHITE
@@ -1807,7 +1874,7 @@ function drawXPlanBlock(
 
   ctx.fillStyle = X_WHITE
   ctx.font = `500 22px ${FONT_SANS}`
-  const plan = (bundle.plan || bundle.strategy.advice || "").trim()
+  const plan = scrubUnsetHorseNumber((bundle.plan || bundle.strategy.advice || "").trim())
   const lines = wrapLines(ctx, plan, w, 2)
   lines.forEach((line, index) => {
     ctx.fillText(line, x, textY + index * 30)

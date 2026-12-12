@@ -397,6 +397,22 @@ export function buildXIntentUrl(text: string): string {
 
 const ODDS_UPDATE_NOTICE = "※オッズの変動により数値はリアルタイムで更新されます。最新データはこちら"
 
+function drawnHorseNumber(number: number | null | undefined): number | null {
+  if (typeof number !== "number" || !Number.isInteger(number) || number < 1 || number > 18) return null
+  return number
+}
+
+function scrubUnsetHorseNumber(text: string): string {
+  return text.replace(/(?<![\d])0番(?!人気)/g, "未定")
+}
+
+function snsHorseSeat(number: number, name: string): string {
+  const drawn = drawnHorseNumber(number)
+  const horse = name.trim()
+  if (!drawn) return horse ? `未定 ${horse}` : "未定"
+  return horse ? `${drawn}番 ${horse}` : `${drawn}番`
+}
+
 function buildXPostText(args: {
   raceName: string
   gradeBadge: string
@@ -422,7 +438,7 @@ function buildXPostText(args: {
   const metaLine = `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
   const shortMeta = `波乱度：${args.chaosLevel}（${args.strategyShort}）`
 
-  const seat = (mark: SnsMarkRow) => (mark.number > 0 ? `${mark.number}番 ${mark.name}` : mark.name)
+  const seat = (mark: SnsMarkRow) => snsHorseSeat(mark.number, mark.name)
   const honmeiRich = honmei
     ? honmei.winProb && honmei.winProb > 0
       ? `◎ ${seat(honmei)}（AI勝率${(honmei.winProb * 100).toFixed(1)}% / 総合${honmei.score}点）`
@@ -473,7 +489,7 @@ function buildIgCaptionText(args: {
   const tanana = args.marks[2]
   const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `（${args.gradeBadge}）` : ""
 
-  const seat = (mark: SnsMarkRow) => (mark.number > 0 ? `${mark.number}番 ${mark.name}` : mark.name)
+  const seat = (mark: SnsMarkRow) => snsHorseSeat(mark.number, mark.name)
   const lines = [
     `【${args.raceName}${gradeSuffix}｜データ分析レポート】`,
     `${args.dateLabel} ${args.courseSummary}`,
@@ -645,7 +661,7 @@ export function buildGradedSnsBundle(
       winOdds: resolved.winOdds ?? m.winOdds ?? null,
       popularity: resolved.popularity ?? m.popularity ?? null,
       valueSpecial: Boolean(m.valueSpecial || evaluation?.badge === "妙味特注"),
-      reason: m.reason,
+      reason: scrubUnsetHorseNumber(m.reason),
       tags: evaluation?.tags ?? [],
       lowRoi: Boolean(evaluation?.lowRoi),
     }
@@ -672,7 +688,7 @@ export function buildGradedSnsBundle(
 
   const popularDangerNames = dangerHorses
     .filter((h) => h.isPopularDanger)
-    .map((h) => (h.number > 0 ? `${h.number}番${h.name}` : h.name))
+    .map((h) => (drawnHorseNumber(h.number) ? `${h.number}番${h.name}` : `未定${h.name}`))
 
   const xPostText = buildXPostText({
     raceName: race.raceName,
@@ -726,7 +742,11 @@ export function buildGradedSnsBundle(
       courseAvgWinPayout: chaosStat ? chaosStat.avgWinPayout : null,
       comment: diagnosis.comment,
     },
-    strategy: forecast.strategy,
+    strategy: {
+      ...forecast.strategy,
+      summary: scrubUnsetHorseNumber(forecast.strategy.summary),
+      advice: scrubUnsetHorseNumber(forecast.strategy.advice),
+    },
     courseTrends: {
       ready: Boolean(courseReport && (styles.length > 0 || gates.length > 0)),
       spanLabel,
@@ -744,8 +764,8 @@ export function buildGradedSnsBundle(
     honmei,
     tickets: forecast.tickets,
     bestTicket: forecast.best,
-    plan: forecast.plan,
-    commentary: forecast.commentary,
+    plan: scrubUnsetHorseNumber(forecast.plan),
+    commentary: scrubUnsetHorseNumber(forecast.commentary),
     xPostText,
     igCaptionText,
   }

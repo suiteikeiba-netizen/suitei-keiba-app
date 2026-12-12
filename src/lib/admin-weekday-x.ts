@@ -52,7 +52,7 @@ export function buildAdminWeekdayXPost(day: AdminPostDay): AdminWeekdayXPostConf
       "今週の出走馬確定に伴い、枠順確定前の出馬表とAI暫定評価（◎〜×）を公開しました。",
       "金曜の枠順確定後に最終評価へ自動更新されます。",
       "",
-      "▼ 翠蹄で今すぐ確認",
+      "翠蹄で今すぐ確認",
       SITE_URL,
       "#競馬予想 #データ競馬 #AI予想 #翠蹄",
     ].join("\n")
@@ -72,7 +72,7 @@ export function buildAdminWeekdayXPost(day: AdminPostDay): AdminWeekdayXPostConf
     "今週の枠順・馬番が確定し、本番出馬表と最新AI全頭評価へ自動更新されました。",
     "波乱度診断・期待値評価まで全レース無料で閲覧できます。",
     "",
-    "▼ 翠蹄で今すぐ確認",
+    "翠蹄で今すぐ確認",
     SITE_URL,
     "#競馬予想 #データ競馬 #AI予想 #翠蹄",
   ].join("\n")

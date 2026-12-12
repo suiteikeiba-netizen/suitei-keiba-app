@@ -731,7 +731,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   >
                     <span aria-hidden="true" className="pill-gloss" />
                     <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
-                      {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選 ▼"}
+                      {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選"}
                     </span>
                   </button>
                   <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
@@ -739,7 +739,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               </div>
               <details className="mt-3 border-t border-[#E2E8E4] pt-2.5 text-left">
                 <summary className="cursor-pointer list-none text-sm font-semibold text-[#1B4332] hover:text-[#143527]">
-                  ※ AIスコアの算出・当日自動更新について ▾
+                  ※ AIスコアの算出・当日自動更新について
                 </summary>
                 <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
                   新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
