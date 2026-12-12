@@ -26,7 +26,11 @@ const LIVE_REVALIDATE_SECONDS = 120
  * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
  * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
  */
+// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
 const CARD_REVALIDATE_SECONDS = 120
+if (CARD_REVALIDATE_SECONDS > 120) {
+  throw new Error("CARD_REVALIDATE_SECONDS は120秒を超えられません。当日の速報馬体重・最新オッズ・確定払い戻しが古いままになります。")
+}
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 
 function errorText(error: unknown) {
@@ -173,6 +177,7 @@ const getCachedRace = unstable_cache(
     if (!raw) throw new Error("EMPTY_RACE")
     return buildSingleRacePayloadFromRaw(raw, asOf)
   },
+  // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
   ["card-race-v2"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
@@ -183,6 +188,7 @@ const getCachedMeeting = unstable_cache(
     if (items.length === 0) throw new Error("EMPTY_MEETING")
     return items
   },
+  // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
   ["card-meeting-v2"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
