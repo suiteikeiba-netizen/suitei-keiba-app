@@ -2,7 +2,7 @@ import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosDiagnosis } from "@/lib/chaos"
 import { buildForecast, type RaceForecast } from "@/lib/forecast"
-import { buildRaceLockStatus, type LockedHorseOdds, type RaceLockStatus } from "@/lib/race-lock"
+import { buildRaceLockStatus, isPastLockCutoff, type LockedHorseOdds, type RaceLockStatus } from "@/lib/race-lock"
 import type { FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import type { RaceEntry } from "@/lib/types"
 import { horseIdentityKey, isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
@@ -59,6 +59,24 @@ export function buildOddsByNumber(race: UpcomingRace): Record<string, LockedHors
     }
   }
   return map
+}
+
+/**
+ * 発走10分前ロック済みで、保存済みフルスナップショットが全頭分そろっている。
+ * このとき過去走・騎手統計・スコア用成績の再計算は不要。
+ */
+export function canServeFrozenAnalysis(
+  race: UpcomingRace,
+  frozenSnapshot?: FrozenRaceSnapshot | null
+): boolean {
+  if (isPreDrawRace(race)) return false
+  const snap = frozenSnapshot?.analysis
+  if (!snap || race.horses.length === 0) return false
+  const covered = race.horses.every((horse) => snap.evaluated.some((item) => item.horseNumber === horse.number))
+  if (!covered) return false
+  if (frozenSnapshot?.locked) return true
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  return isPastLockCutoff(race.meetingDate, race.postTime, Date.now(), hasConfirmedResult)
 }
 
 /**

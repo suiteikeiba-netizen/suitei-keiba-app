@@ -3,9 +3,13 @@ import { attachNextWatch } from "@/lib/next-watch-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
+  confirmedPayoutsOf,
+  confirmedResultsOf,
   isPreDrawRace,
   raceMeta,
   racesFromRows,
+  type ConfirmedPayout,
+  type ConfirmedResult,
   type UpcomingRace,
 } from "@/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
@@ -61,6 +65,49 @@ const LOOKAHEAD_DAYS = 14
 const SERVER_CACHE_MS = 60 * 1000
 
 let resolvedUpcomingColumns: string[] | null = null
+
+const NEXT_WATCH_MS = 15 * 60 * 1000
+let nextWatchMemo: { at: number; signature: string; byKey: Map<string, string | null> } | null = null
+
+function watchSignature(races: UpcomingRace[]) {
+  let hash = 2166136261
+  for (const race of races) {
+    for (const horse of race.horses) {
+      const token = `${race.id}\t${horse.number}\t${horse.name}\t${horse.jockey}`
+      for (let index = 0; index < token.length; index += 1) {
+        hash = Math.imul(hash ^ token.charCodeAt(index), 16777619)
+      }
+    }
+  }
+  return `${races.length}:${hash >>> 0}`
+}
+
+/** 次走注目は採点に使わない。馬名構成が同じあいだは再検索せず、オッズ列の再取得には載せない。 */
+async function attachNextWatchCached(races: UpcomingRace[]): Promise<UpcomingRace[]> {
+  if (races.length === 0) return races
+  const signature = watchSignature(races)
+  const now = Date.now()
+  if (nextWatchMemo && nextWatchMemo.signature === signature && now - nextWatchMemo.at < NEXT_WATCH_MS) {
+    const byKey = nextWatchMemo.byKey
+    return races.map((race) => ({
+      ...race,
+      horses: race.horses.map((horse) => {
+        const reason = byKey.get(`${race.id}|${horse.number}|${horse.name}`)
+        if (reason === undefined || (reason ?? null) === (horse.nextWatchReason ?? null)) return horse
+        return { ...horse, nextWatchReason: reason }
+      }),
+    }))
+  }
+  const annotated = await attachNextWatch(races)
+  const byKey = new Map<string, string | null>()
+  for (const race of annotated) {
+    for (const horse of race.horses) {
+      byKey.set(`${race.id}|${horse.number}|${horse.name}`, horse.nextWatchReason ?? null)
+    }
+  }
+  nextWatchMemo = { at: Date.now(), signature, byKey }
+  return annotated
+}
 
 const raceServerCache = new Map<string, { at: number; race: UpcomingRace | null }>()
 const raceServerPending = new Map<string, Promise<UpcomingRace | null>>()
@@ -235,7 +282,7 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
       })
       if (!rows) return empty
 
-      const rawRaces = await attachNextWatch(
+      const rawRaces = await attachNextWatchCached(
         racesFromRows(rows).map((race) => ({
           ...race,
           horseCount: race.horses.length,
@@ -315,7 +362,7 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
     if (!rows) return null
     const race = racesFromRows(rows)[0] ?? null
     if (!race) return null
-    const [annotated] = await attachNextWatch([{ ...race, horseCount: race.horses.length }])
+    const [annotated] = await attachNextWatchCached([{ ...race, horseCount: race.horses.length }])
     return annotated ?? null
   } catch {
     return null
@@ -339,7 +386,7 @@ export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: stri
           .order("horse_number", { ascending: true })
           .limit(500)
       )
-      targets = rows ? await attachNextWatch(racesFromRows(rows)) : []
+      targets = rows ? await attachNextWatchCached(racesFromRows(rows)) : []
     }
     return targets
       .map((race) => ({ ...race, horseCount: race.horses.length }))
@@ -522,6 +569,141 @@ export async function loadUpcomingFullRaces(): Promise<{ races: UpcomingRace[]; 
 /** 後方互換性用 */
 export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; source: "database" | "sample" }> {
   return loadUpcomingRaceSummaries()
+}
+
+const LIVE_BASE = ["race_id", "horse_number", "horse", "win_odds", "popularity"] as const
+const LIVE_OPTIONAL = ["body_weight", "body_weight_diff", "is_scratched", "payouts"] as const
+let resolvedLiveColumns: string[] | null = null
+const liveInflight = new Map<string, Promise<Map<string, LiveRacePatch>>>()
+
+export type LiveHorsePatch = {
+  number: number
+  winOdds: number
+  popularity: number
+  bodyWeight: number | null
+  bodyWeightDiff: number | null
+  scratched: boolean
+}
+
+export type LiveRacePatch = {
+  horses: LiveHorsePatch[]
+  payouts: ConfirmedPayout[] | null
+  results: ConfirmedResult[] | null
+  hasBodyWeight: boolean
+  hasScratched: boolean
+  hasPayouts: boolean
+}
+
+function liveNumber(row: Record<string, unknown>, key: string) {
+  const value = row[key]
+  const num = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(num) ? num : 0
+}
+
+function liveOptionalNumber(row: Record<string, unknown>, key: string) {
+  const value = row[key]
+  if (value === null || value === undefined || value === "") return null
+  const num = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
+/**
+ * 馬体重・オッズ・人気・確定払戻だけを取り直す。結果はキャッシュしない。
+ * 評価や過去走の計算結果へは混ぜず、呼び出し側で上書きする。
+ */
+export async function loadLiveRacePatches(raceIds: string[]): Promise<Map<string, LiveRacePatch>> {
+  const ids = [...new Set(raceIds.filter((id) => RACE_ID.test(id)))].sort()
+  if (ids.length === 0) return new Map()
+  const key = ids.join(",")
+  const pending = liveInflight.get(key)
+  if (pending) return pending
+  const task = fetchLiveRacePatches(ids).finally(() => {
+    if (liveInflight.get(key) === task) liveInflight.delete(key)
+  })
+  liveInflight.set(key, task)
+  return task
+}
+
+async function fetchLiveRacePatches(ids: string[]): Promise<Map<string, LiveRacePatch>> {
+  const chunks: string[][] = []
+  for (let index = 0; index < ids.length; index += 12) chunks.push(ids.slice(index, index + 12))
+  const parts = await Promise.all(chunks.map((chunk) => fetchLiveRows(chunk)))
+  const columns = parts.find((part) => part.columns.length > 0)?.columns ?? [...LIVE_BASE]
+  const hasBodyWeight = columns.includes("body_weight")
+  const hasScratched = columns.includes("is_scratched")
+  const hasPayouts = columns.includes("payouts")
+  const map = new Map<string, LiveRacePatch>()
+  for (const part of parts) {
+    for (const row of part.rows) {
+      const raceId = String(row.race_id ?? "")
+      if (!raceId) continue
+      const patch = map.get(raceId) ?? {
+        horses: [],
+        payouts: null as ConfirmedPayout[] | null,
+        results: null as ConfirmedResult[] | null,
+        hasBodyWeight,
+        hasScratched,
+        hasPayouts,
+      }
+      if (hasPayouts && !patch.payouts) {
+        patch.payouts = confirmedPayoutsOf(row.payouts)
+        patch.results = confirmedResultsOf(row.payouts)
+      }
+      patch.horses.push({
+        number: liveNumber(row, "horse_number"),
+        winOdds: liveNumber(row, "win_odds"),
+        popularity: liveNumber(row, "popularity"),
+        bodyWeight: hasBodyWeight ? liveOptionalNumber(row, "body_weight") : null,
+        bodyWeightDiff: hasBodyWeight ? liveOptionalNumber(row, "body_weight_diff") : null,
+        scratched: hasScratched ? row.is_scratched === true : false,
+      })
+      map.set(raceId, patch)
+    }
+  }
+  return map
+}
+
+async function fetchLiveRows(ids: string[]): Promise<{ rows: Record<string, unknown>[]; columns: string[] }> {
+  let columns = resolvedLiveColumns ? [...resolvedLiveColumns] : [...LIVE_BASE, ...LIVE_OPTIONAL]
+  const supabase = createSupabase()
+  for (let attempt = 0; attempt < LIVE_OPTIONAL.length + 1; attempt += 1) {
+    const { data, error } = await supabase
+      .from("upcoming_races")
+      .select(columns.join(","))
+      .in("race_id", ids)
+      .order("horse_number", { ascending: true })
+      .limit(800)
+    if (!error) {
+      resolvedLiveColumns = columns
+      return { rows: (data ?? []) as unknown as Record<string, unknown>[], columns }
+    }
+    const missing = missingColumn(error.message)
+    if (!missing || !columns.includes(missing)) return { rows: [], columns: [] }
+    columns = columns.filter((column) => column !== missing)
+  }
+  return { rows: [], columns: [] }
+}
+
+/** キャッシュ済み評価は残し、馬体重・オッズ・人気・払戻・着順だけを最新行で差し替える。 */
+export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | undefined): UpcomingRace {
+  if (!patch) return race
+  const byNumber = new Map(patch.horses.map((horse) => [horse.number, horse]))
+  return {
+    ...race,
+    payouts: patch.hasPayouts ? patch.payouts : race.payouts,
+    results: patch.hasPayouts ? patch.results : race.results,
+    horses: race.horses.map((horse) => {
+      const live = byNumber.get(horse.number)
+      if (!live) return horse
+      return {
+        ...horse,
+        winOdds: live.winOdds,
+        popularity: live.popularity,
+        ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
+        ...(patch.hasScratched ? { scratched: live.scratched } : {}),
+      }
+    }),
+  }
 }
 
 /** キャッシュ済みの開催週生レースから出走騎手名を取得（追加DB通信なし） */
