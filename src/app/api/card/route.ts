@@ -856,6 +856,28 @@ function revalidateMeetingInBackground(date: string, venue: string) {
   meetingRefreshInflight.set(cacheKey, task)
 }
 
+/**
+ * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
+ * 出馬表の生データと保存済みAI予測だけを返す。確定ロックと再計算結果はここへ書かない。
+ */
+async function buildFastRaceResponse(raceId: string) {
+  const asOf = todayInTokyo()
+  const rawRace = await loadUpcomingRaceRaw(raceId)
+  if (!rawRace) return { race: null, analysis: null, aiPrediction: null }
+  const frozen = await loadFrozenRaceSnapshot(rawRace.id).catch(() => null)
+  if (canServeFrozenAnalysis(rawRace, frozen)) {
+    const payload = frozenRacePayload(rawRace, asOf, frozen)
+    rememberRace(payload)
+    return overlayRacePayload(payload)
+  }
+  const aiPrediction = await loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null)
+  const race = { ...rawRace, horseCount: rawRace.horses.length }
+  const analysis = computeRaceAnalysis(race, [], asOf, aiPrediction, null)
+  const effectiveAiPrediction =
+    analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
+  return { race, analysis, aiPrediction: effectiveAiPrediction, partial: true as const }
+}
+
 export async function GET(request: Request) {
   await connection()
   const url = new URL(request.url)
@@ -881,6 +903,9 @@ export async function GET(request: Request) {
         if (Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
         return json(await overlayRacePayload(persisted.payload))
       }
+    }
+    if (url.searchParams.get("fast") === "1") {
+      return json(await buildFastRaceResponse(raceId))
     }
     const asOf = todayInTokyo()
     try {

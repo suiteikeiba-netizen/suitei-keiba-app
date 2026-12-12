@@ -573,8 +573,11 @@ export function CardBoard({
   })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
+  const [partialRaceIds, setPartialRaceIds] = useState<ReadonlySet<string>>(() => new Set())
   const prefetchedMeetingsRef = useRef<Set<string>>(new Set())
   const raceLoadedAtRef = useRef<Map<string, number>>(new Map())
+  const fullFetchStartedRef = useRef<Set<string>>(new Set())
+  const prefetchRaceRef = useRef<(id: string) => Promise<void>>(async () => {})
 
   useEffect(() => {
     if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
@@ -663,6 +666,60 @@ export function CardBoard({
     analysis?: ComputedRaceAnalysis | null
     scoreEntries?: RaceEntry[]
     aiPrediction?: RaceAiPredictionBundle | null
+    partial?: boolean
+  }
+
+  function writeRacePayload(data: RaceApiPayload, replace: boolean) {
+    if (!data.race) return
+    const id = data.race.id
+    raceLoadedAtRef.current.set(id, Date.now())
+    setRacesCache((prev) => {
+      const next = new Map(prev)
+      next.set(id, data.race!)
+      return next
+    })
+    if (data.analysis) {
+      setAnalysisCache((prev) => {
+        if (!replace && prev.has(id)) return prev
+        const next = new Map(prev)
+        next.set(id, data.analysis!)
+        return next
+      })
+    }
+    if (data.aiPrediction) {
+      setAiPredictionsCache((prev) => {
+        if (!replace && prev.has(id)) return prev
+        const next = new Map(prev)
+        next.set(id, data.aiPrediction!)
+        return next
+      })
+    }
+    if (data.scoreEntries && data.scoreEntries.length > 0) {
+      setRaceScoreEntries((prev) => {
+        const seen = new Set(prev.map((entry) => entry.id))
+        const added = data.scoreEntries!.filter((entry) => entry.id && !seen.has(entry.id))
+        return added.length > 0 ? [...prev, ...added] : prev
+      })
+    }
+  }
+
+  function startFullRaceFetch(id: string) {
+    if (fullFetchStartedRef.current.has(id)) return
+    fullFetchStartedRef.current.add(id)
+    cachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(id)}`, "low")
+      .then((data) => {
+        if (!data.race || data.partial) return
+        setPartialRaceIds((prev) => {
+          if (!prev.has(id)) return prev
+          const next = new Set(prev)
+          next.delete(id)
+          return next
+        })
+        writeRacePayload(data, true)
+      })
+      .catch(() => {
+        fullFetchStartedRef.current.delete(id)
+      })
   }
 
   function storeRacePayloads(items: RaceApiPayload[]) {
@@ -720,37 +777,51 @@ export function CardBoard({
   }
 
   function prefetchRaceById(id: string): Promise<void> {
-    if (!id || (racesCache.has(id) && analysisCache.has(id))) return Promise.resolve()
+    if (!id || (racesCache.has(id) && analysisCache.has(id) && !partialRaceIds.has(id))) return Promise.resolve()
     const url = `/api/card?part=race&race=${encodeURIComponent(id)}`
     return cachedJson<RaceApiPayload>(url, "low")
       .then((data) => {
-        if (data.race) storeRacePayloads([data])
+        if (!data.race || data.partial) return
+        setPartialRaceIds((prev) => {
+          if (!prev.has(id)) return prev
+          const next = new Set(prev)
+          next.delete(id)
+          return next
+        })
+        writeRacePayload(data, true)
       })
       .catch(() => {})
   }
 
-  /** 開催場を開いた瞬間に全レースを先読みする。次のRから順に温め、切替時はメモリ描画にする。 */
+  useEffect(() => {
+    prefetchRaceRef.current = prefetchRaceById
+  })
+
+  /** 選択中レースの全頭評価が描画されたあと、2秒待って前後1レースだけを1本ずつ先読みする。 */
   useEffect(() => {
     const list = meeting?.races ?? []
-    if (!meeting || list.length === 0) return
-    void prefetchMeetingByKey(meeting.key)
-    const index = raceId ? list.findIndex((item) => item.id === raceId) : -1
-    const ordered = index >= 0 ? [...list.slice(index + 1), ...list.slice(0, index)] : list
-    let cursor = 0
-    const workers = Math.min(4, ordered.length)
-    const run = async () => {
-      await Promise.all(
-        Array.from({ length: workers }, async () => {
-          while (cursor < ordered.length) {
-            const item = ordered[cursor]
-            cursor += 1
-            if (item) await prefetchRaceById(item.id)
-          }
-        })
-      )
+    if (!raceId || partialRaceIds.has(raceId) || list.length === 0) return
+    const stored = racesCache.get(raceId)
+    if (!stored?.horses.some((horse) => horse.name !== "") || !analysisCache.has(raceId)) return
+    const current = list.find((item) => item.id === raceId)
+    if (!current) return
+    const neighbors = [current.raceNo - 1, current.raceNo + 1]
+      .map((raceNo) => list.find((item) => item.raceNo === raceNo))
+      .filter((item): item is (typeof list)[number] => Boolean(item))
+    let cancel = false
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const item of neighbors) {
+          if (cancel) return
+          await prefetchRaceRef.current(item.id)
+        }
+      })()
+    }, 2000)
+    return () => {
+      cancel = true
+      window.clearTimeout(timer)
     }
-    void run()
-  }, [meeting, raceId])
+  }, [analysisCache, meeting, partialRaceIds, raceId, racesCache])
 
   useEffect(() => {
     if (!raceId) return
@@ -761,27 +832,14 @@ export function CardBoard({
         "high"
       )
         .then((data) => {
-          if (cancel || !data.race) return
-          raceLoadedAtRef.current.set(raceId, Date.now())
-          setRacesCache((prev) => {
-            const next = new Map(prev)
-            next.set(raceId, data.race!)
+          if (cancel || !data.race || data.partial) return
+          setPartialRaceIds((prev) => {
+            if (!prev.has(raceId)) return prev
+            const next = new Set(prev)
+            next.delete(raceId)
             return next
           })
-          if (data.analysis) {
-            setAnalysisCache((prev) => {
-              const next = new Map(prev)
-              next.set(raceId, data.analysis!)
-              return next
-            })
-          }
-          if (data.aiPrediction) {
-            setAiPredictionsCache((prev) => {
-              const next = new Map(prev)
-              next.set(raceId, data.aiPrediction!)
-              return next
-            })
-          }
+          writeRacePayload(data, true)
         })
         .catch(() => {})
     }
@@ -804,7 +862,9 @@ export function CardBoard({
     const loadedAt = raceLoadedAtRef.current.get(raceId) ?? 0
     const liveStale = loadedAt === 0 || Date.now() - loadedAt >= CARD_LIVE_REFRESH_MS
     const hasFullRace = Boolean(existing && existing.horses.some((h) => h.name !== ""))
+    const showingPartial = partialRaceIds.has(raceId)
     if (hasFullRace && (hasAnalysis || raceScoreEntries.length > 0) && !liveStale) {
+      if (showingPartial) startFullRaceFetch(raceId)
       if (hasAi) {
         return () => {
           cancel = true
@@ -839,41 +899,22 @@ export function CardBoard({
 
     setLoadingRaceId(raceId)
     cachedJson<RaceApiPayload>(
-      `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
+      `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`,
       "high"
     )
       .then((data) => {
         if (cancel) return
-        if (data.race) {
-          raceLoadedAtRef.current.set(raceId, Date.now())
-          setRacesCache((prev) => {
-            const next = new Map(prev)
-            next.set(raceId, data.race!)
-            return next
-          })
-        }
-        if (data.analysis) {
-          setAnalysisCache((prev) => {
-            const next = new Map(prev)
-            next.set(raceId, data.analysis!)
-            return next
-          })
-        }
-        if (data.aiPrediction) {
-          setAiPredictionsCache((prev) => {
-            const next = new Map(prev)
-            next.set(raceId, data.aiPrediction!)
-            return next
-          })
-        }
-        if (data.scoreEntries && data.scoreEntries.length > 0) {
-          setRaceScoreEntries((prev) => {
-            const seen = new Set(prev.map((e) => e.id))
-            const added = data.scoreEntries!.filter((e) => e.id && !seen.has(e.id))
-            return added.length > 0 ? [...prev, ...added] : prev
-          })
-        }
-        setLoadingRaceId(null)
+        setPartialRaceIds((prev) => {
+          const has = prev.has(raceId)
+          if (data.partial === has) return prev
+          const next = new Set(prev)
+          if (data.partial) next.add(raceId)
+          else next.delete(raceId)
+          return next
+        })
+        writeRacePayload(data, true)
+        setLoadingRaceId((current) => (current === raceId ? null : current))
+        if (data.partial) startFullRaceFetch(raceId)
       })
       .catch(() => {
         if (!cancel) setLoadingRaceId(null)
