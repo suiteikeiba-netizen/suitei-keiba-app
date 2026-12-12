@@ -7,6 +7,7 @@ import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
+import { downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { cn } from "@/lib/utils"
 
 const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
@@ -58,6 +59,24 @@ export function RaceForecastPanel({
             >
               重賞SNS投稿セット作成（Instagram / X）
             </button>
+          ) : null}
+          {snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate) ? (
+            <>
+              <button
+                type="button"
+                onClick={() => downloadChunichiResultInstagram()}
+                className="cursor-pointer rounded-full bg-[#14382F] px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] ring-1 ring-[#E4C56A]/60"
+              >
+                中日新聞杯G3結果（Instagram）
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadChunichiResultX()}
+                className="cursor-pointer rounded-full border border-[#C6A15A] bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+              >
+                中日新聞杯G3結果（X）
+              </button>
+            </>
           ) : null}
         </div>
       </div>

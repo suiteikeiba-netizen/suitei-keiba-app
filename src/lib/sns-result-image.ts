@@ -1,0 +1,470 @@
+import type { ExpectancyPick } from "@/lib/expectancy"
+
+/** 結果報告画像。予測・出馬表の計算には関与しない。 */
+const IG_WIDTH = 1080
+const IG_HEIGHT = 1350
+const X_WIDTH = 1200
+const X_HEIGHT = 675
+
+const GREEN = "#14382f"
+const GREEN_DEEP = "#102820"
+const PANEL = "#1b4332"
+const GOLD = "#c6a15a"
+const GOLD_BRIGHT = "#e4c56a"
+const IVORY = "#f6f3ea"
+const MUTED = "rgba(246,243,234,0.72)"
+const LINE = "rgba(198,161,90,0.45)"
+const FONT = '"Yu Gothic", "Yu Gothic UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif'
+const SITE = "suitei-keiba-app.vercel.app"
+
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"]
+
+/** 2026/12/12 中京11R 中日新聞杯。発走前ロック印と確定着順。 */
+const CHUNICHI_DATE = "2026年12月12日（土）"
+const CHUNICHI_MEETING = "中京11R"
+const CHUNICHI_REFLECTION =
+  "◎12番1着的中／無印の継続騎乗・期待値100%超え穴馬10番・1番を取りこぼし、今夜新ロジックへ刷新"
+
+const CHUNICHI_MARKS: Array<{ mark: string; number: number; name: string; finish: number | null }> = [
+  { mark: "◎", number: 12, name: "ライヒスアドラー", finish: 1 },
+  { mark: "○", number: 17, name: "", finish: null },
+  { mark: "▲", number: 7, name: "", finish: null },
+  { mark: "☆", number: 6, name: "", finish: null },
+  { mark: "△", number: 5, name: "", finish: null },
+  { mark: "×", number: 11, name: "", finish: null },
+]
+
+const CHUNICHI_ORDER: Array<{ finish: number; number: number; name: string }> = [
+  { finish: 1, number: 12, name: "ライヒスアドラー" },
+  { finish: 2, number: 10, name: "キングズパレス" },
+  { finish: 3, number: 1, name: "レディーヴァリュ" },
+]
+
+export function showChunichiResultButtons(raceName: string, meetingDate?: string) {
+  if (!raceName.includes("中日新聞杯")) return false
+  if (!meetingDate) return true
+  return meetingDate.slice(0, 10) === "2026-12-12"
+}
+
+function cut(ctx: CanvasRenderingContext2D, text: string, max: number) {
+  if (ctx.measureText(text).width <= max) return text
+  let next = text
+  while (next.length > 1 && ctx.measureText(`${next}…`).width > max) next = next.slice(0, -1)
+  return `${next}…`
+}
+
+function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number) {
+  const lines: string[] = []
+  let current = ""
+  for (const ch of text) {
+    const next = current + ch
+    if (current && ctx.measureText(next).width > maxWidth) {
+      lines.push(current)
+      current = ch
+    } else {
+      current = next
+    }
+  }
+  if (current) lines.push(current)
+  return lines
+}
+
+function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
+  const radius = Math.min(r, w / 2, h / 2)
+  ctx.beginPath()
+  ctx.moveTo(x + radius, y)
+  ctx.arcTo(x + w, y, x + w, y + h, radius)
+  ctx.arcTo(x + w, y + h, x, y + h, radius)
+  ctx.arcTo(x, y + h, x, y, radius)
+  ctx.arcTo(x, y, x + w, y, radius)
+  ctx.closePath()
+}
+
+function paintBackdrop(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  ctx.fillStyle = GREEN
+  ctx.fillRect(0, 0, width, height)
+  ctx.fillStyle = GOLD
+  ctx.fillRect(0, 0, width, 8)
+  ctx.fillRect(0, height - 8, width, 8)
+  ctx.strokeStyle = LINE
+  ctx.lineWidth = 2
+  ctx.strokeRect(28, 28, width - 56, height - 56)
+}
+
+function yen(value: number | null | undefined) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "―"
+  return `${Math.round(value).toLocaleString("ja-JP")}円`
+}
+
+function formatMeetingDate(fileDate: string, dateLabel: string) {
+  const matched = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fileDate)
+  if (!matched) return dateLabel
+  const year = Number(matched[1])
+  const month = Number(matched[2])
+  const day = Number(matched[3])
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] ?? ""
+  return `${year}年${month}月${day}日（${weekday}）`
+}
+
+function resultTotals(picks: ExpectancyPick[]) {
+  const settled = picks.filter((pick) => typeof pick.finish === "number" && pick.finish > 0)
+  const places = settled.filter((pick) => (pick.finish ?? 99) <= 3).length
+  const placeReturn = settled.reduce((sum, pick) => sum + ((pick.finish ?? 99) <= 3 ? (pick.placePayout ?? 0) : 0), 0)
+  const stake = settled.length * 100
+  return {
+    settled: settled.length,
+    places,
+    placeRate: settled.length ? (places / settled.length) * 100 : 0,
+    placeRoi: stake ? (placeReturn / stake) * 100 : 0,
+  }
+}
+
+function drawStatCell(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  label: string,
+  value: string
+) {
+  ctx.fillStyle = "rgba(198,161,90,0.12)"
+  roundRect(ctx, x, y, w, h, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.textAlign = "center"
+  ctx.textBaseline = "middle"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `600 22px ${FONT}`
+  ctx.fillText(label, x + w / 2, y + 30)
+  ctx.fillStyle = IVORY
+  ctx.font = `700 40px ${FONT}`
+  ctx.fillText(value, x + w / 2, y + 74)
+  ctx.textAlign = "left"
+  ctx.textBaseline = "alphabetic"
+}
+
+function drawExpectancyResult(
+  canvas: HTMLCanvasElement,
+  input: { dateLabel: string; fileDate: string; picks: ExpectancyPick[] }
+) {
+  canvas.width = IG_WIDTH
+  canvas.height = IG_HEIGHT
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  paintBackdrop(ctx, IG_WIDTH, IG_HEIGHT)
+  const totals = resultTotals(input.picks)
+  const picks = input.picks.slice(0, 10)
+
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `600 24px ${FONT}`
+  ctx.fillText("RESULT REPORT", 64, 52)
+  ctx.fillStyle = IVORY
+  ctx.font = `700 48px ${FONT}`
+  ctx.fillText("注目馬10選 結果報告", 64, 88)
+  ctx.fillStyle = GOLD
+  ctx.font = `600 28px ${FONT}`
+  ctx.fillText(formatMeetingDate(input.fileDate, input.dateLabel), 64, 152)
+
+  const statY = 204
+  const statH = 112
+  const gap = 16
+  const statW = (IG_WIDTH - 128 - gap * 2) / 3
+  drawStatCell(ctx, 64, statY, statW, statH, "馬券内", `${totals.places}頭`)
+  drawStatCell(ctx, 64 + statW + gap, statY, statW, statH, "複勝率", `${totals.placeRate.toFixed(1)}%`)
+  drawStatCell(ctx, 64 + (statW + gap) * 2, statY, statW, statH, "複勝回収率", `${totals.placeRoi.toFixed(1)}%`)
+
+  const summary = `${totals.settled}走中${totals.places}頭馬券内・複勝率${totals.placeRate.toFixed(1)}%・複勝回収率${totals.placeRoi.toFixed(1)}%`
+  ctx.textBaseline = "top"
+  ctx.textAlign = "center"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `600 24px ${FONT}`
+  ctx.fillText(cut(ctx, summary, IG_WIDTH - 128), IG_WIDTH / 2, 332)
+  ctx.textAlign = "left"
+
+  const headerY = 372
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD
+  ctx.font = `600 20px ${FONT}`
+  ctx.fillText("注目", 72, headerY)
+  ctx.fillText("レース / 馬名", 148, headerY)
+  ctx.textAlign = "right"
+  ctx.fillText("着順", 742, headerY)
+  ctx.fillText("単勝", 890, headerY)
+  ctx.fillText("複勝", 1016, headerY)
+  ctx.textAlign = "left"
+  ctx.fillStyle = LINE
+  ctx.fillRect(64, headerY + 32, IG_WIDTH - 128, 1)
+
+  const rowTop = 418
+  const rowH = 78
+  picks.forEach((pick, index) => {
+    const y = rowTop + index * rowH
+    if (index % 2 === 0) {
+      ctx.fillStyle = "rgba(16,40,32,0.35)"
+      ctx.fillRect(56, y - 6, IG_WIDTH - 112, rowH)
+    }
+    ctx.fillStyle = GOLD
+    ctx.beginPath()
+    ctx.arc(96, y + 30, 22, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = GREEN_DEEP
+    ctx.font = `700 22px ${FONT}`
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(String(pick.place), 96, y + 31)
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `600 18px ${FONT}`
+    ctx.fillText(`${pick.venue}${pick.raceNo}R`, 136, y + 4)
+    ctx.fillStyle = IVORY
+    ctx.font = `700 28px ${FONT}`
+    const name = pick.number > 0 ? `${pick.number}番  ${pick.name}` : pick.name
+    ctx.fillText(cut(ctx, name, 430), 136, y + 30)
+
+    const finish = typeof pick.finish === "number" && pick.finish > 0 ? pick.finish : null
+    ctx.textAlign = "right"
+    ctx.textBaseline = "middle"
+    ctx.font = `700 26px ${FONT}`
+    ctx.fillStyle = finish !== null && finish <= 3 ? GOLD_BRIGHT : MUTED
+    ctx.fillText(finish === null ? "未確定" : `${finish}着`, 742, y + 32)
+    ctx.font = `600 22px ${FONT}`
+    ctx.fillStyle = IVORY
+    ctx.fillText(yen(pick.winPayout), 890, y + 32)
+    ctx.fillText(yen(pick.placePayout), 1016, y + 32)
+    ctx.textAlign = "left"
+    ctx.textBaseline = "top"
+  })
+
+  ctx.fillStyle = LINE
+  ctx.fillRect(64, 1236, IG_WIDTH - 128, 1)
+  ctx.fillStyle = GOLD
+  ctx.font = `600 22px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.textBaseline = "top"
+  ctx.fillText(SITE, IG_WIDTH / 2, 1258)
+  ctx.textAlign = "left"
+}
+
+function drawMarkLine(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  maxWidth: number,
+  row: (typeof CHUNICHI_MARKS)[number],
+  compact: boolean
+) {
+  ctx.textBaseline = "middle"
+  ctx.textAlign = "left"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 ${compact ? 28 : 36}px ${FONT}`
+  ctx.fillText(row.mark, x, y)
+  ctx.fillStyle = IVORY
+  ctx.font = `700 ${compact ? 24 : 30}px ${FONT}`
+  const head = `${row.number}番`
+  ctx.fillText(head, x + (compact ? 40 : 52), y)
+  const headWidth = ctx.measureText(head).width
+  if (row.name) {
+    ctx.font = `600 ${compact ? 22 : 28}px ${FONT}`
+    ctx.fillText(cut(ctx, row.name, maxWidth - headWidth - (compact ? 92 : 120)), x + (compact ? 48 : 60) + headWidth, y)
+  }
+  if (row.finish === 1) {
+    ctx.textAlign = "right"
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `700 ${compact ? 20 : 24}px ${FONT}`
+    ctx.fillText("1着", x + maxWidth, y)
+    ctx.textAlign = "left"
+  }
+  ctx.textBaseline = "alphabetic"
+}
+
+function drawChunichiInstagram(canvas: HTMLCanvasElement) {
+  canvas.width = IG_WIDTH
+  canvas.height = IG_HEIGHT
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  paintBackdrop(ctx, IG_WIDTH, IG_HEIGHT)
+
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `600 24px ${FONT}`
+  ctx.fillText("G3 RESULT", 72, 56)
+  ctx.fillStyle = IVORY
+  ctx.font = `700 52px ${FONT}`
+  ctx.fillText("中日新聞杯 結果報告", 72, 96)
+  ctx.fillStyle = GOLD
+  ctx.font = `600 28px ${FONT}`
+  ctx.fillText(`${CHUNICHI_DATE}   ${CHUNICHI_MEETING}`, 72, 168)
+
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 64, 224, IG_WIDTH - 128, 430, 20)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 26px ${FONT}`
+  ctx.fillText("確定印", 92, 248)
+  CHUNICHI_MARKS.forEach((row, index) => {
+    drawMarkLine(ctx, 100, 318 + index * 52, IG_WIDTH - 220, row, false)
+  })
+
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 64, 678, IG_WIDTH - 128, 250, 20)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 26px ${FONT}`
+  ctx.fillText("確定着順", 92, 702)
+
+  const cardGap = 16
+  const cardW = (IG_WIDTH - 184 - cardGap * 2) / 3
+  CHUNICHI_ORDER.forEach((row, index) => {
+    const x = 92 + index * (cardW + cardGap)
+    ctx.fillStyle = "rgba(198,161,90,0.14)"
+    roundRect(ctx, x, 752, cardW, 140, 14)
+    ctx.fill()
+    ctx.textAlign = "center"
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `700 22px ${FONT}`
+    ctx.fillText(`${row.finish}着`, x + cardW / 2, 768)
+    ctx.fillStyle = IVORY
+    ctx.font = `700 36px ${FONT}`
+    ctx.fillText(`${row.number}番`, x + cardW / 2, 804)
+    ctx.font = `600 22px ${FONT}`
+    ctx.fillText(cut(ctx, row.name, cardW - 24), x + cardW / 2, 852)
+    ctx.textAlign = "left"
+  })
+
+  ctx.fillStyle = GREEN_DEEP
+  roundRect(ctx, 64, 954, IG_WIDTH - 128, 250, 20)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 26px ${FONT}`
+  ctx.fillText("反省ポイント", 92, 978)
+  ctx.fillStyle = IVORY
+  ctx.font = `600 28px ${FONT}`
+  const lines = wrapText(ctx, CHUNICHI_REFLECTION, IG_WIDTH - 200)
+  lines.forEach((line, index) => {
+    ctx.fillText(line, 92, 1030 + index * 44)
+  })
+
+  ctx.fillStyle = GOLD
+  ctx.font = `600 22px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(SITE, IG_WIDTH / 2, 1248)
+  ctx.textAlign = "left"
+}
+
+function drawChunichiX(canvas: HTMLCanvasElement) {
+  canvas.width = X_WIDTH
+  canvas.height = X_HEIGHT
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  paintBackdrop(ctx, X_WIDTH, X_HEIGHT)
+
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `600 18px ${FONT}`
+  ctx.fillText("G3 RESULT", 64, 42)
+  ctx.fillStyle = IVORY
+  ctx.font = `700 36px ${FONT}`
+  ctx.fillText("中日新聞杯 結果報告", 64, 68)
+  ctx.fillStyle = GOLD
+  ctx.font = `600 20px ${FONT}`
+  ctx.fillText(`${CHUNICHI_DATE}   ${CHUNICHI_MEETING}`, 64, 114)
+
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 56, 152, 560, 292, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.lineWidth = 1.5
+  ctx.stroke()
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText("確定印", 76, 166)
+  CHUNICHI_MARKS.forEach((row, index) => {
+    drawMarkLine(ctx, 80, 214 + index * 36, 510, row, true)
+  })
+
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 632, 152, 512, 292, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+  ctx.textBaseline = "top"
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText("確定着順", 652, 166)
+  CHUNICHI_ORDER.forEach((row, index) => {
+    const y = 206 + index * 74
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `700 18px ${FONT}`
+    ctx.fillText(`${row.finish}着`, 656, y)
+    ctx.fillStyle = IVORY
+    ctx.font = `700 28px ${FONT}`
+    ctx.fillText(cut(ctx, `${row.number}番  ${row.name}`, 460), 656, y + 26)
+  })
+
+  ctx.fillStyle = GREEN_DEEP
+  roundRect(ctx, 56, 458, X_WIDTH - 112, 140, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 18px ${FONT}`
+  ctx.fillText("反省ポイント", 80, 472)
+  ctx.fillStyle = IVORY
+  ctx.font = `600 22px ${FONT}`
+  const lines = wrapText(ctx, CHUNICHI_REFLECTION, X_WIDTH - 192)
+  lines.slice(0, 3).forEach((line, index) => {
+    ctx.fillText(line, 80, 506 + index * 28)
+  })
+
+  ctx.fillStyle = GOLD
+  ctx.font = `600 16px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(SITE, X_WIDTH / 2, 616)
+  ctx.textAlign = "left"
+}
+
+function downloadCanvas(canvas: HTMLCanvasElement, filename: string) {
+  canvas.toBlob((blob) => {
+    if (!blob) return
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement("a")
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }, "image/png")
+}
+
+export function downloadExpectancyResultCard(input: { dateLabel: string; fileDate: string; picks: ExpectancyPick[] }) {
+  const canvas = document.createElement("canvas")
+  drawExpectancyResult(canvas, input)
+  downloadCanvas(canvas, `expectancy-result-${input.fileDate || "card"}.png`)
+}
+
+export function downloadChunichiResultInstagram() {
+  const canvas = document.createElement("canvas")
+  drawChunichiInstagram(canvas)
+  downloadCanvas(canvas, "chunichi-shimbun-hai-g3-result-ig.png")
+}
+
+export function downloadChunichiResultX() {
+  const canvas = document.createElement("canvas")
+  drawChunichiX(canvas)
+  downloadCanvas(canvas, "chunichi-shimbun-hai-g3-result-x.png")
+}

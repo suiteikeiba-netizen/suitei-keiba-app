@@ -15,6 +15,7 @@ import {
   type GradedSnsSourceInput,
 } from "@/lib/sns-post-data"
 import { SITE_URL } from "@/lib/share"
+import { downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { cn } from "@/lib/utils"
 
@@ -324,6 +325,30 @@ export function GradedSnsModal({
 
         {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
         <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
+          {showChunichiResultButtons(race.raceName, race.meetingDate) ? (
+            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
+              <h3 className="text-sm font-bold text-[#E4C56A]">結果報告画像</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
+                確定印・確定着順・反省ポイントを収めた結果報告画像を保存します。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultInstagram()}
+                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                >
+                  Instagram（1080×1350）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultX()}
+                  className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A]"
+                >
+                  X（1200×675）
+                </button>
+              </div>
+            </section>
+          ) : null}
           {/* Xモード：自動生成投稿文＆アクション */}
           {mode === "x" ? (
             <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">

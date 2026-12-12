@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react"
 import { expectancyCaption, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { downloadExpectancyCard } from "@/lib/expectancy-image"
+import { downloadChunichiResultInstagram, downloadChunichiResultX, downloadExpectancyResultCard } from "@/lib/sns-result-image"
 import type { CardRank } from "@/lib/card"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { RaceEntry } from "@/lib/types"
@@ -73,6 +74,32 @@ export function ExpectancyTen({
             <p className="text-sm leading-relaxed text-[#4A5568]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
+              disabled={!dayResultStats}
+              className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              注目10頭結果（Instagram）
+            </button>
+            {fileDate.slice(0, 10) === "2026-12-12" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultInstagram()}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110"
+                >
+                  中日新聞杯G3結果（Instagram）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultX()}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#C6A15A]/70 bg-[#FDF6E7] px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F8E7C0]"
+                >
+                  中日新聞杯G3結果（X）
+                </button>
+              </>
+            ) : null}
             <button
               type="button"
               onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
