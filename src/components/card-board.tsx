@@ -1664,11 +1664,11 @@ export function CardBoard({
                         </span>
                       ) : null}
                       {horse.nextWatchReason ? (
-                        <span className="mr-1 align-middle">
+                        <span className="mb-0.5 block no-underline">
                           <NextWatchBadge reason={horse.nextWatchReason} />
                         </span>
                       ) : null}
-                      <span className="break-words">{horse.name}</span>
+                      <span className="whitespace-nowrap">{horse.name}</span>
                       {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                       {horse.scratched ? <span className="ml-1.5 text-xs font-normal text-rose-600">(取消)</span> : null}
                     </button>
@@ -1884,6 +1884,9 @@ export function CardBoard({
                       </td>
                       <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
                         <div className="flex flex-col items-start gap-1 py-0.5">
+                          {horse.nextWatchReason ? (
+                            <NextWatchBadge reason={horse.nextWatchReason} compact />
+                          ) : null}
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
@@ -1917,12 +1920,7 @@ export function CardBoard({
                                   [注目]
                                 </span>
                               ) : null}
-                              {horse.nextWatchReason ? (
-                                <span className="mr-1">
-                                  <NextWatchBadge reason={horse.nextWatchReason} compact />
-                                </span>
-                              ) : null}
-                              {horse.name}
+                              <span className="whitespace-nowrap">{horse.name}</span>
                               {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                             </button>
                           </div>
