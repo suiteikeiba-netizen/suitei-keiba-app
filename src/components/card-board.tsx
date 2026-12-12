@@ -762,12 +762,8 @@ export function CardBoard({
 
     let cancel = false
     const timer = window.setTimeout(() => {
-      void (async () => {
-        for (const group of others) {
-          if (cancel) return
-          await prefetchMeetingByKey(group.key)
-        }
-      })()
+      if (cancel) return
+      void Promise.all(others.map((group) => prefetchMeetingByKey(group.key)))
     }, 600)
     return () => {
       cancel = true

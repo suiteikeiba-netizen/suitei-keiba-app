@@ -12,6 +12,7 @@ import {
   type ConfirmedResult,
   type UpcomingRace,
 } from "@/lib/upcoming"
+import { canonicalGoing, type Direction, type Surface, type Venue } from "@/lib/types"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const UPCOMING_BASE = [
@@ -123,6 +124,26 @@ type WeekRawCache = {
 }
 let weekRawCache: WeekRawCache | null = null
 let weekRawPending: Promise<WeekRawCache> | null = null
+
+const WEEK_INDEX_COLUMNS = [
+  "race_id",
+  "race_label",
+  "venue",
+  "race_no",
+  "surface",
+  "distance",
+  "direction",
+  "track_condition",
+  "horse_number",
+] as const
+
+type WeekIndexCache = {
+  at: number
+  summaries: UpcomingRace[]
+  source: "database" | "sample"
+}
+let weekIndexCache: WeekIndexCache | null = null
+let weekIndexPending: Promise<WeekIndexCache> | null = null
 
 type MeetingWindow = { meetingDate: string; weekEnd: string }
 let windowCache: { at: number; window: MeetingWindow } | null = null
@@ -394,6 +415,107 @@ export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: stri
   } catch {
     return []
   }
+}
+
+function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[] {
+  const groups = new Map<string, UpcomingRace & { horseCount: number; preDraw: boolean }>()
+  for (const row of rows) {
+    const id = String(row.race_id ?? "")
+    if (!RACE_ID.test(id)) continue
+    const number = Number(row.horse_number ?? 0)
+    let race = groups.get(id)
+    if (!race) {
+      const label = String(row.race_label ?? "")
+      const meta = raceMeta(id, label)
+      race = {
+        id,
+        label,
+        meetingDate: meta.meetingDate,
+        postTime: meta.postTime,
+        raceName: meta.raceName,
+        raceCondition: meta.raceCondition || undefined,
+        courseLoop: meta.courseLoop,
+        weather: meta.weather,
+        gradeCode: meta.gradeCode || undefined,
+        venue: String(row.venue ?? "") as Venue,
+        raceNo: Number(row.race_no ?? 0),
+        surface: String(row.surface ?? "") as Surface,
+        distance: Number(row.distance ?? 0),
+        direction: String(row.direction ?? "") as Direction,
+        trackCondition: canonicalGoing(String(row.track_condition ?? "")),
+        goingTurf: null,
+        goingDirt: null,
+        cushionValue: null,
+        moisture: null,
+        payouts: null,
+        results: null,
+        horses: [],
+        horseCount: 0,
+        preDraw: false,
+      }
+      groups.set(id, race)
+    }
+    race.horseCount = (race.horseCount ?? 0) + 1
+    if (!Number.isFinite(number) || number <= 0) race.preDraw = true
+  }
+  return [...groups.values()].sort(
+    (a, b) => a.meetingDate.localeCompare(b.meetingDate) || a.venue.localeCompare(b.venue, "ja") || a.raceNo - b.raceNo
+  )
+}
+
+/**
+ * 開催週のレース一覧だけを返す。馬名・過去走・オッズ列は読まない。
+ * 全頭が既にメモリにあれば、そのサマリーをそのまま使う。
+ */
+export async function loadUpcomingWeekIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
+  const now = Date.now()
+  if (weekRawCache && now - weekRawCache.at < SERVER_CACHE_MS && weekRawCache.summaries.length > 0) {
+    return { summaries: weekRawCache.summaries, source: weekRawCache.source }
+  }
+  if (weekIndexCache && now - weekIndexCache.at < SERVER_CACHE_MS) {
+    return { summaries: weekIndexCache.summaries, source: weekIndexCache.source }
+  }
+  if (weekIndexPending) return weekIndexPending
+
+  weekIndexPending = (async (): Promise<WeekIndexCache> => {
+    const empty: WeekIndexCache = { at: Date.now(), summaries: [], source: "database" }
+    try {
+      const window = await resolveMeetingWindow()
+      if (!window) return empty
+      const supabase = createSupabase()
+      const rows = await readPages(async (page) => {
+        const from = page * PAGE_SIZE
+        const { data, error } = await supabase
+          .from("upcoming_races")
+          .select(WEEK_INDEX_COLUMNS.join(","))
+          .gte("race_id", window.meetingDate)
+          .lt("race_id", window.weekEnd)
+          .order("race_id", { ascending: true })
+          .order("horse_number", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1)
+        if (error || !data) return null
+        return data as unknown as Record<string, unknown>[]
+      })
+      if (!rows) {
+        const full = await loadWeekRaw()
+        return { at: Date.now(), summaries: full.summaries, source: full.source }
+      }
+      const built: WeekIndexCache = {
+        at: Date.now(),
+        summaries: summariesFromIndexRows(rows),
+        source: "database",
+      }
+      weekIndexCache = built
+      return built
+    } catch {
+      return empty
+    }
+  })().finally(() => {
+    weekIndexPending = null
+  })
+
+  const loaded = await weekIndexPending
+  return { summaries: loaded.summaries, source: loaded.source }
 }
 
 /** 開催週の全レース生データを取得（注目馬10選で過去走補完とスコア取得を並列実行するため）。 */

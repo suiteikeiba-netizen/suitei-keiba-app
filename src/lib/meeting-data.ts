@@ -4,7 +4,7 @@ import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadFrozenTop10ForDates } from "@/lib/roi-records"
-import { applyLiveRacePatch, loadLiveRacePatches, loadUpcomingRaces, loadUpcomingWeekRaw } from "@/lib/upcoming-load"
+import { applyLiveRacePatch, loadLiveRacePatches, loadUpcomingRaces, loadUpcomingWeekIndex, loadUpcomingWeekRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { isPreDrawRace, meetingDays, type UpcomingRace } from "@/lib/upcoming"
@@ -80,11 +80,11 @@ let spotlightHeavy: SpotlightHeavy | null = null
 let spotlightHeavyPending: Promise<SpotlightHeavy> | null = null
 
 async function loadSpotlightHeavy(): Promise<SpotlightHeavy> {
-  const week = await loadUpcomingWeekRaw()
+  const index = await loadUpcomingWeekIndex()
   // 枠順確定前（馬番未確定）のレースは注目馬10選および実績集計の対象外とする
-  const eligibleRaces = week.rawRaces.filter((race) => !isPreDrawRace(race))
+  const eligibleRaces = index.summaries.filter((race) => !isPreDrawRace(race))
   if (eligibleRaces.length === 0) {
-    return { at: Date.now(), source: week.source, days: [] }
+    return { at: Date.now(), source: index.source, days: [] }
   }
   const groupedDays = meetingDays(eligibleRaces)
   const freezeEligibleDates = groupedDays.map((day) => day.date).filter((date) => date >= SERVICE_START)
@@ -98,7 +98,9 @@ async function loadSpotlightHeavy(): Promise<SpotlightHeavy> {
   const enrichedById = new Map<string, UpcomingRace>()
   const aiByRaceId = new Map<string, RaceAiPredictionBundle>()
   if (missingDays.length > 0) {
-    const missingRaces = missingDays.flatMap((day) => day.venues.flatMap((venue) => venue.races))
+    const week = await loadUpcomingWeekRaw()
+    const missingIds = new Set(missingDays.flatMap((day) => day.venues.flatMap((venue) => venue.races.map((race) => race.id))))
+    const missingRaces = week.rawRaces.filter((race) => missingIds.has(race.id) && !isPreDrawRace(race))
     const [enrichedList, scoreMap, ...aiMaps] = await Promise.all([
       attachHorseForm(missingRaces),
       loadScoreEntriesForRaces(missingRaces).catch(() => new Map<string, RaceEntry[]>()),
@@ -121,7 +123,7 @@ async function loadSpotlightHeavy(): Promise<SpotlightHeavy> {
 
   return {
     at: Date.now(),
-    source: week.source,
+    source: index.source,
     days: groupedDays.map((day) => {
       const races = day.venues.flatMap((venue) => venue.races)
       const frozenPicks = frozenByDate.get(day.date) ?? null

@@ -111,6 +111,22 @@ function mapRaceRow(r: RawRow): AiRacePredictionRecord {
   }
 }
 
+/** 同じ馬番にモデル版が複数あるときは、レースの版に揃えた1頭だけ残す。版が一つならそのまま。 */
+function horsesForModel(horses: AiHorsePredictionRecord[], modelVersion: string) {
+  const versions = new Set(horses.map((horse) => horse.modelVersion).filter(Boolean))
+  if (versions.size <= 1) return horses
+  const preferred =
+    modelVersion && versions.has(modelVersion)
+      ? modelVersion
+      : [...versions].sort(
+          (left, right) =>
+            horses.filter((horse) => horse.modelVersion === right).length -
+            horses.filter((horse) => horse.modelVersion === left).length
+        )[0]
+  const picked = horses.filter((horse) => horse.modelVersion === preferred)
+  return picked.length > 0 ? picked : horses
+}
+
 function mapHorseRow(r: RawRow): AiHorsePredictionRecord {
   return {
     id: str(r.id),
@@ -250,9 +266,13 @@ export async function loadAiPredictionsForDate(raceDate: string): Promise<Map<st
           }
           const ids = new Set<string>([...raceMap.keys(), ...horsesMap.keys()])
           for (const id of ids) {
-            const horses = (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber)
+            const racePrediction = raceMap.get(id) ?? null
+            const horses = horsesForModel(
+              (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+              racePrediction?.modelVersion ?? ""
+            )
             byRaceId.set(id, {
-              racePrediction: raceMap.get(id) ?? null,
+              racePrediction,
               horses,
               models: [],
               source: "database",
@@ -281,9 +301,13 @@ export async function loadAiPredictionsForDate(raceDate: string): Promise<Map<st
         }
         const ids = new Set<string>([...raceMap.keys(), ...horsesMap.keys()])
         for (const id of ids) {
+          const racePrediction = raceMap.get(id) ?? null
           byRaceId.set(id, {
-            racePrediction: raceMap.get(id) ?? null,
-            horses: (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+            racePrediction,
+            horses: horsesForModel(
+              (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+              racePrediction?.modelVersion ?? ""
+            ),
             models: [],
             source: "local-cache",
           })
@@ -355,9 +379,13 @@ export async function loadAiPredictionsForRace(
         if (firstErr) {
           if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
         } else if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
+          const racePrediction = raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null
           const result: RaceAiPredictionBundle = {
-            racePrediction: raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null,
-            horses: Array.isArray(horseRes.data) ? (horseRes.data as RawRow[]).map(mapHorseRow) : [],
+            racePrediction,
+            horses: horsesForModel(
+              Array.isArray(horseRes.data) ? (horseRes.data as RawRow[]).map(mapHorseRow) : [],
+              racePrediction?.modelVersion ?? ""
+            ),
             models: includeModels ? modelsRes.models.filter((m) => m.isActive) : [],
             source: "database",
           }
@@ -372,9 +400,10 @@ export async function loadAiPredictionsForRace(
     const local = readLocalInferenceCache()
     if (local) {
       const racePrediction = local.races.find((r) => r.raceId === raceId) ?? null
-      const horses = local.horses
-        .filter((h) => h.raceId === raceId)
-        .sort((a, b) => a.horseNumber - b.horseNumber)
+      const horses = horsesForModel(
+        local.horses.filter((h) => h.raceId === raceId).sort((a, b) => a.horseNumber - b.horseNumber),
+        racePrediction?.modelVersion ?? ""
+      )
       if (racePrediction || horses.length > 0) {
         const result: RaceAiPredictionBundle = {
           racePrediction,

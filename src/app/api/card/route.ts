@@ -23,11 +23,10 @@ import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
   applyLiveRacePatch,
-  loadFeaturedUpcomingRaceId,
   loadLiveRacePatches,
   loadUpcomingRaceRaw,
   loadUpcomingVenueRacesRaw,
-  loadUpcomingWeekRaw,
+  loadUpcomingWeekIndex,
 } from "@/lib/upcoming-load"
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
@@ -151,37 +150,27 @@ function emptyBoard(source: "database" | "sample") {
   }
 }
 
-/** 開催週の全件を待たず、表示レースのスコア計算を先に始める。週一覧と id が一致したときだけ採用する。 */
-async function loadEarlyRacePayload(target: string, asOf: string): Promise<RacePayload | null> {
-  try {
-    const preferred = RACE_ID.test(target) ? target : ""
-    const raceId = preferred || (await loadFeaturedUpcomingRaceId())
-    if (!raceId) return null
-    const warm = await readWarmRace(raceId)
-    if (warm) return warm
-    const raw = await loadUpcomingRaceRaw(raceId)
-    if (!raw) return null
-    return await buildSingleRacePayloadFromRaw(raw, asOf)
-  } catch {
-    return null
-  }
-}
-
+/**
+ * 開催一覧は軽量クエリだけを返す。過去走・14項目・AIスコアはここでは計算しない。
+ * 同期直後の事前計算があるレースだけ、そのスナップショットを添える。
+ */
 async function buildBoardPayload(target: string, asOf: string) {
-  const [week, early] = await Promise.all([loadUpcomingWeekRaw(), loadEarlyRacePayload(target, asOf)])
+  void asOf
+  const week = await loadUpcomingWeekIndex()
   if (week.summaries.length === 0) return emptyBoard(week.source)
 
   let targetId = ""
-  if (target && week.racesById.has(target)) {
+  if (target && week.summaries.some((race) => race.id === target)) {
     targetId = target
   } else {
     const graded = week.summaries.find((race) => isGradedRace(race.raceName))
     targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
   }
-  let initial = early && early.race.id === targetId ? early : null
-  if (!initial && targetId) {
-    const raw = week.racesById.get(targetId) ?? null
-    if (raw) initial = await buildSingleRacePayloadFromRaw(raw, asOf)
+  let initial: RacePayload | null = null
+  if (targetId) {
+    const hit = computedRaceCache.get(targetId)
+    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) initial = hit.data
+    else initial = await readWarmRace(targetId)
   }
   return {
     entries: [] as never[],

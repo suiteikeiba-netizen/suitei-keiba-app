@@ -163,7 +163,20 @@ function logKind(row: Record<string, unknown>): "top10" | "marks" | "" {
   const id = String(row.id ?? "")
   if (id.startsWith("top10|")) return "top10"
   if (id.startsWith("marks|")) return "marks"
+  const payload = asRecord(row.payload)
+  if (!payload) return ""
+  if (Array.isArray(payload.picks)) return "top10"
+  if (Array.isArray(payload.marks)) return "marks"
+  const analysis = asRecord(payload.analysis)
+  const forecast = asRecord(analysis?.forecast)
+  if (Array.isArray(forecast?.marks)) return "marks"
   return ""
+}
+
+/** モデル版の接尾辞が付いた id でも、レース本体 `YYYY-MM-DD|場|R` だけを取り出す。 */
+function marksRaceIdOf(id: string) {
+  const body = id.startsWith("marks|") ? id.slice("marks|".length) : id
+  return /^(\d{4}-\d{2}-\d{2}\|[^|]+\|\d{1,2})/.exec(body)?.[1] ?? ""
 }
 
 function parseTop10Picks(payload: unknown): ExpectancyPick[] {
@@ -211,49 +224,51 @@ type UpcomingConfirmedRace = {
 
 type MarkLogClient = ReturnType<typeof createServerSupabase>
 
+async function readMarkLogPage(supabase: MarkLogClient, fromDate: string, page: number) {
+  const from = page * 200
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("id, kind, race_date, payload")
+    .gte("race_date", fromDate)
+    .order("race_date", { ascending: true })
+    .range(from, from + 199)
+  if (error) throw new Error(error.message)
+  return (data ?? []) as Record<string, unknown>[]
+}
+
 async function readMarkLogs(supabase: MarkLogClient, fromDate: string) {
-  const rows: Record<string, unknown>[] = []
-  for (let page = 0; page < 8; page += 1) {
-    const from = page * 200
-    const { data, error } = await supabase
-      .from("ai_mark_logs")
-      .select("id, kind, race_date, payload")
-      .gte("race_date", fromDate)
-      .order("race_date", { ascending: true })
-      .range(from, from + 199)
-    if (error) throw new Error(error.message)
-    const chunk = (data ?? []) as Record<string, unknown>[]
+  const first = await readMarkLogPage(supabase, fromDate, 0)
+  if (first.length < 200) return first
+  const rest = await Promise.all([1, 2, 3, 4, 5, 6, 7].map((page) => readMarkLogPage(supabase, fromDate, page)))
+  const rows = [...first]
+  for (const chunk of rest) {
     rows.push(...chunk)
     if (chunk.length < 200) break
   }
   return rows
 }
 
-async function readUpcomingPayoutRows(supabase: MarkLogClient, fromDate: string) {
-  const columnSets = ["race_id, horse_number, is_scratched, payouts", "race_id, horse_number, payouts"]
-  let lastError = "確定払戻を読めませんでした"
-  for (const columns of columnSets) {
-    try {
-      const rows: Record<string, unknown>[] = []
-      for (let page = 0; page < 8; page += 1) {
-        const from = page * 1000
-        const { data, error } = await supabase
-          .from("upcoming_races")
-          .select(columns)
-          .gte("race_id", fromDate)
-          .order("race_id", { ascending: true })
-          .range(from, from + 999)
-        if (error) throw new Error(error.message)
-        const chunk = (data ?? []) as unknown as Record<string, unknown>[]
-        rows.push(...chunk)
-        if (chunk.length < 1000) break
-      }
-      return rows
-    } catch (error) {
-      lastError = error instanceof Error ? error.message : lastError
-    }
+async function readPayoutChunk(supabase: MarkLogClient, raceIds: string[], columns: string) {
+  const { data, error } = await supabase.from("upcoming_races").select(columns).in("race_id", raceIds).limit(800)
+  if (error) throw new Error(error.message)
+  return (data ?? []) as unknown as Record<string, unknown>[]
+}
+
+/** 回収率に必要なレースだけ、払戻列を一括で読む。開催週の全頭走査はしない。 */
+async function readPayoutRowsForRaces(supabase: MarkLogClient, raceIds: string[]) {
+  const ids = [...new Set(raceIds.filter((id) => id.length > 0))]
+  if (ids.length === 0) return []
+  const chunks: string[][] = []
+  for (let index = 0; index < ids.length; index += 30) chunks.push(ids.slice(index, index + 30))
+  const withScratch = "race_id, horse_number, is_scratched, payouts"
+  const plain = "race_id, horse_number, payouts"
+  try {
+    const parts = await Promise.all(chunks.map((chunk) => readPayoutChunk(supabase, chunk, withScratch)))
+    return parts.flat()
+  } catch {
+    const parts = await Promise.all(chunks.map((chunk) => readPayoutChunk(supabase, chunk, plain)))
+    return parts.flat()
   }
-  throw new Error(lastError)
 }
 
 function confirmedRacesFromRows(rows: Record<string, unknown>[], fromDate: string) {
@@ -291,7 +306,11 @@ function raceDateOf(log: Record<string, unknown>) {
   const raw = String(log.race_date ?? "").slice(0, 10)
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw
   const id = String(log.id ?? "")
-  return /^marks\|(\d{4}-\d{2}-\d{2})\|/.exec(id)?.[1] ?? /^top10\|(\d{4}-\d{2}-\d{2})$/.exec(id)?.[1] ?? ""
+  return /^marks\|(\d{4}-\d{2}-\d{2})\|/.exec(id)?.[1] ?? /^top10\|(\d{4}-\d{2}-\d{2})/.exec(id)?.[1] ?? ""
+}
+
+function logLocked(log: Record<string, unknown>) {
+  return asRecord(log.payload)?.locked === true
 }
 
 /**
@@ -312,45 +331,63 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const ticketFromDate = fromDate > TICKET_START ? fromDate : TICKET_START
     const supabase = createServerSupabase()
 
-    const [logs, upcomingRows] = await Promise.all([
-      readMarkLogs(supabase, fromDate),
-      readUpcomingPayoutRows(supabase, fromDate),
-    ])
-
-    const upcomingByRaceId = confirmedRacesFromRows(upcomingRows, fromDate)
-    const top10Records: Top10RoiRecord[] = []
-    const ticketRaces: AiTicketRace[] = []
+    const logs = await readMarkLogs(supabase, fromDate)
+    const top10ByDate = new Map<string, Record<string, unknown>>()
+    const marksByRace = new Map<string, Record<string, unknown>>()
+    const payoutRaceIds = new Set<string>()
 
     for (const log of logs) {
       const kind = logKind(log)
       const raceDate = raceDateOf(log)
-      if (!raceDate || raceDate < SERVICE_START || raceDate < fromDate) continue
-      const payload = asRecord(log.payload) ?? log.payload
-
+      if (!kind || !raceDate || raceDate < SERVICE_START || raceDate < fromDate) continue
       if (kind === "top10") {
-        for (const pick of parseTop10Picks(payload)) {
-          const raceId = `${raceDate}|${pick.venue}|${pick.raceNo}`
-          const confirmed = upcomingByRaceId.get(raceId)
-          if (!confirmed || confirmed.results.length === 0) continue
-          if (confirmed.scratchedNumbers.has(pick.number)) continue
-          const found = confirmed.results.find((result) => result.number === pick.number)
-          if (!found || found.finish <= 0) continue
-          top10Records.push({
-            date: raceDate,
-            finish: found.finish,
-            winPayout: singleNumberReturn(confirmed.tickets, "単勝", pick.number),
-            placePayout: singleNumberReturn(confirmed.tickets, "複勝", pick.number),
-          })
-        }
+        const prev = top10ByDate.get(raceDate)
+        const nextScore = (logLocked(log) ? 1000 : 0) + parseTop10Picks(log.payload).length
+        const prevScore = prev ? (logLocked(prev) ? 1000 : 0) + parseTop10Picks(prev.payload).length : -1
+        if (nextScore >= prevScore) top10ByDate.set(raceDate, log)
         continue
       }
+      if (raceDate < ticketFromDate) continue
+      const raceId = marksRaceIdOf(String(log.id ?? ""))
+      if (!raceId) continue
+      const prev = marksByRace.get(raceId)
+      const nextScore = (logLocked(log) ? 1000 : 0) + parseMarksNumbers(log.payload).length
+      const prevScore = prev ? (logLocked(prev) ? 1000 : 0) + parseMarksNumbers(prev.payload).length : -1
+      if (nextScore >= prevScore) marksByRace.set(raceId, log)
+    }
 
-      if (kind !== "marks" || raceDate < ticketFromDate) continue
+    for (const [raceDate, log] of top10ByDate) {
+      for (const pick of parseTop10Picks(log.payload)) payoutRaceIds.add(`${raceDate}|${pick.venue}|${pick.raceNo}`)
+    }
+    for (const raceId of marksByRace.keys()) payoutRaceIds.add(raceId)
+
+    const upcomingRows = await readPayoutRowsForRaces(supabase, [...payoutRaceIds])
+    const upcomingByRaceId = confirmedRacesFromRows(upcomingRows, fromDate)
+    const top10Records: Top10RoiRecord[] = []
+    const ticketRaces: AiTicketRace[] = []
+
+    for (const [raceDate, log] of top10ByDate) {
+      for (const pick of parseTop10Picks(log.payload)) {
+        const raceId = `${raceDate}|${pick.venue}|${pick.raceNo}`
+        const confirmed = upcomingByRaceId.get(raceId)
+        if (!confirmed || confirmed.results.length === 0) continue
+        if (confirmed.scratchedNumbers.has(pick.number)) continue
+        const found = confirmed.results.find((result) => result.number === pick.number)
+        if (!found || found.finish <= 0) continue
+        top10Records.push({
+          date: raceDate,
+          finish: found.finish,
+          winPayout: singleNumberReturn(confirmed.tickets, "単勝", pick.number),
+          placePayout: singleNumberReturn(confirmed.tickets, "複勝", pick.number),
+        })
+      }
+    }
+
+    for (const [raceId, log] of marksByRace) {
+      const raceDate = raceDateOf(log)
+      const payload = asRecord(log.payload) ?? log.payload
       // 見送り推奨レース（pass）は除外し、勝負レース（堅実軸・通常・妙味一撃）のみ集計する
       if (parseStrategyKind(payload) === "pass") continue
-      const id = String(log.id ?? "")
-      const raceId = id.startsWith("marks|") ? id.slice("marks|".length) : ""
-      if (!raceId) continue
       const confirmed = upcomingByRaceId.get(raceId)
       if (!confirmed || confirmed.tickets.length === 0) continue
       const numbers = parseMarksNumbers(payload).slice(0, 6)

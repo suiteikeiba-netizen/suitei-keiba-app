@@ -19,6 +19,8 @@ type CacheEntry<T> = { at: number; body: T }
 
 const jockeyCache = new Map<string, CacheEntry<JockeyReport>>()
 const courseCache = new Map<string, CacheEntry<CourseReport>>()
+const jockeyInflight = new Map<string, Promise<JockeyReport>>()
+const courseInflight = new Map<string, Promise<CourseReport>>()
 
 function finite(value: unknown) {
   const number = typeof value === "number" ? value : Number(value)
@@ -138,17 +140,22 @@ async function readWindow(
       }
       return out
     }
-    // 半年で1000件以上ある場合のみ id 順でページネーション取得
+    // 半年で1000件以上ある場合のみ id 順のページをまとめて取る
+    const pages = await Promise.all(
+      [0, 1, 2, 3].map(async (page) => {
+        const start = page * PAGE_SIZE
+        let res = await apply(activeCols, s.from, s.to, true, start, start + PAGE_SIZE - 1)
+        if (res.error) {
+          await new Promise((resolve) => setTimeout(resolve, 200))
+          res = await apply(activeCols, s.from, s.to, true, start, start + PAGE_SIZE - 1)
+        }
+        if (res.error) throw new Error(res.error.message)
+        return res.data ?? []
+      })
+    )
     const out: SlimStart[] = []
-    for (let page = 0; page < 4; page += 1) {
-      const start = page * PAGE_SIZE
-      let res = await apply(activeCols, s.from, s.to, true, start, start + PAGE_SIZE - 1)
-      if (res.error) {
-        await new Promise((resolve) => setTimeout(resolve, 200))
-        res = await apply(activeCols, s.from, s.to, true, start, start + PAGE_SIZE - 1)
-      }
-      if (res.error) throw new Error(res.error.message)
-      const chunk = res.data ?? []
+    for (let page = 0; page < pages.length; page += 1) {
+      const chunk = pages[page] ?? []
       for (const row of chunk) {
         if (!row || typeof row !== "object") continue
         const parsed = slim(row as Record<string, unknown>)
@@ -173,7 +180,17 @@ export async function loadJockeyReport(name: string): Promise<JockeyReport> {
   const key = `${canonical}|${from}|v12`
   const cached = jockeyCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return { ...cached.body, name }
+  const pending = jockeyInflight.get(key)
+  if (pending) return pending
 
+  const task = loadJockeyReportUncached(name, key, from, to).finally(() => {
+    if (jockeyInflight.get(key) === task) jockeyInflight.delete(key)
+  })
+  jockeyInflight.set(key, task)
+  return task
+}
+
+async function loadJockeyReportUncached(name: string, key: string, from: string, to: string) {
   const supabase = createServerSupabase()
   const variants = jockeyQueryVariants(name)
   let loaded =
@@ -262,6 +279,23 @@ export async function loadCourseReport(venue: string, surface: string, distance:
   const key = `${venue}|${surface}|${distance}|${from}|v12`
   const cached = courseCache.get(key)
   if (cached && Date.now() - cached.at < TTL_MS) return cached.body
+  const pending = courseInflight.get(key)
+  if (pending) return pending
+  const task = loadCourseReportUncached(venue, surface, distance, key, from, to).finally(() => {
+    if (courseInflight.get(key) === task) courseInflight.delete(key)
+  })
+  courseInflight.set(key, task)
+  return task
+}
+
+async function loadCourseReportUncached(
+  venue: string,
+  surface: string,
+  distance: number,
+  key: string,
+  from: string,
+  to: string
+) {
   const supabase = createServerSupabase()
   const loaded = await readWindow(
     (cols, fromDate, toDate, ordered, start, end) => {
