@@ -1,0 +1,167 @@
+import { createServerSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
+import { supabaseEnv } from "@/lib/supabase"
+import { todayInTokyo } from "@/lib/window"
+
+/** 事前計算の索引を電話側が参照できる時間。同期のたびに書き換える。オッズ自体の再検証秒数ではない。 */
+export const WARM_HOLD_SECONDS = 72 * 60 * 60
+const WARM_HOLD_MS = WARM_HOLD_SECONDS * 1000
+const INDEX_ID = "warm|index"
+const INDEX_KIND = "warmup"
+const MEMORY_MS = 15_000
+
+export type WarmIndex = {
+  rev: string
+  meetings: Record<string, string[]>
+  spotlight: boolean
+  at: number
+}
+
+export type WarmRaceRef = {
+  id: string
+  date: string
+  venue: string
+  raceNo: number
+}
+
+let memory: { at: number; index: WarmIndex | null } | null = null
+
+function serviceClient() {
+  return createServerSupabaseClient(supabaseEnv("SUPABASE_SERVICE_ROLE_KEY"))
+}
+
+export function meetingKey(date: string, venue: string) {
+  return `${date}|${venue}`
+}
+
+export function warmRaceRef(id: string): WarmRaceRef | null {
+  const match = /^(\d{4}-\d{2}-\d{2})\|([^|]+)\|(\d{1,2})$/.exec(id)
+  if (!match) return null
+  const raceNo = Number(match[3])
+  if (!Number.isFinite(raceNo)) return null
+  return { id, date: match[1], venue: match[2], raceNo }
+}
+
+function venueFromRaceId(date: string, id: string) {
+  const ref = warmRaceRef(id)
+  if (!ref || ref.date !== date) return ""
+  return ref.venue
+}
+
+function parseWarmIndex(payload: unknown, frozenAt: string): WarmIndex | null {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null
+  const row = payload as Record<string, unknown>
+  const rev = typeof row.rev === "string" ? row.rev : ""
+  if (!/^\d{8,20}$/.test(rev)) return null
+  const meetings: Record<string, string[]> = {}
+  if (row.meetings && typeof row.meetings === "object" && !Array.isArray(row.meetings)) {
+    for (const [key, value] of Object.entries(row.meetings as Record<string, unknown>)) {
+      if (!Array.isArray(value)) continue
+      const ids = value.filter((id): id is string => typeof id === "string" && warmRaceRef(id) !== null)
+      if (ids.length > 0) meetings[key] = ids
+    }
+  }
+  const at = typeof row.at === "number" && Number.isFinite(row.at) ? row.at : Date.parse(frozenAt)
+  if (!Number.isFinite(at)) return null
+  return { rev, meetings, spotlight: row.spotlight === true, at }
+}
+
+function isFresh(index: WarmIndex) {
+  return Date.now() - index.at < WARM_HOLD_MS
+}
+
+async function readWarmIndexRow(): Promise<WarmIndex | null> {
+  const supabase = createServerSupabase()
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("payload, frozen_at")
+    .eq("id", INDEX_ID)
+    .eq("kind", INDEX_KIND)
+    .maybeSingle()
+  if (error || !data) return null
+  const row = data as { payload?: unknown; frozen_at?: unknown }
+  const frozenAt = typeof row.frozen_at === "string" ? row.frozen_at : ""
+  return parseWarmIndex(row.payload, frozenAt)
+}
+
+/** 電話の読み取り用。失敗や期限切れは未作成と同じ扱いにし、従来の計算へ戻す。 */
+export async function readWarmIndex(): Promise<WarmIndex | null> {
+  if (memory && Date.now() - memory.at < MEMORY_MS) return memory.index
+  try {
+    const index = await readWarmIndexRow()
+    const fresh = index && isFresh(index) ? index : null
+    memory = { at: Date.now(), index: fresh }
+    return fresh
+  } catch {
+    return null
+  }
+}
+
+async function writeWarmIndex(index: WarmIndex) {
+  const client = serviceClient()
+  if (!client) throw new Error("SUPABASE_SERVICE_ROLE_KEY がありません")
+  const dates = Object.keys(index.meetings)
+    .map((key) => key.slice(0, 10))
+    .filter((date) => /^\d{4}-\d{2}-\d{2}$/.test(date))
+    .sort()
+  const { error } = await client.from("ai_mark_logs").upsert({
+    id: INDEX_ID,
+    kind: INDEX_KIND,
+    race_date: dates[0] ?? todayInTokyo(),
+    payload: index,
+    frozen_at: new Date().toISOString(),
+  })
+  if (error) throw new Error(error.message)
+  memory = { at: Date.now(), index }
+}
+
+export async function mergeWarmMeeting(rev: string, date: string, venue: string, raceIds: string[]) {
+  const current = await readWarmIndexRow()
+  const next: WarmIndex =
+    current && current.rev === rev
+      ? { ...current, meetings: { ...current.meetings }, at: Date.now() }
+      : { rev, meetings: {}, spotlight: false, at: Date.now() }
+  next.meetings[meetingKey(date, venue)] = raceIds
+  await writeWarmIndex(next)
+}
+
+export async function markWarmSpotlight(rev: string) {
+  const current = await readWarmIndexRow()
+  if (!current || current.rev !== rev) throw new Error("開催場の事前計算が終わっていません")
+  await writeWarmIndex({ ...current, spotlight: true, at: Date.now() })
+}
+
+/** その日の開催場とレース id。馬ごとの行が並ぶので id だけに潰す。 */
+export async function listMeetingVenues(date: string): Promise<{ venue: string; raceIds: string[] }[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return []
+  const supabase = createServerSupabase()
+  const ids = new Set<string>()
+  for (let page = 0; page < 6; page += 1) {
+    const from = page * 1000
+    const { data, error } = await supabase
+      .from("upcoming_races")
+      .select("race_id")
+      .like("race_id", `${date}|%`)
+      .range(from, from + 999)
+    if (error) throw new Error(error.message)
+    const rows = data ?? []
+    for (const row of rows) {
+      const id = String((row as { race_id?: unknown }).race_id ?? "")
+      if (id) ids.add(id)
+    }
+    if (rows.length < 1000) break
+  }
+  const byVenue = new Map<string, string[]>()
+  for (const id of ids) {
+    const venue = venueFromRaceId(date, id)
+    if (!venue) continue
+    const list = byVenue.get(venue) ?? []
+    list.push(id)
+    byVenue.set(venue, list)
+  }
+  return [...byVenue.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0], "ja"))
+    .map(([venue, raceIds]) => ({
+      venue,
+      raceIds: raceIds.sort((a, b) => (warmRaceRef(a)?.raceNo ?? 0) - (warmRaceRef(b)?.raceNo ?? 0)),
+    }))
+}

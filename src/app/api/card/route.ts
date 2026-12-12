@@ -1,6 +1,17 @@
+import { timingSafeEqual } from "node:crypto"
 import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
 import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
+import { configuredPassword } from "@/lib/blog-auth"
+import {
+  listMeetingVenues,
+  markWarmSpotlight,
+  meetingKey,
+  mergeWarmMeeting,
+  readWarmIndex,
+  warmRaceRef,
+  WARM_HOLD_SECONDS,
+} from "@/lib/card-warmup"
 import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
@@ -8,7 +19,7 @@ import { annotateJockeySamples, jockeySampleNames } from "@/lib/card"
 import { canServeFrozenAnalysis, computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
-import { loadRoiRecords } from "@/lib/roi-records"
+import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
   applyLiveRacePatch,
@@ -49,7 +60,8 @@ function json(body: unknown) {
   return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
 }
 
-export const maxDuration = 60
+// 1開催場の事前計算が60秒を超えることがある。馬体重・オッズの再検証秒数とは別。
+export const maxDuration = 300
 
 type RacePayload = {
   race: UpcomingRace
@@ -59,6 +71,13 @@ type RacePayload = {
 
 const computedRaceCache = new Map<string, { at: number; data: RacePayload }>()
 const computedMeetingCache = new Map<string, { at: number; items: RacePayload[] }>()
+const preparedRaces = new Map<string, RacePayload>()
+let preparedSpotlight: { rev: string; value: WarmSpotlight } | null = null
+
+type WarmSpotlight = {
+  body: Awaited<ReturnType<typeof cachedSpotlight>>
+  races: { id: string; date: string; venue: string; raceNo: number }[]
+}
 const raceInflight = new Map<string, Promise<RacePayload>>()
 const meetingInflight = new Map<string, Promise<RacePayload[]>>()
 
@@ -138,6 +157,8 @@ async function loadEarlyRacePayload(target: string, asOf: string): Promise<RaceP
     const preferred = RACE_ID.test(target) ? target : ""
     const raceId = preferred || (await loadFeaturedUpcomingRaceId())
     if (!raceId) return null
+    const warm = await readWarmRace(raceId)
+    if (warm) return warm
     const raw = await loadUpcomingRaceRaw(raceId)
     if (!raw) return null
     return await buildSingleRacePayloadFromRaw(raw, asOf)
@@ -351,6 +372,125 @@ async function overlayMeetingItems(items: RacePayload[]): Promise<RacePayload[]>
   }
 }
 
+function isRacePayload(value: unknown): value is RacePayload {
+  if (!value || typeof value !== "object") return false
+  const payload = value as RacePayload
+  return Boolean(payload.race?.id && payload.analysis)
+}
+
+function cachedPreparedRace(raceId: string, rev: string) {
+  return unstable_cache(
+    async () => {
+      const prepared = preparedRaces.get(`${rev}|${raceId}`)
+      if (prepared) return prepared
+      throw new Error("WARM_MISS")
+    },
+    ["card-warm-race-v1", raceId, rev],
+    { revalidate: WARM_HOLD_SECONDS }
+  )
+}
+
+function cachedPreparedSpotlight(rev: string) {
+  return unstable_cache(
+    async () => {
+      if (preparedSpotlight?.rev === rev) return preparedSpotlight.value
+      throw new Error("WARM_MISS")
+    },
+    ["card-warm-spotlight-v1", rev],
+    { revalidate: WARM_HOLD_SECONDS }
+  )
+}
+
+/** 同期直後に保存した評価・印・過去走。未保存や欠落は null で、従来の計算に任せる。 */
+async function readWarmRace(raceId: string): Promise<RacePayload | null> {
+  if (!RACE_ID.test(raceId)) return null
+  const index = await readWarmIndex()
+  if (!index) return null
+  const known = Object.values(index.meetings).some((ids) => ids.includes(raceId))
+  if (!known) return null
+  try {
+    const payload = await cachedPreparedRace(raceId, index.rev)()
+    if (!isRacePayload(payload) || payload.race.id !== raceId) return null
+    return payload
+  } catch {
+    return null
+  }
+}
+
+async function readWarmMeeting(date: string, venue: string): Promise<RacePayload[] | null> {
+  const index = await readWarmIndex()
+  const ids = index?.meetings[meetingKey(date, venue)]
+  if (!index || !ids || ids.length === 0) return null
+  const settled = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        return await cachedPreparedRace(id, index.rev)()
+      } catch {
+        return null
+      }
+    })
+  )
+  const items = settled.filter(isRacePayload)
+  if (items.length !== ids.length) return null
+  return items
+}
+
+async function readWarmSpotlight(): Promise<WarmSpotlight | null> {
+  const index = await readWarmIndex()
+  if (!index?.spotlight) return null
+  try {
+    const value = await cachedPreparedSpotlight(index.rev)()
+    if (!value || !Array.isArray(value.body?.days) || !Array.isArray(value.races)) return null
+    return value
+  } catch {
+    return null
+  }
+}
+
+/** 注目馬の順位は事前計算のまま、確定着順と払戻だけを最新行で重ねる。 */
+async function overlayWarmSpotlight(value: WarmSpotlight) {
+  try {
+    const patches = await loadLiveRacePatches(value.races.map((race) => race.id))
+    return {
+      ...value.body,
+      days: value.body.days.map((day) => ({
+        ...day,
+        picks: attachConfirmedToTop10Picks(
+          day.date,
+          day.picks,
+          value.races
+            .filter((race) => race.date === day.date)
+            .map((race) => {
+              const patch = patches.get(race.id)
+              return {
+                venue: race.venue,
+                raceNo: race.raceNo,
+                payouts: patch?.hasPayouts ? patch.payouts : null,
+                results: patch?.hasPayouts ? patch.results : null,
+              }
+            })
+        ),
+      })),
+    }
+  } catch {
+    return value.body
+  }
+}
+
+function warmupAuthorized(request: Request) {
+  const expected = configuredPassword()
+  if (!expected) return false
+  const header = (request.headers.get("x-warmup-key") ?? "").trim()
+  const left = Buffer.from(header)
+  const right = Buffer.from(expected)
+  if (left.length === 0 || left.length !== right.length) return false
+  return timingSafeEqual(left, right)
+}
+
+function warmupError(error: string, status: number) {
+  return Response.json({ error }, { status, headers: { "Cache-Control": CACHE_CONTROL } })
+}
+
 async function overlayBoard<T extends { initialRace: UpcomingRace | null }>(body: T): Promise<T> {
   if (!body.initialRace?.id) return body
   try {
@@ -372,6 +512,11 @@ export async function GET(request: Request) {
     const cached = computedRaceCache.get(raceId)
     if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
       return json(await overlayRacePayload(cached.data))
+    }
+    const warm = await readWarmRace(raceId)
+    if (warm) {
+      rememberRace(warm)
+      return json(await overlayRacePayload(warm))
     }
     const asOf = todayInTokyo()
     try {
@@ -401,6 +546,11 @@ export async function GET(request: Request) {
     if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) {
       return json({ items: await overlayMeetingItems(hit.items) })
     }
+    const warmItems = await readWarmMeeting(date, venue)
+    if (warmItems && warmItems.length > 0) {
+      computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
+      return json({ items: await overlayMeetingItems(warmItems) })
+    }
     const asOf = todayInTokyo()
     try {
       const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
@@ -417,7 +567,8 @@ export async function GET(request: Request) {
   }
 
   if (part === "spotlight") {
-    const body = await cachedSpotlight()
+    const warm = await readWarmSpotlight()
+    const body = warm ? await overlayWarmSpotlight(warm) : await cachedSpotlight()
     return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 
@@ -433,7 +584,11 @@ export async function GET(request: Request) {
   const target = url.searchParams.get("target") ?? ""
   const asOf = todayInTokyo()
   try {
-    return json(await overlayBoard(await getCachedBoard(target, asOf)))
+    // 事前計算があるときは 120 秒キャッシュの中で読まない。内側のキャッシュが無視されるため。
+    const index = await readWarmIndex()
+    const board = index ? await buildBoardPayload(target, asOf) : await getCachedBoard(target, asOf)
+    if (board.races.length === 0) return json(emptyBoard(board.source))
+    return json(await overlayBoard(board))
   } catch (error) {
     if (errorText(error).includes("EMPTY_BOARD")) return json(emptyBoard("database"))
     try {
@@ -441,5 +596,72 @@ export async function GET(request: Request) {
     } catch {
       return json(emptyBoard("database"))
     }
+  }
+}
+
+export async function POST(request: Request) {
+  await connection()
+  const url = new URL(request.url)
+  if (url.searchParams.get("part") !== "warmup") return warmupError("not-found", 404)
+  if (!warmupAuthorized(request)) return warmupError("unauthorized", 401)
+
+  const phase = url.searchParams.get("phase") ?? ""
+  const rev = url.searchParams.get("rev") ?? ""
+  try {
+    if (phase === "list") {
+      const date = url.searchParams.get("date") ?? ""
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return warmupError("bad-date", 400)
+      const meetings = await listMeetingVenues(date)
+      return json({ venues: meetings.map((meeting) => meeting.venue) })
+    }
+
+    if (!/^\d{8,20}$/.test(rev)) return warmupError("bad-rev", 400)
+
+    if (phase === "venue") {
+      const date = url.searchParams.get("date") ?? ""
+      const venue = url.searchParams.get("venue") ?? ""
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !venue || venue.length > 20) return warmupError("bad-meeting", 400)
+      const items = await buildMeetingItems(date, venue, todayInTokyo())
+      if (items.length === 0) return json({ date, venue, races: 0 })
+      for (const item of items) preparedRaces.set(`${rev}|${item.race.id}`, item)
+      try {
+        await Promise.all(items.map((item) => cachedPreparedRace(item.race.id, rev)()))
+      } finally {
+        for (const item of items) preparedRaces.delete(`${rev}|${item.race.id}`)
+      }
+      await mergeWarmMeeting(
+        rev,
+        date,
+        venue,
+        items.map((item) => item.race.id)
+      )
+      return json({ date, venue, races: items.length })
+    }
+
+    if (phase === "spotlight") {
+      const body = await cachedSpotlight()
+      const races: WarmSpotlight["races"] = []
+      for (const day of body.days) {
+        const meetings = await listMeetingVenues(day.date)
+        for (const meeting of meetings) {
+          for (const id of meeting.raceIds) {
+            const ref = warmRaceRef(id)
+            if (ref) races.push(ref)
+          }
+        }
+      }
+      preparedSpotlight = { rev, value: { body, races } }
+      try {
+        await cachedPreparedSpotlight(rev)()
+      } finally {
+        preparedSpotlight = null
+      }
+      await markWarmSpotlight(rev)
+      return json({ days: body.days.length, races: races.length })
+    }
+
+    return warmupError("bad-phase", 400)
+  } catch (error) {
+    return warmupError(errorText(error), 500)
   }
 }

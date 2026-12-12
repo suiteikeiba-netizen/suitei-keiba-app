@@ -218,5 +218,88 @@ if ($code -eq 0 -and $Mode -eq "sunday-results") {
   $ErrorActionPreference = $prevErrStatic
 }
 
+function Read-DotEnvValue([string]$name) {
+  $path = Join-Path $root ".env.local"
+  if (-not (Test-Path $path)) { return "" }
+  foreach ($line in Get-Content -Path $path -Encoding UTF8) {
+    $trimmed = $line.Trim()
+    if ($trimmed.Length -eq 0 -or $trimmed.StartsWith("#")) { continue }
+    $eq = $trimmed.IndexOf("=")
+    if ($eq -lt 1) { continue }
+    if ($trimmed.Substring(0, $eq).Trim() -ne $name) { continue }
+    $value = $trimmed.Substring($eq + 1).Trim()
+    if ($value.Length -ge 2) {
+      $quote = $value.Substring(0, 1)
+      if (($quote -eq '"' -or $quote -eq "'") -and $value.EndsWith($quote)) {
+        $value = $value.Substring(1, $value.Length - 2)
+      }
+    }
+    return $value.Trim()
+  }
+  return ""
+}
+
+function Invoke-CardWarmup {
+  if ($code -ne 0) { return }
+  $warmupKey = Read-DotEnvValue "BLOG_ADMIN_PASSWORD"
+  if (-not $warmupKey) {
+    $skip = "出走表ウォームアップをスキップしました。BLOG_ADMIN_PASSWORD がありません。"
+    Write-Host $skip
+    [System.IO.File]::AppendAllText($log, "$skip`r`n", [System.Text.UTF8Encoding]::new($false))
+    return
+  }
+  $site = "https://suitei-keiba-app.vercel.app"
+  $rev = Get-Date -Format "yyyyMMddHHmmss"
+  $headers = @{ "x-warmup-key" = $warmupKey }
+  $cursor = $raceFrom
+  $warmed = $false
+  while ($cursor -le $raceTo) {
+    $date = $cursor.ToString("yyyy-MM-dd")
+    try {
+      $listUri = "$site/api/card?part=warmup&phase=list&date=$date"
+      $list = Invoke-RestMethod -Method POST -Uri $listUri -Headers $headers -Body "{}" -ContentType "application/json" -TimeoutSec 40
+      $venues = @($list.venues) | Where-Object { $_ }
+      if ($venues.Count -eq 0) {
+        $none = "出走表ウォームアップ: $date にレースがありません。"
+        Write-Host $none
+        [System.IO.File]::AppendAllText($log, "$none`r`n", [System.Text.UTF8Encoding]::new($false))
+      }
+      foreach ($venue in $venues) {
+        $encoded = [Uri]::EscapeDataString([string]$venue)
+        $venueUri = "$site/api/card?part=warmup&phase=venue&date=$date&venue=$encoded&rev=$rev"
+        Write-Host "出走表を事前計算します $date $venue"
+        [System.IO.File]::AppendAllText($log, "---- Card Warmup $date $venue ----`r`n", [System.Text.UTF8Encoding]::new($false))
+        $result = Invoke-RestMethod -Method POST -Uri $venueUri -Headers $headers -Body "{}" -ContentType "application/json" -TimeoutSec 280
+        $done = "出走表ウォームアップ完了 $date $venue レース $($result.races)"
+        Write-Host $done
+        [System.IO.File]::AppendAllText($log, "$done`r`n", [System.Text.UTF8Encoding]::new($false))
+        $warmed = $true
+      }
+    } catch {
+      $fail = "出走表ウォームアップに失敗しました ${date}: $($_.Exception.Message)"
+      Write-Host $fail
+      [System.IO.File]::AppendAllText($log, "$fail`r`n", [System.Text.UTF8Encoding]::new($false))
+    }
+    $cursor = $cursor.AddDays(1)
+  }
+  if ($warmed) {
+    try {
+      $spotUri = "$site/api/card?part=warmup&phase=spotlight&rev=$rev"
+      Write-Host "注目馬10選を事前計算します"
+      [System.IO.File]::AppendAllText($log, "---- Spotlight Warmup ----`r`n", [System.Text.UTF8Encoding]::new($false))
+      $spot = Invoke-RestMethod -Method POST -Uri $spotUri -Headers $headers -Body "{}" -ContentType "application/json" -TimeoutSec 280
+      $spotDone = "注目馬10選ウォームアップ完了 日数 $($spot.days)"
+      Write-Host $spotDone
+      [System.IO.File]::AppendAllText($log, "$spotDone`r`n", [System.Text.UTF8Encoding]::new($false))
+    } catch {
+      $spotFail = "注目馬10選ウォームアップに失敗しました: $($_.Exception.Message)"
+      Write-Host $spotFail
+      [System.IO.File]::AppendAllText($log, "$spotFail`r`n", [System.Text.UTF8Encoding]::new($false))
+    }
+  }
+}
+
+Invoke-CardWarmup
+
 Write-Host "ログ: $log"
 exit $code
