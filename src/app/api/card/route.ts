@@ -173,7 +173,7 @@ const getCachedRace = unstable_cache(
     if (!raw) throw new Error("EMPTY_RACE")
     return buildSingleRacePayloadFromRaw(raw, asOf)
   },
-  ["card-race-v1"],
+  ["card-race-v2"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -183,7 +183,7 @@ const getCachedMeeting = unstable_cache(
     if (items.length === 0) throw new Error("EMPTY_MEETING")
     return items
   },
-  ["card-meeting-v1"],
+  ["card-meeting-v2"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
