@@ -26,7 +26,7 @@ const LIVE_REVALIDATE_SECONDS = 120
  * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
  * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
  */
-const CARD_REVALIDATE_SECONDS = 21_600
+const CARD_REVALIDATE_SECONDS = 120
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 
 function errorText(error: unknown) {
