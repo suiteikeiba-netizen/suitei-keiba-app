@@ -26,6 +26,9 @@ import { buildRaceLockStatus, isPastLockCutoff } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
+import { loadStatBoardForRace } from "@/lib/stat-context"
+import { loadPlanRoiRaces } from "@/lib/stat-roi"
+import type { StatBoard } from "@/lib/stat-plan"
 import { isGradedRace } from "@/lib/stakes"
 import {
   applyLiveRacePatch,
@@ -73,6 +76,7 @@ type RacePayload = {
   race: UpcomingRace
   analysis: ComputedRaceAnalysis
   aiPrediction: RaceAiPredictionBundle | null
+  statBoard?: StatBoard | null
 }
 
 /**
@@ -614,13 +618,22 @@ function finishDisplayedRace(payload: RacePayload): RacePayload {
 }
 
 async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
+  let finished = payload
   try {
     const patches = await loadLiveRacePatches([payload.race.id])
     const patch = patches.get(payload.race.id)
     const next = patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
-    return finishDisplayedRace(next)
+    finished = finishDisplayedRace(next)
   } catch {
-    return finishDisplayedRace(payload)
+    finished = finishDisplayedRace(payload)
+  }
+  try {
+    const locked = finished.analysis.lockStatus.locked ? (finished.analysis.lockedOddsByNumber ?? null) : null
+    const ai = finished.analysis.aiPrediction ?? finished.aiPrediction
+    const statBoard = await loadStatBoardForRace(finished.race, finished.analysis.evaluated, ai, locked)
+    return { ...finished, statBoard }
+  } catch {
+    return finished
   }
 }
 
@@ -1004,7 +1017,8 @@ export async function GET(request: Request) {
       top10Records: [],
       ticketRaces: [],
     }))
-    return Response.json(body, { headers: { "Cache-Control": CACHE_CONTROL } })
+    const planRaces = await loadPlanRoiRaces().catch(() => [])
+    return Response.json({ ...body, planRaces }, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 
   const target = url.searchParams.get("target") ?? ""

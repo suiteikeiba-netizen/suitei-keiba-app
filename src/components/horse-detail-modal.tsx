@@ -3,7 +3,8 @@
 import dynamic from "next/dynamic"
 import { useEffect, useState } from "react"
 import { GateBadge } from "@/components/gate-badge"
-import { NextWatchBadge, OverpopularBadge } from "@/components/horse-flags"
+import { OverpopularBadge, StatBadgePills } from "@/components/horse-flags"
+import type { StatBadge } from "@/lib/stat-plan"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
@@ -104,6 +105,7 @@ export function HorseDetailModal({
   evaluation,
   aiHorse,
   alerts,
+  statBadges = [],
   hasPopularity,
   fastestTime,
   mark,
@@ -117,6 +119,7 @@ export function HorseDetailModal({
   evaluation: HorseEvaluation
   aiHorse: AiHorsePredictionRecord | null
   alerts: ValueAlertBadge[]
+  statBadges?: StatBadge[]
   hasPopularity: boolean
   fastestTime: number | null
   mark: string
@@ -243,7 +246,7 @@ export function HorseDetailModal({
               </Badge>
             </div>
             <h3 id="horse-detail-title" className="mt-1.5 flex flex-wrap items-center gap-1.5 font-heading text-lg font-bold leading-snug text-[#1B4332]">
-              {horse.nextWatchReason ? <NextWatchBadge reason={horse.nextWatchReason} /> : null}
+              <StatBadgePills badges={statBadges} />
               <span>{horse.name}</span>
             </h3>
             <p className="mt-0.5 text-xs text-[#4A5568]">

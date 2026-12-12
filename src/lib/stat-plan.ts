@@ -1,0 +1,796 @@
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { rideFamiliarity } from "@/lib/card"
+import { jockeyCanonicalKey } from "@/lib/jockey-name"
+import { isGradedRace } from "@/lib/stakes"
+import { pciBand } from "@/lib/time"
+import { distanceBand, type PciBand } from "@/lib/types"
+import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+
+/**
+ * 既存のAIスコア・印・14項目・買い目プランとは独立した統計レイヤー。
+ * ここを変えても evaluateRace / selectMarks / 発走ロックの中身は動かない。
+ */
+
+const BASELINE_MIN_RACES = 8
+const SIRE_COURSE_MIN = 20
+const JOCKEY_COURSE_MIN = 15
+const JOCKEY_DANGER_MIN = 10
+const SIRE_RPCI_MIN = 15
+const PCI_GOOD_MIN = 3
+const HOLE_ODDS_MIN = 10
+const HOLE_ODDS_MAX = 100
+
+export type StatBadge = {
+  id: string
+  label: string
+  detail: string
+  tone: "hot" | "danger"
+}
+
+export type StatHorseView = {
+  number: number
+  name: string
+  badges: StatBadge[]
+}
+
+export type StatTicketKind = "単勝" | "複勝" | "ワイド" | "馬連" | "3連複"
+
+export type StatTicket = {
+  kind: StatTicketKind
+  horses: number[]
+  text: string
+}
+
+export type StatPlanView = {
+  id: "kenkon" | "ai"
+  title: string
+  active: boolean
+  summary: string
+  lines: string[]
+  tickets: StatTicket[]
+  pointCount: number
+}
+
+export type StatBoard = {
+  baseline: { value: number | null; races: number; source: "exact" | "band" | "none"; label: string }
+  upset: { on: boolean; guard: string; reasons: string[] }
+  horses: StatHorseView[]
+  kenkon: StatPlanView
+  aiPlan: StatPlanView
+  graded: boolean
+}
+
+export type HorseStartSnap = {
+  date: string
+  surface: string
+  finish: number
+  speed: number | null
+  pci: number | null
+  broodmareSire: string
+}
+
+export type JockeyRunSnap = {
+  jockeyKey: string
+  distance: number
+  gate: number
+  runningStyle: string
+  finish: number
+  winOdds: number
+  placeOdds: number
+}
+
+export type PedigreeRunSnap = {
+  name: string
+  distance: number
+  finish: number
+  winOdds: number
+  placeOdds: number
+  rpci: number | null
+}
+
+export type PodiumSnap = {
+  raceKey: string
+  speed: number
+}
+
+export type StatMaterials = {
+  podiumExact: PodiumSnap[]
+  podiumBand: PodiumSnap[]
+  jockeyRuns: JockeyRunSnap[]
+  sireRuns: PedigreeRunSnap[]
+  broodmareRuns: PedigreeRunSnap[]
+  courseRpci: number[]
+  startsLoaded: boolean
+  startsByHorse: Record<string, HorseStartSnap[]>
+}
+
+type EvalSnap = {
+  lowRoiCount: number
+  highRoiCount: number
+  goodFactorCount: number
+}
+
+type Signal = {
+  horse: UpcomingHorse
+  key: string
+  label: string
+  badges: StatBadge[]
+  trackSpeed: number | null
+  belowBaseline: boolean
+  rebound: boolean
+  plus3Rebound: boolean
+  pciFit: boolean
+  youngBlood: boolean
+  broodmareFit: boolean
+  jockeyDanger: boolean
+  affinity: number
+  ev: number | null
+  familiar: boolean
+  dangerPopular: boolean
+  aiProb: number
+}
+
+function compactName(value: string) {
+  return value.replace(/[\s\u3000]+/g, "").trim()
+}
+
+export function raceClassKey(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  const grade = (race.gradeCode ?? "").trim().toUpperCase()
+  if (grade.length === 1 && "ABCFGH".includes(grade)) return "重賞"
+  if (isGradedRace(race.raceName)) return "重賞"
+  const text = `${race.raceCondition ?? ""} ${race.raceName}`
+  if (text.includes("新馬")) return "新馬"
+  if (text.includes("未勝利") || text.includes("未出走")) return "未勝利"
+  if (text.includes("1勝") || text.includes("500万") || text.includes("５００万")) return "1勝"
+  if (text.includes("2勝") || text.includes("1000万") || text.includes("１０００万")) return "2勝"
+  if (text.includes("3勝") || text.includes("1600万") || text.includes("１６００万")) return "3勝"
+  return "OP"
+}
+
+export function isHandicapRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">) {
+  return `${race.raceCondition ?? ""} ${race.raceName}`.includes("ハンデ")
+}
+
+export function isTwoYearOldRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">) {
+  return /2歳|２歳/.test(`${race.raceCondition ?? ""} ${race.raceName}`)
+}
+
+export function isOpenRace(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  const grade = (race.gradeCode ?? "").trim().toUpperCase()
+  if (grade === "L") return true
+  if (grade.length === 1 && "ABCFGH".includes(grade)) return false
+  if (isGradedRace(race.raceName)) return false
+  return raceClassKey(race) === "OP"
+}
+
+export function isGradedCard(race: Pick<UpcomingRace, "raceName" | "gradeCode">) {
+  const grade = (race.gradeCode ?? "").trim().toUpperCase()
+  if (grade.length === 1 && "ABCFGH".includes(grade)) return true
+  return isGradedRace(race.raceName)
+}
+
+function inHoleOdds(odds: number) {
+  return Number.isFinite(odds) && odds >= HOLE_ODDS_MIN && odds < HOLE_ODDS_MAX
+}
+
+function pairRoi(runs: { finish: number; winOdds: number; placeOdds: number }[]) {
+  const starts = runs.length
+  if (starts === 0) return null
+  let winReturn = 0
+  let placeReturn = 0
+  for (const run of runs) {
+    if (run.finish === 1 && run.winOdds > 0) winReturn += run.winOdds * 100
+    if (run.finish >= 1 && run.finish <= 3 && run.placeOdds > 0) placeReturn += run.placeOdds * 100
+  }
+  const stake = starts * 100
+  const winRoi = (winReturn / stake) * 100
+  const placeRoi = (placeReturn / stake) * 100
+  return { starts, winRoi, placeRoi, avg: (winRoi + placeRoi) / 2 }
+}
+
+function baselineFrom(runs: PodiumSnap[]) {
+  const byRace = new Map<string, number[]>()
+  for (const run of runs) {
+    if (!Number.isFinite(run.speed) || run.speed <= 1) continue
+    const list = byRace.get(run.raceKey) ?? []
+    list.push(run.speed)
+    byRace.set(run.raceKey, list)
+  }
+  const means: number[] = []
+  for (const speeds of byRace.values()) {
+    if (speeds.length === 0) continue
+    means.push(speeds.reduce((sum, value) => sum + value, 0) / speeds.length)
+  }
+  if (means.length === 0) return { value: null as number | null, races: 0 }
+  const avg = means.reduce((sum, value) => sum + value, 0) / means.length
+  return { value: Math.round(avg), races: means.length }
+}
+
+function styleGroup(style: string): "front" | "back" | null {
+  if (style === "逃げ" || style === "先行") return "front"
+  if (style === "差し" || style === "追込") return "back"
+  return null
+}
+
+function gateGroup(gate: number): "in" | "mid" | "out" | null {
+  if (gate >= 1 && gate <= 2) return "in"
+  if (gate >= 3 && gate <= 6) return "mid"
+  if (gate >= 7 && gate <= 8) return "out"
+  return null
+}
+
+const GATE_LABEL = { in: "内枠", mid: "中枠", out: "外枠" } as const
+const STYLE_LABEL = { front: "前目", back: "後ろ" } as const
+
+function sameBand(distance: number, target: number) {
+  return distanceBand(distance) === distanceBand(target)
+}
+
+function horsePast(starts: HorseStartSnap[] | undefined, surface: string, known: boolean) {
+  if (!known) return { career: null as number | null, trackSpeed: null as number | null, goodPci: [] as PciBand[], broodmare: "" }
+  const ordered = [...(starts ?? [])].sort((a, b) => b.date.localeCompare(a.date))
+  const recent = ordered.slice(0, 5)
+  let trackSpeed: number | null = null
+  for (const start of recent) {
+    if (start.surface !== surface || start.speed === null) continue
+    if (trackSpeed === null || start.speed > trackSpeed) trackSpeed = start.speed
+  }
+  const bands = new Map<PciBand, number>()
+  for (const start of ordered) {
+    if (start.finish < 1 || start.finish > 3) continue
+    const band = pciBand(start.pci)
+    if (!band) continue
+    bands.set(band, (bands.get(band) ?? 0) + 1)
+  }
+  const goodPci = [...bands.entries()].filter(([, count]) => count >= PCI_GOOD_MIN).map(([band]) => band)
+  const broodmare = ordered.find((start) => start.broodmareSire.trim())?.broodmareSire.trim() ?? ""
+  return { career: ordered.length as number | null, trackSpeed, goodPci, broodmare }
+}
+
+function bestRpciBand(runs: PedigreeRunSnap[]) {
+  const groups = new Map<PciBand, PedigreeRunSnap[]>()
+  for (const run of runs) {
+    const band = pciBand(run.rpci)
+    if (!band) continue
+    const list = groups.get(band) ?? []
+    list.push(run)
+    groups.set(band, list)
+  }
+  let best: { band: PciBand; placeRoi: number; starts: number } | null = null
+  for (const [band, list] of groups) {
+    if (list.length < SIRE_RPCI_MIN) continue
+    const roi = pairRoi(list)
+    if (!roi) continue
+    if (!best || roi.placeRoi > best.placeRoi || (roi.placeRoi === best.placeRoi && roi.starts > best.starts)) {
+      best = { band, placeRoi: roi.placeRoi, starts: roi.starts }
+    }
+  }
+  return best?.band ?? null
+}
+
+function meanBand(values: number[]) {
+  if (values.length === 0) return null
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length
+  return pciBand(mean)
+}
+
+function favoriteHorse(horses: UpcomingHorse[]) {
+  const active = horses.filter((horse) => !horse.scratched && horse.winOdds > 0)
+  const marked = active.find((horse) => horse.popularity === 1)
+  if (marked) return marked
+  return [...active].sort((a, b) => a.winOdds - b.winOdds || a.number - b.number)[0] ?? null
+}
+
+function aiLookup(bundle: RaceAiPredictionBundle | null) {
+  const byNumber = new Map<number, AiHorsePredictionRecord>()
+  const byName = new Map<string, AiHorsePredictionRecord>()
+  for (const horse of bundle?.horses ?? []) {
+    if (horse.isScratched) continue
+    if (horse.horseNumber > 0) byNumber.set(horse.horseNumber, horse)
+    if (horse.horse) byName.set(horse.horse.trim(), horse)
+  }
+  return (horse: UpcomingHorse) =>
+    (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name.trim()) ?? null
+}
+
+function expectedRoi(prob: number, odds: number) {
+  if (!Number.isFinite(prob) || prob <= 0 || !Number.isFinite(odds) || odds <= 0) return null
+  return prob * odds * 100
+}
+
+function emptyPlan(id: "kenkon" | "ai", title: string, summary: string): StatPlanView {
+  return { id, title, active: false, summary, lines: [], tickets: [], pointCount: 0 }
+}
+
+function ticketCount(axisCount: number, partners: number, trio: boolean) {
+  const pairs = (axisCount >= 2 ? 1 : 0) + axisCount * partners
+  const trioPoints = trio && partners >= 2 ? (partners * (partners - 1)) / 2 : 0
+  return axisCount * 2 + pairs * 2 + trioPoints
+}
+
+function horseLabel(horse: Pick<UpcomingHorse, "number" | "name">) {
+  return horse.number > 0 ? String(horse.number) : horse.name
+}
+
+function axisCaption(item: Signal) {
+  const who = item.horse.number > 0 ? `${item.horse.number}番 ${item.horse.name}` : item.horse.name
+  const tags = item.badges
+    .map((badge) => badge.label)
+    .filter((label) => label !== "騎手枠脚質危険" && label !== "コース好相性騎手")
+  const reason = tags.slice(0, 3).join("・") || (item.affinity >= 4 ? "好相性" : "穴条件")
+  return `${who}（${reason}）`
+}
+
+function buildTickets(axes: Signal[], partners: Signal[], trio: boolean): StatTicket[] {
+  const tickets: StatTicket[] = []
+  for (const axis of axes) {
+    tickets.push({ kind: "単勝", horses: axis.horse.number > 0 ? [axis.horse.number] : [], text: `単勝 ${axis.label}` })
+  }
+  for (const axis of axes) {
+    tickets.push({ kind: "複勝", horses: axis.horse.number > 0 ? [axis.horse.number] : [], text: `複勝 ${axis.label}` })
+  }
+  const pairs: [Signal, Signal][] = []
+  if (axes.length >= 2) pairs.push([axes[0]!, axes[1]!])
+  for (const axis of axes) {
+    for (const partner of partners) {
+      if (partner.key === axis.key) continue
+      pairs.push([axis, partner])
+    }
+  }
+  for (const [left, right] of pairs) {
+    const nums = [left.horse.number, right.horse.number].filter((num) => num > 0)
+    tickets.push({
+      kind: "馬連",
+      horses: nums.length === 2 ? nums : [],
+      text: `馬連 ${left.label}-${right.label}`,
+    })
+  }
+  for (const [left, right] of pairs) {
+    const nums = [left.horse.number, right.horse.number].filter((num) => num > 0)
+    tickets.push({
+      kind: "ワイド",
+      horses: nums.length === 2 ? nums : [],
+      text: `ワイド ${left.label}-${right.label}`,
+    })
+  }
+  if (trio && axes.length >= 1 && partners.length >= 2) {
+    const head = axes[0]!
+    for (let i = 0; i < partners.length; i += 1) {
+      for (let j = i + 1; j < partners.length; j += 1) {
+        const a = partners[i]!
+        const b = partners[j]!
+        const nums = [head.horse.number, a.horse.number, b.horse.number].filter((num) => num > 0)
+        tickets.push({
+          kind: "3連複",
+          horses: nums.length === 3 ? nums : [],
+          text: `3連複 ${head.label}-${a.label}-${b.label}`,
+        })
+      }
+    }
+  }
+  return tickets
+}
+
+function fitTickets(axes: Signal[], pool: Signal[], target: number, allowTrio: boolean) {
+  let best: StatTicket[] = []
+  let bestCount = -1
+  const trioOptions = allowTrio ? [false, true] : [false]
+  for (let count = 0; count <= pool.length; count += 1) {
+    for (const trio of trioOptions) {
+      const points = ticketCount(axes.length, count, trio)
+      if (points > target || points < axes.length * 2) continue
+      if (points < bestCount) continue
+      const tickets = buildTickets(axes, pool.slice(0, count), trio)
+      if (tickets.length !== points) continue
+      best = tickets
+      bestCount = points
+    }
+  }
+  return best
+}
+
+function planLines(tickets: StatTicket[]) {
+  const order: StatTicketKind[] = ["単勝", "複勝", "ワイド", "馬連", "3連複"]
+  const lines: string[] = []
+  for (const kind of order) {
+    const rows = tickets.filter((ticket) => ticket.kind === kind)
+    if (rows.length === 0) continue
+    const body = rows.map((ticket) => ticket.text.slice(kind.length).trim()).join(" / ")
+    lines.push(`${kind} ${body}（${rows.length}点）`)
+  }
+  return lines
+}
+
+function pointTarget(field: number, mode: "kenkon" | "normal" | "graded") {
+  if (mode === "kenkon") {
+    if (field >= 16) return 12
+    if (field >= 13) return 10
+    return 8
+  }
+  if (mode === "graded") {
+    if (field >= 16) return 18
+    if (field >= 13) return 15
+    return 12
+  }
+  if (field >= 16) return 10
+  if (field >= 13) return 8
+  return 6
+}
+
+export function buildStatBoard(
+  race: UpcomingRace,
+  evalByKey: Record<string, EvalSnap>,
+  ai: RaceAiPredictionBundle | null,
+  materials: StatMaterials
+): StatBoard {
+  const graded = isGradedCard(race)
+  const classKey = raceClassKey(race)
+  const band = distanceBand(race.distance)
+  const exact = baselineFrom(materials.podiumExact)
+  const bandBase = baselineFrom(materials.podiumBand)
+  const useExact = exact.races >= BASELINE_MIN_RACES && exact.value !== null
+  const useBand = !useExact && bandBase.races >= BASELINE_MIN_RACES && bandBase.value !== null
+  const baseline = {
+    value: useExact ? exact.value : useBand ? bandBase.value : null,
+    races: useExact ? exact.races : useBand ? bandBase.races : exact.races,
+    source: useExact ? ("exact" as const) : useBand ? ("band" as const) : ("none" as const),
+    label: useExact
+      ? `${race.venue}${race.surface}${race.distance}m・${classKey}（${exact.races}レースの上位3頭平均）`
+      : useBand
+        ? `${race.surface}${band}・${classKey}で補完（${bandBase.races}レースの上位3頭平均）`
+        : "基準点を出せる過去レースが足りません",
+  }
+
+  const active = race.horses.filter((horse) => !horse.scratched)
+  const pasts = new Map(
+    active.map((horse) => [
+      horseIdentityKey(horse),
+      horsePast(materials.startsByHorse[compactName(horse.name)], race.surface, materials.startsLoaded),
+    ])
+  )
+  const rankedSpeeds = active
+    .map((horse) => ({ key: horseIdentityKey(horse), speed: pasts.get(horseIdentityKey(horse))?.trackSpeed ?? null }))
+    .filter((item): item is { key: string; speed: number } => item.speed !== null)
+  const speedRank = new Map<string, number>()
+  const orderedSpeeds = [...rankedSpeeds].sort((a, b) => b.speed - a.speed || a.key.localeCompare(b.key))
+  let lastSpeed = Number.POSITIVE_INFINITY
+  let rank = 0
+  orderedSpeeds.forEach((item, index) => {
+    if (item.speed !== lastSpeed) rank = index + 1
+    lastSpeed = item.speed
+    speedRank.set(item.key, rank)
+  })
+
+  const jockeyKey = (name: string) => jockeyCanonicalKey(name)
+  const sireKey = (name: string) => compactName(name)
+  const courseJockey = materials.jockeyRuns.filter((run) => sameBand(run.distance, race.distance))
+  const courseSire = materials.sireRuns.filter((run) => sameBand(run.distance, race.distance))
+  const courseBrood = materials.broodmareRuns.filter((run) => sameBand(run.distance, race.distance))
+  const sireRpci = bestRpciBand(materials.sireRuns)
+  const expectedBand = meanBand(materials.courseRpci)
+
+  const findAi = aiLookup(ai)
+  const signals: Signal[] = active.map((horse) => {
+    const key = horseIdentityKey(horse)
+    const past = pasts.get(key)
+    const trackSpeed = past?.trackSpeed ?? null
+    const belowBaseline = baseline.value !== null && trackSpeed !== null && trackSpeed < baseline.value
+    const plus3 = baseline.value !== null && trackSpeed !== null && trackSpeed >= baseline.value + 3
+    const over = baseline.value !== null && trackSpeed !== null && trackSpeed >= baseline.value
+    const speedPlace = speedRank.get(key) ?? null
+    const prevSpeed = horse.prevSpeedIndex
+    const gap = trackSpeed !== null && prevSpeed !== null ? trackSpeed - prevSpeed : null
+    const reboundCore = speedPlace !== null && speedPlace <= 3 && (horse.prevFinish ?? 0) >= 6 && gap !== null && gap >= 10
+    const rebound = reboundCore && inHoleOdds(horse.winOdds)
+    const plus3Rebound = plus3 && (horse.prevFinish ?? 0) >= 6 && gap !== null && gap >= 10
+    const evalSnap = evalByKey[key] ?? { lowRoiCount: 0, highRoiCount: 0, goodFactorCount: 0 }
+    const aiHorse = findAi(horse)
+    const prob = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
+    const ev = expectedRoi(prob, horse.winOdds)
+    const goodPci = past?.goodPci ?? []
+    const pciFit =
+      expectedBand !== null &&
+      inHoleOdds(horse.winOdds) &&
+      (goodPci.includes(expectedBand) || (sireRpci !== null && sireRpci === expectedBand))
+    const sireRuns = courseSire.filter((run) => sireKey(run.name) === sireKey(horse.sire))
+    const sireRoi = pairRoi(sireRuns)
+    const youngClass = classKey === "未勝利" || classKey === "1勝"
+    const career = past?.career ?? null
+    const youngBlood =
+      youngClass &&
+      career !== null &&
+      career <= 3 &&
+      inHoleOdds(horse.winOdds) &&
+      sireRoi !== null &&
+      sireRoi.starts >= SIRE_COURSE_MIN &&
+      sireRoi.placeRoi >= 100
+    const broodName = past?.broodmare ?? ""
+    const broodRuns = broodName ? courseBrood.filter((run) => sireKey(run.name) === sireKey(broodName)) : []
+    const broodRoi = pairRoi(broodRuns)
+    const broodmareFit = broodRoi !== null && broodRoi.starts >= SIRE_COURSE_MIN && broodRoi.placeRoi >= 100
+    const jk = jockeyKey(horse.jockey)
+    const jockeyRuns = courseJockey.filter((run) => run.jockeyKey === jk)
+    const jockeyRoi = pairRoi(jockeyRuns)
+    const jockeyFit = jockeyRoi !== null && jockeyRoi.starts >= JOCKEY_COURSE_MIN && jockeyRoi.avg >= 100
+    const gate = gateGroup(horse.gate)
+    const style = styleGroup(horse.runningStyle)
+    const dangerRuns =
+      gate && style
+        ? jockeyRuns.filter((run) => gateGroup(run.gate) === gate && styleGroup(run.runningStyle) === style)
+        : []
+    const dangerRoi = pairRoi(dangerRuns)
+    const jockeyDanger = dangerRoi !== null && dangerRoi.starts >= JOCKEY_DANGER_MIN && dangerRoi.avg <= 50
+    const affinity = evalSnap.highRoiCount + evalSnap.goodFactorCount + (ev !== null && ev >= 100 ? 1 : 0)
+    const familiarKind = rideFamiliarity(horse)
+    const familiar = familiarKind === "continue" || familiarKind === "return"
+    const dangerPopular = horse.popularity >= 1 && horse.popularity <= 3 && (evalSnap.lowRoiCount >= 3 || jockeyDanger)
+    const badges: StatBadge[] = []
+    if (plus3) {
+      badges.push({
+        id: "baseline-plus3",
+        label: "基準点+3超",
+        tone: "hot",
+        detail: `過去5走以内の同トラック最高指数${trackSpeed}が基準点${baseline.value}を${(trackSpeed ?? 0) - (baseline.value ?? 0)}上回る`,
+      })
+    } else if (over) {
+      badges.push({
+        id: "baseline-over",
+        label: "基準点超え",
+        tone: "hot",
+        detail: `過去5走以内の同トラック最高指数${trackSpeed}が基準点${baseline.value}以上`,
+      })
+    }
+    if (rebound) {
+      badges.push({
+        id: "rebound",
+        label: "巻き返し穴",
+        tone: "hot",
+        detail: `同トラック最高指数がメンバー${speedPlace}位、前走${horse.prevFinish}着、指数差${gap}、単勝${horse.winOdds.toFixed(1)}倍（実測単回収84.64%）`,
+      })
+    }
+    if (pciFit && expectedBand) {
+      badges.push({
+        id: "pci-fit",
+        label: "PCI適性合致",
+        tone: "hot",
+        detail: `好走PCI帯または種牡馬の得意RPCI帯が今走予想RPCI帯（${expectedBand}）と一致、単勝${horse.winOdds.toFixed(1)}倍（実測単回収85.18〜88.23%）`,
+      })
+    }
+    if (youngBlood && sireRoi) {
+      badges.push({
+        id: "young-blood",
+        label: "若駒得意血統",
+        tone: "hot",
+        detail: `${classKey}・キャリア${past?.career ?? 0}戦、種牡馬×コース複勝回収${sireRoi.placeRoi.toFixed(0)}%（${sireRoi.starts}走）、単勝${horse.winOdds.toFixed(1)}倍（実測単回収99.65%）`,
+      })
+    }
+    if (broodmareFit && broodRoi) {
+      badges.push({
+        id: "broodmare-course",
+        label: "母父コース得意",
+        tone: "hot",
+        detail: `母父×コース複勝回収${broodRoi.placeRoi.toFixed(0)}%（${broodRoi.starts}走）`,
+      })
+    }
+    if (jockeyFit && jockeyRoi) {
+      badges.push({
+        id: "jockey-course",
+        label: "コース好相性騎手",
+        tone: "hot",
+        detail: `騎手×コース${jockeyRoi.starts}走、単複平均${jockeyRoi.avg.toFixed(0)}%`,
+      })
+    }
+    if (jockeyDanger && dangerRoi && gate && style) {
+      badges.push({
+        id: "jockey-gate-danger",
+        label: "騎手枠脚質危険",
+        tone: "danger",
+        detail: `騎手×コース×${GATE_LABEL[gate]}×${STYLE_LABEL[style]}が${dangerRoi.starts}走、単複平均${dangerRoi.avg.toFixed(0)}%（1〜3番人気時は単回収55〜59%台に急落）`,
+      })
+    }
+    return {
+      horse,
+      key,
+      label: horseLabel(horse),
+      badges,
+      trackSpeed,
+      belowBaseline,
+      rebound,
+      plus3Rebound,
+      pciFit,
+      youngBlood,
+      broodmareFit,
+      jockeyDanger,
+      affinity,
+      ev,
+      familiar,
+      dangerPopular,
+      aiProb: prob,
+    }
+  })
+
+  const field = active.length
+  const fav = favoriteHorse(active)
+  const favOdds = fav?.winOdds ?? 0
+  let guard = ""
+  if (field > 0 && field <= 8) guard = "8頭以下"
+  else if (isTwoYearOldRace(race)) guard = "2歳戦"
+  else if (classKey === "新馬") guard = "新馬戦"
+  else if (favOdds > 0 && favOdds <= 1.9) guard = "1番人気1.9倍以下"
+
+  const reasons: string[] = []
+  if (!guard && field > 0) {
+    if (field >= 17 && field <= 18 && favOdds >= 3.5) reasons.push("17〜18頭で1番人気が3.5倍以上")
+    if (field >= 15 && isHandicapRace(race) && race.surface === "芝") reasons.push("15頭以上の芝ハンデ")
+    if (isHandicapRace(race) && favOdds >= 3.5) reasons.push("ハンデ戦で1番人気が3.5倍以上")
+    if (isOpenRace(race) && favOdds >= 3.5) reasons.push("オープン（L含む）で1番人気が3.5倍以上")
+    if (graded && isHandicapRace(race)) {
+      const probs = [...signals].map((item) => item.aiProb).filter((prob) => prob > 0).sort((a, b) => b - a)
+      if (probs.length >= 2 && (probs[0]! - probs[1]!) * 100 < 2) reasons.push("重賞ハンデでAI勝率1位と2位の差が2.0pt未満")
+    }
+    if (!graded && favOdds >= 4) {
+      const dangerTop = signals.some(
+        (item) => item.horse.popularity >= 1 && item.horse.popularity <= 2 && ((evalByKey[item.key]?.lowRoiCount ?? 0) >= 3 || item.jockeyDanger)
+      )
+      const valueHoles = signals.filter((item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
+      if (dangerTop && valueHoles >= 2) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の継続・リターン穴馬が2頭以上")
+      else if (dangerTop) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬がある")
+      else if (valueHoles >= 2) reasons.push("1番人気4.0倍以上で、期待値100%超の継続・リターン穴馬が2頭以上")
+    }
+  }
+
+  const usable = (item: Signal) => !item.belowBaseline && item.horse.winOdds < HOLE_ODDS_MAX && item.horse.winOdds > 0
+  const kenkonPool = signals.filter(
+    (item) =>
+      usable(item) &&
+      item.familiar &&
+      item.ev !== null &&
+      item.ev >= 100 &&
+      inHoleOdds(item.horse.winOdds) &&
+      (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit)
+  )
+  kenkonPool.sort((a, b) => {
+    const score = (item: Signal) =>
+      (item.rebound ? 4 : 0) +
+      (item.plus3Rebound ? 4 : 0) +
+      (item.pciFit ? 3 : 0) +
+      (item.youngBlood ? 3 : 0) +
+      (item.broodmareFit ? 3 : 0) +
+      (item.affinity >= 5 ? 2 : item.affinity >= 4 ? 1 : 0) +
+      (item.ev ?? 0) / 100
+    return score(b) - score(a) || b.aiProb - a.aiProb || a.horse.number - b.horse.number
+  })
+
+  const upsetOn = reasons.length > 0
+  const kenkonTarget = pointTarget(field, "kenkon")
+  let kenkon = emptyPlan("kenkon", "【乾坤一擲プラン】", upsetOn ? "条件を満たす穴馬がいないため見送り" : "波乱スイッチがオフのため見送り")
+  if (upsetOn && kenkonPool.length > 0) {
+    const axisCount = kenkonTarget >= 10 && kenkonPool.length >= 2 ? 2 : 1
+    const axes = kenkonPool.slice(0, axisCount)
+    const axisKeys = new Set(axes.map((item) => item.key))
+    const fillers = signals
+      .filter((item) => !axisKeys.has(item.key) && usable(item) && item.horse.winOdds >= 5 && !(item.horse.popularity === 1 && item.horse.winOdds < 3.5))
+      .sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
+    const partnerPool = [...kenkonPool.filter((item) => !axisKeys.has(item.key)), ...fillers.filter((item) => !kenkonPool.some((hole) => hole.key === item.key))]
+    const tickets = fitTickets(axes, partnerPool, kenkonTarget, false)
+    if (tickets.length >= 2) {
+      const axisText = axes.map((item) => axisCaption(item)).join(" ／ ")
+      kenkon = {
+        id: "kenkon",
+        title: "【乾坤一擲プラン】",
+        active: true,
+        summary: `メンバー${field}頭に合わせ${tickets.length}点。軸 ${axisText}。単勝100倍以上は除外、基準点未満は除外。`,
+        lines: planLines(tickets),
+        tickets,
+        pointCount: tickets.length,
+      }
+    }
+  }
+
+  const aiCandidates = signals.filter((item) => usable(item) && !item.dangerPopular && item.aiProb > 0)
+  aiCandidates.sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
+  const aiMode = graded ? "graded" : "normal"
+  const aiTarget = pointTarget(field, aiMode)
+  let aiPlan = emptyPlan(
+    "ai",
+    graded ? "【AI推奨・最適買い目プラン】重賞" : "【AI推奨・最適買い目プラン】通常",
+    aiCandidates.length === 0 ? "AI勝率とオッズが揃った候補がいないため見送り" : "買い目を組めませんでした"
+  )
+  if (aiCandidates.length > 0) {
+    const head = aiCandidates[0]!
+    const holes = signals.filter(
+      (item) =>
+        item.key !== head.key &&
+        usable(item) &&
+        !item.dangerPopular &&
+        item.familiar &&
+        item.ev !== null &&
+        item.ev >= 100 &&
+        inHoleOdds(item.horse.winOdds)
+    )
+    const rest = aiCandidates.filter((item) => item.key !== head.key && !holes.some((hole) => hole.key === item.key))
+    const partnerPool = holes.length >= 2 ? [...holes, ...rest] : [...rest, ...holes]
+    const tickets = fitTickets([head], partnerPool, aiTarget, graded || holes.length >= 2)
+    if (tickets.length >= 2) {
+      aiPlan = {
+        id: "ai",
+        title: graded ? "【AI推奨・最適買い目プラン】重賞" : "【AI推奨・最適買い目プラン】通常",
+        active: true,
+        summary: `メンバー${field}頭に合わせ${tickets.length}点。軸 ${head.label}番 ${head.horse.name}。期待値100%超の穴馬は2頭目以降へ広げ、単勝100倍以上と基準点未満は除外。`,
+        lines: planLines(tickets),
+        tickets,
+        pointCount: tickets.length,
+      }
+    }
+  }
+
+  return {
+    baseline,
+    upset: { on: upsetOn, guard, reasons },
+    horses: signals.map((item) => ({ number: item.horse.number, name: item.horse.name, badges: item.badges })),
+    kenkon,
+    aiPlan,
+    graded,
+  }
+}
+
+export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
+
+export type PlanRoiRace = {
+  date: string
+  category: PlanRoiCategory
+  byKind: Partial<Record<StatTicketKind, { stake: number; returned: number }>>
+}
+
+function comboNumbers(combo: string) {
+  return combo
+    .split(/[-ー−→・,\s]+/)
+    .map((part) => Number(part.trim()))
+    .filter((num) => Number.isInteger(num) && num > 0)
+}
+
+function sameCombo(left: number[], right: number[]) {
+  if (left.length !== right.length || left.length === 0) return false
+  const a = [...left].sort((x, y) => x - y)
+  const b = [...right].sort((x, y) => x - y)
+  return a.every((num, index) => num === b[index])
+}
+
+function ticketReturn(payouts: ConfirmedPayout[], ticket: StatTicket) {
+  if (ticket.horses.length === 0) return 0
+  let total = 0
+  for (const item of payouts) {
+    if (item.type !== ticket.kind || !Number.isFinite(item.payout) || item.payout <= 0) continue
+    if (sameCombo(ticket.horses, comboNumbers(item.combo))) total += item.payout
+  }
+  return total
+}
+
+/** 確定払戻に対する別枠プランの投資・回収。馬番が無い券は集計しない。 */
+export function settleStatPlan(plan: StatPlanView, payouts: ConfirmedPayout[] | null): PlanRoiRace["byKind"] | null {
+  if (!plan.active || !payouts || payouts.length === 0) return null
+  const byKind: PlanRoiRace["byKind"] = {}
+  let used = 0
+  for (const ticket of plan.tickets) {
+    if (ticket.horses.length === 0) continue
+    const cell = byKind[ticket.kind] ?? { stake: 0, returned: 0 }
+    cell.stake += 100
+    cell.returned += ticketReturn(payouts, ticket)
+    byKind[ticket.kind] = cell
+    used += 1
+  }
+  return used > 0 ? byKind : null
+}
+
+export function emptyMaterials(): StatMaterials {
+  return {
+    podiumExact: [],
+    podiumBand: [],
+    jockeyRuns: [],
+    sireRuns: [],
+    broodmareRuns: [],
+    courseRpci: [],
+    startsLoaded: false,
+    startsByHorse: {},
+  }
+}

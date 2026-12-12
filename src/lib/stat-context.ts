@@ -1,0 +1,482 @@
+import "server-only"
+
+import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { priorSpeed, type PriorStart } from "@/lib/horse-form"
+import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
+import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
+import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
+import {
+  buildStatBoard,
+  emptyMaterials,
+  isGradedCard,
+  raceClassKey,
+  type HorseStartSnap,
+  type JockeyRunSnap,
+  type PedigreeRunSnap,
+  type PodiumSnap,
+  type StatBoard,
+  type StatMaterials,
+} from "@/lib/stat-plan"
+import { horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { yearsAgo } from "@/lib/window"
+
+const LONG_MS = 6 * 60 * 60 * 1000
+const MISS_MS = 30 * 1000
+
+type Row = Record<string, unknown>
+type CacheHit<T> = { at: number; ttl: number; value: T }
+
+const cache = new Map<string, CacheHit<unknown>>()
+const pending = new Map<string, Promise<unknown>>()
+
+function remember<T>(key: string, value: T, empty: boolean) {
+  cache.set(key, { at: Date.now(), ttl: empty ? MISS_MS : LONG_MS, value })
+  return value
+}
+
+async function cached<T>(key: string, load: () => Promise<T>, empty: (value: T) => boolean, fallback: T): Promise<T> {
+  const hit = cache.get(key) as CacheHit<T> | undefined
+  if (hit && Date.now() - hit.at < hit.ttl) return hit.value
+  const inflight = pending.get(key) as Promise<T> | undefined
+  if (inflight) return inflight
+  const task = load()
+    .then((value) => remember(key, value, empty(value)))
+    .catch(() => remember(key, fallback, true))
+  pending.set(key, task)
+  try {
+    return await task
+  } finally {
+    if (pending.get(key) === task) pending.delete(key)
+  }
+}
+
+function text(row: Row, key: string) {
+  const value = row[key]
+  return value === null || value === undefined ? "" : String(value).trim()
+}
+
+function num(row: Row, key: string) {
+  const value = row[key]
+  if (value === null || value === undefined || value === "") return null
+  const parsed = typeof value === "number" ? value : Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
+function compact(value: string) {
+  return value.replace(/[\s\u3000]+/g, "").trim()
+}
+
+function raceKeyOf(id: string) {
+  const parts = id.split("-")
+  return parts.length >= 4 ? parts.slice(0, 3).join("-") : id
+}
+
+function bandRange(distance: number): [number, number] {
+  if (distance <= 1400) return [1000, 1400]
+  if (distance <= 1800) return [1401, 1800]
+  if (distance <= 2400) return [1801, 2400]
+  return [2401, 4000]
+}
+
+async function readRows(
+  filter: (query: ReturnType<ReturnType<typeof createSupabase>["from"]>) => PromiseLike<{ data: unknown[] | null; error: unknown }>
+) {
+  const { data, error } = await filter(createSupabase().from("race_entries"))
+  if (error) throw new Error("stat read failed")
+  return (data ?? []) as Row[]
+}
+
+async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
+  const results: R[] = new Array(items.length)
+  let cursor = 0
+  async function worker() {
+    while (cursor < items.length) {
+      const index = cursor
+      cursor += 1
+      results[index] = await task(items[index] as T)
+    }
+  }
+  const workers = Math.min(Math.max(limit, 0), items.length)
+  if (workers === 0) return results
+  await Promise.all(Array.from({ length: workers }, () => worker()))
+  return results
+}
+
+function storedSpeed(row: Row) {
+  const value = num(row, "speed_index")
+  if (value === null || value <= 1 || value > 120) return null
+  return Math.round(value)
+}
+
+function toPodium(rows: Row[]): PodiumSnap[] {
+  const snaps: PodiumSnap[] = []
+  for (const row of rows) {
+    const speed = storedSpeed(row)
+    const finish = num(row, "finish")
+    if (speed === null || finish === null || finish < 1 || finish > 3) continue
+    snaps.push({ raceKey: raceKeyOf(text(row, "id")), speed })
+  }
+  return snaps
+}
+
+function toJockey(rows: Row[]): JockeyRunSnap[] {
+  const snaps: JockeyRunSnap[] = []
+  for (const row of rows) {
+    const finish = num(row, "finish")
+    const distance = num(row, "distance")
+    if (finish === null || finish <= 0 || distance === null || distance <= 0) continue
+    snaps.push({
+      jockeyKey: jockeyCanonicalKey(text(row, "jockey")),
+      distance,
+      gate: num(row, "gate") ?? 0,
+      runningStyle: text(row, "running_style"),
+      finish,
+      winOdds: num(row, "win_odds") ?? 0,
+      placeOdds: num(row, "place_odds") ?? 0,
+    })
+  }
+  return snaps
+}
+
+function toPedigree(rows: Row[], field: "sire" | "broodmare_sire"): PedigreeRunSnap[] {
+  const snaps: PedigreeRunSnap[] = []
+  for (const row of rows) {
+    const finish = num(row, "finish")
+    const distance = num(row, "distance")
+    const name = text(row, field)
+    if (!name || finish === null || finish <= 0 || distance === null || distance <= 0) continue
+    const rpci = num(row, "rpci")
+    snaps.push({
+      name,
+      distance,
+      finish,
+      winOdds: num(row, "win_odds") ?? 0,
+      placeOdds: num(row, "place_odds") ?? 0,
+      rpci: rpci !== null && rpci > 5 && rpci < 100 ? rpci : null,
+    })
+  }
+  return snaps
+}
+
+function toStart(row: Row): { horse: string; start: HorseStartSnap } | null {
+  const horse = text(row, "horse")
+  const date = text(row, "date").slice(0, 10)
+  const finish = num(row, "finish")
+  if (!horse || date.length !== 10 || finish === null || finish <= 0) return null
+  const pciRaw = num(row, "pci")
+  const prior: PriorStart = {
+    date,
+    horse,
+    jockey: "",
+    finish,
+    distance: num(row, "distance") ?? 0,
+    venue: text(row, "venue"),
+    surface: text(row, "surface"),
+    runningStyle: "",
+    finishTimeSec: num(row, "finish_time_sec"),
+    speedIndex: num(row, "speed_index"),
+    going: text(row, "track_condition"),
+    interval: "",
+    pci: pciRaw !== null && pciRaw > 5 && pciRaw < 100 ? pciRaw : null,
+  }
+  return {
+    horse: compact(horse),
+    start: {
+      date,
+      surface: prior.surface,
+      finish,
+      speed: priorSpeed(prior),
+      pci: prior.pci,
+      broodmareSire: text(row, "broodmare_sire"),
+    },
+  }
+}
+
+async function loadPodium(day: string, from: string, venue: string, surface: string, distance: number, raceClass: string) {
+  const key = `podium|${day}|${from}|${venue}|${surface}|${distance}|${raceClass}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,finish,speed_index")
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .eq("distance", distance)
+          .eq("race_class", raceClass)
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("speed_index", "is", null)
+          .limit(900)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadPodiumBand(day: string, from: string, surface: string, distance: number, raceClass: string) {
+  const [lo, hi] = bandRange(distance)
+  const key = `podium-band|${day}|${from}|${surface}|${lo}|${hi}|${raceClass}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,finish,speed_index")
+          .eq("surface", surface)
+          .eq("race_class", raceClass)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("speed_index", "is", null)
+          .limit(900)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadJockey(day: string, from: string, venue: string, surface: string, name: string) {
+  const canon = jockeyCanonicalKey(name)
+  const variants = jockeyQueryVariants(name)
+  if (!canon || variants.length === 0) return [] as JockeyRunSnap[]
+  const key = `jockey|${day}|${from}|${venue}|${surface}|${canon}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) => {
+        const selected = table.select("distance,finish,win_odds,place_odds,gate,running_style,jockey")
+        const named = variants.length === 1 ? selected.eq("jockey", variants[0]!) : selected.in("jockey", variants)
+        return named
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(400)
+      })
+      return toJockey(rows).map((run) => ({ ...run, jockeyKey: canon }))
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadSire(day: string, from: string, venue: string, surface: string, name: string) {
+  const label = name.trim()
+  if (!label) return [] as PedigreeRunSnap[]
+  const key = `sire|${day}|${from}|${venue}|${surface}|${compact(label)}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,rpci,sire")
+          .eq("sire", label)
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(400)
+      )
+      return toPedigree(rows, "sire")
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadBroodmare(day: string, from: string, venue: string, surface: string, name: string) {
+  const label = name.trim()
+  if (!label) return [] as PedigreeRunSnap[]
+  const key = `brood|${day}|${from}|${venue}|${surface}|${compact(label)}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,broodmare_sire")
+          .eq("broodmare_sire", label)
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(250)
+      )
+      return toPedigree(rows, "broodmare_sire")
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadCourseRpci(day: string, from: string, venue: string, surface: string, distance: number) {
+  const key = `rpci|${day}|${from}|${venue}|${surface}|${distance}`
+  const exact = await cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("rpci")
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .eq("distance", distance)
+          .gte("date", from)
+          .lt("date", day)
+          .not("rpci", "is", null)
+          .limit(400)
+      )
+      return rows
+        .map((row) => num(row, "rpci"))
+        .filter((value): value is number => value !== null && value > 5 && value < 100)
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+  if (exact.length >= 20) return exact
+  const [lo, hi] = bandRange(distance)
+  const bandKey = `rpci-band|${day}|${from}|${venue}|${surface}|${lo}|${hi}`
+  return cached(
+    bandKey,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("rpci")
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .gte("date", from)
+          .lt("date", day)
+          .not("rpci", "is", null)
+          .limit(400)
+      )
+      return rows
+        .map((row) => num(row, "rpci"))
+        .filter((value): value is number => value !== null && value > 5 && value < 100)
+    },
+    (rows) => rows.length === 0,
+    []
+  )
+}
+
+async function loadStarts(day: string, names: string[]) {
+  const unique = [...new Set(names.map((name) => name.trim()).filter(Boolean))].sort()
+  const empty = { ok: false, byHorse: {} as Record<string, HorseStartSnap[]> }
+  if (unique.length === 0) return { ok: true, byHorse: {} as Record<string, HorseStartSnap[]> }
+  const key = `starts|${day}|${unique.join("\n")}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("date,horse,surface,finish,distance,finish_time_sec,speed_index,track_condition,pci,broodmare_sire,venue")
+          .in("horse", unique)
+          .lt("date", day)
+          .gt("finish", 0)
+          .order("date", { ascending: false })
+          .limit(900)
+      )
+      const grouped: Record<string, HorseStartSnap[]> = {}
+      for (const row of rows) {
+        const start = toStart(row)
+        if (!start) continue
+        const list = grouped[start.horse] ?? []
+        if (list.length >= 40) continue
+        list.push(start.start)
+        grouped[start.horse] = list
+      }
+      return { ok: true, byHorse: grouped }
+    },
+    (value) => !value.ok,
+    empty
+  )
+}
+
+function oddsRace(race: UpcomingRace, locked: Record<string, { winOdds: number; popularity: number }> | null) {
+  if (!locked) return race
+  return {
+    ...race,
+    horses: race.horses.map((horse) => {
+      const odds = locked[horseIdentityKey(horse)]
+      if (!odds) return horse
+      const next: UpcomingHorse = { ...horse }
+      if (odds.winOdds > 0) next.winOdds = odds.winOdds
+      if (odds.popularity > 0) next.popularity = odds.popularity
+      return next
+    }),
+  }
+}
+
+function evalMap(rows: EvaluatedHorseEntry[]) {
+  const map: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+  for (const row of rows) {
+    const snap = {
+      lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+      highRoiCount: row.evaluation.highRoiCount ?? 0,
+      goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+    }
+    if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
+    if (row.horseName) map[`name:${row.horseName}`] = snap
+  }
+  return map
+}
+
+/** スコア計算とは別クエリ。失敗しても空の材料で返し、出走表自体は落とさない。 */
+export async function loadStatBoardForRace(
+  race: UpcomingRace,
+  evaluated: EvaluatedHorseEntry[],
+  ai: RaceAiPredictionBundle | null,
+  lockedOdds: Record<string, { winOdds: number; popularity: number }> | null
+): Promise<StatBoard> {
+  const viewed = oddsRace(race, lockedOdds)
+  if (viewed.surface === "障害" || !viewed.meetingDate || viewed.horses.length === 0) {
+    return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials())
+  }
+  const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
+  const classKey = raceClassKey(viewed)
+  const names = viewed.horses.map((horse) => horse.name)
+  const jockeys = [...new Set(viewed.horses.map((horse) => horse.jockey.trim()).filter(Boolean))]
+  const sires = [...new Set(viewed.horses.map((horse) => horse.sire.trim()).filter(Boolean))]
+
+  const [podiumExact, jockeyGroups, sireGroups, courseRpci, startsByHorse] = await Promise.all([
+    loadPodium(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, classKey),
+    mapPool(jockeys, 6, (name) => loadJockey(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
+    mapPool(sires, 6, (name) => loadSire(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
+    loadCourseRpci(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance),
+    loadStarts(viewed.meetingDate, names),
+  ])
+
+  const broodNames = [...new Set(Object.values(startsByHorse.byHorse).flatMap((starts) => starts.map((start) => start.broodmareSire.trim()).filter(Boolean)))]
+  const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
+  const [podiumBand, broodGroups] = await Promise.all([
+    exactRaces >= 8 ? Promise.resolve([] as PodiumSnap[]) : loadPodiumBand(viewed.meetingDate, from, viewed.surface, viewed.distance, classKey),
+    mapPool(broodNames, 6, (name) => loadBroodmare(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
+  ])
+
+  const materials: StatMaterials = {
+    podiumExact,
+    podiumBand,
+    jockeyRuns: jockeyGroups.flat(),
+    sireRuns: sireGroups.flat(),
+    broodmareRuns: broodGroups.flat(),
+    courseRpci,
+    startsLoaded: startsByHorse.ok,
+    startsByHorse: startsByHorse.byHorse,
+  }
+  return buildStatBoard(viewed, evalMap(evaluated), ai, materials)
+}

@@ -1,36 +1,31 @@
 import { cn } from "@/lib/utils"
 
-/** 表示専用。判定文はそのまま title に残し、画面には前走の着順・着差・上がりだけを短く出す。 */
-function watchFactLabel(reason: string) {
-  const finishes = new Set<string>()
-  const facts: string[] = []
-  for (const part of reason.split(" / ")) {
-    const finish = /前走(\d+着)/.exec(part)
-    if (finish) finishes.add(finish[1])
-    const gap = /勝馬と([\d.]+秒差)/.exec(part)
-    if (gap) facts.push(`勝馬と${gap[1]}`)
-    const agari = /上がり3F(最速|2位)/.exec(part)
-    if (agari) facts.push(`上がり3F${agari[1]}`)
-  }
-  const body = [...finishes, ...facts]
-  if (body.length === 0) return reason.replaceAll(" / ", "／")
-  return body.join("・")
-}
-
-export function NextWatchBadge({ reason, compact = false }: { reason: string; compact?: boolean }) {
-  const fact = watchFactLabel(reason)
+export function StatBadgePills({
+  badges,
+  compact = false,
+}: {
+  badges: { id: string; label: string; detail: string; tone: "hot" | "danger" }[]
+  compact?: boolean
+}) {
+  if (badges.length === 0) return null
   return (
-    <span title={reason} className={cn("inline-flex max-w-full items-baseline gap-1", compact ? "" : "flex-wrap")}>
-      <span
-        className={cn(
-          "inline-flex items-center rounded border border-[#B7791F]/65 bg-[#FDF6E7] font-bold whitespace-nowrap text-[#8C5C15]",
-          compact ? "px-1 py-0.5 text-[9px] leading-none" : "px-1.5 py-0.5 text-[10px] leading-none",
-        )}
-      >
-        [前走好内容]
-      </span>
-      {compact ? null : <span className="text-[10px] leading-snug font-semibold text-[#8C5C15]">{fact}</span>}
-    </span>
+    <>
+      {badges.map((badge) => (
+        <span
+          key={badge.id}
+          title={badge.detail}
+          className={cn(
+            "inline-flex items-center rounded border font-bold whitespace-nowrap",
+            compact ? "px-1 py-0.5 text-[9px] leading-none" : "px-1.5 py-0.5 text-[10px] leading-none",
+            badge.tone === "danger"
+              ? "border-[#FCA5A5] bg-[#FEF2F2] text-[#B91C1C]"
+              : "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]",
+          )}
+        >
+          {badge.label}
+        </span>
+      ))}
+    </>
   )
 }
 

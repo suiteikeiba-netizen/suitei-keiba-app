@@ -17,6 +17,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { evaluateRace, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
+import type { PlanRoiRace, StatBoard } from "@/lib/stat-plan"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
@@ -26,7 +27,8 @@ import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
-import { NextWatchBadge, OverpopularBadge } from "@/components/horse-flags"
+import { OverpopularBadge, StatBadgePills } from "@/components/horse-flags"
+import { StatPlanPanel } from "@/components/stat-plan-panel"
 import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
@@ -37,6 +39,13 @@ import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+function statBadgesFor(board: StatBoard, number: number, name: string) {
+  const hit =
+    board.horses.find((horse) => horse.number > 0 && horse.number === number) ??
+    board.horses.find((horse) => horse.name === name)
+  return hit?.badges ?? []
+}
 
 const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) => mod.JockeyLab), {
   loading: () => (
@@ -504,6 +513,7 @@ export function CardBoard({
   scoreEntries,
   payouts,
   ticketRoiRaces,
+  planRoiRaces,
   races,
   initialRace = null,
   initialAnalysis = null,
@@ -521,6 +531,7 @@ export function CardBoard({
   scoreEntries?: RaceEntry[]
   payouts: RacePayout[]
   ticketRoiRaces?: AiTicketRace[]
+  planRoiRaces?: PlanRoiRace[]
   races: UpcomingRace[]
   initialRace?: UpcomingRace | null
   initialAnalysis?: ComputedRaceAnalysis | null
@@ -564,6 +575,7 @@ export function CardBoard({
     }
     return map
   })
+  const [statBoardCache, setStatBoardCache] = useState<Map<string, StatBoard>>(() => new Map())
   const [aiPredictionsCache, setAiPredictionsCache] = useState<Map<string, RaceAiPredictionBundle>>(() => {
     const map = new Map<string, RaceAiPredictionBundle>()
     if (initialRace && initialAiPrediction) {
@@ -623,6 +635,7 @@ export function CardBoard({
   const sort: CardSort = userSort ?? (preDraw ? "score" : "number")
   const sortOptions = preDraw ? PRE_DRAW_SORTS : SORTS
   const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
+  const statBoard = race ? (statBoardCache.get(race.id) ?? null) : null
   const hasCustomMarks = Boolean(race && Object.prototype.hasOwnProperty.call(markMap, race.id))
   const customRaceMarks = useMemo(
     () => (race && hasCustomMarks ? (markMap[race.id] ?? {}) : {}),
@@ -666,6 +679,7 @@ export function CardBoard({
     analysis?: ComputedRaceAnalysis | null
     scoreEntries?: RaceEntry[]
     aiPrediction?: RaceAiPredictionBundle | null
+    statBoard?: StatBoard | null
     partial?: boolean
   }
 
@@ -691,6 +705,13 @@ export function CardBoard({
         if (!replace && prev.has(id)) return prev
         const next = new Map(prev)
         next.set(id, data.aiPrediction!)
+        return next
+      })
+    }
+    if (data.statBoard) {
+      setStatBoardCache((prev) => {
+        const next = new Map(prev)
+        next.set(id, data.statBoard!)
         return next
       })
     }
@@ -1515,7 +1536,7 @@ export function CardBoard({
             })}
           </div>
         </div>
-        <TicketRoiChart entries={entries} payouts={payouts} precomputedRaces={ticketRoiRaces} />
+        <TicketRoiChart entries={entries} payouts={payouts} precomputedRaces={ticketRoiRaces} planRaces={planRoiRaces} />
       </>
       )}
 
@@ -1567,6 +1588,16 @@ export function CardBoard({
                   {race.postTime ? ` / 発走 ${race.postTime}` : ""}
                 </span>
                 <span className="text-muted-foreground">{formatWeatherAndTrack(race)}</span>
+                {statBoard?.baseline.value != null ? (
+                  <span className="font-bold text-[#1B4332]" title={statBoard.baseline.label}>
+                    基準点：{statBoard.baseline.value}
+                  </span>
+                ) : null}
+                {statBoard?.upset.on ? (
+                  <span className="rounded border border-[#B7791F]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
+                    乾坤一擲チャンス
+                  </span>
+                ) : null}
               </div>
               {preDraw ? (
                 <p className="mt-1 rounded-lg border border-[#B7791F]/40 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
@@ -1704,9 +1735,9 @@ export function CardBoard({
                           [注目]
                         </span>
                       ) : null}
-                      {horse.nextWatchReason ? (
-                        <span className="mb-0.5 block no-underline">
-                          <NextWatchBadge reason={horse.nextWatchReason} />
+                      {statBoard ? (
+                        <span className="mb-0.5 flex flex-wrap gap-1 no-underline">
+                          <StatBadgePills badges={statBadgesFor(statBoard, horse.number, horse.name)} />
                         </span>
                       ) : null}
                       <span className="whitespace-nowrap">{horse.name}</span>
@@ -1925,9 +1956,7 @@ export function CardBoard({
                       </td>
                       <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
                         <div className="flex flex-col items-start gap-1 py-0.5">
-                          {horse.nextWatchReason ? (
-                            <NextWatchBadge reason={horse.nextWatchReason} compact />
-                          ) : null}
+                          <StatBadgePills badges={statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []} compact />
                           <div className="flex items-center gap-1">
                             <button
                               type="button"
@@ -2150,6 +2179,8 @@ export function CardBoard({
       </div>
       ) : null}
 
+      {race && statBoard ? <StatPlanPanel board={statBoard} /> : null}
+
       {race && forecast ? (
         <RaceForecastPanel
           key={`forecast-${race.id}`}
@@ -2230,6 +2261,7 @@ export function CardBoard({
             evaluation={detailRow.evaluation}
             aiHorse={detailAiHorse}
             alerts={resolveHorseAlerts(detailRow.horse)}
+            statBadges={statBoard ? statBadgesFor(statBoard, detailRow.horse.number, detailRow.horse.name) : []}
             hasPopularity={hasPopularity}
             fastestTime={fastestTime}
             mark={raceMarks[detailHorseKey] ?? ""}

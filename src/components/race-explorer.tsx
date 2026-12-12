@@ -16,6 +16,7 @@ import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { AiTicketRace, RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
+import type { PlanRoiRace } from "@/lib/stat-plan"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import type { UpcomingRace } from "@/lib/upcoming"
@@ -94,6 +95,10 @@ const PedigreeLab = dynamic(() => import("@/components/lab-profiles").then((m) =
 
 const RoiChart = dynamic(() => import("@/components/roi-chart").then((m) => m.RoiChart), {
   loading: () => <LoadingPanel label="回収率実績を読み込み中…" />,
+})
+
+const TicketRoiChart = dynamic(() => import("@/components/ticket-roi-chart").then((m) => m.TicketRoiChart), {
+  loading: () => <LoadingPanel label="買い目回収率を読み込み中…" />,
 })
 
 function PlateArrow({ direction }: { direction: "left" | "right" }) {
@@ -236,6 +241,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [roiRecords, setRoiRecords] = useState<{
     top10Records: Top10RoiRecord[]
     ticketRaces: AiTicketRace[]
+    planRaces: PlanRoiRace[]
   } | null>(null)
   const prefetchedCardRef = useRef(false)
 
@@ -579,12 +585,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (holdHeavy) return
     let cancel = false
-    cachedJson<{ top10Records?: Top10RoiRecord[]; ticketRaces?: AiTicketRace[] }>("/api/card?part=roi", "low")
+    cachedJson<{ top10Records?: Top10RoiRecord[]; ticketRaces?: AiTicketRace[]; planRaces?: PlanRoiRace[] }>("/api/card?part=roi", "low")
       .then((data) => {
         if (cancel) return
         setRoiRecords({
           top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
           ticketRaces: Array.isArray(data.ticketRaces) ? data.ticketRaces : [],
+          planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
         })
       })
       .catch(() => {})
@@ -809,6 +816,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               scoreEntries={cardBundle?.scoreEntries}
               payouts={cardBundle?.payouts ?? []}
               ticketRoiRaces={roiRecords?.ticketRaces}
+              planRoiRaces={roiRecords?.planRaces}
               races={boardRaces}
               initialRace={cardBundle?.initialRace ?? fastBoard?.race ?? null}
               initialAnalysis={cardBundle?.initialAnalysis ?? fastBoard?.analysis ?? null}
@@ -953,7 +961,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             ) : null}
           </div>
         ) : null}
-        {isHomeView ? <RoiChart entries={[]} records={roiRecords?.top10Records} /> : null}
+        {isHomeView ? (
+          <>
+            <RoiChart entries={[]} records={roiRecords?.top10Records} />
+            <TicketRoiChart entries={[]} payouts={[]} precomputedRaces={roiRecords?.ticketRaces ?? []} planRaces={roiRecords?.planRaces ?? []} />
+          </>
+        ) : null}
       </main>
       {labSearchModal ? (
         <ModalFrame
