@@ -29,7 +29,7 @@ const COLUMNS = [
   "pci",
 ].join(",")
 
-const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean }>()
+const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean; priorJockeys?: string[] }>()
 const pendingGroups = new Map<string, Promise<void>>()
 
 async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
@@ -70,6 +70,49 @@ async function fetchDirectPriors(date: string, names: string[]): Promise<Record<
     return !error && data ? (data as unknown as Record<string, unknown>[]) : []
   })
   return pages.flat()
+}
+
+/** 直近5年の騎乗歴。新しい順。フォーム用の直近8走とは別に、リターンと完全初騎乗を分ける。 */
+async function fetchPriorJockeyNames(date: string, names: string[]): Promise<Map<string, string[]>> {
+  const found = new Map<string, string[]>()
+  if (names.length === 0) return found
+  const supabase = createSupabase()
+  const from = addIsoDays(date, -1825)
+  const chunks: string[][] = []
+  for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40))
+  await mapPool(chunks, 4, async (chunk) => {
+    for (let page = 0; page < 8; page += 1) {
+      const start = page * 1000
+      const { data, error } = await supabase
+        .from("race_entries")
+        .select("date,horse,jockey")
+        .in("horse", chunk)
+        .gte("date", from)
+        .lt("date", date)
+        .gt("finish", 0)
+        .order("date", { ascending: false })
+        .range(start, start + 999)
+      if (error || !data || data.length === 0) break
+      for (const row of data as Record<string, unknown>[]) {
+        const horse = String(row.horse ?? "").trim()
+        const jockey = String(row.jockey ?? "").trim()
+        if (!horse || !jockey) continue
+        const norm = normalizeHorseName(horse)
+        const list = found.get(norm) ?? []
+        list.push(jockey)
+        found.set(norm, list)
+      }
+      if (data.length < 1000) break
+    }
+  })
+  return found
+}
+
+function jockeysFromStarts(starts: PriorStart[]) {
+  return [...starts]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.finish - a.finish)
+    .map((start) => start.jockey)
+    .filter(Boolean)
 }
 
 function targetsOf(races: UpcomingRace[]) {
@@ -125,12 +168,21 @@ export async function attachHorseForm(races: UpcomingRace[]) {
               list.push(start)
               priorsByHorse.set(norm, list)
             }
+            let history: Map<string, string[]> | null = null
+            try {
+              history = await fetchPriorJockeyNames(date, names)
+            } catch {
+              history = null
+            }
 
             const stamped = Date.now()
             for (const name of names) {
               const key = formKey(date, name)
-              const starts = dedupeStarts(priorsByHorse.get(normalizeHorseName(name)) ?? [])
-              cache.set(key, { at: stamped, starts, known: starts.length > 0 })
+              const norm = normalizeHorseName(name)
+              const starts = dedupeStarts(priorsByHorse.get(norm) ?? [])
+              const formJockeys = jockeysFromStarts(starts)
+              const priorJockeys = history ? (history.get(norm) ?? formJockeys) : formJockeys.length > 0 ? formJockeys : undefined
+              cache.set(key, { at: stamped, starts, known: starts.length > 0, priorJockeys })
             }
           })().finally(() => {
             pendingGroups.delete(groupKey)
@@ -153,5 +205,12 @@ export async function attachHorseForm(races: UpcomingRace[]) {
     priors.set(key, hit.starts)
     if (hit.known) complete.add(key)
   }
-  return applyHorseForm(races, priors, complete)
+  return applyHorseForm(races, priors, complete).map((race) => ({
+    ...race,
+    horses: race.horses.map((horse) => {
+      const hit = cache.get(formKey(race.meetingDate, horse.name))
+      if (!hit || hit.priorJockeys === undefined) return horse
+      return { ...horse, priorJockeys: hit.priorJockeys }
+    }),
+  }))
 }

@@ -50,6 +50,15 @@ export type UpcomingHorse = {
   layoffStarts: number | null
   /** そのうち3着以内の回数。 */
   layoffPlaces: number | null
+  /**
+   * このレースより前の騎手（新しい順）。
+   * 継続・リターン・完全初騎乗の判定に使う。未取得は undefined、確認して該当なしは空配列。
+   */
+  priorJockeys?: string[]
+  /** 今回騎手の通算騎乗数と勝率（%）。未集計は undefined。 */
+  jockeyRideSample?: { starts: number; winRate: number }
+  /** 前走騎手の通算騎乗数と勝率（%）。前走がない、または未集計は undefined。 */
+  prevJockeyRideSample?: { starts: number; winRate: number }
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */

@@ -6,7 +6,7 @@ import { GateBadge } from "@/components/gate-badge"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
-import type { CardRank, HorseEvaluation, ValueBadge } from "@/lib/card"
+import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
@@ -417,7 +417,7 @@ export function HorseDetailModal({
               </div>
               <div className="rounded-lg border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2">
                 <p className="text-[11px] text-[#4A5568]">ローテ / 距離 / 騎手</p>
-                <p className="mt-0.5 font-medium text-[#1A202C]">{horse.interval} · {horse.distanceChange} · {horse.rideStreak}</p>
+                <p className="mt-0.5 font-medium text-[#1A202C]">{horse.interval} · {horse.distanceChange} · {rideDisplayLabel(horse)}</p>
               </div>
               <div className="rounded-lg border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2">
                 <p className="text-[11px] text-[#4A5568]">血統（父） / 調教師</p>

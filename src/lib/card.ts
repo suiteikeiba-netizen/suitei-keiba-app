@@ -1,5 +1,5 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { sameJockeyName } from "@/lib/jockey-name"
+import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
@@ -39,6 +39,114 @@ export type HorseEvaluation = {
 const MAX_ODDS_FOR_VALUE = 30.0
 const MIN_CONDITION_BONUS = -12
 const MAX_CONDITION_BONUS = 14
+const FIRST_RIDE_PENALTY = 2
+const JOCKEY_RANK_MIN_STARTS = 150
+const JOCKEY_RANK_WIN_GAP = 8
+const JOCKEY_UPGRADE_BONUS = 4
+const JOCKEY_DOWNGRADE_PENALTY = 3
+
+export type RideFamiliarity = "continue" | "return" | "first" | "unknown"
+
+/** 前走と同じなら継続。前走と違っても過去に一度でも乗っていればリターン。一度も無ければ完全初騎乗。 */
+export function rideFamiliarity(
+  horse: Pick<UpcomingHorse, "jockey" | "priorJockeys" | "rideStreak" | "scratched">
+): RideFamiliarity {
+  if (horse.scratched) return "unknown"
+  const past = horse.priorJockeys
+  const current = jockeyCanonicalKey(horse.jockey)
+  if (past && current) {
+    const keys = past.map((name) => jockeyCanonicalKey(name)).filter(Boolean)
+    if (keys[0] === current) return "continue"
+    if (keys.some((key) => key === current)) return "return"
+    if (keys.length > 0) return "first"
+  }
+  if (horse.rideStreak !== "テン乗り") return "continue"
+  if (past && past.length === 0) return "first"
+  return "unknown"
+}
+
+/** 出馬表に出す騎乗区分。リターンと継続はテン乗りと表示しない。 */
+export function rideDisplayLabel(
+  horse: Pick<UpcomingHorse, "jockey" | "priorJockeys" | "rideStreak" | "scratched">
+): string {
+  const kind = rideFamiliarity(horse)
+  if (kind === "return") return "リターン"
+  if (kind === "continue" && horse.rideStreak === "テン乗り") return "継続"
+  return horse.rideStreak
+}
+
+function rideSample(
+  sample: { starts: number; winRate: number } | undefined,
+  entries: RaceEntry[],
+  jockey: string
+) {
+  if (sample && Number.isFinite(sample.starts)) return sample
+  let starts = 0
+  let wins = 0
+  if (!jockey) return { starts: 0, winRate: 0 }
+  for (const entry of entries) {
+    if (entry.finish <= 0 || !sameJockeyName(entry.jockey, jockey)) continue
+    starts += 1
+    if (entry.finish === 1) wins += 1
+  }
+  return { starts, winRate: starts ? (wins / starts) * 100 : 0 }
+}
+
+/**
+ * 完全初騎乗は -2。継続・リターンは減点しない。
+ * 完全初騎乗のうち、前走騎手と今回騎手がともに150回以上で勝率差8.0pt以上のときだけ鞍上強化 +4 / 弱化 -3。
+ * 減点後もスコア1位なら◎のまま（勝率差による降格はしない）。
+ */
+export function jockeyRideAdjustment(horse: UpcomingHorse, entries: RaceEntry[]) {
+  if (horse.scratched || rideFamiliarity(horse) !== "first") return 0
+  let adj = -FIRST_RIDE_PENALTY
+  const prevName = horse.priorJockeys?.[0] ?? ""
+  if (!prevName || sameJockeyName(prevName, horse.jockey)) return adj
+  const current = rideSample(horse.jockeyRideSample, entries, horse.jockey)
+  const previous = rideSample(horse.prevJockeyRideSample, entries, prevName)
+  if (current.starts < JOCKEY_RANK_MIN_STARTS || previous.starts < JOCKEY_RANK_MIN_STARTS) return adj
+  const gap = current.winRate - previous.winRate
+  if (gap >= JOCKEY_RANK_WIN_GAP) adj += JOCKEY_UPGRADE_BONUS
+  else if (gap <= -JOCKEY_RANK_WIN_GAP) adj -= JOCKEY_DOWNGRADE_PENALTY
+  return adj
+}
+
+export function annotateJockeySamples(
+  race: UpcomingRace,
+  samples: Map<string, { starts: number; winRate: number }>
+): UpcomingRace {
+  if (samples.size === 0) return race
+  return {
+    ...race,
+    horses: race.horses.map((horse) => {
+      const current = samples.get(jockeyCanonicalKey(horse.jockey))
+      const prevName = horse.priorJockeys?.[0] ?? ""
+      const previous = prevName ? samples.get(jockeyCanonicalKey(prevName)) : undefined
+      if (!current && !previous) return horse
+      return {
+        ...horse,
+        ...(current ? { jockeyRideSample: current } : {}),
+        ...(previous ? { prevJockeyRideSample: previous } : {}),
+      }
+    }),
+  }
+}
+
+export function jockeySampleNames(races: Array<{ horses: Pick<UpcomingHorse, "jockey" | "priorJockeys">[] }>) {
+  const names: string[] = []
+  const seen = new Set<string>()
+  for (const race of races) {
+    for (const horse of race.horses) {
+      for (const name of [horse.jockey, horse.priorJockeys?.[0] ?? ""]) {
+        const key = jockeyCanonicalKey(name)
+        if (!key || seen.has(key)) continue
+        seen.add(key)
+        names.push(name)
+      }
+    }
+  }
+  return names
+}
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value))
@@ -195,7 +303,7 @@ export function evaluateHorse(
     pace.comeback ? "前走ハイペース善戦" : "",
     clock.fastest ? "持ちタイム最速" : clock.points >= 5 ? "持ちタイム上位" : "",
     speed.top ? "指数最上位" : speed.points >= 5 ? "指数上位" : "",
-    horse.rideStreak === "テン乗り" && streak.score >= 62 ? "テン乗り好走" : "",
+    horse.rideStreak === "テン乗り" && rideFamiliarity(horse) === "first" && streak.score >= 62 ? "テン乗り好走" : "",
     horse.rideStreak !== "テン乗り" && streak.score >= 68 ? "継続好走" : "",
     marginBand === "前走惜敗(ハナ〜0.2秒差)" ? "前走惜敗" : "",
     marginBand === "前走1着(0.3秒以上圧勝)" ? "前走圧勝" : "",
@@ -232,7 +340,7 @@ export function evaluateHorse(
     jockey: factor(
       "騎手点",
       riderScore,
-      `${rider.note}。${horse.rideStreak} ${Math.round(streak.score)}点（${streak.note}）`
+      `${rider.note}。${rideDisplayLabel(horse)} ${Math.round(streak.score)}点（${streak.note}）`
     ),
     course: factor(
       "コース適性点",
@@ -527,6 +635,36 @@ function aiProbToScore(prob: number) {
   return clamp(32 + Math.sqrt(Math.max(0, prob)) * 100, 20, 98)
 }
 
+function rideAdjustmentNote(adj: number) {
+  if (adj === -2) return "。完全初騎乗 -2"
+  if (adj === 2) return "。完全初騎乗 -2、鞍上強化 +4"
+  if (adj === -5) return "。完全初騎乗 -2、鞍上弱化 -3"
+  if (adj === 4) return "。鞍上強化 +4"
+  if (adj === -3) return "。鞍上弱化 -3"
+  if (adj > 0) return `。鞍上補正 +${adj}`
+  if (adj < 0) return `。鞍上補正 ${adj}`
+  return ""
+}
+
+function applyRideAdjustment(
+  evaluation: HorseEvaluation,
+  horse: UpcomingHorse,
+  entries: RaceEntry[],
+  hasPopularity: boolean
+): HorseEvaluation {
+  const adj = jockeyRideAdjustment(horse, entries)
+  if (adj === 0) return evaluation
+  const score = clamp(evaluation.score + adj, 0, 100)
+  const placeLean = (evaluation.course.score + evaluation.rotation.score) / 2
+  return {
+    ...evaluation,
+    score,
+    rank: rankOf(score),
+    badge: badgeOf(score, horse, placeLean, hasPopularity),
+    jockey: { ...evaluation.jockey, note: `${evaluation.jockey.note}${rideAdjustmentNote(adj)}` },
+  }
+}
+
 function alertPoints(
   horse: UpcomingHorse,
   race: UpcomingRace,
@@ -611,11 +749,11 @@ export function evaluateRace(
   const rows = race.horses.map((horse) => {
     const legacy = evaluateHorse(horse, race, entries)
     if (!hasAi || horse.scratched) {
-      return { horse, evaluation: legacy }
+      return { horse, evaluation: horse.scratched ? legacy : applyRideAdjustment(legacy, horse, entries, hasPopularity) }
     }
     const ai = aiFor(horse)
     if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
-      return { horse, evaluation: legacy }
+      return { horse, evaluation: applyRideAdjustment(legacy, horse, entries, hasPopularity) }
     }
     const trainInfo =
       horse.number > 0
@@ -639,8 +777,9 @@ export function evaluateRace(
 
     const probScore = aiProbToScore(ai.aiWinProb)
     const aptitudeScore = clamp(legacy.score + alertPoints(horse, race, aiPrediction) + extraAdj, 20, 100)
-    // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）
-    const score = Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100))
+    // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）。完全初騎乗と鞍上差は整数点で足す。
+    const rideAdj = jockeyRideAdjustment(horse, entries)
+    const score = clamp(Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100)) + rideAdj, 0, 100)
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
@@ -668,6 +807,8 @@ export function evaluateRace(
       extraNotes.length > 0
         ? { ...legacy.rotation, note: `${legacy.rotation.note}${extraNotes.join("")}` }
         : legacy.rotation
+    const rideNote = rideAdjustmentNote(rideAdj)
+    const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
 
     return {
       horse,
@@ -677,6 +818,7 @@ export function evaluateRace(
         rank,
         badge,
         tags: mergedTags,
+        jockey: nextJockey,
         rotation: nextRotation,
       },
     }

@@ -14,7 +14,7 @@ import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, type CardRank, type ValueBadge } from "@/lib/card"
+import { evaluateRace, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
@@ -1092,6 +1092,7 @@ export function CardBoard({
     if (next) marks[key] = next
     else delete marks[key]
     writeMarks({ ...markMap, [race.id]: marks })
+    setUserSort("score")
   }
 
   function clearRaceMarks() {
@@ -1571,7 +1572,7 @@ export function CardBoard({
                         selected ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
                       )}
                     >
-                      {item.label}
+                      {item.id === "score" && hasCustomMarks ? "自分の印順" : item.label}
                     </button>
                   )
                 })}
@@ -1964,7 +1965,7 @@ export function CardBoard({
                           {horse.jockey}
                         </button>
                       </td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.rideStreak}</td>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>{rideDisplayLabel(horse)}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>
                       <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.scratched ? "取消" : formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}</td>
@@ -2045,7 +2046,11 @@ export function CardBoard({
                           ) : null}
                           <div className="mb-2 flex flex-wrap gap-2 text-xs">
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
-                              継続 {horse.rideStreak}
+                              {rideDisplayLabel(horse) === "リターン"
+                                ? "リターン騎乗"
+                                : rideDisplayLabel(horse) === "テン乗り"
+                                  ? "テン乗り"
+                                  : `継続 ${rideDisplayLabel(horse)}`}
                             </span>
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               間隔 {horse.interval}

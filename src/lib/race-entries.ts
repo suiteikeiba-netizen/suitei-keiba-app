@@ -5,7 +5,7 @@ import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
-import { addIsoDays, recentMeetingSpan } from "@/lib/window"
+import { addIsoDays, recentMeetingSpan, yearsAgo } from "@/lib/window"
 
 type RaceRow = Record<string, unknown>
 
@@ -786,6 +786,65 @@ export async function loadRaceScoreEntries(race: {
   if (hit && now - hit.at < SCORE_CACHE_MS) return hit.entries
   const map = await loadScoreEntriesForRaces([race])
   return map.get(race.id) ?? []
+}
+
+export type JockeyRideSample = { starts: number; winRate: number }
+
+const jockeySampleCache = new Map<string, { at: number; sample: JockeyRideSample }>()
+
+async function countJockeyStarts(variants: string[], from: string, day: string, winsOnly: boolean) {
+  if (variants.length === 0) return null
+  const supabase = createSupabase()
+  let query = supabase
+    .from("race_entries")
+    .select("id", { count: "exact", head: true })
+    .gte("date", from)
+    .lt("date", day)
+    .gt("finish", 0)
+  query = variants.length === 1 ? query.eq("jockey", variants[0]!) : query.in("jockey", variants)
+  if (winsOnly) query = query.eq("finish", 1)
+  const { count, error } = await query
+  if (error || count === null) return null
+  return count
+}
+
+/** レース当日より前の直近5年。鞍上の勝率差は、この通算騎乗数と勝率で見る。 */
+async function countJockeySample(day: string, raw: string): Promise<JockeyRideSample | null> {
+  const variants = jockeyQueryVariants(raw)
+  if (!day || variants.length === 0) return null
+  const from = yearsAgo(day, 5)
+  const [starts, wins] = await Promise.all([
+    countJockeyStarts(variants, from, day, false),
+    countJockeyStarts(variants, from, day, true),
+  ])
+  if (starts === null || wins === null) return null
+  return { starts, winRate: starts ? (wins / starts) * 100 : 0 }
+}
+
+export async function loadJockeyRideSampleMap(day: string, names: string[]) {
+  const result = new Map<string, JockeyRideSample>()
+  if (!day || names.length === 0) return result
+  const now = Date.now()
+  const pending: { canon: string; raw: string }[] = []
+  const seen = new Set<string>()
+  for (const raw of names) {
+    const canon = jockeyCanonicalKey(raw)
+    if (!canon || seen.has(canon)) continue
+    seen.add(canon)
+    const hit = jockeySampleCache.get(`${day}|${canon}`)
+    if (hit && now - hit.at < SLICE_CACHE_MS) {
+      result.set(canon, hit.sample)
+      continue
+    }
+    pending.push({ canon, raw })
+  }
+  await mapPool(pending, 8, async ({ canon, raw }) => {
+    const sample = await countJockeySample(day, raw)
+    if (!sample) return
+    jockeySampleCache.set(`${day}|${canon}`, { at: Date.now(), sample })
+    result.set(canon, sample)
+  })
+  return result
 }
 
 /** 注目馬10選用：全開催・全レースのスコア計算用過去成績を高速一括取得（レース別マップで返す）。 */

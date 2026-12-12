@@ -4,9 +4,10 @@ import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredicti
 import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
+import { annotateJockeySamples, jockeySampleNames } from "@/lib/card"
 import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
-import { loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
+import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { loadRoiRecords } from "@/lib/roi-records"
 import { isGradedRace } from "@/lib/stakes"
 import {
@@ -72,7 +73,11 @@ async function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = today
     loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null),
     loadFrozenRaceSnapshot(rawRace.id).catch(() => null),
   ])
-  const race = enrichedList[0] ? { ...enrichedList[0], horseCount: enrichedList[0].horses.length } : rawRace
+  const enriched = enrichedList[0] ?? rawRace
+  const samples = await loadJockeyRideSampleMap(enriched.meetingDate, jockeySampleNames([enriched])).catch(
+    () => new Map()
+  )
+  const race = { ...annotateJockeySamples(enriched, samples), horseCount: enriched.horses.length }
   const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
   const effectiveAiPrediction =
     analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
@@ -149,9 +154,10 @@ async function buildMeetingItems(date: string, venue: string, asOf: string): Pro
     loadFrozenRaceSnapshotsForDate(date).catch(() => new Map()),
   ])
 
+  const samples = await loadJockeyRideSampleMap(date, jockeySampleNames(enrichedRaces)).catch(() => new Map())
   const stamped = Date.now()
   return enrichedRaces
-    .map((race) => ({ ...race, horseCount: race.horses.length }))
+    .map((race) => ({ ...annotateJockeySamples(race, samples), horseCount: race.horses.length }))
     .sort((a, b) => a.raceNo - b.raceNo)
     .map((race) => {
       const scoreEntries = scoreMap.get(race.id) ?? []

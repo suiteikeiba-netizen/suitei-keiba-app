@@ -1,5 +1,5 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { MAX_HONMEI_ODDS, type HorseEvaluation } from "@/lib/card"
+import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
@@ -142,8 +142,18 @@ function effectiveUpsetTier(
   return "高波乱"
 }
 
+const TAIL_MIN_WIN_PROB = 0.04
+const TAIL_MIN_EXPECTED_ROI = 100
+
+function isTailValue(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
+  if (!ai || !ai.evComputable || ai.expectedRoi === null) return false
+  return ai.aiWinProb >= TAIL_MIN_WIN_PROB && ai.expectedRoi >= TAIL_MIN_EXPECTED_ROI
+}
+
 /**
  * 新AI勝率（7割）＋コース適性・買い条件（3割）の総合スコア順に印を選出する。
+ * 低回収条件の馬は印から外し、頭数が足りないときだけスコア順で補完する。
+ * ◎○▲はスコア順。☆△×は勝率4%以上かつ期待回収率100%以上を優先し、その中では継続・リターンを完全初騎乗より上に置く。
  * 単勝50倍以上の無理な大穴は◎にせず、1〜2位評価かつ10〜49.9倍の馬は妙味特注として強調する。
  */
 export function selectMarks(
@@ -157,7 +167,7 @@ export function selectMarks(
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
 
-  const ranked = [...active].sort((a, b) => {
+  const byScore = (a: ScoredHorse, b: ScoredHorse) => {
     const scoreDiff = b.evaluation.score - a.evaluation.score
     if (scoreDiff !== 0) return scoreDiff
     const probA = aiFor(a.horse)?.aiWinProb ?? 0
@@ -166,15 +176,46 @@ export function selectMarks(
     const baseDiff = b.evaluation.baseScore - a.evaluation.baseScore
     if (baseDiff !== 0) return baseDiff
     return a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
-  })
+  }
+
+  const ranked = [...active].sort(byScore)
 
   const honmeiEligible = (row: ScoredHorse) => !(row.horse.winOdds >= MAX_HONMEI_ODDS)
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {
-    // ◎は50倍以上の大穴を避け、新AI総合スコア最上位を選出
-    take(chosen, ranked.find(honmeiEligible) ?? ranked[0])
-    for (const row of ranked) take(chosen, row)
+    const eligible = ranked.filter((row) => !row.evaluation.lowRoi)
+    const fillers = ranked.filter((row) => row.evaluation.lowRoi)
+    const headSource = [...eligible]
+    for (const row of fillers) {
+      if (headSource.length >= 3) break
+      headSource.push(row)
+    }
+    // ◎は50倍以上の大穴を避け、低回収条件を外したスコア最上位を選出
+    take(chosen, headSource.find(honmeiEligible) ?? headSource[0])
+    for (const row of headSource) {
+      if (chosen.length >= 3) break
+      take(chosen, row)
+    }
+    const tailPool = eligible.filter((row) => !chosen.includes(row)).sort((a, b) => {
+      const valueA = isTailValue(a, aiFor(a.horse)) ? 0 : 1
+      const valueB = isTailValue(b, aiFor(b.horse)) ? 0 : 1
+      if (valueA !== valueB) return valueA - valueB
+      if (valueA === 0) {
+        const firstA = rideFamiliarity(a.horse) === "first" ? 1 : 0
+        const firstB = rideFamiliarity(b.horse) === "first" ? 1 : 0
+        if (firstA !== firstB) return firstA - firstB
+      }
+      return byScore(a, b)
+    })
+    for (const row of tailPool) {
+      if (chosen.length >= MARKS.length) break
+      take(chosen, row)
+    }
+    for (const row of fillers) {
+      if (chosen.length >= MARKS.length) break
+      take(chosen, row)
+    }
   } else {
     const top5Base = new Set(
       [...active]
