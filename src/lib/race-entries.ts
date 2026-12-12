@@ -587,10 +587,14 @@ async function queryCourseSlice(venue: string, surface: string, fromCourse: stri
       }
     }
   }
-  const first = await fetchPage(0)
-  if (first.length < PAGE_SIZE) return first
-  const rows = [...first]
-  for (let page = 1; page < COURSE_SLICE_MAX_PAGES; ) {
+  const firstWaveSize = Math.min(6, COURSE_SLICE_MAX_PAGES)
+  const firstWave = await Promise.all(Array.from({ length: firstWaveSize }, (_, page) => fetchPage(page)))
+  const rows: RaceRow[] = []
+  for (const chunk of firstWave) {
+    rows.push(...chunk)
+    if (chunk.length < PAGE_SIZE) return rows
+  }
+  for (let page = firstWaveSize; page < COURSE_SLICE_MAX_PAGES; ) {
     const count = Math.min(COURSE_PAGE_WAVE, COURSE_SLICE_MAX_PAGES - page)
     const chunks = await Promise.all(Array.from({ length: count }, (_, index) => fetchPage(page + index)))
     let done = false
@@ -818,7 +822,7 @@ export async function loadScoreEntriesForRaces(
     }
   }
 
-  await mapPool(tasks, 8, (run) => run())
+  await mapPool(tasks, 16, (run) => run())
 
   const stamped = Date.now()
   for (const meta of raceMetaList) {
@@ -937,7 +941,7 @@ export async function loadJockeyRideSampleMap(day: string, names: string[]) {
     seen.add(canon)
     pending.push({ canon, raw })
   }
-  await mapPool(pending, 12, async ({ canon, raw }) => {
+  await mapPool(pending, Math.max(pending.length, 1), async ({ canon, raw }) => {
     const sample = await loadOneJockeySample(day, canon, raw)
     if (!sample) return
     result.set(canon, sample)

@@ -594,7 +594,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [holdHeavy])
 
   useEffect(() => {
-    if (holdHeavy || !isTop10Open) return
+    void import("@/components/expectancy-ten")
+    void import("@/components/card-board")
+  }, [])
+
+  useEffect(() => {
+    if (holdHeavy) return
     let cancel = false
     const spotlightUrl = "/api/card?part=spotlight"
     const peekedSpotlight = peekCachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(
@@ -606,7 +611,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         if (!cancel) setSpotlight(data)
       })
       .catch((error: unknown) => {
-        if (!cancel) setPageError(error instanceof Error ? error.message : "注目馬10選を取得できませんでした。")
+        if (!cancel && isTop10Open) {
+          setPageError(error instanceof Error ? error.message : "注目馬10選を取得できませんでした。")
+        }
       })
     return () => {
       cancel = true

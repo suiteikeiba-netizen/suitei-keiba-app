@@ -130,6 +130,76 @@ export async function markWarmSpotlight(rev: string) {
   await writeWarmIndex({ ...current, spotlight: true, at: Date.now() })
 }
 
+const CARD_CACHE_KIND = "card-cache"
+const LOCKED_HISTORY_THROUGH = "2026-12-12"
+
+export function cardCacheId(raceId: string) {
+  return `card|${raceId}`
+}
+
+function openRaceDate(raceId: string) {
+  const date = raceId.slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date > LOCKED_HISTORY_THROUGH ? date : ""
+}
+
+/** 12/13以降の再計算結果。確定ロック（kind=marks）や12/12以前の行は読まない。 */
+export async function readCardCacheEntry(raceId: string): Promise<{ payload: unknown; at: number } | null> {
+  const date = openRaceDate(raceId)
+  if (!date) return null
+  const supabase = createServerSupabase()
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("payload, frozen_at")
+    .eq("id", cardCacheId(raceId))
+    .eq("kind", CARD_CACHE_KIND)
+    .maybeSingle()
+  if (error || !data) return null
+  const row = data as { payload?: unknown; frozen_at?: unknown }
+  const at = typeof row.frozen_at === "string" ? Date.parse(row.frozen_at) : Number.NaN
+  if (!row.payload || !Number.isFinite(at)) return null
+  return { payload: row.payload, at }
+}
+
+/** 開催場の再計算済みレース。12/12以前は空。 */
+export async function readCardCacheMeeting(date: string, venue: string): Promise<{ id: string; payload: unknown; at: number }[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date <= LOCKED_HISTORY_THROUGH || !venue) return []
+  const supabase = createServerSupabase()
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("id, payload, frozen_at")
+    .eq("kind", CARD_CACHE_KIND)
+    .eq("race_date", date)
+    .like("id", `card|${date}|${venue}|%`)
+    .limit(40)
+  if (error || !Array.isArray(data)) return []
+  const rows: { id: string; payload: unknown; at: number }[] = []
+  for (const item of data as { id?: unknown; payload?: unknown; frozen_at?: unknown }[]) {
+    const id = typeof item.id === "string" ? item.id.slice("card|".length) : ""
+    const at = typeof item.frozen_at === "string" ? Date.parse(item.frozen_at) : Number.NaN
+    if (!id || !item.payload || !Number.isFinite(at)) continue
+    rows.push({ id, payload: item.payload, at })
+  }
+  return rows
+}
+
+/** 過去走のある再計算結果だけを上書き保存する。失敗しても画面の応答は止めない。 */
+export async function writeCardCacheEntries(rows: { raceId: string; payload: unknown }[]): Promise<void> {
+  const client = serviceClient()
+  const ready = rows.filter((row) => openRaceDate(row.raceId))
+  if (!client || ready.length === 0) return
+  const frozenAt = new Date().toISOString()
+  const { error } = await client.from("ai_mark_logs").upsert(
+    ready.map((row) => ({
+      id: cardCacheId(row.raceId),
+      kind: CARD_CACHE_KIND,
+      race_date: row.raceId.slice(0, 10),
+      payload: row.payload,
+      frozen_at: frozenAt,
+    }))
+  )
+  if (error) throw new Error(error.message)
+}
+
 /** その日の開催場とレース id。馬ごとの行が並ぶので id だけに潰す。 */
 export async function listMeetingVenues(date: string): Promise<{ venue: string; raceIds: string[] }[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return []

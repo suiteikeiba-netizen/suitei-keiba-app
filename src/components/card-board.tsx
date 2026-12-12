@@ -729,15 +729,27 @@ export function CardBoard({
       .catch(() => {})
   }
 
-  /** レース一覧と閲覧中レースの隣（前のR・次のR）だけを先読みし、番号タップを待たせない。 */
+  /** 開催場を開いた瞬間に全レースを先読みする。次のRから順に温め、切替時はメモリ描画にする。 */
   useEffect(() => {
     const list = meeting?.races ?? []
-    if (list.length === 0) return
+    if (!meeting || list.length === 0) return
+    void prefetchMeetingByKey(meeting.key)
     const index = raceId ? list.findIndex((item) => item.id === raceId) : -1
-    const targets = index >= 0 ? [list[index - 1], list[index + 1]] : list.slice(0, 2)
-    for (const item of targets) {
-      if (item) void prefetchRaceById(item.id)
+    const ordered = index >= 0 ? [...list.slice(index + 1), ...list.slice(0, index)] : list
+    let cursor = 0
+    const workers = Math.min(4, ordered.length)
+    const run = async () => {
+      await Promise.all(
+        Array.from({ length: workers }, async () => {
+          while (cursor < ordered.length) {
+            const item = ordered[cursor]
+            cursor += 1
+            if (item) await prefetchRaceById(item.id)
+          }
+        })
+      )
     }
+    void run()
   }, [meeting, raceId])
 
   useEffect(() => {
@@ -775,6 +787,9 @@ export function CardBoard({
     }
     const timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     const peeked = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
+    if (peeked?.race && peeked.analysis && peeked.race.horses.some((horse) => horse.name !== "")) {
+      storeRacePayloads([peeked])
+    }
     const existing = racesCache.get(raceId) ?? peeked?.race ?? null
     const existingAnalysis = analysisCache.get(raceId) ?? peeked?.analysis ?? null
     if (
@@ -1012,9 +1027,7 @@ export function CardBoard({
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const graded = race ? isGradedRace(race.raceName) : false
   useEffect(() => {
-    if (!race || !diagnosis) return
-    const code = (race.gradeCode ?? "").trim().toUpperCase()
-    if (!graded && !["A", "B", "C", "F", "G", "H"].includes(code)) return
+    if (!race) return
     const params = new URLSearchParams({
       kind: "course",
       venue: race.venue,
@@ -1022,7 +1035,8 @@ export function CardBoard({
       distance: String(race.distance),
     })
     void cachedJson(`/api/profile?${params.toString()}`, "low").catch(() => {})
-  }, [diagnosis, graded, race])
+    void import("@/components/graded-sns-modal")
+  }, [race])
   const shareHref =
     race && diagnosis
       ? buildTweetHref({
