@@ -67,6 +67,8 @@ export function rideFamiliarity(
   }
   if (horse.rideStreak !== "テン乗り") return "continue"
   if (past && past.length === 0) return "first"
+  // 過去騎乗リストが取れないテン乗りは、継続・リターンと区別して初騎乗にする。
+  if (horse.rideStreak === "テン乗り") return "first"
   return "unknown"
 }
 
@@ -97,16 +99,32 @@ function rideSample(
   return { starts, winRate: starts ? (wins / starts) * 100 : 0 }
 }
 
+/** リストが無いときの前走騎手。継続・リターンの判定には使わない。 */
+function previousJockeyFromEntries(horse: UpcomingHorse, entries: RaceEntry[]) {
+  const name = horseKey(horse.name)
+  if (!name) return ""
+  let latest: RaceEntry | null = null
+  for (const entry of entries) {
+    if (horseKey(entry.horse) !== name || entry.finish <= 0 || !entry.jockey.trim()) continue
+    if (!latest || entry.date > latest.date || (entry.date === latest.date && entry.id > latest.id)) latest = entry
+  }
+  return latest?.jockey ?? ""
+}
+
 /**
- * 完全初騎乗は -2。継続・リターンは減点しない。
- * 完全初騎乗のうち、前走騎手と今回騎手がともに150回以上で勝率差8.0pt以上のときだけ鞍上強化 +4 / 弱化 -3。
+ * 継続・リターンは減点しない。それを除くテン乗り（完全初騎乗を含む）は -2。
+ * テン乗りは、前走騎手と今回騎手がともに150回以上で勝率差8.0pt以上のとき鞍上強化 +4 / 弱化 -3。
+ * 過去騎乗リストが取れなくても、前走騎手と今回騎手が違えばテン乗りとして -2 とランク差の対象にする。
  * 減点後もスコア1位なら◎のまま（勝率差による降格はしない）。
  */
 export function jockeyRideAdjustment(horse: UpcomingHorse, entries: RaceEntry[]) {
   if (horse.scratched || rideFamiliarity(horse) !== "first") return 0
+  const prevName =
+    horse.priorJockeys?.[0] ||
+    (horse.priorJockeys === undefined ? previousJockeyFromEntries(horse, entries) : "")
+  if (prevName && sameJockeyName(prevName, horse.jockey)) return 0
   let adj = -FIRST_RIDE_PENALTY
-  const prevName = horse.priorJockeys?.[0] ?? ""
-  if (!prevName || sameJockeyName(prevName, horse.jockey)) return adj
+  if (!prevName) return adj
   const current = rideSample(horse.jockeyRideSample, entries, horse.jockey)
   const previous = rideSample(horse.prevJockeyRideSample, entries, prevName)
   if (current.starts < JOCKEY_RANK_MIN_STARTS || previous.starts < JOCKEY_RANK_MIN_STARTS) return adj
@@ -441,7 +459,7 @@ function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints:
 const CONDITION_MIN_STARTS = 5
 const LOW_ROI_MAX_AVG = 50
 const HIGH_ROI_MIN = 100
-const LOW_ROI_EXCLUDE_HITS = 4
+export const LOW_ROI_EXCLUDE_HITS = 4
 const LOW_ROI_PENALTY_HITS = 3
 const EXACT_THREE_PENALTY = 3
 
@@ -742,7 +760,8 @@ function evaluateRecoveryProfile(
   if (matchesDominantStyle(entries, race, horse.runningStyle)) goodFactorCount += 1
 
   return {
-    lowRoi: dangerReasons.length >= LOW_ROI_EXCLUDE_HITS,
+    // バッジは3個以上。印からの除外は4個以上のまま（forecast が lowRoiCount で見る）。
+    lowRoi: dangerReasons.length >= LOW_ROI_PENALTY_HITS,
     dangerCount: dangerReasons.length,
     dangerReasons,
     highCount,

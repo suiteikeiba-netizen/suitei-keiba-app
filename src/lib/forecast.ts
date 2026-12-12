@@ -1,5 +1,5 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { LOW_ROI_EXCLUDE_HITS, MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
@@ -148,25 +148,39 @@ const AFFINITY_HONMEI = 5
 const AFFINITY_TAIL = 4
 const HONMEI_AFFINITY_WINDOW = 4
 
-function isTailValue(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
-  if (!ai || !ai.evComputable || ai.expectedRoi === null) return false
-  return ai.aiWinProb >= TAIL_MIN_WIN_PROB && ai.expectedRoi >= TAIL_MIN_EXPECTED_ROI
+/** 保存済みの期待値は使わない。AI勝率 × その馬の最新単勝オッズ × 100。 */
+function liveExpectedRoi(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
+  if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) return null
+  const odds = row.horse.winOdds
+  if (!Number.isFinite(odds) || odds <= 0) return null
+  return ai.aiWinProb * odds * 100
 }
 
-/** 14項目の高回収数 + 好走4要素。期待回収率100%以上はここで1つ足す。 */
+function isTailValue(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
+  const roi = liveExpectedRoi(row, ai)
+  if (!ai || roi === null) return false
+  return ai.aiWinProb >= TAIL_MIN_WIN_PROB && roi >= TAIL_MIN_EXPECTED_ROI
+}
+
+/** 14項目の高回収数 + 好走4要素。期待回収率100%以上は最新単勝オッズから1つ足す。 */
 function affinityCount(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
   const high = row.evaluation.highRoiCount ?? 0
   const good = row.evaluation.goodFactorCount ?? 0
-  const expected =
-    ai && ai.evComputable && ai.expectedRoi !== null && ai.expectedRoi >= TAIL_MIN_EXPECTED_ROI ? 1 : 0
+  const roi = liveExpectedRoi(row, ai)
+  const expected = roi !== null && roi >= TAIL_MIN_EXPECTED_ROI ? 1 : 0
   return high + good + expected
+}
+
+/** 印から外すのは危険4個以上だけ。3個は lowRoi バッジの対象だが印には残す。 */
+function excludedByDanger(row: ScoredHorse) {
+  return (row.evaluation.lowRoiCount ?? 0) >= LOW_ROI_EXCLUDE_HITS
 }
 
 /**
  * 新AI勝率（7割）＋コース適性・買い条件（3割）の総合スコア順に印を選出する。
  * 危険14項目が4個以上の馬は印から外し、頭数が足りないときだけスコア順で補完する。
  * ちょうど3個は◎にしない。好相性5個以上は、本命候補のスコア4点以内なら◎を優先する。
- * ◎○▲はスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ期待回収率100%以上、継続・リターンを優先する。
+ * ◎○▲はスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ最新単勝オッズから出した期待回収率100%以上、継続・リターンを優先する。
  * 単勝50倍以上の無理な大穴は◎にせず、1〜2位評価かつ10〜49.9倍の馬は妙味特注として強調する。
  */
 export function selectMarks(
@@ -198,8 +212,8 @@ export function selectMarks(
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {
-    const eligible = ranked.filter((row) => !row.evaluation.lowRoi)
-    const fillers = ranked.filter((row) => row.evaluation.lowRoi)
+    const eligible = ranked.filter((row) => !excludedByDanger(row))
+    const fillers = ranked.filter((row) => excludedByDanger(row))
     const headSource = [...eligible]
     for (const row of fillers) {
       if (headSource.length >= 3) break
@@ -255,8 +269,8 @@ export function selectMarks(
         )
         .slice(0, 5)
     )
-    const safe = ranked.filter((row) => !row.evaluation.lowRoi)
-    const ordered = safe.length >= 3 ? [...safe, ...ranked.filter((row) => row.evaluation.lowRoi)] : ranked
+    const safe = ranked.filter((row) => !excludedByDanger(row))
+    const ordered = safe.length >= 3 ? [...safe, ...ranked.filter((row) => excludedByDanger(row))] : ranked
     const honmeiPool = ordered.filter(honmeiEligible)
     const honmeiTop = honmeiPool[0]
     const honmeiPick =
@@ -289,8 +303,8 @@ export function selectMarks(
     const rest = ordered
       .filter((row) => !chosen.includes(row))
       .sort((a, b) => {
-        const affinityA = !a.evaluation.lowRoi && affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
-        const affinityB = !b.evaluation.lowRoi && affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
+        const affinityA = !excludedByDanger(a) && affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
+        const affinityB = !excludedByDanger(b) && affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
         if (affinityA !== affinityB) return affinityA - affinityB
         return byScore(a, b)
       })
@@ -306,7 +320,7 @@ export function selectMarks(
       reason: reasonOf(row, ai),
       score: row.evaluation.score,
       winProb: ai ? ai.aiWinProb : null,
-      expectedRoi: ai && ai.evComputable ? ai.expectedRoi : null,
+      expectedRoi: liveExpectedRoi(row, ai),
       winOdds: row.horse.winOdds > 0 ? row.horse.winOdds : null,
       popularity: row.horse.popularity > 0 ? row.horse.popularity : null,
       valueSpecial: row.evaluation.badge === "妙味特注",

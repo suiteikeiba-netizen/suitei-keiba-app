@@ -16,7 +16,9 @@ import { SERVICE_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { annotateJockeySamples, jockeySampleNames } from "@/lib/card"
-import { canServeFrozenAnalysis, computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { selectMarks } from "@/lib/forecast"
+import { canServeFrozenAnalysis, buildOddsByNumber, computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { buildRaceLockStatus, isPastLockCutoff } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
@@ -68,6 +70,77 @@ type RacePayload = {
   aiPrediction: RaceAiPredictionBundle | null
 }
 
+/** この日以前の確定ロックは配信も再計算も変えない。 */
+const LOCKED_HISTORY_THROUGH = "2026-12-12"
+const sealedOpenRaces = new Map<string, RacePayload>()
+
+function isOpenMeetingDate(date: string) {
+  return date > LOCKED_HISTORY_THROUGH
+}
+
+function isRacePastCutoff(race: UpcomingRace) {
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  return isPastLockCutoff(race.meetingDate, race.postTime, Date.now(), hasConfirmedResult)
+}
+
+function sealOpenRace(payload: RacePayload): RacePayload {
+  const race = payload.race
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  const lockStatus = buildRaceLockStatus({
+    meetingDate: race.meetingDate,
+    postTime: race.postTime,
+    hasConfirmedResult,
+    lockedFromDb: false,
+    hasVerifiedSnapshot: true,
+    lockedAt: new Date().toISOString(),
+    updatedAt: payload.analysis.lockStatus.timestampAt,
+  })
+  return {
+    ...payload,
+    analysis: {
+      ...payload.analysis,
+      lockStatus,
+      lockedOddsByNumber: buildOddsByNumber(race),
+    },
+  }
+}
+
+function holdOpenRace(payload: RacePayload): RacePayload {
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return payload
+  if (payload.analysis.lockStatus.locked) return payload
+  const pinned = sealedOpenRaces.get(payload.race.id)
+  if (pinned) return pinned
+  if (!isRacePastCutoff(payload.race)) return payload
+  const sealed = sealOpenRace(payload)
+  sealedOpenRaces.set(payload.race.id, sealed)
+  return sealed
+}
+
+function withLiveMarks(payload: RacePayload): RacePayload {
+  const evaluated = payload.analysis.evaluated
+  if (evaluated.length === 0) return payload
+  const byNumber = new Map<number, (typeof evaluated)[number]["evaluation"]>()
+  const byName = new Map<string, (typeof evaluated)[number]["evaluation"]>()
+  for (const item of evaluated) {
+    if (item.horseNumber > 0) byNumber.set(item.horseNumber, item.evaluation)
+    if (item.horseName) byName.set(item.horseName, item.evaluation)
+  }
+  const rows: { horse: (typeof payload.race.horses)[number]; evaluation: (typeof evaluated)[number]["evaluation"] }[] = []
+  for (const horse of payload.race.horses) {
+    const evaluation = (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name)
+    if (!evaluation) return payload
+    rows.push({ horse, evaluation })
+  }
+  const marks = selectMarks(rows, payload.aiPrediction ?? payload.analysis.aiPrediction ?? null)
+  return {
+    ...payload,
+    analysis: {
+      ...payload.analysis,
+      forecast: { ...payload.analysis.forecast, marks },
+    },
+  }
+}
+
 const computedRaceCache = new Map<string, { at: number; data: RacePayload }>()
 const computedMeetingCache = new Map<string, { at: number; items: RacePayload[] }>()
 const preparedRaces = new Map<string, RacePayload>()
@@ -99,7 +172,13 @@ function frozenRacePayload(rawRace: UpcomingRace, asOf: string, frozenSnapshot: 
 function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = todayInTokyo()): Promise<RacePayload> {
   const now = Date.now()
   const hit = computedRaceCache.get(rawRace.id)
-  if (hit && now - hit.at < RESPONSE_CACHE_MS) return Promise.resolve(hit.data)
+  if (hit && now - hit.at < RESPONSE_CACHE_MS) {
+    const pastOpenCutoff =
+      isOpenMeetingDate(rawRace.meetingDate) &&
+      !hit.data.analysis.lockStatus.locked &&
+      isRacePastCutoff(rawRace)
+    if (!pastOpenCutoff) return Promise.resolve(hit.data)
+  }
   const pending = raceInflight.get(rawRace.id)
   if (pending) return pending
   const task = computeSingleRacePayload(rawRace, asOf)
@@ -119,6 +198,10 @@ async function computeSingleRacePayload(
   const frozenSnapshot =
     preloadedFrozen !== undefined ? preloadedFrozen : await loadFrozenRaceSnapshot(rawRace.id).catch(() => null)
   if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) return frozenRacePayload(rawRace, asOf, frozenSnapshot)
+  if (isOpenMeetingDate(rawRace.meetingDate)) {
+    const pinned = sealedOpenRaces.get(rawRace.id)
+    if (pinned) return pinned
+  }
 
   const [enrichedList, scoreEntries, aiPrediction] = await Promise.all([
     attachHorseForm([rawRace]),
@@ -133,7 +216,7 @@ async function computeSingleRacePayload(
   const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
   const effectiveAiPrediction =
     analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-  return { race, analysis, aiPrediction: effectiveAiPrediction }
+  return holdOpenRace({ race, analysis, aiPrediction: effectiveAiPrediction })
 }
 
 function emptyBoard(source: "database" | "sample") {
@@ -249,7 +332,19 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
 
   try {
     const locked = todo.filter((race) => canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
-    const open = todo.filter((race) => !canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
+    const unlocked = todo.filter((race) => !canServeFrozenAnalysis(race, frozenMap.get(race.id) ?? null))
+    const pinnedPayloads: RacePayload[] = []
+    const open: UpcomingRace[] = []
+    for (const race of unlocked) {
+      const pinned = isOpenMeetingDate(race.meetingDate) ? sealedOpenRaces.get(race.id) : undefined
+      if (!pinned) {
+        open.push(race)
+        continue
+      }
+      const payload = rememberRace(pinned)
+      resolvers.get(race.id)?.(payload)
+      pinnedPayloads.push(payload)
+    }
     const lockedPayloads = locked.map((race) => {
       const payload = rememberRace(frozenRacePayload(race, asOf, frozenMap.get(race.id) ?? null))
       resolvers.get(race.id)?.(payload)
@@ -274,7 +369,7 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
           const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
           const effectiveAiPrediction =
             analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-          const payload = rememberRace({ race, analysis, aiPrediction: effectiveAiPrediction })
+          const payload = holdOpenRace(rememberRace({ race, analysis, aiPrediction: effectiveAiPrediction }))
           resolvers.get(race.id)?.(payload)
           return payload
         })
@@ -282,7 +377,7 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
 
     releasePlaceholders()
     const waited = await Promise.all(ready)
-    return [...waited, ...lockedPayloads, ...openPayloads].sort((a, b) => a.race.raceNo - b.race.raceNo)
+    return [...waited, ...lockedPayloads, ...pinnedPayloads, ...openPayloads].sort((a, b) => a.race.raceNo - b.race.raceNo)
   } catch (error) {
     for (const race of todo) rejecters.get(race.id)?.(error)
     releasePlaceholders()
@@ -338,24 +433,37 @@ async function warmOpenRaces(races: UpcomingRace[]) {
   if (open.length > 0) await warmCourseHistory(open).catch(() => {})
 }
 
+function finishDisplayedRace(payload: RacePayload): RacePayload {
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return payload
+  const pinned = sealedOpenRaces.get(payload.race.id)
+  if (pinned) return pinned
+  if (payload.analysis.lockStatus.locked) return payload
+  if (isRacePastCutoff(payload.race)) return holdOpenRace(payload)
+  return withLiveMarks(payload)
+}
+
 async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   try {
     const patches = await loadLiveRacePatches([payload.race.id])
     const patch = patches.get(payload.race.id)
-    return patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
+    const next = patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
+    return finishDisplayedRace(next)
   } catch {
-    return payload
+    return finishDisplayedRace(payload)
   }
 }
 
 async function overlayMeetingItems(items: RacePayload[]): Promise<RacePayload[]> {
   if (items.length === 0) return items
+  const openMeeting = items.some((item) => isOpenMeetingDate(item.race.meetingDate))
   try {
     const patches = await loadLiveRacePatches(items.map((item) => item.race.id))
-    return items.map((item) => {
+    const patched = items.map((item) => {
       const patch = patches.get(item.race.id)
       return patch ? { ...item, race: applyLiveRacePatch(item.race, patch) } : item
     })
+    if (!openMeeting) return patched
+    return patched.map((item) => finishDisplayedRace(item))
   } catch {
     return items
   }
@@ -498,14 +606,19 @@ export async function GET(request: Request) {
 
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
+    const openDate = isOpenMeetingDate(raceId.slice(0, 10))
     const cached = computedRaceCache.get(raceId)
     if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
-      return json(await overlayRacePayload(cached.data))
+      const pastOpenCutoff =
+        openDate && !cached.data.analysis.lockStatus.locked && isRacePastCutoff(cached.data.race)
+      if (!pastOpenCutoff) return json(await overlayRacePayload(cached.data))
     }
-    const warm = await readWarmRace(raceId)
-    if (warm) {
-      rememberRace(warm)
-      return json(await overlayRacePayload(warm))
+    if (!openDate) {
+      const warm = await readWarmRace(raceId)
+      if (warm) {
+        rememberRace(warm)
+        return json(await overlayRacePayload(warm))
+      }
     }
     const asOf = todayInTokyo()
     try {
@@ -531,14 +644,19 @@ export async function GET(request: Request) {
       return json({ items: [] })
     }
     const cacheKey = `${date}|${venue}`
+    const openDate = isOpenMeetingDate(date)
     const hit = computedMeetingCache.get(cacheKey)
     if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) {
-      return json({ items: await overlayMeetingItems(hit.items) })
+      const needsFreshLock =
+        openDate && hit.items.some((item) => !item.analysis.lockStatus.locked && isRacePastCutoff(item.race))
+      if (!needsFreshLock) return json({ items: await overlayMeetingItems(hit.items) })
     }
-    const warmItems = await readWarmMeeting(date, venue)
-    if (warmItems && warmItems.length > 0) {
-      computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
-      return json({ items: await overlayMeetingItems(warmItems) })
+    if (!openDate) {
+      const warmItems = await readWarmMeeting(date, venue)
+      if (warmItems && warmItems.length > 0) {
+        computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
+        return json({ items: await overlayMeetingItems(warmItems) })
+      }
     }
     const asOf = todayInTokyo()
     try {
