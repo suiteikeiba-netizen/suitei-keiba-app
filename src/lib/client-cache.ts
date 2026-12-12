@@ -3,7 +3,12 @@ type CacheEntry = { at: number; data: unknown }
 const memory = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<unknown>>()
 
+// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
 const LIVE_TTL_MS = 60 * 1000
+if (LIVE_TTL_MS > 120 * 1000) {
+  throw new Error("出走表の画面側キャッシュは120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
+}
+const CARD_LIVE_CACHE_VERSION = "3"
 const STATIC_TTL_MS = 15 * 60 * 1000
 
 function defaultTtlFor(url: string): number {
@@ -17,15 +22,25 @@ function defaultTtlFor(url: string): number {
  * 同じURLの取得結果を一時保存して再利用する。
  * 当日更新される出走表・オッズ・AI予測は60秒で自動更新し、過去集計は15分間再利用する。
  */
+function liveCardUrl(url: string): string {
+  if (!url.startsWith("/api/card") || /[?&]lv=/.test(url)) return url
+  return `${url}${url.includes("?") ? "&" : "?"}lv=${CARD_LIVE_CACHE_VERSION}`
+}
+
 export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", ttlMs?: number): Promise<T> {
+  const requestUrl = liveCardUrl(url)
   const ttl = ttlMs ?? defaultTtlFor(url)
-  const stored = memory.get(url)
+  const stored = memory.get(requestUrl)
   if (stored !== undefined && Date.now() - stored.at < ttl) {
     return Promise.resolve(stored.data as T)
   }
-  const pending = inflight.get(url)
+  const pending = inflight.get(requestUrl)
   if (pending) return pending as Promise<T>
-  const task = fetch(url, { headers: { Accept: "application/json" }, priority })
+  const task = fetch(requestUrl, {
+    headers: { Accept: "application/json" },
+    priority,
+    cache: url.startsWith("/api/card") ? "no-store" : undefined,
+  })
     .then(async (response) => {
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: unknown } | null
@@ -35,14 +50,14 @@ export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", t
       return (await response.json()) as T
     })
     .then((data) => {
-      memory.set(url, { at: Date.now(), data })
-      inflight.delete(url)
+      memory.set(requestUrl, { at: Date.now(), data })
+      inflight.delete(requestUrl)
       return data
     })
     .catch((error) => {
-      inflight.delete(url)
+      inflight.delete(requestUrl)
       throw error
     })
-  inflight.set(url, task)
+  inflight.set(requestUrl, task)
   return task
 }

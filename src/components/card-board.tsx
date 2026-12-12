@@ -74,6 +74,11 @@ type PickedMark = (typeof PICK_MARKS)[number] | "消"
 const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
 /** ユーザーが手動で上書きしたマイ印のみを保存するキー（未保存のレースは常にAI推奨印に自動連動） */
 const MARK_KEY = "suitei-user-marks-v2"
+// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
+const CARD_LIVE_REFRESH_MS = 60 * 1000
+if (CARD_LIVE_REFRESH_MS > 120 * 1000) {
+  throw new Error("出馬表の画面更新は120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
+}
 const MARK_TONE: Record<PickedMark, string> = {
   "◎": "text-red-600",
   "〇": "text-blue-600",
@@ -567,6 +572,7 @@ export function CardBoard({
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
   const prefetchedMeetingsRef = useRef<Set<string>>(new Set())
+  const raceLoadedAtRef = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
@@ -660,14 +666,14 @@ export function CardBoard({
   function storeRacePayloads(items: RaceApiPayload[]) {
     const validRaces = items.filter((item): item is RaceApiPayload & { race: UpcomingRace } => Boolean(item.race))
     if (validRaces.length === 0) return
+    const loadedAt = Date.now()
     setRacesCache((prev) => {
       let changed = false
       const next = new Map(prev)
       for (const item of validRaces) {
-        if (!prev.has(item.race.id)) {
-          next.set(item.race.id, item.race)
-          changed = true
-        }
+        raceLoadedAtRef.current.set(item.race.id, loadedAt)
+        next.set(item.race.id, item.race)
+        changed = true
       }
       return changed ? next : prev
     })
@@ -797,13 +803,39 @@ export function CardBoard({
 
   useEffect(() => {
     if (!raceId) return
+    let cancel = false
+    const refreshLive = () => {
+      cachedJson<RaceApiPayload>(
+        `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
+        "high"
+      )
+        .then((data) => {
+          if (cancel || !data.race) return
+          raceLoadedAtRef.current.set(raceId, Date.now())
+          setRacesCache((prev) => {
+            const next = new Map(prev)
+            next.set(raceId, data.race!)
+            return next
+          })
+        })
+        .catch(() => {})
+    }
+    const timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     const existing = racesCache.get(raceId)
     const existingAnalysis = analysisCache.get(raceId)
     const hasAnalysis = Boolean(existingAnalysis)
     const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
     const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId)
-    if (existing && existing.horses.some((h) => h.name !== "") && (hasAnalysis || raceScoreEntries.length > 0)) {
-      if (hasAi) return
+    const loadedAt = raceLoadedAtRef.current.get(raceId) ?? 0
+    const liveStale = loadedAt === 0 || Date.now() - loadedAt >= CARD_LIVE_REFRESH_MS
+    const hasFullRace = Boolean(existing && existing.horses.some((h) => h.name !== ""))
+    if (hasFullRace && (hasAnalysis || raceScoreEntries.length > 0) && !liveStale) {
+      if (hasAi) {
+        return () => {
+          cancel = true
+          window.clearInterval(timer)
+        }
+      }
       let cancelAi = false
       cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
         .then((bundle) => {
@@ -817,11 +849,19 @@ export function CardBoard({
         })
         .catch(() => {})
       return () => {
+        cancel = true
         cancelAi = true
+        window.clearInterval(timer)
+      }
+    }
+    if (hasFullRace && liveStale) {
+      refreshLive()
+      return () => {
+        cancel = true
+        window.clearInterval(timer)
       }
     }
 
-    let cancel = false
     setLoadingRaceId(raceId)
     cachedJson<RaceApiPayload>(
       `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
@@ -830,6 +870,7 @@ export function CardBoard({
       .then((data) => {
         if (cancel) return
         if (data.race) {
+          raceLoadedAtRef.current.set(raceId, Date.now())
           setRacesCache((prev) => {
             const next = new Map(prev)
             next.set(raceId, data.race!)
@@ -864,6 +905,7 @@ export function CardBoard({
       })
     return () => {
       cancel = true
+      window.clearInterval(timer)
     }
   }, [aiPredictionsCache, analysisCache, raceId, raceScoreEntries.length, racesCache])
 

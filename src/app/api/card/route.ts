@@ -18,7 +18,12 @@ import {
 import type { UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
-const CACHE_CONTROL = "public, max-age=60, s-maxage=60, stale-while-revalidate=120"
+// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
+const CARD_HTTP_MAX_AGE_SECONDS = 0
+if (CARD_HTTP_MAX_AGE_SECONDS > 120) {
+  throw new Error("出馬表APIのブラウザキャッシュは120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
+}
+const CACHE_CONTROL = CARD_HTTP_MAX_AGE_SECONDS === 0 ? "private, no-store" : `private, max-age=${CARD_HTTP_MAX_AGE_SECONDS}`
 const RESPONSE_CACHE_MS = 60 * 1000
 /** 初期表示。オッズを含むため短めに再検証する。 */
 const LIVE_REVALIDATE_SECONDS = 120
