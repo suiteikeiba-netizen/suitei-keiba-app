@@ -101,7 +101,10 @@ function lineupSignature(race: UpcomingRace) {
 function heavyInputsFresh(race: UpcomingRace) {
   const heavy = heavyRaceInputs.get(race.id)
   if (!heavy || Date.now() - heavy.at >= HEAVY_INPUT_TTL_MS) return false
-  return heavy.signature === lineupSignature(race)
+  if (heavy.signature !== lineupSignature(race)) return false
+  // 斤量列の参照失敗で過去走が空のまま残った未ロックレースは、再取得する。
+  if (isOpenMeetingDate(race.meetingDate) && heavy.scoreEntries.length === 0) return false
+  return true
 }
 
 function rememberHeavyInputs(
@@ -163,6 +166,16 @@ const sealedOpenRaces = new Map<string, RacePayload>()
 
 function isOpenMeetingDate(date: string) {
   return date > LOCKED_HISTORY_THROUGH
+}
+
+/**
+ * 12/13以降の未ロック評価で過去走0件は、存在しない斤量列を読んだ失敗結果。
+ * 12/12以前の確定ロックはここを通さない。
+ */
+function hasScoreHistory(payload: RacePayload): boolean {
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return true
+  if (payload.analysis.lockStatus.locked) return true
+  return payload.analysis.referenceCount > 0
 }
 
 function isRacePastCutoff(race: UpcomingRace) {
@@ -347,7 +360,7 @@ async function buildBoardPayload(target: string, asOf: string) {
   let initial: RacePayload | null = null
   if (targetId) {
     const hit = computedRaceCache.get(targetId)
-    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS) initial = hit.data
+    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS && hasScoreHistory(hit.data)) initial = hit.data
     else initial = await readWarmRace(targetId)
   }
   return {
@@ -375,7 +388,12 @@ function buildMeetingItems(date: string, venue: string, asOf: string, refresh = 
   const cacheKey = `${date}|${venue}`
   if (!refresh) {
     const hit = computedMeetingCache.get(cacheKey)
-    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS && !hit.items.some((item) => needsLiveSeal(item))) {
+    if (
+      hit &&
+      Date.now() - hit.at < RESPONSE_CACHE_MS &&
+      !hit.items.some((item) => needsLiveSeal(item)) &&
+      hit.items.every(hasScoreHistory)
+    ) {
       return Promise.resolve(hit.items)
     }
   }
@@ -403,7 +421,7 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
   const now = Date.now()
   for (const race of rawRaces) {
     const hit = computedRaceCache.get(race.id)
-    if (hit && now - hit.at < RESPONSE_CACHE_MS && !needsLiveSeal(hit.data)) {
+    if (hit && now - hit.at < RESPONSE_CACHE_MS && !needsLiveSeal(hit.data) && hasScoreHistory(hit.data)) {
       ready.push(Promise.resolve(hit.data))
       continue
     }
@@ -598,7 +616,7 @@ async function readWarmRace(raceId: string): Promise<RacePayload | null> {
   if (!known) return null
   try {
     const payload = await cachedPreparedRace(raceId, index.rev)()
-    if (!isRacePayload(payload) || payload.race.id !== raceId) return null
+    if (!isRacePayload(payload) || payload.race.id !== raceId || !hasScoreHistory(payload)) return null
     return payload
   } catch {
     return null
@@ -619,7 +637,7 @@ async function readWarmMeeting(date: string, venue: string): Promise<RacePayload
     })
   )
   const items = settled.filter(isRacePayload)
-  if (items.length !== ids.length) return null
+  if (items.length !== ids.length || items.some((item) => !hasScoreHistory(item))) return null
   return items
 }
 
@@ -756,7 +774,7 @@ export async function GET(request: Request) {
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
     const cached = computedRaceCache.get(raceId)
-    if (cached && !needsLiveSeal(cached.data)) {
+    if (cached && !needsLiveSeal(cached.data) && hasScoreHistory(cached.data)) {
       if (Date.now() - cached.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
       return json(await overlayRacePayload(cached.data))
     }
@@ -792,12 +810,12 @@ export async function GET(request: Request) {
     }
     const cacheKey = `${date}|${venue}`
     const hit = computedMeetingCache.get(cacheKey)
-    if (hit && !hit.items.some((item) => needsLiveSeal(item))) {
+    if (hit && !hit.items.some((item) => needsLiveSeal(item)) && hit.items.every(hasScoreHistory)) {
       if (Date.now() - hit.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateMeetingInBackground(date, venue)
       return json({ items: await overlayMeetingItems(hit.items) })
     }
     const warmItems = await readWarmMeeting(date, venue)
-    if (warmItems && warmItems.length > 0 && !warmItems.some((item) => needsLiveSeal(item))) {
+    if (warmItems && warmItems.length > 0 && !warmItems.some((item) => needsLiveSeal(item) || !hasScoreHistory(item))) {
       computedMeetingCache.set(cacheKey, { at: Date.now(), items: warmItems })
       revalidateMeetingInBackground(date, venue)
       return json({ items: await overlayMeetingItems(warmItems) })

@@ -403,7 +403,7 @@ const SCORE_COLUMNS = [
   "distance_change",
   "track_condition",
   "last_3f",
-  "impost",
+  // impost は本番の race_entries に列が無い。SELECT に入れるとクエリ全体が失敗し、危険14項目がすべて0件になる。
   "popularity",
   "finish",
   "win_odds",
@@ -454,7 +454,7 @@ const readSireScoreRows = unstable_cache(
     queryScoreSliceStrict((table) =>
       table.select(SCORE_COLUMNS).eq("sire", sire).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     ),
-  ["score-sire-v2"],
+  ["score-sire-v3"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -465,7 +465,7 @@ const readSireChunkRows = unstable_cache(
       table.select(SCORE_COLUMNS).in("sire", chunk).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     )
   },
-  ["score-sire-chunk-v2"],
+  ["score-sire-chunk-v3"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -478,7 +478,7 @@ const readJockeyScoreRows = unstable_cache(
       return filtered.gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     })
   },
-  ["score-jockey-v2"],
+  ["score-jockey-v3"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -489,7 +489,7 @@ const readJockeyChunkRows = unstable_cache(
       table.select(SCORE_COLUMNS).in("jockey", variants).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     )
   },
-  ["score-jockey-chunk-v2"],
+  ["score-jockey-chunk-v3"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -570,7 +570,7 @@ async function fetchCoursePage(
 const getCachedCoursePage = unstable_cache(
   async (venue: string, surface: string, fromCourse: string, day: string, page: number) =>
     fetchCoursePage(venue, surface, fromCourse, day, page),
-  ["score-course-page-v2"],
+  ["score-course-page-v3"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
