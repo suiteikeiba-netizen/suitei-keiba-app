@@ -42,6 +42,23 @@ function labSearchModalLabel(modal: LabSearchModal) {
   return "重賞データ"
 }
 
+function scrollSearchToTop() {
+  const node = document.getElementById("data-search")
+  if (!node) return
+  const nav = document.querySelector("[data-subpage-nav]")
+  const offset = nav instanceof HTMLElement ? nav.getBoundingClientRect().height : 0
+  const top = node.getBoundingClientRect().top + window.scrollY - offset
+  window.scrollTo({ top: Math.max(0, top), behavior: "auto" })
+}
+
+function entryOpensDataSearch(entry: string) {
+  const url = new URL(entry, "https://suitei.local")
+  if (url.hash === "#data-search") return true
+  const lab = url.searchParams.get("lab")
+  if (lab !== "jockey" && lab !== "course" && lab !== "stakes" && lab !== "pedigree") return false
+  return !url.searchParams.get("jockey") && !url.searchParams.get("venue") && !url.searchParams.get("stakes") && !url.searchParams.get("pedigree")
+}
+
 function LoadingPanel({ label }: { label: string }) {
   return (
     <div
@@ -161,8 +178,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [pedigreeCourse, setPedigreeCourse] = useState("")
   const [fromCard, setFromCard] = useState(false)
   const [inLabSubpage, setInLabSubpage] = useState(false)
-  const [jockeySearchOpen, setJockeySearchOpen] = useState(false)
   const [labSearchModal, setLabSearchModal] = useState<LabSearchModal | null>(null)
+  const alignSearchOnOpen = useRef<string | null>(null)
   const [appliedLab, setAppliedLab] = useState<string | null>(null)
   const labBoot = urlSearch ? readLabSearch(urlSearch) : null
   if (labBoot && labBoot.key !== appliedLab) {
@@ -290,9 +307,46 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     }
     if (intent === "lab" && view !== "racecard") {
       scrollIntent.current = null
-      document.getElementById("lab-switch")?.scrollIntoView({ behavior: "smooth", block: "start" })
+      scrollSearchToTop()
     }
   }, [view, isTop10Open])
+
+  useLayoutEffect(() => {
+    if (alignSearchOnOpen.current?.startsWith("done:")) return
+    if (alignSearchOnOpen.current === null) {
+      alignSearchOnOpen.current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    }
+    if (view === "racecard" || !document.getElementById("data-search")) return
+    const opened = alignSearchOnOpen.current
+    if (entryOpensDataSearch(opened)) scrollSearchToTop()
+    alignSearchOnOpen.current = `done:${opened}`
+  }, [view])
+
+  useLayoutEffect(() => {
+    if (!labSearchModal) return
+    const y = window.scrollY
+    const body = document.body
+    const prev = {
+      position: body.style.position,
+      top: body.style.top,
+      left: body.style.left,
+      right: body.style.right,
+      width: body.style.width,
+    }
+    body.style.position = "fixed"
+    body.style.top = `-${y}px`
+    body.style.left = "0"
+    body.style.right = "0"
+    body.style.width = "100%"
+    return () => {
+      body.style.position = prev.position
+      body.style.top = prev.top
+      body.style.left = prev.left
+      body.style.right = prev.right
+      body.style.width = prev.width
+      window.scrollTo({ top: y, behavior: "auto" })
+    }
+  }, [labSearchModal])
 
   function writeLab(query: string) {
     const params = new URLSearchParams(window.location.search)
@@ -312,7 +366,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setIsTop10Open(false)
     setFromCard(false)
     setInLabSubpage(false)
-    setJockeySearchOpen(false)
     setView("racecard")
     writeLab("")
   }
@@ -321,7 +374,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setIsTop10Open(false)
     setFromCard(false)
     setInLabSubpage(false)
-    setJockeySearchOpen(false)
     setJockeyName("")
     setJockeyCourse("")
     setCourseTarget(null)
@@ -423,9 +475,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function showLab(next: LabView) {
     setIsTop10Open(false)
-    setJockeySearchOpen(false)
     const switching = next !== lab
+    const leavingResult =
+      switching && (Boolean(jockeyName) || Boolean(courseTarget) || Boolean(stakesId) || Boolean(pedigreeName))
     if (switching) {
+      setLabSearchModal(null)
       setJockeyName("")
       setJockeyCourse("")
       setCourseTarget(null)
@@ -435,12 +489,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       setPedigreeCourse("")
       if (next === "pedigree") setPedigreeKind("sire")
     }
-    const nextInSubpage =
-      next === "course" ||
-      next === "stakes" ||
-      next === "pedigree" ||
-      (!switching && Boolean(jockeyName))
-    setInLabSubpage(nextInSubpage)
+    setInLabSubpage(fromCard)
     setLab(next)
     setView(next)
     const query = switching
@@ -459,7 +508,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
             ? pedigreeLabQuery(pedigreeKind, pedigreeName, pedigreeCourse)
             : stakesLabQuery(stakesId, stakesJockey)
     writeLab(query)
-    scrollIntent.current = nextInSubpage ? "lab" : null
+    scrollIntent.current = leavingResult ? "lab" : null
   }
 
   function toggleTop10() {
@@ -571,17 +620,15 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         ? "このレースの出走表を取得できませんでした"
         : "出走表を読み込み中…"
 
-  const isLabFocusMode =
-    view !== "racecard" &&
-    !isTop10Open &&
-    (view === "course" || view === "stakes" || view === "pedigree" || Boolean(jockeyName) || jockeySearchOpen)
+  const hasLabResult =
+    (view === "jockey" && Boolean(jockeyName)) ||
+    (view === "course" && Boolean(courseTarget)) ||
+    (view === "stakes" && Boolean(stakesId)) ||
+    (view === "pedigree" && Boolean(pedigreeName))
 
-  const showSubpageNav =
-    isTop10Open ||
-    view === "course" ||
-    view === "stakes" ||
-    view === "pedigree" ||
-    (view === "jockey" && (Boolean(jockeyName) || fromCard || inLabSubpage))
+  const isLabFocusMode = view !== "racecard" && !isTop10Open && hasLabResult
+
+  const showSubpageNav = isTop10Open || hasLabResult || (fromCard && inLabSubpage && view !== "racecard")
 
   const isHomeView = view !== "racecard" && !showSubpageNav && !isLabFocusMode
 
@@ -771,13 +818,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           ) : null}
         </div>
         {view !== "racecard" ? (
-          <div>
+          <div id="data-search">
             <LabSwitch value={lab} onChange={showLab} />
             {view === "jockey" ? (
               <JockeyLab
                 name={jockeyName}
                 courseKey={jockeyCourse}
-                onSearchOpenChange={setJockeySearchOpen}
                 onName={(next) => {
                   if (next && !jockeyName && !fromCard) {
                     setLabSearchModal({ lab: "jockey", name: next, course: "" })

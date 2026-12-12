@@ -1188,7 +1188,7 @@ function DashboardShell({
     onSectionChange(next)
     setMobileMenuOpen(false)
     const shell = shellRef.current
-    if (shell && shell.getBoundingClientRect().top < 48) {
+    if (shell && shell.getBoundingClientRect().top < 48 && !shell.closest("[role='dialog']")) {
       shell.scrollIntoView({ behavior: "smooth", block: "start" })
     }
   }

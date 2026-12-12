@@ -42,7 +42,7 @@ export function BlogChrome({
       <main className="flex-1">{children}</main>
       <footer className="border-t border-[#0B281E]/10 bg-[#f2fbf9]">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-2 px-4 py-4 text-xs text-[#64748B]">
-          <Link href="/" className="font-semibold text-[#14532D]">
+          <Link href="/#data-search" scroll={false} className="font-semibold text-[#14532D]">
             データラボへ戻る
           </Link>
           <Link href="/blog" className="font-semibold text-[#14532D]">

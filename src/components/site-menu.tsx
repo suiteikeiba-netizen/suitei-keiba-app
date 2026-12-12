@@ -13,7 +13,7 @@ export function SiteMenu({ current }: { current: "lab" | "blog" }) {
           公式ブログ
         </Link>
       ) : (
-        <Link href="/" className={linkClass.blog}>
+        <Link href="/#data-search" scroll={false} className={linkClass.blog}>
           データラボへ戻る
         </Link>
       )}
