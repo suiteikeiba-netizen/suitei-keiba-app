@@ -144,16 +144,29 @@ function effectiveUpsetTier(
 
 const TAIL_MIN_WIN_PROB = 0.04
 const TAIL_MIN_EXPECTED_ROI = 100
+const AFFINITY_HONMEI = 5
+const AFFINITY_TAIL = 4
+const HONMEI_AFFINITY_WINDOW = 4
 
 function isTailValue(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
   if (!ai || !ai.evComputable || ai.expectedRoi === null) return false
   return ai.aiWinProb >= TAIL_MIN_WIN_PROB && ai.expectedRoi >= TAIL_MIN_EXPECTED_ROI
 }
 
+/** 14項目の高回収数 + 好走4要素。期待回収率100%以上はここで1つ足す。 */
+function affinityCount(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
+  const high = row.evaluation.highRoiCount ?? 0
+  const good = row.evaluation.goodFactorCount ?? 0
+  const expected =
+    ai && ai.evComputable && ai.expectedRoi !== null && ai.expectedRoi >= TAIL_MIN_EXPECTED_ROI ? 1 : 0
+  return high + good + expected
+}
+
 /**
  * 新AI勝率（7割）＋コース適性・買い条件（3割）の総合スコア順に印を選出する。
- * 低回収条件の馬は印から外し、頭数が足りないときだけスコア順で補完する。
- * ◎○▲はスコア順。☆△×は勝率4%以上かつ期待回収率100%以上を優先し、その中では継続・リターンを完全初騎乗より上に置く。
+ * 危険14項目が4個以上の馬は印から外し、頭数が足りないときだけスコア順で補完する。
+ * ちょうど3個は◎にしない。好相性5個以上は、本命候補のスコア4点以内なら◎を優先する。
+ * ◎○▲はスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ期待回収率100%以上、継続・リターンを優先する。
  * 単勝50倍以上の無理な大穴は◎にせず、1〜2位評価かつ10〜49.9倍の馬は妙味特注として強調する。
  */
 export function selectMarks(
@@ -180,7 +193,8 @@ export function selectMarks(
 
   const ranked = [...active].sort(byScore)
 
-  const honmeiEligible = (row: ScoredHorse) => !(row.horse.winOdds >= MAX_HONMEI_ODDS)
+  const honmeiEligible = (row: ScoredHorse) =>
+    !row.evaluation.lowRoi && (row.evaluation.lowRoiCount ?? 0) !== 3 && !(row.horse.winOdds >= MAX_HONMEI_ODDS)
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {
@@ -191,13 +205,27 @@ export function selectMarks(
       if (headSource.length >= 3) break
       headSource.push(row)
     }
-    // ◎は50倍以上の大穴を避け、低回収条件を外したスコア最上位を選出
-    take(chosen, headSource.find(honmeiEligible) ?? headSource[0])
+    const honmeiPool = headSource.filter(honmeiEligible)
+    const honmeiTop = honmeiPool[0]
+    const honmeiPick =
+      (honmeiTop
+        ? honmeiPool.find(
+            (row) =>
+              affinityCount(row, aiFor(row.horse)) >= AFFINITY_HONMEI &&
+              row.evaluation.score >= honmeiTop.evaluation.score - HONMEI_AFFINITY_WINDOW
+          )
+        : undefined) ??
+      honmeiTop ??
+      headSource[0]
+    take(chosen, honmeiPick)
     for (const row of headSource) {
       if (chosen.length >= 3) break
       take(chosen, row)
     }
     const tailPool = eligible.filter((row) => !chosen.includes(row)).sort((a, b) => {
+      const affinityA = affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
+      const affinityB = affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
+      if (affinityA !== affinityB) return affinityA - affinityB
       const valueA = isTailValue(a, aiFor(a.horse)) ? 0 : 1
       const valueB = isTailValue(b, aiFor(b.horse)) ? 0 : 1
       if (valueA !== valueB) return valueA - valueB
@@ -227,27 +255,46 @@ export function selectMarks(
         )
         .slice(0, 5)
     )
+    const safe = ranked.filter((row) => !row.evaluation.lowRoi)
+    const ordered = safe.length >= 3 ? [...safe, ...ranked.filter((row) => row.evaluation.lowRoi)] : ranked
+    const honmeiPool = ordered.filter(honmeiEligible)
+    const honmeiTop = honmeiPool[0]
+    const honmeiPick =
+      (honmeiTop
+        ? honmeiPool.find(
+            (row) =>
+              affinityCount(row, aiFor(row.horse)) >= AFFINITY_HONMEI &&
+              row.evaluation.score >= honmeiTop.evaluation.score - HONMEI_AFFINITY_WINDOW &&
+              top5Base.has(row)
+          )
+        : undefined) ??
+      ordered.find((row) => honmeiEligible(row) && top5Base.has(row) && row.evaluation.badge === "軸候補") ??
+      ordered.find((row) => honmeiEligible(row) && top5Base.has(row)) ??
+      honmeiTop ??
+      ordered[0]
+    take(chosen, honmeiPick)
     take(
       chosen,
-      ranked.find((row) => honmeiEligible(row) && top5Base.has(row) && row.evaluation.badge === "軸候補") ??
-        ranked.find((row) => honmeiEligible(row) && top5Base.has(row)) ??
-        ranked.find(honmeiEligible) ??
-        ranked[0]
+      ordered.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
+        ordered.find((row) => !chosen.includes(row) && top5Base.has(row))
     )
-    take(
-      chosen,
-      ranked.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
-        ranked.find((row) => !chosen.includes(row) && top5Base.has(row))
-    )
-    for (const row of ranked) {
+    for (const row of ordered) {
       if (chosen.length >= 3) break
       take(chosen, row)
     }
     take(
       chosen,
-      ranked.find((row) => row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
+      ordered.find((row) => row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
     )
-    for (const row of ranked) take(chosen, row)
+    const rest = ordered
+      .filter((row) => !chosen.includes(row))
+      .sort((a, b) => {
+        const affinityA = !a.evaluation.lowRoi && affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
+        const affinityB = !b.evaluation.lowRoi && affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
+        if (affinityA !== affinityB) return affinityA - affinityB
+        return byScore(a, b)
+      })
+    for (const row of rest) take(chosen, row)
   }
 
   return chosen.map((row, index) => {

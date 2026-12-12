@@ -1,5 +1,6 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
+import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
@@ -29,6 +30,10 @@ export type HorseEvaluation = {
   lowRoi: boolean
   lowRoiCount?: number
   lowRoiReasons?: string[]
+  /** 14項目のうち、5走以上かつ単複平均または複勝回収が100%以上の個数。 */
+  highRoiCount?: number
+  /** 好走4要素のうち、期待回収率を除く3要素（継続・リターン、前走上がり上位または0.5秒以内の惜敗、コース最多脚質）の該当数。 */
+  goodFactorCount?: number
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -226,6 +231,8 @@ export function evaluateHorse(
       lowRoi: false,
       lowRoiCount: 0,
       lowRoiReasons: [],
+      highRoiCount: 0,
+      goodFactorCount: 0,
       tags: ["取消"],
       blood: factor("血統点", 0, "出走取消・競走除外"),
       jockey: factor("騎手点", 0, "出走取消・競走除外"),
@@ -325,16 +332,18 @@ export function evaluateHorse(
   ].filter(Boolean).slice(0, 4)
 
   const hasPopularity = hasPopularityData(race.horses)
-  const lowRecovery = evaluateLowRecovery(trackRows, horse, hasPopularity)
+  const recovery = evaluateRecoveryProfile(entries, trackRows, horse, race)
 
   return {
     score,
     baseScore: Math.round(base * 10) / 10,
     rank: rankOf(score),
     badge: badgeOf(score, horse, (style.score + spacing.score) / 2, hasPopularity),
-    lowRoi: lowRecovery.lowRoi,
-    lowRoiCount: lowRecovery.count,
-    lowRoiReasons: lowRecovery.reasons,
+    lowRoi: recovery.lowRoi,
+    lowRoiCount: recovery.dangerCount,
+    lowRoiReasons: recovery.dangerReasons,
+    highRoiCount: recovery.highCount,
+    goodFactorCount: recovery.goodFactorCount,
     tags: tags.length > 0 ? tags : ["突出材料なし"],
     blood: factor("血統点", blood.score, blood.note),
     jockey: factor(
@@ -429,9 +438,12 @@ function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints:
   return { points, note: ` / 馬場 ${notes.join("・")}（${points > 0 ? "+" : ""}${points}）` }
 }
 
-const LOW_ROI_MIN_STARTS = 5
+const CONDITION_MIN_STARTS = 5
 const LOW_ROI_MAX_AVG = 50
-const LOW_ROI_MIN_HITS = 3
+const HIGH_ROI_MIN = 100
+const LOW_ROI_EXCLUDE_HITS = 4
+const LOW_ROI_PENALTY_HITS = 3
+const EXACT_THREE_PENALTY = 3
 
 function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
   if (gate <= 2) return "内枠"
@@ -440,32 +452,223 @@ function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
 }
 
 function isLowAvgRecovery(summary: Pick<Summary, "starts" | "winRoi" | "placeRoi">) {
-  return summary.starts >= LOW_ROI_MIN_STARTS && (summary.winRoi + summary.placeRoi) / 2 <= LOW_ROI_MAX_AVG
+  return summary.starts >= CONDITION_MIN_STARTS && (summary.winRoi + summary.placeRoi) / 2 <= LOW_ROI_MAX_AVG
+}
+
+function isHighRecovery(summary: Pick<Summary, "starts" | "winRoi" | "placeRoi">) {
+  if (summary.starts < CONDITION_MIN_STARTS) return false
+  const avg = (summary.winRoi + summary.placeRoi) / 2
+  return avg >= HIGH_ROI_MIN || summary.placeRoi >= HIGH_ROI_MIN
+}
+
+function named(value: string) {
+  const text = value.trim()
+  return text && text !== "不明" ? text : ""
+}
+
+function horseKey(value: string) {
+  return named(value).replace(/[\s\u3000]+/g, "")
+}
+
+function normalizeClassLabel(raw: string) {
+  const value = raw.normalize("NFKC").trim()
+  if (!value) return ""
+  if (value.includes("新馬") || value.includes("メイクデビュー")) return "新馬"
+  if (value.includes("未勝利")) return "未勝利"
+  if (value.includes("1勝") || value.includes("500万")) return "1勝"
+  if (value.includes("2勝") || value.includes("1000万")) return "2勝"
+  if (value.includes("3勝") || value.includes("1600万")) return "3勝"
+  if (value === "重賞" || value.includes("重賞") || /(?:J\.?)?G[1-3ⅠⅡⅢ]/i.test(value)) return "重賞"
+  if (
+    value === "OP" ||
+    value === "L" ||
+    value.includes("オープン") ||
+    value.includes("リステッド") ||
+    value.includes("特別")
+  ) {
+    return "OP"
+  }
+  return ""
+}
+
+function upcomingClass(race: UpcomingRace) {
+  const grade = race.gradeCode ?? ""
+  if (isGradedRace(race.raceName) || grade === "A" || grade === "B" || grade === "C" || grade === "F" || grade === "G" || grade === "H") {
+    return "重賞"
+  }
+  return normalizeClassLabel(`${race.raceCondition ?? ""} ${race.raceName}`)
+}
+
+function liveGoing(race: UpcomingRace) {
+  const live = race.surface === "ダート" ? race.goingDirt : race.goingTurf
+  const going = (live ?? race.trackCondition ?? "").trim()
+  return going === "良" || going === "稍重" || going === "重" || going === "不良" ? going : ""
+}
+
+function splitEntryId(id: string) {
+  const match = /^(.+)-(\d{2})$/.exec(id)
+  if (!match) return null
+  const number = Number(match[2])
+  if (!Number.isInteger(number) || number < 1 || number > 18) return null
+  return { raceKey: match[1], number }
+}
+
+function prevFinishBucket(finish: number | null) {
+  if (finish === null || finish <= 0) return ""
+  if (finish === 1) return "前走1着"
+  if (finish <= 3) return "前走2-3着"
+  if (finish <= 5) return "前走4-5着"
+  return "前走6着以下"
+}
+
+function daysBetweenDates(earlier: string, later: string) {
+  const start = Date.parse(`${earlier.slice(0, 10)}T00:00:00Z`)
+  const end = Date.parse(`${later.slice(0, 10)}T00:00:00Z`)
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null
+  return Math.round((end - start) / 86_400_000)
+}
+
+function gapMatchesInterval(days: number, interval: RaceEntry["interval"]) {
+  if (interval === "連闘") return days >= 1 && days <= 13
+  if (interval === "中1週") return days >= 14 && days <= 20
+  if (interval === "中2週") return days >= 21 && days <= 27
+  if (interval === "中3週") return days >= 28 && days <= 34
+  if (interval === "休み明け") return days >= 35
+  return false
+}
+
+function impostBand(diff: number): "減" | "据置" | "増" {
+  if (diff <= -0.5) return "減"
+  if (diff >= 0.5) return "増"
+  return "据置"
+}
+
+function impostBands(entries: RaceEntry[]) {
+  const byHorse = new Map<string, RaceEntry[]>()
+  for (const entry of entries) {
+    const horse = horseKey(entry.horse)
+    if (!horse || entry.impost == null || !Number.isFinite(entry.impost)) continue
+    const list = byHorse.get(horse)
+    if (list) list.push(entry)
+    else byHorse.set(horse, [entry])
+  }
+  const bands = new Map<string, "減" | "据置" | "増">()
+  for (const list of byHorse.values()) {
+    list.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    for (let index = 1; index < list.length; index += 1) {
+      const prev = list[index - 1]
+      const current = list[index]
+      if (prev.impost == null || current.impost == null) continue
+      const days = daysBetweenDates(prev.date, current.date)
+      if (days === null || !gapMatchesInterval(days, current.interval)) continue
+      bands.set(current.id, impostBand(current.impost - prev.impost))
+    }
+  }
+  return bands
+}
+
+function broodmareSireOf(horse: UpcomingHorse, entries: RaceEntry[]) {
+  const name = horseKey(horse.name)
+  if (!name) return ""
+  for (const entry of entries) {
+    if (horseKey(entry.horse) !== name) continue
+    const sire = named(entry.broodmareSire)
+    if (sire) return sire
+  }
+  return ""
+}
+
+function previousAgariTopTwo(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string) {
+  const name = horseKey(horse.name)
+  if (!name || raceDate.length !== 10) return false
+  let latest: RaceEntry | null = null
+  for (const entry of entries) {
+    if (horseKey(entry.horse) !== name || entry.date >= raceDate) continue
+    if (!latest || entry.date > latest.date || (entry.date === latest.date && entry.id > latest.id)) latest = entry
+  }
+  if (!latest || !(latest.last3f > 0)) return false
+  const key = splitEntryId(latest.id)?.raceKey
+  if (!key) return false
+  const times: number[] = []
+  for (const entry of entries) {
+    if (splitEntryId(entry.id)?.raceKey !== key || !(entry.last3f > 0)) continue
+    times.push(entry.last3f)
+  }
+  if (times.length < 8) return false
+  times.sort((a, b) => a - b)
+  return latest.last3f <= times[1]
+}
+
+function closeLossWithinHalfSecond(horse: UpcomingHorse) {
+  return (
+    horse.prevFinish !== null &&
+    horse.prevFinish >= 2 &&
+    horse.prevMarginSec !== null &&
+    horse.prevMarginSec >= 0 &&
+    horse.prevMarginSec <= 0.5
+  )
+}
+
+function matchesDominantStyle(entries: RaceEntry[], race: UpcomingRace, style: string) {
+  if (!style) return false
+  const counts = new Map<string, number>()
+  for (const entry of entries) {
+    if (!sameCourse(entry, race) || entry.finish < 1 || entry.finish > 3 || !entry.runningStyle) continue
+    counts.set(entry.runningStyle, (counts.get(entry.runningStyle) ?? 0) + 1)
+  }
+  let best = 0
+  for (const count of counts.values()) if (count > best) best = count
+  return best > 0 && (counts.get(style) ?? 0) === best
 }
 
 /**
- * 同競馬場・芝/ダートの直近2年データから全7項目を集計し、
- * 単勝・複勝の平均回収率が50%以下（サンプル5走以上）の項目が3つ以上該当した場合に点灯する。
+ * 同競馬場・芝/ダートの直近成績で全14項目を見る。
+ * 5走以上かつ単複平均50%以下が4個以上で消し、ちょうど3個は呼び出し側で3点減点かつ◎禁止。
+ * 距離・馬場・クラスは全体平均が50%まで落ちにくいので、騎手または脚質を掛けて馬ごとに分ける。
  */
-function evaluateLowRecovery(trackRows: RaceEntry[], horse: UpcomingHorse, hasPopularity: boolean) {
+function evaluateRecoveryProfile(
+  entries: RaceEntry[],
+  trackRows: RaceEntry[],
+  horse: UpcomingHorse,
+  race: UpcomingRace
+) {
   const checks: Array<{ label: string; rows: RaceEntry[] }> = []
-
-  if (horse.sire && horse.sire !== "不明") {
+  const sire = named(horse.sire)
+  if (sire) {
+    checks.push({ label: `種牡馬(${sire})`, rows: trackRows.filter((entry) => entry.sire === sire) })
+  }
+  const broodmare = broodmareSireOf(horse, entries)
+  if (broodmare) {
     checks.push({
-      label: `種牡馬(${horse.sire})`,
-      rows: trackRows.filter((entry) => entry.sire === horse.sire),
+      label: `母父(${broodmare})`,
+      rows: trackRows.filter((entry) => entry.broodmareSire === broodmare),
     })
   }
-  if (horse.jockey) {
+  const jockey = named(horse.jockey)
+  if (jockey) {
     checks.push({
-      label: `騎手(${horse.jockey})`,
-      rows: trackRows.filter((entry) => sameJockeyName(entry.jockey, horse.jockey)),
+      label: `騎手(${jockey})`,
+      rows: trackRows.filter((entry) => sameJockeyName(entry.jockey, jockey)),
     })
   }
-  if (hasPopularity && horse.popularity > 0) {
+  const trainer = named(horse.trainer)
+  if (trainer) {
     checks.push({
-      label: `人気(${horse.popularity}番人気)`,
-      rows: trackRows.filter((entry) => entry.popularity === horse.popularity),
+      label: `調教師(${trainer})`,
+      rows: trackRows.filter((entry) => named(entry.trainer) === trainer),
+    })
+  }
+  if (horse.gate >= 1 && horse.gate <= 8) {
+    const zone = gateZone(horse.gate)
+    checks.push({
+      label: `枠順(${zone})`,
+      rows: trackRows.filter((entry) => entry.gate >= 1 && entry.gate <= 8 && gateZone(entry.gate) === zone),
+    })
+  }
+  if (horse.number >= 1 && horse.number <= 18) {
+    checks.push({
+      label: `馬番(${horse.number}番)`,
+      rows: trackRows.filter((entry) => splitEntryId(entry.id)?.number === horse.number),
     })
   }
   if (horse.runningStyle) {
@@ -474,37 +677,89 @@ function evaluateLowRecovery(trackRows: RaceEntry[], horse: UpcomingHorse, hasPo
       rows: trackRows.filter((entry) => entry.runningStyle === horse.runningStyle),
     })
   }
-  if (horse.gate >= 1 && horse.gate <= 8) {
-    const zone = gateZone(horse.gate)
+  if (jockey && race.distance > 0) {
     checks.push({
-      label: `枠順(${zone})`,
-      rows: trackRows.filter((entry) => gateZone(entry.gate) === zone),
+      label: `距離(${race.distance}m)`,
+      rows: trackRows.filter((entry) => entry.distance === race.distance && sameJockeyName(entry.jockey, jockey)),
+    })
+  }
+  const going = liveGoing(race)
+  if (going && horse.runningStyle) {
+    checks.push({
+      label: `馬場(${going})`,
+      rows: trackRows.filter((entry) => entry.trackCondition === going && entry.runningStyle === horse.runningStyle),
+    })
+  }
+  const raceClass = upcomingClass(race)
+  if (jockey && raceClass) {
+    checks.push({
+      label: `クラス(${raceClass})`,
+      rows: trackRows.filter(
+        (entry) => sameJockeyName(entry.jockey, jockey) && normalizeClassLabel(entry.raceClass) === raceClass
+      ),
+    })
+  }
+  if (jockey && trainer) {
+    checks.push({
+      label: `騎手×調教師(${jockey}×${trainer})`,
+      rows: trackRows.filter((entry) => sameJockeyName(entry.jockey, jockey) && named(entry.trainer) === trainer),
     })
   }
   if (horse.interval) {
     checks.push({
-      label: `間隔(${horse.interval})`,
+      label: `ローテ(${horse.interval})`,
       rows: trackRows.filter((entry) => entry.interval === horse.interval),
     })
   }
-  if (horse.distanceChange) {
+  const prevBucket = prevFinishBucket(horse.prevFinish)
+  if (prevBucket) {
     checks.push({
-      label: `距離(${horse.distanceChange})`,
-      rows: trackRows.filter((entry) => entry.distanceChange === horse.distanceChange),
+      label: `前走着順(${prevBucket})`,
+      rows: trackRows.filter((entry) => prevFinishBucket(entry.prevFinish) === prevBucket),
+    })
+  }
+  if (horse.prevImpost !== null && Number.isFinite(horse.impost)) {
+    const band = impostBand(horse.impost - horse.prevImpost)
+    const bands = impostBands(entries)
+    checks.push({
+      label: `斤量(${band})`,
+      rows: trackRows.filter((entry) => bands.get(entry.id) === band),
     })
   }
 
-  const reasons: string[] = []
+  const dangerReasons: string[] = []
+  let highCount = 0
   for (const check of checks) {
-    if (isLowAvgRecovery(summarize(check.rows))) {
-      reasons.push(check.label)
-    }
+    const summary = summarize(check.rows)
+    if (isLowAvgRecovery(summary)) dangerReasons.push(check.label)
+    if (isHighRecovery(summary)) highCount += 1
   }
 
+  const familiarity = rideFamiliarity(horse)
+  let goodFactorCount = 0
+  if (familiarity === "continue" || familiarity === "return") goodFactorCount += 1
+  if (closeLossWithinHalfSecond(horse) || previousAgariTopTwo(entries, horse, race.meetingDate)) goodFactorCount += 1
+  if (matchesDominantStyle(entries, race, horse.runningStyle)) goodFactorCount += 1
+
   return {
-    lowRoi: reasons.length >= LOW_ROI_MIN_HITS,
-    count: reasons.length,
-    reasons,
+    lowRoi: dangerReasons.length >= LOW_ROI_EXCLUDE_HITS,
+    dangerCount: dangerReasons.length,
+    dangerReasons,
+    highCount,
+    goodFactorCount,
+  }
+}
+
+function applyExactThreePenalty(evaluation: HorseEvaluation, horse: UpcomingHorse, hasPopularity: boolean) {
+  if (evaluation.lowRoiCount !== LOW_ROI_PENALTY_HITS) return evaluation
+  const score = clamp(evaluation.score - EXACT_THREE_PENALTY, 0, 100)
+  if (score === evaluation.score) return evaluation
+  const placeLean = (evaluation.course.score + evaluation.rotation.score) / 2
+  return {
+    ...evaluation,
+    score,
+    rank: rankOf(score),
+    badge: badgeOf(score, horse, placeLean, hasPopularity),
   }
 }
 
@@ -749,11 +1004,19 @@ export function evaluateRace(
   const rows = race.horses.map((horse) => {
     const legacy = evaluateHorse(horse, race, entries)
     if (!hasAi || horse.scratched) {
-      return { horse, evaluation: horse.scratched ? legacy : applyRideAdjustment(legacy, horse, entries, hasPopularity) }
+      return {
+        horse,
+        evaluation: horse.scratched
+          ? legacy
+          : applyExactThreePenalty(applyRideAdjustment(legacy, horse, entries, hasPopularity), horse, hasPopularity),
+      }
     }
     const ai = aiFor(horse)
     if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
-      return { horse, evaluation: applyRideAdjustment(legacy, horse, entries, hasPopularity) }
+      return {
+        horse,
+        evaluation: applyExactThreePenalty(applyRideAdjustment(legacy, horse, entries, hasPopularity), horse, hasPopularity),
+      }
     }
     const trainInfo =
       horse.number > 0
@@ -779,7 +1042,12 @@ export function evaluateRace(
     const aptitudeScore = clamp(legacy.score + alertPoints(horse, race, aiPrediction) + extraAdj, 20, 100)
     // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）。完全初騎乗と鞍上差は整数点で足す。
     const rideAdj = jockeyRideAdjustment(horse, entries)
-    const score = clamp(Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100)) + rideAdj, 0, 100)
+    const dangerPenalty = legacy.lowRoiCount === LOW_ROI_PENALTY_HITS ? EXACT_THREE_PENALTY : 0
+    const score = clamp(
+      Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100)) + rideAdj - dangerPenalty,
+      0,
+      100
+    )
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)

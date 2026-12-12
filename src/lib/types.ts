@@ -265,6 +265,8 @@ export type RaceEntry = {
   center: Center
   owner: OwnerType
   gate: number
+  /** 斤量（kg）。成績スライスに列があるときだけ入る。 */
+  impost?: number | null
   runningStyle: RunningStyle
   popularity: number
   trackCondition: TrackCondition

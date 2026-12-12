@@ -66,6 +66,7 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     center: text(row, "center") as RaceEntry["center"],
     owner: text(row, "owner") as RaceEntry["owner"],
     gate: number(row, "gate"),
+    impost: optionalNumber(row, "impost"),
     runningStyle: text(row, "running_style") as RaceEntry["runningStyle"],
     popularity: number(row, "popularity"),
     trackCondition: canonicalGoing(text(row, "track_condition")),
@@ -390,6 +391,9 @@ const SCORE_COLUMNS = [
   "surface",
   "distance",
   "sire",
+  "horse",
+  "broodmare_sire",
+  "trainer",
   "jockey",
   "ride_streak",
   "gate",
@@ -397,6 +401,9 @@ const SCORE_COLUMNS = [
   "prev_finish",
   "interval",
   "distance_change",
+  "track_condition",
+  "last_3f",
+  "impost",
   "popularity",
   "finish",
   "win_odds",
@@ -406,15 +413,17 @@ const SCORE_COLUMNS = [
 ].join(",")
 
 function scoreEntryFromRow(row: RaceRow): RaceEntry {
+  const entry = raceEntryFromRow(row)
+  const last3f = Number.isFinite(entry.last3f) && entry.last3f > 0 ? entry.last3f : 0
   return {
-    ...raceEntryFromRow(row),
+    ...entry,
     meetingDay: 1,
     fieldSize: 16,
     age: 3,
     bodyWeight: 460,
     weightDiff: 0,
     first3f: 0,
-    last3f: 0,
+    last3f,
   }
 }
 
@@ -445,7 +454,7 @@ const readSireScoreRows = unstable_cache(
     queryScoreSliceStrict((table) =>
       table.select(SCORE_COLUMNS).eq("sire", sire).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     ),
-  ["score-sire-v1"],
+  ["score-sire-v2"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -456,7 +465,7 @@ const readSireChunkRows = unstable_cache(
       table.select(SCORE_COLUMNS).in("sire", chunk).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     )
   },
-  ["score-sire-chunk-v1"],
+  ["score-sire-chunk-v2"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -469,7 +478,7 @@ const readJockeyScoreRows = unstable_cache(
       return filtered.gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     })
   },
-  ["score-jockey-v1"],
+  ["score-jockey-v2"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -480,7 +489,7 @@ const readJockeyChunkRows = unstable_cache(
       table.select(SCORE_COLUMNS).in("jockey", variants).gte("date", fromActor).lt("date", day).gt("finish", 0).limit(1000)
     )
   },
-  ["score-jockey-chunk-v1"],
+  ["score-jockey-chunk-v2"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
@@ -561,7 +570,7 @@ async function fetchCoursePage(
 const getCachedCoursePage = unstable_cache(
   async (venue: string, surface: string, fromCourse: string, day: string, page: number) =>
     fetchCoursePage(venue, surface, fromCourse, day, page),
-  ["score-course-page-v1"],
+  ["score-course-page-v2"],
   { revalidate: HISTORY_REVALIDATE_SECONDS }
 )
 
