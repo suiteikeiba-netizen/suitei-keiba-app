@@ -745,6 +745,18 @@ function pushRaceHistory(id: string) {
   const sortOptions = preDraw ? PRE_DRAW_SORTS : SORTS
   const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
   const statBoard = race ? (statBoardCache.get(race.id) ?? null) : null
+  const selectedStatPlan = useMemo(
+    () => (statBoard ? resolveStatPlanSelection(statBoard) : null),
+    [statBoard]
+  )
+  const kenkonRaceIds = useMemo(() => {
+    const ids = new Set<string>()
+    for (const [id, board] of statBoardCache.entries()) {
+      const sel = resolveStatPlanSelection(board)
+      if (sel.mode === "kenkon" || sel.mode === "kenkon-pass") ids.add(id)
+    }
+    return ids
+  }, [statBoardCache])
   const hasCustomMarks = Boolean(race && Object.prototype.hasOwnProperty.call(markMap, race.id))
   const customRaceMarks = useMemo(
     () => (race && hasCustomMarks ? (markMap[race.id] ?? {}) : {}),
@@ -1457,6 +1469,7 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchRaceById}
             label="レース番号（上部）"
+            kenkonRaceIds={kenkonRaceIds}
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0 space-y-1">
@@ -1583,6 +1596,7 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchRaceById}
             label="レース番号（上部）"
+            kenkonRaceIds={kenkonRaceIds}
           />
           <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
             <div className="size-6 animate-spin rounded-full border-2 border-[#1B4332] border-t-transparent" />
@@ -1651,6 +1665,11 @@ function pushRaceHistory(id: string) {
                           [注目]
                         </span>
                       ) : null}
+                      {kenkonRaceIds.has(item.id) ? (
+                        <span className="shrink-0 rounded border border-[#B7791F] bg-[#991B1B] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#FEF3C7]">
+                          乾坤一擲
+                        </span>
+                      ) : null}
                     </span>
                     <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 md:hidden">
                       <CourseBadge surface={item.surface} distance={item.distance} />
@@ -1690,7 +1709,31 @@ function pushRaceHistory(id: string) {
                 <ChaosBadge level={diagnosis.level} />
               </div>
               {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} gradeLabel={gradeInfo?.label} /> : null}
+              {selectedStatPlan ? (
+                selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass" ? (
+                  <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#991B1B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7] shadow-xs">
+                    【乾坤一擲対象レース（波乱スイッチON）】
+                  </span>
+                ) : selectedStatPlan.mode === "graded" ? (
+                  <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#1B4332] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
+                    【重賞専用対象】
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-md border border-[#1B4332]/30 bg-[#E8F1EC] px-2.5 py-1 text-xs leading-none font-bold text-[#1B4332]">
+                    【AI推奨（通常）対象】
+                  </span>
+                )
+              ) : graded ? (
+                <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#1B4332] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
+                  【重賞専用対象】
+                </span>
+              ) : null}
             </div>
+            {selectedStatPlan && (selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass") && selectedStatPlan.upsetReasons.length > 0 ? (
+              <p className="mt-2 rounded-lg border border-[#B7791F]/45 bg-[#FEF2F2] px-2.5 py-1.5 text-xs leading-5 font-bold text-[#991B1B]">
+                波乱スイッチON根拠：{selectedStatPlan.upsetReasons.join(" ／ ")}
+              </p>
+            ) : null}
             {forecast?.strategy ? (
               <p className="mt-2 text-xs leading-5 font-semibold text-[#1B4332]">{forecast.strategy.summary}</p>
             ) : null}
@@ -1706,10 +1749,29 @@ function pushRaceHistory(id: string) {
             <span aria-hidden className="mt-0.5 h-10 w-1 shrink-0 rounded-full bg-[#B7791F]" />
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex min-w-0 items-center justify-between gap-2">
-                <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-heading text-base leading-snug text-[#1A202C] sm:text-lg">
+                <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 font-heading text-base leading-snug text-[#1A202C] sm:text-lg">
                   <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
                   <span className="min-w-0 font-bold break-words">{race.raceName}</span>
                   <GradeBadge race={race} />
+                  {selectedStatPlan ? (
+                    selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass" ? (
+                      <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#991B1B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] shadow-xs sm:text-xs">
+                        【乾坤一擲対象レース（波乱スイッチON）】
+                      </span>
+                    ) : selectedStatPlan.mode === "graded" ? (
+                      <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                        【重賞専用対象】
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded-md border border-[#1B4332]/30 bg-[#E8F1EC] px-2 py-1 text-[11px] leading-none font-bold text-[#1B4332] sm:text-xs">
+                        【AI推奨（通常）対象】
+                      </span>
+                    )
+                  ) : graded ? (
+                    <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                      【重賞専用対象】
+                    </span>
+                  ) : null}
                   {preDraw ? (
                     <span className="shrink-0 rounded-md border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
                       枠順前
@@ -1730,14 +1792,6 @@ function pushRaceHistory(id: string) {
                 {statBoard?.baseline.value != null ? (
                   <span className="font-bold text-[#1B4332]" title={statBoard.baseline.label}>
                     基準点：{statBoard.baseline.value}
-                  </span>
-                ) : null}
-                {statBoard && (() => {
-                  const sel = resolveStatPlanSelection(statBoard)
-                  return sel.mode === "kenkon" || sel.mode === "kenkon-pass"
-                })() ? (
-                  <span className="rounded border border-[#B7791F]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
-                    乾坤一擲チャンス
                   </span>
                 ) : null}
               </div>
@@ -2338,7 +2392,7 @@ function pushRaceHistory(id: string) {
       </div>
       ) : null}
 
-      {race && statBoard ? <StatPlanPanel board={statBoard} /> : null}
+      {race ? <StatPlanPanel board={statBoard} loading={!statBoard} gradeLabel={gradeInfo?.label ?? null} /> : null}
 
       {race && forecast ? (
         <RaceForecastPanel
@@ -2405,6 +2459,7 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchRaceById}
             label="レース番号（下部）"
+            kenkonRaceIds={kenkonRaceIds}
           />
         </div>
       ) : null}
