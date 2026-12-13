@@ -19,7 +19,14 @@ import {
   RECOVERY_ITEM_TOTAL,
   resolveEffectiveOdds,
 } from "../src/lib/recovery-judgment"
-import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, type StatMaterials } from "../src/lib/stat-plan"
+import {
+  buildStatBoard,
+  emptyMaterials,
+  isCompletePassSelection,
+  isMaidenOrJumpRace,
+  resolveStatPlanSelection,
+  type StatMaterials,
+} from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -268,7 +275,7 @@ async function fetchRecentRealRaces(): Promise<{
       const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
       checked += 1
 
-      const isGraded = resolveGraded(race) !== null
+      const isGraded = !isMaidenOrJumpRace(race) && resolveGraded(race) !== null
       if (board.graded !== isGraded) {
         gradedMismatchCount += 1
         failures.push(`実データ ${raceId}: 重賞判定不一致 (expected=${isGraded}, actual=${board.graded})`)
@@ -342,7 +349,7 @@ async function main() {
   // ケース1A: ◎(2番・勝率41.8%・危険条件なし) vs 無印(8番・低回収5/14)
   {
     const horses = [
-      makeHorse({ number: 2, name: "本命馬", winOdds: 2.1, popularity: 1 }),
+      makeHorse({ number: 2, name: "本命馬", winOdds: 2.6, popularity: 1 }),
       makeHorse({ number: 5, name: "対抗馬", winOdds: 5.4, popularity: 2 }),
       makeHorse({ number: 6, name: "単穴馬", winOdds: 8.2, popularity: 3 }),
       makeHorse({ number: 7, name: "連下馬", winOdds: 14.0, popularity: 5 }),
@@ -357,7 +364,7 @@ async function main() {
       "8": { lowRoiCount: 5, highRoiCount: 0, goodFactorCount: 0 },
     }
     const ai = makeAiBundle(race.id, [
-      { number: 2, name: "本命馬", prob: 0.418, odds: 2.1 },
+      { number: 2, name: "本命馬", prob: 0.418, odds: 2.6 },
       { number: 5, name: "対抗馬", prob: 0.16, odds: 5.4 },
       { number: 6, name: "単穴馬", prob: 0.11, odds: 8.2 },
       { number: 7, name: "連下馬", prob: 0.08, odds: 14.0 },
@@ -392,7 +399,7 @@ async function main() {
   {
     const horses = [
       makeHorse({ number: 1, name: "危険本命", winOdds: 2.0, popularity: 1 }),
-      makeHorse({ number: 2, name: "安全対抗", winOdds: 4.5, popularity: 2 }),
+      makeHorse({ number: 2, name: "安全対抗", winOdds: 4.8, popularity: 2 }),
       makeHorse({ number: 3, name: "安全単穴", winOdds: 7.5, popularity: 3 }),
       makeHorse({ number: 4, name: "危険連下", winOdds: 12.0, popularity: 5 }),
       makeHorse({ number: 5, name: "安全連下", winOdds: 15.0, popularity: 6 }),
@@ -407,7 +414,7 @@ async function main() {
     }
     const ai = makeAiBundle(race.id, [
       { number: 1, name: "危険本命", prob: 0.35, odds: 2.0 },
-      { number: 2, name: "安全対抗", prob: 0.22, odds: 4.5 },
+      { number: 2, name: "安全対抗", prob: 0.22, odds: 4.8 },
       { number: 3, name: "安全単穴", prob: 0.14, odds: 7.5 },
       { number: 4, name: "危険連下", prob: 0.1, odds: 12.0 },
       { number: 5, name: "安全連下", prob: 0.08, odds: 15.0 },
@@ -435,7 +442,7 @@ async function main() {
     const horses = [
       makeHorse({ number: 1, name: "騎手危険本命", gate: 1, runningStyle: "先行", jockey: "危険騎手", winOdds: 2.3, popularity: 1 }),
       makeHorse({ number: 2, name: "低回収対抗", winOdds: 4.2, popularity: 2 }),
-      makeHorse({ number: 3, name: "安全単穴", winOdds: 6.8, popularity: 3 }),
+      makeHorse({ number: 3, name: "安全単穴", winOdds: 4.9, popularity: 3 }),
       makeHorse({ number: 4, name: "安全星", winOdds: 11.0, popularity: 4 }),
       makeHorse({ number: 5, name: "安全連下", winOdds: 16.0, popularity: 6 }),
     ]
@@ -450,7 +457,7 @@ async function main() {
     const ai = makeAiBundle(race.id, [
       { number: 1, name: "騎手危険本命", prob: 0.34, odds: 2.3 },
       { number: 2, name: "低回収対抗", prob: 0.21, odds: 4.2 },
-      { number: 3, name: "安全単穴", prob: 0.16, odds: 6.8 },
+      { number: 3, name: "安全単穴", prob: 0.22, odds: 4.9 },
       { number: 4, name: "安全星", prob: 0.11, odds: 11.0 },
       { number: 5, name: "安全連下", prob: 0.08, odds: 16.0 },
     ])
@@ -1100,6 +1107,142 @@ async function main() {
     passed: c11Failures.length === 0,
     details: c11Details,
     failures: c11Failures,
+  })
+
+  // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---
+  const c12Failures: string[] = []
+  const c12Details: string[] = []
+  {
+    const baseHorses = [
+      makeHorse({ number: 1, name: "検証馬A", winOdds: 2.5, popularity: 1 }),
+      makeHorse({ number: 2, name: "検証馬B", winOdds: 4.5, popularity: 2 }),
+      makeHorse({ number: 3, name: "検証馬C", winOdds: 8.0, popularity: 3 }),
+    ]
+    const baseMarks = makeMarks([
+      { mark: "◎", number: 1, name: "検証馬A" },
+      { mark: "○", number: 2, name: "検証馬B" },
+      { mark: "▲", number: 3, name: "検証馬C" },
+    ])
+
+    // (a1) 新馬戦は無条件で完全見送り＆注目馬10選除外
+    const maidenRace = makeRace(baseHorses, { id: "2026-12-19|中山|5", raceName: "メイクデビュー中山", raceCondition: "2歳 新馬" })
+    const maidenAi = makeAiBundle(maidenRace.id, [
+      { number: 1, name: "検証馬A", prob: 0.45, odds: 2.5 },
+      { number: 2, name: "検証馬B", prob: 0.25, odds: 4.5 },
+      { number: 3, name: "検証馬C", prob: 0.15, odds: 8.0 },
+    ])
+    const maidenBoard = buildStatBoard(maidenRace, {}, maidenAi, emptyMaterials(), baseMarks)
+    const maidenSel = resolveStatPlanSelection(maidenBoard)
+    const maidenTop10 = topExpectancyByRace([maidenRace], new Map([[maidenRace.id, []]]), new Map([[maidenRace.id, maidenAi]]))
+    if (!isCompletePassSelection(maidenSel) || maidenSel.roiCategory !== null || maidenBoard.aiPlan.active || maidenTop10.length !== 0) {
+      c12Failures.push("新馬戦が完全見送りまたは注目馬10選除外になっていない")
+    }
+
+    // (a2) 障害重賞でも無条件で完全見送り＆注目馬10選除外
+    const jumpRace = makeRace(baseHorses, { id: "2026-12-19|中山|8", raceName: "中山大障害", raceCondition: "障害3歳以上 オープン", surface: "障害", gradeCode: "F" })
+    const jumpAi = makeAiBundle(jumpRace.id, [
+      { number: 1, name: "検証馬A", prob: 0.45, odds: 2.5 },
+      { number: 2, name: "検証馬B", prob: 0.25, odds: 4.5 },
+      { number: 3, name: "検証馬C", prob: 0.15, odds: 8.0 },
+    ])
+    const jumpBoard = buildStatBoard(jumpRace, {}, jumpAi, emptyMaterials(), baseMarks)
+    const jumpSel = resolveStatPlanSelection(jumpBoard)
+    const jumpTop10 = topExpectancyByRace([jumpRace], new Map([[jumpRace.id, []]]), new Map([[jumpRace.id, jumpAi]]))
+    if (!isCompletePassSelection(jumpSel) || jumpSel.roiCategory !== null || jumpBoard.graded || jumpTop10.length !== 0) {
+      c12Failures.push("障害戦（障害重賞含む）が完全見送りまたは注目馬10選除外になっていない")
+    }
+
+    // (b1) 平場：軸EV100%未満かつ実測プラス根拠0 → 完全見送り
+    const lowEvRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "低EV馬", winOdds: 2.2, popularity: 1 }),
+        makeHorse({ number: 2, name: "相手B", winOdds: 4.0, popularity: 2 }),
+        makeHorse({ number: 3, name: "相手C", winOdds: 9.0, popularity: 3 }),
+      ],
+      { id: "2026-12-19|中山|7", raceCondition: "1勝クラス" }
+    )
+    const lowEvAi = makeAiBundle(lowEvRace.id, [
+      { number: 1, name: "低EV馬", prob: 0.35, odds: 2.2 }, // EV=77%
+      { number: 2, name: "相手B", prob: 0.20, odds: 4.0 },
+      { number: 3, name: "相手C", prob: 0.08, odds: 9.0 },
+    ])
+    const lowEvBoard = buildStatBoard(lowEvRace, {}, lowEvAi, emptyMaterials(), makeMarks([
+      { mark: "◎", number: 1, name: "低EV馬" },
+      { mark: "○", number: 2, name: "相手B" },
+      { mark: "▲", number: 3, name: "相手C" },
+    ]))
+    const lowEvSel = resolveStatPlanSelection(lowEvBoard)
+    if (!isCompletePassSelection(lowEvSel) || lowEvSel.roiCategory !== null || lowEvBoard.aiPlan.active) {
+      c12Failures.push("平場・軸EV100%未満かつ実測根拠0のレースが完全見送りになっていない")
+    }
+
+    // (b2) 平場：単勝5.0〜9.9倍かつ実測根拠なし → 完全見送り
+    const redZoneRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "赤字帯馬", winOdds: 6.5, popularity: 2 }),
+        makeHorse({ number: 2, name: "相手B", winOdds: 3.0, popularity: 1 }),
+        makeHorse({ number: 3, name: "相手C", winOdds: 12.0, popularity: 4 }),
+      ],
+      { id: "2026-12-19|中山|9", raceCondition: "2勝クラス" }
+    )
+    const redZoneAi = makeAiBundle(redZoneRace.id, [
+      { number: 1, name: "赤字帯馬", prob: 0.18, odds: 6.5 }, // EV=117%だが5.0〜9.9倍＆実測根拠0
+      { number: 2, name: "相手B", prob: 0.25, odds: 3.0 },
+      { number: 3, name: "相手C", prob: 0.06, odds: 12.0 },
+    ])
+    const redZoneBoard = buildStatBoard(redZoneRace, {}, redZoneAi, emptyMaterials(), makeMarks([
+      { mark: "◎", number: 1, name: "赤字帯馬" },
+      { mark: "○", number: 2, name: "相手B" },
+      { mark: "▲", number: 3, name: "相手C" },
+    ]))
+    if (!isCompletePassSelection(resolveStatPlanSelection(redZoneBoard))) {
+      c12Failures.push("平場・単勝5.0〜9.9倍かつ実測根拠なしの赤字ゾーンが完全見送りになっていない")
+    }
+
+    // (b3) 平場：単勝1.0〜1.9倍かつEV85%未満 → 完全見送り
+    const heavyFavRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "過剰1倍台馬", winOdds: 1.5, popularity: 1 }),
+        makeHorse({ number: 2, name: "相手B", winOdds: 6.0, popularity: 2 }),
+        makeHorse({ number: 3, name: "相手C", winOdds: 15.0, popularity: 4 }),
+      ],
+      { id: "2026-12-19|中山|6", raceCondition: "未勝利" }
+    )
+    const heavyFavAi = makeAiBundle(heavyFavRace.id, [
+      { number: 1, name: "過剰1倍台馬", prob: 0.50, odds: 1.5 }, // EV=75% < 85%
+      { number: 2, name: "相手B", prob: 0.15, odds: 6.0 },
+      { number: 3, name: "相手C", prob: 0.05, odds: 15.0 },
+    ])
+    const heavyFavBoard = buildStatBoard(heavyFavRace, {}, heavyFavAi, emptyMaterials(), makeMarks([
+      { mark: "◎", number: 1, name: "過剰1倍台馬" },
+      { mark: "○", number: 2, name: "相手B" },
+      { mark: "▲", number: 3, name: "相手C" },
+    ]))
+    if (!isCompletePassSelection(resolveStatPlanSelection(heavyFavBoard))) {
+      c12Failures.push("平場・単勝1.0〜1.9倍かつEV85%未満の赤字ゾーンが完全見送りになっていない")
+    }
+
+    // UI側の印非表示化・バッジ表示ガード
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const forecastPanelSrc = readFileSync(resolve(root, "src/components/race-forecast.tsx"), "utf8")
+    const statPanelSrc = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    if (!cardBoardSrc.includes("【データ見送り対象】") || !cardBoardSrc.includes("passMode={isDataPassRace}")) {
+      c12Failures.push("card-board.tsx に見送り対象バッジまたは印「－」非表示化(passMode)が未実装")
+    }
+    if (!forecastPanelSrc.includes("isDataPassRace") || !forecastPanelSrc.includes("【データ見送りレース（印・買い目なし）】")) {
+      c12Failures.push("race-forecast.tsx に見送りレースの推奨印非表示化が未実装")
+    }
+    if (!statPanelSrc.includes("isCompletePassSelection") || !statPanelSrc.includes("【データ見送りレース（印・買い目なし）】")) {
+      c12Failures.push("stat-plan-panel.tsx に見送りレース1枠表示が未実装")
+    }
+    c12Details.push("新馬・障害(重賞含む)・期待値不足(EV<100%/5-9.9倍/1-1.9倍EV<85%)完全見送り＋印「－」非表示化＋10選＆3区分除外OK")
+  }
+  results.push({
+    id: "12",
+    title: "新馬・障害＆期待値不足レースの完全見送り・印非表示化・統計除外",
+    passed: c12Failures.length === 0,
+    details: c12Details,
+    failures: c12Failures,
   })
 
   // --- 結果出力 ---

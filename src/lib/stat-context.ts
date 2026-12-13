@@ -12,6 +12,7 @@ import {
   buildStatBoard,
   emptyMaterials,
   isGradedCard,
+  isMaidenOrJumpRace,
   raceClassKey,
   type HorseStartSnap,
   type JockeyRunSnap,
@@ -503,7 +504,7 @@ export async function loadStatBoardForRace(
   marks: MarkPick[] = []
 ): Promise<StatBoard> {
   const viewed = oddsRace(race, lockedOdds)
-  if (viewed.surface === "障害" || !viewed.meetingDate || viewed.horses.length === 0) {
+  if (isMaidenOrJumpRace(viewed) || !viewed.meetingDate || viewed.horses.length === 0) {
     return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials(), marks)
   }
   const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)

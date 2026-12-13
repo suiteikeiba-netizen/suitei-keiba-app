@@ -17,7 +17,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { evaluateRace, resolveCourseProfile, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
-import { resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
+import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
@@ -250,12 +250,24 @@ function MarkButton({
   number,
   mark,
   onCycle,
+  passMode = false,
 }: {
   name: string
   number: number
   mark: PickedMark | ""
   onCycle: () => void
+  passMode?: boolean
 }) {
+  if (passMode) {
+    return (
+      <span
+        aria-label={`${number > 0 ? `${number}番` : ""}${name}の予想印。見送りレースのため印なし`}
+        className="mx-auto flex size-7 items-center justify-center rounded-md border border-[#E2E8E4] bg-[#F8FAFC] text-xs font-bold leading-none text-[#94A3B8]"
+      >
+        －
+      </span>
+    )
+  }
   return (
     <button
       type="button"
@@ -1150,19 +1162,30 @@ function pushRaceHistory(id: string) {
     () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
     [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
   )
+  const isDataPassRace = Boolean(
+    race && (isMaidenOrJumpRace(race) || isCompletePassSelection(selectedStatPlan))
+  )
+  const dataPassReason =
+    selectedStatPlan?.passReason ||
+    (race && isMaidenOrJumpRace(race)
+      ? race.surface === "障害"
+        ? "障害戦（競技特性相違のため完全見送り）"
+        : "新馬戦（過去走データ不足のため完全見送り）"
+      : "")
   const aiMarkByNumber = useMemo(() => {
     const map: Record<string, PickedMark> = {}
+    if (isDataPassRace) return map
     const sourceMarks = forecast?.marks ?? (race ? selectMarks(evaluated, currentAiBundle) : [])
     for (const item of sourceMarks) {
       const picked = asPickedMark(item.mark)
       if (picked) map[horseIdentityKey(item)] = picked
     }
     return map
-  }, [currentAiBundle, evaluated, forecast, race])
-  // 未編集のレースは常に上部の「推奨印（forecast.marks）」と100%自動一致させる
+  }, [currentAiBundle, evaluated, forecast, isDataPassRace, race])
+  // 未編集のレースは常に上部の「推奨印（forecast.marks）」と100%自動一致させる。見送りレースは全馬印なし。
   const raceMarks = useMemo(
-    () => (hasCustomMarks ? customRaceMarks : aiMarkByNumber),
-    [aiMarkByNumber, customRaceMarks, hasCustomMarks]
+    () => (isDataPassRace ? {} : hasCustomMarks ? customRaceMarks : aiMarkByNumber),
+    [aiMarkByNumber, customRaceMarks, hasCustomMarks, isDataPassRace]
   )
   const rows = useMemo(
     () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiLookup, preDraw)),
@@ -1753,8 +1776,12 @@ function pushRaceHistory(id: string) {
                 <ChaosBadge level={diagnosis.level} />
               </div>
               {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} gradeLabel={gradeInfo?.label} /> : null}
-              {selectedStatPlan ? (
-                selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass" ? (
+              {isDataPassRace ? (
+                <span className="inline-flex items-center rounded-md border border-[#94A3B8] bg-[#334155] px-2.5 py-1 text-xs leading-none font-bold text-white shadow-xs">
+                  【データ見送り対象】
+                </span>
+              ) : selectedStatPlan ? (
+                selectedStatPlan.mode === "kenkon" ? (
                   <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#991B1B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7] shadow-xs">
                     【乾坤一擲対象レース（波乱スイッチON）】
                   </span>
@@ -1797,8 +1824,12 @@ function pushRaceHistory(id: string) {
                   <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
                   <span className="min-w-0 font-bold break-words">{race.raceName}</span>
                   <GradeBadge race={race} />
-                  {selectedStatPlan ? (
-                    selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass" ? (
+                  {isDataPassRace ? (
+                    <span className="shrink-0 rounded-md border border-[#94A3B8] bg-[#334155] px-2 py-1 text-[11px] leading-none font-bold text-white shadow-xs sm:text-xs">
+                      【データ見送り対象】
+                    </span>
+                  ) : selectedStatPlan ? (
+                    selectedStatPlan.mode === "kenkon" ? (
                       <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#991B1B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] shadow-xs sm:text-xs">
                         【乾坤一擲対象レース（波乱スイッチON）】
                       </span>
@@ -1941,6 +1972,7 @@ function pushRaceHistory(id: string) {
                     name={horse.name}
                     number={horse.number}
                     mark={mark}
+                    passMode={isDataPassRace}
                     onCycle={() => cycleHorseMark(hKey)}
                   />
                   <button
@@ -2149,6 +2181,7 @@ function pushRaceHistory(id: string) {
                           name={horse.name}
                           number={horse.number}
                           mark={raceMarks[hKey] ?? ""}
+                          passMode={isDataPassRace}
                           onCycle={() => cycleHorseMark(hKey)}
                         />
                       </td>
@@ -2478,6 +2511,8 @@ function pushRaceHistory(id: string) {
           gradeLabel={gradeInfo?.label ?? null}
           horses={race.horses}
           lockedOddsByNumber={lockedOddsByNumber}
+          isDataPassRace={isDataPassRace}
+          passReason={dataPassReason}
           snsSource={
             diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
               ? ({

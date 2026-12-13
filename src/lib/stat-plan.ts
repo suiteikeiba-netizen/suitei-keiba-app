@@ -62,6 +62,8 @@ export type StatBoard = {
   kenkon: StatPlanView
   aiPlan: StatPlanView
   graded: boolean
+  /** 新馬・障害・期待値不足による完全見送り判定 */
+  dataPass?: { on: boolean; reason: string }
 }
 
 export type HorseStartSnap = {
@@ -153,12 +155,41 @@ function compactName(value: string) {
 export function raceClassKey(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
   if (resolveGraded(race)) return "重賞"
   const text = `${race.raceCondition ?? ""} ${race.raceName}`
-  if (text.includes("新馬")) return "新馬"
+  if (text.includes("新馬") || text.includes("メイクデビュー")) return "新馬"
   if (text.includes("未勝利") || text.includes("未出走")) return "未勝利"
   if (text.includes("1勝") || text.includes("500万") || text.includes("５００万")) return "1勝"
   if (text.includes("2勝") || text.includes("1000万") || text.includes("１０００万")) return "2勝"
   if (text.includes("3勝") || text.includes("1600万") || text.includes("１６００万")) return "3勝"
   return "OP"
+}
+
+/** 新馬戦（メイクデビュー）または障害戦（障害未勝利・障害OP・障害重賞）を無条件の完全見送り対象として判定する。 */
+export function isMaidenOrJumpRace(
+  race: Pick<UpcomingRace, "surface" | "raceName" | "raceCondition" | "gradeCode">
+): boolean {
+  if (race.surface === "障害") return true
+  const text = `${race.raceCondition ?? ""} ${race.raceName}`
+  if (text.includes("障害") || text.includes("ジャンプ")) return true
+  return raceClassKey(race) === "新馬"
+}
+
+/** 平場の期待値不足・赤字ゾーン見送り判定。 */
+export function flatLowEvPassReason(input: {
+  ev: number | null
+  winOdds: number
+  hotBadgeCount: number
+}): string {
+  const { ev, winOdds, hotBadgeCount } = input
+  if (winOdds >= 1.0 && winOdds <= 1.9 && ev !== null && ev < 85) {
+    return `軸候補が単勝${winOdds.toFixed(1)}倍・期待値${Math.round(ev)}%（85%未満の赤字ゾーン）のため完全見送り`
+  }
+  if (winOdds >= 5.0 && winOdds <= 9.9 && hotBadgeCount === 0) {
+    return `軸候補が単勝${winOdds.toFixed(1)}倍（5.0〜9.9倍の赤字ゾーン）かつ実測プラス根拠なしのため完全見送り`
+  }
+  if (ev !== null && ev < 100 && hotBadgeCount === 0) {
+    return `軸候補の期待値${Math.round(ev)}%（100%未満）かつ実測プラス根拠なしのため完全見送り`
+  }
+  return ""
 }
 
 export function isHandicapRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">) {
@@ -434,6 +465,14 @@ function guardStatBoardOutput(
   race: UpcomingRace,
   aiTarget: number
 ): StatBoard {
+  if (board.dataPass?.on) {
+    return {
+      ...board,
+      graded: false,
+      kenkon: emptyPlan("kenkon", "【データ見送りレース（印・買い目なし）】", board.dataPass.reason),
+      aiPlan: emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", board.dataPass.reason),
+    }
+  }
   const gradeInfo = resolveGraded(race)
   const expectedGraded = gradeInfo !== null
   const expectedTitle = gradeInfo
@@ -618,7 +657,8 @@ export function buildStatBoard(
   materials: StatMaterials,
   marks: MarkPick[] = []
 ): StatBoard {
-  const gradeInfo = resolveGraded(race)
+  const maidenOrJump = isMaidenOrJumpRace(race)
+  const gradeInfo = maidenOrJump ? null : resolveGraded(race)
   const graded = gradeInfo !== null
   const aiTitle = gradeInfo ? `【重賞専用プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】"
   const classKey = raceClassKey(race)
@@ -961,22 +1001,53 @@ export function buildStatBoard(
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  const aiPlan = buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote)
+
+  let dataPass: { on: boolean; reason: string } = { on: false, reason: "" }
+  if (maidenOrJump) {
+    const isJump = race.surface === "障害" || `${race.raceCondition ?? ""} ${race.raceName}`.includes("障害")
+    dataPass = {
+      on: true,
+      reason: isJump
+        ? "障害戦（競技特性相違のため完全見送り）"
+        : "新馬戦（過去走データ不足のため完全見送り）",
+    }
+  } else if (!graded && !(upsetOn && kenkon.active)) {
+    if (upsetOn && !kenkon.active) {
+      dataPass = {
+        on: false,
+        reason: "",
+      }
+    } else if (head) {
+      const lowEvReason = flatLowEvPassReason({
+        ev: head.ev,
+        winOdds: head.horse.winOdds,
+        hotBadgeCount: head.hotBadgeCount,
+      })
+      if (lowEvReason) {
+        dataPass = { on: true, reason: lowEvReason }
+      }
+    }
+  }
+
+  const aiPlan = dataPass.on
+    ? emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", dataPass.reason)
+    : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote)
 
   const rawBoard: StatBoard = {
     baseline,
-    upset: { on: upsetOn, guard, reasons },
+    upset: { on: maidenOrJump ? false : upsetOn, guard, reasons: maidenOrJump ? [] : reasons },
     horses: signals.map((item) => ({ number: item.horse.number, name: item.horse.name, badges: item.badges })),
-    kenkon,
+    kenkon: maidenOrJump ? emptyPlan("kenkon", "【データ見送りレース（印・買い目なし）】", dataPass.reason) : kenkon,
     aiPlan,
     graded,
+    dataPass,
   }
   return guardStatBoardOutput(rawBoard, signals, race, aiTarget)
 }
 
 export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
 
-export type ResolvedStatPlanMode = "graded" | "kenkon" | "kenkon-pass" | "ai-normal"
+export type ResolvedStatPlanMode = "graded" | "kenkon" | "kenkon-pass" | "data-pass" | "ai-normal"
 
 export type ResolvedStatPlan = {
   mode: ResolvedStatPlanMode
@@ -984,16 +1055,39 @@ export type ResolvedStatPlan = {
   title: string
   plan: StatPlanView
   upsetReasons: string[]
+  /** 新馬・障害・期待値不足・波乱見送りによる完全見送りフラグ（印非表示・統計対象外） */
+  isPass?: boolean
+  passReason?: string
+}
+
+export function isCompletePassSelection(selected: ResolvedStatPlan | null | undefined): boolean {
+  return Boolean(selected && (selected.isPass || selected.mode === "data-pass" || selected.mode === "kenkon-pass"))
 }
 
 /**
  * 出走表下部の最適1枠表示と3区分回収率統計の振り分けを完全一致させる唯一の判定関数。
- * 1. 重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
+ * 0. 新馬・障害・平場期待値不足 → 【データ見送りレース（印・買い目なし）】（統計見送り）
+ * 1. 平地重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
  * 2. 波乱スイッチONかつ穴馬条件合致 → 【乾坤一擲プラン】1枠のみ（区分: kenkon）
- * 3. 波乱スイッチONだが穴馬条件なし → 【乾坤一擲・見送り】1枠のみ（統計見送り）
- * 4. 上記以外の通常レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）
+ * 3. 波乱スイッチONだが穴馬条件なし → 【データ見送りレース（印・買い目なし）】（統計見送り）
+ * 4. 上記以外の勝負対象通常レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）
  */
 export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
+  if (board.dataPass?.on) {
+    return {
+      mode: "data-pass",
+      roiCategory: null,
+      title: "【データ見送りレース（印・買い目なし）】",
+      plan: emptyPlan(
+        "ai",
+        "【データ見送りレース（印・買い目なし）】",
+        board.dataPass.reason || "新馬・障害または期待値不足のため購入を見送ります"
+      ),
+      upsetReasons: [],
+      isPass: true,
+      passReason: board.dataPass.reason || "新馬・障害または期待値不足のため購入を見送ります",
+    }
+  }
   if (board.graded) {
     return {
       mode: "graded",
@@ -1001,6 +1095,7 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
       title: board.aiPlan.title,
       plan: board.aiPlan,
       upsetReasons: [],
+      isPass: false,
     }
   }
   if (board.upset.on) {
@@ -1011,18 +1106,21 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
         title: "【乾坤一擲プラン】",
         plan: { ...board.kenkon, title: "【乾坤一擲プラン】" },
         upsetReasons: board.upset.reasons,
+        isPass: false,
       }
     }
     return {
       mode: "kenkon-pass",
       roiCategory: null,
-      title: "【乾坤一擲・見送り】",
+      title: "【データ見送りレース（印・買い目なし）】",
       plan: {
         ...board.kenkon,
-        title: "【乾坤一擲・見送り】",
-        summary: board.kenkon.summary || "条件を満たす穴馬がいないため見送り",
+        title: "【データ見送りレース（印・買い目なし）】",
+        summary: board.kenkon.summary || "条件を満たす穴馬がいないため購入を見送ります",
       },
       upsetReasons: board.upset.reasons,
+      isPass: true,
+      passReason: "波乱スイッチONだが穴馬条件未達のため完全見送り",
     }
   }
   return {
@@ -1031,6 +1129,7 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
     title: "【AI推奨・最適買い目プラン】",
     plan: { ...board.aiPlan, title: "【AI推奨・最適買い目プラン】" },
     upsetReasons: [],
+    isPass: false,
   }
 }
 
