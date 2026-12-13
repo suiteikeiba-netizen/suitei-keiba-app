@@ -8,7 +8,7 @@ export function cleanEnvValue(value: string) {
 }
 
 // ブラウザへ渡るのは NEXT_PUBLIC_ だけ。process.env[変数] の動的参照は
-// ビルド時に埋め込まれず、掲示板側では URL もキーも空になる。
+// ビルド時に埋め込まれず、クライアント側では URL もキーも空になる。
 const PUBLIC_SUPABASE_ENV = {
   NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
   NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,

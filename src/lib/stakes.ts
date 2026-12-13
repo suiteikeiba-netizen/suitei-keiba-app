@@ -167,7 +167,7 @@ export function raceGradeLabel(raceName: string) {
   return ""
 }
 
-/** G1・G2・G3、または重賞として登録したレース名なら掲示板を出す。 */
+/** G1・G2・G3、または重賞として登録したレース名かを判定する。 */
 export function isGradedRace(raceName: string) {
   return raceGradeLabel(raceName) !== ""
 }

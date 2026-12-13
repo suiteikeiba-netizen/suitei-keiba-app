@@ -202,7 +202,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   ctx.textAlign = "center"
   ctx.fillStyle = WHITE
   ctx.font = `500 22px ${FONT}`
-  ctx.fillText("全頭スコア・重賞掲示板は「翠蹄」で無料公開中", WIDTH / 2, 1338)
+  ctx.fillText("全頭スコア・AI予想は「翠蹄」で無料公開中", WIDTH / 2, 1338)
   ctx.fillStyle = GOLD
   ctx.font = `600 24px ${FONT}`
   ctx.fillText("suitei-keiba-app.vercel.app", WIDTH / 2, 1370)

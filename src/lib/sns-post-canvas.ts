@@ -1637,7 +1637,7 @@ function drawIgSlide7Closing(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) 
     },
     {
       num: "03",
-      title: "重賞専用 予想掲示板 ＆ リアルタイム更新",
+      title: "重賞専用 AIデータ分析 ＆ リアルタイム更新",
       desc: "当日発表の馬体重・馬場クッション値を反映し、みんなの注目馬もチェック可能。",
     },
   ]
@@ -1952,7 +1952,7 @@ function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   ctx.textBaseline = "top"
   ctx.fillStyle = X_WHITE
   ctx.font = `600 20px ${FONT_SANS}`
-  ctx.fillText("全頭スコア・重賞掲示板は「翠蹄」で無料公開中", W / 2, footerTop + 16)
+  ctx.fillText("全頭スコア・AI予想は「翠蹄」で無料公開中", W / 2, footerTop + 16)
   ctx.font = `600 22px ${FONT_SANS}`
   ctx.fillText("suitei-keiba-app.vercel.app", W / 2, footerTop + 46)
   ctx.restore()

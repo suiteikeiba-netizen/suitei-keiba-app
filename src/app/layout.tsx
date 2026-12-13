@@ -55,12 +55,6 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ja" className="h-full antialiased">
       <body className="min-h-full flex flex-col">
-        <script
-          dangerouslySetInnerHTML={{
-            __html:
-              'try{if(new URLSearchParams(location.search).get("tab")==="comments"){var s=document.createElement("style");s.id="board-direct";s.textContent="[data-page-root]{visibility:hidden}[data-board-pending]{visibility:visible!important;display:flex!important}";document.head.appendChild(s)}}catch(e){}',
-          }}
-        />
         {children}
       </body>
       <GoogleAnalytics />

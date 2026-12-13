@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button"
 import { HorseDetailModal, displayedExpectedRoi, formatMobileBodyWeight } from "@/components/horse-detail-modal"
 import { WatchlistModal } from "@/components/watchlist-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
-import { RaceBoard, type RaceComment } from "@/components/race-board"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
@@ -294,13 +293,6 @@ function MarkButton({
   )
 }
 
-function scrollToBoardForm() {
-  const node = document.getElementById("race-board-form")
-  if (!node) return
-  const top = node.getBoundingClientRect().top + window.scrollY - 16
-  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
-}
-
 /** 出走表ヘッダー用。重賞・リステッド・特別戦・新馬のクラス表記をわかりやすく返す（見出し名と重複する一般戦クラス名は省く）。 */
 function headerClassLabel(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
   const graded = resolveGraded(race)
@@ -567,8 +559,6 @@ export function CardBoard({
   source,
   asOf,
   boardFocus = null,
-  boardSeed = null,
-  instantBoard = false,
   onOpenJockey,
   onOpenCourse,
 }: {
@@ -584,12 +574,8 @@ export function CardBoard({
   initialAiPrediction?: RaceAiPredictionBundle | null
   source: "database" | "sample"
   asOf: string
-  /** 掲示板リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
+  /** 出走表リンク。race id、または空文字なら最初の重賞。null は通常表示。 */
   boardFocus?: string | null
-  /** 掲示板直行で先に揃えたコメント。同じレースの初回描画だけ使う。 */
-  boardSeed?: { raceId: string; comments: RaceComment[]; error: string } | null
-  /** 掲示板直行の初回だけ、描画と同時に掲示板へ置く。 */
-  instantBoard?: boolean
   onOpenJockey?: (name: string) => void
   onOpenCourse?: (course: { venue: string; surface: string; distance: number }) => void
 }) {
@@ -1285,7 +1271,6 @@ function pushRaceHistory(id: string) {
           raceName: race.raceName,
           level: diagnosis.level,
           comment: diagnosis.comment,
-          board: graded,
           raceId: race.id,
         })
       : ""
@@ -1300,17 +1285,9 @@ function pushRaceHistory(id: string) {
       return
     }
     scrolledRace.current = raceId
-    if (boardLinkScroll.current) {
-      boardLinkScroll.current = false
-      const board = document.getElementById("race-board")
-      ;(board ?? document.getElementById("race-eval-top"))?.scrollIntoView({
-        behavior: instantBoard ? "auto" : "smooth",
-        block: "start",
-      })
-      return
-    }
+    boardLinkScroll.current = false
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
-  }, [instantBoard, raceId])
+  }, [raceId])
 
   function cycleHorseMark(key: string) {
     if (!race) return
@@ -1579,20 +1556,11 @@ function pushRaceHistory(id: string) {
                   {lockStatus.statusText}
                 </p>
               ) : null}
-              {graded ? (
-                <div className={cn("mt-3 grid w-full gap-1.5", shareHref ? "grid-cols-2" : "grid-cols-1")}>
-                  {shareHref ? (
-                    <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
-                      <ShareLink href={shareHref} label="予想・掲示板をシェア" />
-                    </div>
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={scrollToBoardForm}
-                    className="inline-flex h-9 w-full min-w-0 items-center justify-center rounded-lg border border-[#B7791F]/50 bg-[#FDF6E7] px-1 text-[11px] font-semibold whitespace-nowrap text-[#975A16] hover:border-[#B7791F] hover:bg-[#FEF3C7]"
-                  >
-                    重賞掲示板を見る ↓
-                  </button>
+              {graded && shareHref ? (
+                <div className="mt-3 grid w-full grid-cols-1 gap-1.5">
+                  <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
+                    <ShareLink href={shareHref} label="予想をシェア" />
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -2663,15 +2631,6 @@ function pushRaceHistory(id: string) {
           horses={race.horses}
           forecast={forecast}
           userMarks={hasCustomMarks ? customRaceMarks : {}}
-        />
-      ) : null}
-      {race && diagnosis && graded ? (
-        <RaceBoard
-          key={`board-${race.id}`}
-          race={race}
-          shareHref={shareHref}
-          initialComments={boardSeed?.raceId === race.id ? boardSeed.comments : undefined}
-          initialError={boardSeed?.raceId === race.id ? boardSeed.error : undefined}
         />
       ) : null}
       {race ? (
