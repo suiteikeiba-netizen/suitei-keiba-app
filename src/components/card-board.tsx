@@ -73,18 +73,8 @@ const RANK_CLASS: Record<CardRank, string> = {
 }
 
 const headCell =
-  "px-1.5 py-1.5 text-left font-medium leading-tight whitespace-nowrap md:px-1 md:whitespace-normal"
-const bodyCell = "px-1.5 py-1.5 align-top leading-4 max-md:relative max-md:z-0 max-md:border-t max-md:border-border md:px-1 md:break-words"
-const headCellScroll = "max-md:relative max-md:z-0"
-const stickyNumber =
-  "max-md:sticky max-md:left-0 max-md:z-30 max-md:w-11 max-md:min-w-11 max-md:max-w-11 max-md:bg-card max-md:group-hover:bg-accent"
-const stickyMark =
-  "w-9 min-w-9 max-w-9 px-0 text-center max-md:sticky max-md:left-11 max-md:z-30 max-md:bg-card max-md:group-hover:bg-accent"
-const stickyNameEdge =
-  "max-md:border-r max-md:border-r-[#d7ccb0]/55 max-md:after:pointer-events-none max-md:after:absolute max-md:after:content-[''] max-md:after:inset-y-0 max-md:after:-right-1 max-md:after:w-1"
-const stickyName =
-  `pl-3! max-md:sticky max-md:left-20 max-md:z-30 max-md:min-w-20 max-md:bg-card max-md:group-hover:bg-accent ${stickyNameEdge}`
-const stickyHead = "max-md:bg-muted"
+  "px-2 py-2.5 text-left text-[11px] font-semibold leading-tight whitespace-nowrap text-muted-foreground"
+const bodyCell = "px-2 py-2 align-middle leading-snug"
 
 const PICK_MARKS = ["◎", "〇", "▲", "☆", "△", "×"] as const
 type PickedMark = (typeof PICK_MARKS)[number] | "消"
@@ -1986,49 +1976,29 @@ function pushRaceHistory(id: string) {
             )
           })}
         </div>
-        {/* デスクトップ表示: 既存フルテーブルを維持 */}
-        <div ref={tableScrollRef} className="hidden md:block md:overflow-x-hidden">
-          <table className="w-full text-left text-[11px] leading-tight max-md:w-max max-md:table-auto max-md:border-separate max-md:border-spacing-0 md:table-fixed md:text-xs">
-            <colgroup className="max-md:hidden">
-              <col className="md:w-[3.2%]" />
-              <col className="md:w-[3.6%]" />
-              <col className="md:w-[2.4%]" />
-              <col className="md:w-[5.6%]" />
-              <col className="md:w-[4.2%]" />
-              <col className="md:w-[7.4%]" />
-              <col className="md:w-[7.6%]" />
-              <col className="md:w-[5.6%]" />
-              <col className="md:w-[3.6%]" />
-              <col className="md:w-[6.4%]" />
-              <col className="md:w-[5.6%]" />
-              <col className="md:w-[7.4%]" />
-              <col className="md:w-[5%]" />
-              <col className="md:w-[9.2%]" />
-              <col className="md:w-[4.6%]" />
-              <col className="md:w-[4.8%]" />
-              <col className="md:w-[3.6%]" />
-              <col className="md:w-[9.2%]" />
-            </colgroup>
-            <thead className="bg-muted/50 text-[10px] tracking-wide text-muted-foreground md:text-[11px]">
+        {/* デスクトップ表示: 横幅を活かした整列テーブル（狭いPC幅でも横スクロールで安全に閲覧） */}
+        <div ref={tableScrollRef} className="hidden overflow-x-auto md:block">
+          <table className="w-full min-w-[1320px] table-auto border-collapse text-left text-xs leading-tight">
+            <thead className="border-b border-border bg-muted/50 text-[11px] tracking-wide text-muted-foreground">
               <tr>
-                <th className={cn(headCell, headCellScroll, "text-center")}>枠</th>
-                <th className={cn(headCell, stickyNumber, stickyHead, "text-center")}>馬番</th>
-                <th className={cn(headCell, stickyMark, stickyHead)}>印</th>
-                <th className={cn(headCell, stickyName, stickyHead, "max-md:after:bg-muted")}>馬名</th>
-                <th className={cn(headCell, headCellScroll)}>性齢</th>
-                <th className={cn(headCell, headCellScroll)}>騎手</th>
-                <th className={cn(headCell, headCellScroll)}>継続回数</th>
-                <th className={cn(headCell, headCellScroll)}>間隔</th>
-                <th className={cn(headCell, headCellScroll)}>斤量</th>
-                <th className={cn(headCell, headCellScroll)}>馬体重</th>
-                <th className={cn(headCell, headCellScroll)}>調教師</th>
-                <th className={cn(headCell, headCellScroll)}>父</th>
-                <th className={cn(headCell, headCellScroll)}>前走</th>
-                <th className={cn(headCell, headCellScroll)}>同コース持ちタイム</th>
-                <th className={cn(headCell, headCellScroll)}>スピード指数</th>
-                <th className={cn(headCell, headCellScroll)}>総合スコア</th>
-                <th className={cn(headCell, headCellScroll)}>評価</th>
-                <th className={cn(headCell, headCellScroll, "max-md:min-w-[240px]")}>根拠</th>
+                <th className={cn(headCell, "w-9 min-w-[36px] text-center")}>枠</th>
+                <th className={cn(headCell, "w-11 min-w-[44px] text-center")}>馬番</th>
+                <th className={cn(headCell, "w-11 min-w-[44px] px-1 text-center")}>印</th>
+                <th className={cn(headCell, "min-w-[192px]")}>馬名</th>
+                <th className={cn(headCell, "min-w-[44px] text-center")}>性齢</th>
+                <th className={cn(headCell, "min-w-[82px]")}>騎手</th>
+                <th className={cn(headCell, "min-w-[78px]")}>継続／間隔</th>
+                <th className={cn(headCell, "min-w-[46px] text-right")}>斤量</th>
+                <th className={cn(headCell, "min-w-[86px] text-right")}>馬体重</th>
+                <th className={cn(headCell, "min-w-[72px]")}>調教師</th>
+                <th className={cn(headCell, "min-w-[100px]")}>父馬</th>
+                <th className={cn(headCell, "min-w-[74px]")}>前走／指数</th>
+                <th className={cn(headCell, "min-w-[96px]")}>持ちタイム</th>
+                <th className={cn(headCell, "min-w-[84px] text-right")}>人気／オッズ</th>
+                <th className={cn(headCell, "min-w-[64px] text-right")}>勝率</th>
+                <th className={cn(headCell, "min-w-[84px] text-center")}>スコア／評価</th>
+                <th className={cn(headCell, "min-w-[132px]")}>期待値／危険</th>
+                <th className={cn(headCell, "min-w-[60px] text-center")}>詳細</th>
               </tr>
             </thead>
             <tbody>
@@ -2041,6 +2011,7 @@ function pushRaceHistory(id: string) {
                 const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
                 const rowAi = aiLookup(horse)
                 const rowOdds = resolveDisplayOdds(horse, rowAi)
+                const hasRowOdds = rowOdds.winOdds > 0
                 const rowRoi = displayedExpectedRoi(rowAi?.aiWinProb, rowOdds.winOdds)
                 const rowStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
                 const rowHasJockeyGateDanger = rowStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
@@ -2054,13 +2025,13 @@ function pushRaceHistory(id: string) {
                 return (
                   <Fragment key={hKey}>
                     <tr
-                      className={cn("group cursor-pointer border-t hover:bg-accent/40", horse.scratched && "opacity-45")}
+                      className={cn("group cursor-pointer border-t border-border/80 transition-colors hover:bg-accent/40", horse.scratched && "opacity-45")}
                       onClick={() => setOpenKey(open ? null : hKey)}
                     >
-                      <td className={cn(bodyCell, "text-center")}>
+                      <td className={cn(bodyCell, "w-9 min-w-[36px] text-center whitespace-nowrap")}>
                         <GateBadge gate={horsePreDraw ? 0 : horse.gate} />
                       </td>
-                      <td className={cn(bodyCell, stickyNumber, "text-center font-medium whitespace-nowrap tabular-nums")}>
+                      <td className={cn(bodyCell, "w-11 min-w-[44px] text-center font-bold whitespace-nowrap tabular-nums text-[#1A202C]")}>
                         {horsePreDraw ? (
                           <span className="inline-flex rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
                             未定
@@ -2069,7 +2040,7 @@ function pushRaceHistory(id: string) {
                           horse.number
                         )}
                       </td>
-                      <td className={cn(bodyCell, stickyMark, "p-0")}>
+                      <td className={cn(bodyCell, "w-11 min-w-[44px] px-1 text-center whitespace-nowrap")}>
                         <MarkButton
                           name={horse.name}
                           number={horse.number}
@@ -2077,10 +2048,9 @@ function pushRaceHistory(id: string) {
                           onCycle={() => cycleHorseMark(hKey)}
                         />
                       </td>
-                      <td data-sticky-edge className={cn(bodyCell, stickyName, "whitespace-nowrap max-md:after:bg-card max-md:group-hover:after:bg-accent")}>
-                        <div className="flex flex-col items-start gap-1 py-0.5">
-                          <StatBadgePills badges={statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []} compact />
-                          <div className="flex items-center gap-1">
+                      <td data-sticky-edge className={cn(bodyCell, "min-w-[192px]")}>
+                        <div className="flex flex-col items-start gap-1">
+                          <div className="flex items-center gap-1 whitespace-nowrap">
                             <button
                               type="button"
                               title={watchedEntry ? "注目馬から解除" : "My注目馬に登録"}
@@ -2094,14 +2064,14 @@ function pushRaceHistory(id: string) {
                                 "inline-flex h-5 min-w-5 shrink-0 cursor-pointer items-center justify-center rounded border px-0.5 text-[10px] leading-none transition-colors",
                                 watchedEntry
                                   ? "border-[#B7791F] bg-[#FDF6E7] font-bold text-[#975A16]"
-                                  : "border-transparent text-[#94A3B8] hover:border-[#B7791F]/40 hover:text-[#975A16]"
+                                  : "border-[#DCE4DE] bg-[#F8F9F6] text-[#94A3B8] hover:border-[#B7791F]/50 hover:text-[#975A16]"
                               )}
                             >
                               注
                             </button>
                             <button
                               type="button"
-                              className="font-medium underline-offset-2 hover:underline text-left"
+                              className="inline-flex items-center text-left font-bold whitespace-nowrap text-[#1B4332] underline-offset-2 hover:underline"
                               aria-label={`${horse.name}の詳細データを開く`}
                               onClick={(event) => {
                                 event.stopPropagation()
@@ -2109,24 +2079,26 @@ function pushRaceHistory(id: string) {
                               }}
                             >
                               {watchedEntry ? (
-                                <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
+                                <span className="mr-1 inline-flex shrink-0 items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
                                   [注目]
                                 </span>
                               ) : null}
                               <span className="whitespace-nowrap">{horse.name}</span>
                               {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
+                              {horse.scratched ? <span className="ml-1 text-[11px] font-normal text-rose-600">(取消)</span> : null}
                             </button>
                           </div>
                           {watchedEntry && watchedEntry.memo ? (
                             <span
                               title={watchedEntry.memo}
-                              className="max-w-[14rem] truncate rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-[#975A16]"
+                              className="max-w-[200px] truncate rounded border border-[#B7791F]/40 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-[#975A16]"
                             >
                               {watchedEntry.memo}
                             </span>
                           ) : null}
-                          {alerts.length > 0 ? (
+                          {rowStatBadges.length > 0 || alerts.length > 0 ? (
                             <div className="flex flex-wrap items-center gap-1">
+                              <StatBadgePills badges={rowStatBadges} compact />
                               {alerts.map((badge, idx) => (
                                 <button
                                   key={idx}
@@ -2141,25 +2113,26 @@ function pushRaceHistory(id: string) {
                                     }
                                   }}
                                   className={cn(
-                                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold transition-transform active:scale-95 shadow-sm cursor-pointer",
+                                    "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold whitespace-nowrap transition-transform active:scale-95 cursor-pointer",
                                     badge.type === "buy"
                                       ? "bg-[#ECFDF5] text-[#14532D] ring-1 ring-[#86EFAC] hover:bg-[#DCFCE7]"
                                       : "bg-[#FFFBEB] text-[#92400E] ring-1 ring-[#FCD34D] hover:bg-[#FEF3C7]"
                                   )}
                                 >
                                   <span>{badge.text}</span>
-                                  <span className="text-[8px] opacity-70">›</span>
                                 </button>
                               ))}
                             </div>
                           ) : null}
                         </div>
                       </td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sex}{horse.age}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>
+                      <td className={cn(bodyCell, "min-w-[44px] text-center whitespace-nowrap text-[#4A5568]")}>
+                        {horse.sex}{horse.age}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[82px] whitespace-nowrap")}>
                         <button
                           type="button"
-                          className="font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
+                          className="font-bold whitespace-nowrap text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
                           aria-label={`${horse.jockey}の騎手別データ`}
                           onClick={(event) => {
                             event.stopPropagation()
@@ -2172,33 +2145,82 @@ function pushRaceHistory(id: string) {
                           {horse.jockey}
                         </button>
                       </td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{rideDisplayLabel(horse)}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.interval}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.impost}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap tabular-nums")}>{horse.scratched ? "取消" : formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.trainer}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.sire}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>{horse.prevFinish === null ? "初出走" : `${horse.prevFinish}着`}</td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>
-                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                          <span className="tabular-nums">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
+                      <td className={cn(bodyCell, "min-w-[78px] whitespace-nowrap")}>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium whitespace-nowrap text-[#1A202C]">{rideDisplayLabel(horse)}</span>
+                          <span className="text-[11px] whitespace-nowrap text-[#4A5568]">{horse.interval}</span>
+                        </div>
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[46px] text-right whitespace-nowrap tabular-nums text-[#1A202C]")}>
+                        {horse.impost}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[86px] text-right whitespace-nowrap tabular-nums text-[#1A202C]")}>
+                        {horse.scratched ? "取消" : formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[72px] whitespace-nowrap text-[#4A5568]")}>
+                        {horse.trainer}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[100px] whitespace-nowrap text-[#4A5568]")}>
+                        {horse.sire}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[74px] whitespace-nowrap tabular-nums")}>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="whitespace-nowrap text-[#1A202C]">
+                            {horse.prevFinish === null ? "初出走" : `前走${horse.prevFinish}着`}
+                          </span>
+                          <span className="text-[11px] whitespace-nowrap text-[#4A5568]">
+                            指数 {horse.prevSpeedIndex ?? "－"}
+                          </span>
+                        </div>
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[96px] whitespace-nowrap")}>
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                          <span className="tabular-nums text-[#1A202C]">{formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}</span>
                           {fastestTime !== null && horse.bestCourseTimeSec === fastestTime ? (
                             <Badge className="h-4 shrink-0 bg-[#f4e4b3] px-1 py-0 text-[9px] leading-none text-[#6d5316]">最速</Badge>
                           ) : null}
                         </span>
                       </td>
-                      <td className={cn(bodyCell, "tabular-nums")}>{horse.prevSpeedIndex ?? "—"}</td>
-                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>
-                        <div className="flex flex-col items-start gap-1">
-                          <span>{horse.scratched ? "取消" : evaluation.score}</span>
-                          <ExpectedRoiBadge roi={rowRoi} />
+                      <td className={cn(bodyCell, "min-w-[84px] text-right whitespace-nowrap tabular-nums")}>
+                        {horse.scratched ? (
+                          <span className="text-[11px] font-semibold text-rose-600">取消</span>
+                        ) : hasRowOdds ? (
+                          <div className="flex flex-col items-end gap-0.5">
+                            <span className="font-semibold whitespace-nowrap text-[#975A16]">
+                              {rowOdds.winOdds.toFixed(1)}倍
+                            </span>
+                            {rowOdds.popularity > 0 ? (
+                              <span className="text-[10px] whitespace-nowrap text-[#4A5568]">
+                                {rowOdds.popularity}番人気
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-muted-foreground">未確定</span>
+                        )}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[64px] text-right whitespace-nowrap tabular-nums")}>
+                        {rowAi && !horse.scratched ? (
+                          <span className="inline-flex items-center rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[11px] font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
+                            {(rowAi.aiWinProb * 100).toFixed(1)}%
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">－</span>
+                        )}
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[84px] text-center whitespace-nowrap tabular-nums")}>
+                        <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                          <Badge className={cn("h-5 px-1.5 text-[11px] font-bold", RANK_CLASS[evaluation.rank])}>
+                            {evaluation.rank}
+                          </Badge>
+                          <span className="font-bold text-[#1A202C]">
+                            {horse.scratched ? "取消" : `${evaluation.score}点`}
+                          </span>
                         </div>
                       </td>
-                      <td className={bodyCell}>
-                        <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
-                      </td>
-                      <td className={cn(bodyCell, "max-md:min-w-[240px] max-md:overflow-hidden md:whitespace-normal")}>
-                        <div className="flex min-w-0 flex-wrap gap-0.5">
+                      <td className={cn(bodyCell, "min-w-[132px]")}>
+                        <div className="flex flex-col items-start gap-1">
+                          <ExpectedRoiBadge roi={rowRoi} />
                           {rowOverpopular ? <OverpopularBadge detail={rowOverpopular.detail} compact /> : null}
                           {evaluation.lowRoi ? (
                             <span data-reason-tag className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
@@ -2206,6 +2228,19 @@ function pushRaceHistory(id: string) {
                             </span>
                           ) : null}
                         </div>
+                      </td>
+                      <td className={cn(bodyCell, "min-w-[60px] text-center whitespace-nowrap")}>
+                        <button
+                          type="button"
+                          aria-label={`${horse.name}の詳細データを開く`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            setDetailKey(hKey)
+                          }}
+                          className="inline-flex h-7 cursor-pointer items-center justify-center rounded-md border border-[#DCE4DE] bg-[#F8F9F6] px-2.5 text-[11px] font-bold whitespace-nowrap text-[#1B4332] transition-colors hover:border-[#B7791F]/60 hover:bg-[#FDF6E7]"
+                        >
+                          詳細
+                        </button>
                       </td>
                     </tr>
                     {open ? (
