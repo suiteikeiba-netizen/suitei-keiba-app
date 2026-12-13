@@ -245,11 +245,12 @@ async function loadPodiumBand(day: string, from: string, surface: string, distan
   )
 }
 
-async function loadJockey(day: string, from: string, venue: string, surface: string, name: string) {
+async function loadJockey(day: string, from: string, venue: string, surface: string, distance: number, name: string) {
   const canon = jockeyCanonicalKey(name)
   const variants = jockeyQueryVariants(name)
   if (!canon || variants.length === 0) return [] as JockeyRunSnap[]
-  const key = `jockey|${day}|${from}|${venue}|${surface}|${canon}`
+  const [lo, hi] = bandRange(distance)
+  const key = `jockey|${day}|${from}|${venue}|${surface}|${lo}|${hi}|${canon}`
   return cached(
     key,
     async () => {
@@ -259,6 +260,8 @@ async function loadJockey(day: string, from: string, venue: string, surface: str
         return named
           .eq("venue", venue)
           .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
           .gte("date", from)
           .lt("date", day)
           .gt("finish", 0)
@@ -298,10 +301,11 @@ async function loadSire(day: string, from: string, venue: string, surface: strin
   )
 }
 
-async function loadBroodmare(day: string, from: string, venue: string, surface: string, name: string) {
+async function loadBroodmare(day: string, from: string, venue: string, surface: string, distance: number, name: string) {
   const label = name.trim()
   if (!label) return [] as PedigreeRunSnap[]
-  const key = `brood|${day}|${from}|${venue}|${surface}|${compact(label)}`
+  const [lo, hi] = bandRange(distance)
+  const key = `brood|${day}|${from}|${venue}|${surface}|${lo}|${hi}|${compact(label)}`
   return cached(
     key,
     async () => {
@@ -311,6 +315,8 @@ async function loadBroodmare(day: string, from: string, venue: string, surface: 
           .eq("broodmare_sire", label)
           .eq("venue", venue)
           .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
           .gte("date", from)
           .lt("date", day)
           .gt("finish", 0)
@@ -453,30 +459,56 @@ export async function loadStatBoardForRace(
   const jockeys = [...new Set(viewed.horses.map((horse) => horse.jockey.trim()).filter(Boolean))]
   const sires = [...new Set(viewed.horses.map((horse) => horse.sire.trim()).filter(Boolean))]
 
-  const [podiumExact, jockeyGroups, sireGroups, courseRpci, startsByHorse] = await Promise.all([
-    loadPodium(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, classKey),
-    mapPool(jockeys, 6, (name) => loadJockey(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
-    mapPool(sires, 6, (name) => loadSire(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
-    loadCourseRpci(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance),
-    loadStarts(viewed.meetingDate, names),
-  ])
+  const materialsKey = `materials|${viewed.id}|${from}|${viewed.distance}|${classKey}|${jockeys.join(",")}|${sires.join(",")}`
+  const materials = await cached<StatMaterials>(
+    materialsKey,
+    async () => {
+      const podiumTask = (async () => {
+        const podiumExact = await loadPodium(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, classKey)
+        const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
+        const podiumBand =
+          exactRaces >= 8
+            ? ([] as PodiumSnap[])
+            : await loadPodiumBand(viewed.meetingDate, from, viewed.surface, viewed.distance, classKey)
+        return { podiumExact, podiumBand }
+      })()
 
-  const broodNames = [...new Set(Object.values(startsByHorse.byHorse).flatMap((starts) => starts.map((start) => start.broodmareSire.trim()).filter(Boolean)))]
-  const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
-  const [podiumBand, broodGroups] = await Promise.all([
-    exactRaces >= 8 ? Promise.resolve([] as PodiumSnap[]) : loadPodiumBand(viewed.meetingDate, from, viewed.surface, viewed.distance, classKey),
-    mapPool(broodNames, 6, (name) => loadBroodmare(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
-  ])
+      const startsAndBroodTask = (async () => {
+        const startsByHorse = await loadStarts(viewed.meetingDate, names)
+        const broodNames = [
+          ...new Set(
+            Object.values(startsByHorse.byHorse).flatMap((starts) =>
+              starts.map((start) => start.broodmareSire.trim()).filter(Boolean)
+            )
+          ),
+        ]
+        const broodGroups = await mapPool(broodNames, 10, (name) =>
+          loadBroodmare(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, name)
+        )
+        return { startsByHorse, broodGroups }
+      })()
 
-  const materials: StatMaterials = {
-    podiumExact,
-    podiumBand,
-    jockeyRuns: jockeyGroups.flat(),
-    sireRuns: sireGroups.flat(),
-    broodmareRuns: broodGroups.flat(),
-    courseRpci,
-    startsLoaded: startsByHorse.ok,
-    startsByHorse: startsByHorse.byHorse,
-  }
+      const [podiumResult, startsResult, jockeyGroups, sireGroups, courseRpci] = await Promise.all([
+        podiumTask,
+        startsAndBroodTask,
+        mapPool(jockeys, 10, (name) => loadJockey(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, name)),
+        mapPool(sires, 10, (name) => loadSire(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
+        loadCourseRpci(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance),
+      ])
+
+      return {
+        podiumExact: podiumResult.podiumExact,
+        podiumBand: podiumResult.podiumBand,
+        jockeyRuns: jockeyGroups.flat(),
+        sireRuns: sireGroups.flat(),
+        broodmareRuns: startsResult.broodGroups.flat(),
+        courseRpci,
+        startsLoaded: startsResult.startsByHorse.ok,
+        startsByHorse: startsResult.startsByHorse.byHorse,
+      }
+    },
+    (value) => !value.startsLoaded,
+    emptyMaterials()
+  )
   return buildStatBoard(viewed, evalMap(evaluated), ai, materials)
 }

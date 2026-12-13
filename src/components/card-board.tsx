@@ -510,6 +510,31 @@ function MeetingTabs({
   )
 }
 
+type RaceApiPayload = {
+  race: UpcomingRace | null
+  analysis?: ComputedRaceAnalysis | null
+  scoreEntries?: RaceEntry[]
+  aiPrediction?: RaceAiPredictionBundle | null
+  statBoard?: StatBoard | null
+  partial?: boolean
+}
+
+/** ブラウザ内インメモリSWRキャッシュ。再訪・再マウント時に0msで即時描画する。 */
+const raceMemoryCache = new Map<string, { at: number; payload: RaceApiPayload }>()
+
+function saveRaceMemory(id: string, data: RaceApiPayload) {
+  const prev = raceMemoryCache.get(id)?.payload
+  const merged: RaceApiPayload = {
+    race: data.race ?? prev?.race ?? null,
+    analysis: data.analysis ?? prev?.analysis ?? null,
+    aiPrediction: data.aiPrediction ?? prev?.aiPrediction ?? null,
+    statBoard: data.statBoard ?? prev?.statBoard ?? null,
+    scoreEntries: data.scoreEntries ?? prev?.scoreEntries,
+    partial: data.partial === false ? false : (data.partial ?? prev?.partial),
+  }
+  raceMemoryCache.set(id, { at: Date.now(), payload: merged })
+}
+
 function openingRace(races: UpcomingRace[], meetings: MeetingGroup[], boardFocus: string | null) {
   if (boardFocus !== null) {
     const target = boardFocus
@@ -570,6 +595,11 @@ export function CardBoard({
 
   const [racesCache, setRacesCache] = useState<Map<string, UpcomingRace>>(() => {
     const map = new Map<string, UpcomingRace>()
+    for (const [id, entry] of raceMemoryCache) {
+      if (entry.payload.race && entry.payload.race.horses.some((h) => h.name !== "")) {
+        map.set(id, entry.payload.race)
+      }
+    }
     if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
       map.set(initialRace.id, initialRace)
     }
@@ -582,14 +612,26 @@ export function CardBoard({
   })
   const [analysisCache, setAnalysisCache] = useState<Map<string, ComputedRaceAnalysis>>(() => {
     const map = new Map<string, ComputedRaceAnalysis>()
+    for (const [id, entry] of raceMemoryCache) {
+      if (entry.payload.analysis) map.set(id, entry.payload.analysis)
+    }
     if (initialRace && initialAnalysis) {
       map.set(initialRace.id, initialAnalysis)
     }
     return map
   })
-  const [statBoardCache, setStatBoardCache] = useState<Map<string, StatBoard>>(() => new Map())
+  const [statBoardCache, setStatBoardCache] = useState<Map<string, StatBoard>>(() => {
+    const map = new Map<string, StatBoard>()
+    for (const [id, entry] of raceMemoryCache) {
+      if (entry.payload.statBoard) map.set(id, entry.payload.statBoard)
+    }
+    return map
+  })
   const [aiPredictionsCache, setAiPredictionsCache] = useState<Map<string, RaceAiPredictionBundle>>(() => {
     const map = new Map<string, RaceAiPredictionBundle>()
+    for (const [id, entry] of raceMemoryCache) {
+      if (entry.payload.aiPrediction) map.set(id, entry.payload.aiPrediction)
+    }
     if (initialRace && initialAiPrediction) {
       map.set(initialRace.id, initialAiPrediction)
     }
@@ -597,9 +639,21 @@ export function CardBoard({
   })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
-  const [partialRaceIds, setPartialRaceIds] = useState<ReadonlySet<string>>(() => new Set())
+  const [partialRaceIds, setPartialRaceIds] = useState<ReadonlySet<string>>(() => {
+    const set = new Set<string>()
+    for (const [id, entry] of raceMemoryCache) {
+      if (entry.payload.partial) set.add(id)
+    }
+    return set
+  })
   const prefetchedMeetingsRef = useRef<Set<string>>(new Set())
-  const raceLoadedAtRef = useRef<Map<string, number>>(new Map())
+  const raceLoadedAtRef = useRef<Map<string, number>>((() => {
+    const map = new Map<string, number>()
+    for (const [id, entry] of raceMemoryCache) {
+      map.set(id, entry.at)
+    }
+    return map
+  })())
   const fullFetchStartedRef = useRef<Set<string>>(new Set())
   const prefetchRaceRef = useRef<(id: string) => Promise<void>>(async () => {})
 
@@ -740,18 +794,10 @@ function pushRaceHistory(id: string) {
     return map
   }, [race])
 
-  type RaceApiPayload = {
-    race: UpcomingRace | null
-    analysis?: ComputedRaceAnalysis | null
-    scoreEntries?: RaceEntry[]
-    aiPrediction?: RaceAiPredictionBundle | null
-    statBoard?: StatBoard | null
-    partial?: boolean
-  }
-
   function writeRacePayload(data: RaceApiPayload, replace: boolean) {
     if (!data.race) return
     const id = data.race.id
+    saveRaceMemory(id, data)
     raceLoadedAtRef.current.set(id, Date.now())
     setRacesCache((prev) => {
       const next = new Map(prev)
@@ -863,6 +909,27 @@ function pushRaceHistory(id: string) {
       })
   }
 
+  function prefetchFastRaceById(id: string): Promise<void> {
+    if (!id) return Promise.resolve()
+    const mem = raceMemoryCache.get(id)?.payload
+    if ((racesCache.has(id) && analysisCache.has(id)) || (mem?.race && mem?.analysis)) return Promise.resolve()
+    const url = `/api/card?part=race&race=${encodeURIComponent(id)}&fast=1`
+    return cachedJson<RaceApiPayload>(url, "low")
+      .then((data) => {
+        if (!data.race) return
+        setPartialRaceIds((prev) => {
+          const has = prev.has(id)
+          if (Boolean(data.partial) === has) return prev
+          const next = new Set(prev)
+          if (data.partial) next.add(id)
+          else next.delete(id)
+          return next
+        })
+        writeRacePayload(data, false)
+      })
+      .catch(() => {})
+  }
+
   function prefetchRaceById(id: string): Promise<void> {
     if (!id || (racesCache.has(id) && analysisCache.has(id) && !partialRaceIds.has(id))) return Promise.resolve()
     const url = `/api/card?part=race&race=${encodeURIComponent(id)}`
@@ -881,20 +948,21 @@ function pushRaceHistory(id: string) {
   }
 
   useEffect(() => {
-    prefetchRaceRef.current = prefetchRaceById
+    prefetchRaceRef.current = prefetchFastRaceById
   })
 
-  /** 選択中レースの全頭評価が描画されたあと、2秒待って前後1レースだけを1本ずつ先読みする。 */
+  /** 選択中レースが表示された1秒後、同開催場の次レース（+1）→前レース（-1）の軽量初期データ（fast=1）を先読みする。 */
   useEffect(() => {
     const list = meeting?.races ?? []
-    if (!raceId || partialRaceIds.has(raceId) || list.length === 0) return
+    if (!raceId || list.length === 0) return
     const stored = racesCache.get(raceId)
     if (!stored?.horses.some((horse) => horse.name !== "") || !analysisCache.has(raceId)) return
     const current = list.find((item) => item.id === raceId)
     if (!current) return
-    const neighbors = [current.raceNo - 1, current.raceNo + 1]
+    const neighbors = [current.raceNo + 1, current.raceNo - 1]
       .map((raceNo) => list.find((item) => item.raceNo === raceNo))
       .filter((item): item is (typeof list)[number] => Boolean(item))
+    if (neighbors.length === 0) return
     let cancel = false
     const timer = window.setTimeout(() => {
       void (async () => {
@@ -903,12 +971,12 @@ function pushRaceHistory(id: string) {
           await prefetchRaceRef.current(item.id)
         }
       })()
-    }, 2000)
+    }, 1000)
     return () => {
       cancel = true
       window.clearTimeout(timer)
     }
-  }, [analysisCache, meeting, partialRaceIds, raceId, racesCache])
+  }, [analysisCache, meeting, raceId, racesCache])
 
   useEffect(() => {
     if (!raceId) return
@@ -931,53 +999,51 @@ function pushRaceHistory(id: string) {
         .catch(() => {})
     }
     const timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
-    const peeked = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
-    if (peeked?.race && peeked.analysis && peeked.race.horses.some((horse) => horse.name !== "")) {
-      storeRacePayloads([peeked])
+    const memHit = raceMemoryCache.get(raceId)?.payload ?? null
+    const peekedFull = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
+    const peekedFast = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`)
+    const peeked = (memHit?.race ? memHit : null) ?? (peekedFull?.race ? peekedFull : null) ?? (peekedFast?.race ? peekedFast : null)
+    if (peeked?.race && peeked.race.horses.some((horse) => horse.name !== "")) {
+      const currentStored = racesCache.get(raceId)
+      if (!currentStored?.horses.some((horse) => horse.name !== "") || (!analysisCache.has(raceId) && peeked.analysis)) {
+        writeRacePayload(peeked, false)
+      }
     }
     const existing = racesCache.get(raceId) ?? peeked?.race ?? null
     const existingAnalysis = analysisCache.get(raceId) ?? peeked?.analysis ?? null
-    if (
-      peeked?.race?.horses.some((horse) => horse.name !== "") &&
-      !racesCache.get(raceId)?.horses.some((horse) => horse.name !== "")
-    ) {
-      storeRacePayloads([peeked])
-    }
     const hasAnalysis = Boolean(existingAnalysis)
     const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
-    const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId)
-    const loadedAt = raceLoadedAtRef.current.get(raceId) ?? 0
+    const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId) || Boolean(peeked?.aiPrediction)
+    const loadedAt = raceLoadedAtRef.current.get(raceId) ?? raceMemoryCache.get(raceId)?.at ?? 0
     const liveStale = loadedAt === 0 || Date.now() - loadedAt >= CARD_LIVE_REFRESH_MS
     const hasFullRace = Boolean(existing && existing.horses.some((h) => h.name !== ""))
-    const showingPartial = partialRaceIds.has(raceId)
-    if (hasFullRace && (hasAnalysis || raceScoreEntries.length > 0) && !liveStale) {
-      if (showingPartial) startFullRaceFetch(raceId)
-      if (hasAi) {
+    const showingPartial = partialRaceIds.has(raceId) || Boolean(peeked?.partial && !statBoardCache.has(raceId))
+    if (hasFullRace) {
+      setLoadingRaceId((current) => (current === raceId ? null : current))
+      if (showingPartial) {
+        startFullRaceFetch(raceId)
+      } else if (liveStale || !statBoardCache.has(raceId)) {
+        refreshLive()
+      }
+      if (!hasAi) {
+        let cancelAi = false
+        cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
+          .then((bundle) => {
+            if (cancelAi) return
+            setAiPredictionsCache((prev) => {
+              if (prev.has(raceId)) return prev
+              const next = new Map(prev)
+              next.set(raceId, bundle)
+              return next
+            })
+          })
+          .catch(() => {})
         return () => {
           cancel = true
+          cancelAi = true
           window.clearInterval(timer)
         }
       }
-      let cancelAi = false
-      cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
-        .then((bundle) => {
-          if (cancelAi) return
-          setAiPredictionsCache((prev) => {
-            if (prev.has(raceId)) return prev
-            const next = new Map(prev)
-            next.set(raceId, bundle)
-            return next
-          })
-        })
-        .catch(() => {})
-      return () => {
-        cancel = true
-        cancelAi = true
-        window.clearInterval(timer)
-      }
-    }
-    if (hasFullRace && liveStale) {
-      refreshLive()
       return () => {
         cancel = true
         window.clearInterval(timer)
