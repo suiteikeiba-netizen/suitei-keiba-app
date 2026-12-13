@@ -5,7 +5,7 @@ import { loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
-import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
+import { loadUpcomingVenueRaces } from "@/lib/upcoming-load"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const ROI_MS = 60 * 1000
@@ -63,7 +63,7 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       frozen = await loadFrozenRaceSnapshotsForDate(meeting.date).catch(() => new Map())
       frozenByDate.set(meeting.date, frozen)
     }
-    const card = await loadUpcomingVenueRacesRaw(meeting.date, meeting.venue).catch(() => [])
+    const card = await loadUpcomingVenueRaces(meeting.date, meeting.venue).catch(() => [])
     for (const race of card) {
       if (race.surface === "障害") continue
       if (!race.payouts || race.payouts.length === 0 || !race.results || race.results.length === 0) continue

@@ -187,8 +187,8 @@ async function materializeSpotlight(heavy: SpotlightHeavy): Promise<SpotlightBod
 
 /**
  * 本日の高期待値・注目馬10選。
- * 2026-12-12以降は発走前固定ログ（ai_mark_logs）を優先採用して回収率実績と完全一致させ、
- * 調整期間（2026-12-12より前）や未固定日は新AI基準で即時算出して返す（累積回収率には2026-12-12以降のみ集計）。
+ * 2026-12-12以降は発走前固定ログ（ai_mark_logs）を優先採用し、
+ * 調整期間（2026-12-12より前）や未固定日は新AI基準で即時算出して返す（累積回収率統計は2026-12-19以降のみ集計）。
  */
 export async function cachedSpotlight(): Promise<SpotlightBody> {
   return materializeSpotlight(await spotlightHeavyCached())

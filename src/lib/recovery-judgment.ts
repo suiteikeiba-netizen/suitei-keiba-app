@@ -48,3 +48,43 @@ export function formatRecoveryCondition(reasons: string[], measuredLabels: strin
   if (parts.length === 0) return "低回収条件あり"
   return `低回収条件あり（${parts.join("／")}）`
 }
+
+/**
+ * 画面・波乱スイッチ・買い目生成・3区分統計・SNS出力で共通使用する唯一のオッズ・人気解決関数。
+ * ロック済み（lockedOdds が渡された場合）は確定ロック時のオッズ・人気を最優先し、
+ * ロック時に未取得（0）だった場合のみロック後のライブオッズ／AIオッズで補完する。
+ */
+export function resolveEffectiveOdds(input: {
+  liveWinOdds?: number | null
+  livePopularity?: number | null
+  lockedWinOdds?: number | null
+  lockedPopularity?: number | null
+  aiWinOdds?: number | null
+  isLocked?: boolean
+}): { winOdds: number; popularity: number } {
+  const liveWin =
+    typeof input.liveWinOdds === "number" && Number.isFinite(input.liveWinOdds) && input.liveWinOdds > 0
+      ? input.liveWinOdds
+      : 0
+  const livePop =
+    typeof input.livePopularity === "number" && Number.isFinite(input.livePopularity) && input.livePopularity > 0
+      ? input.livePopularity
+      : 0
+  const lockedWin =
+    input.isLocked && typeof input.lockedWinOdds === "number" && Number.isFinite(input.lockedWinOdds) && input.lockedWinOdds > 0
+      ? input.lockedWinOdds
+      : 0
+  const lockedPop =
+    input.isLocked && typeof input.lockedPopularity === "number" && Number.isFinite(input.lockedPopularity) && input.lockedPopularity > 0
+      ? input.lockedPopularity
+      : 0
+  const aiWin =
+    typeof input.aiWinOdds === "number" && Number.isFinite(input.aiWinOdds) && input.aiWinOdds > 0
+      ? input.aiWinOdds
+      : 0
+
+  return {
+    winOdds: lockedWin > 0 ? lockedWin : liveWin > 0 ? liveWin : aiWin,
+    popularity: lockedPop > 0 ? lockedPop : livePop,
+  }
+}

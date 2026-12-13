@@ -5,6 +5,7 @@ import type { MarkPick } from "@/lib/forecast"
 import { priorSpeed, type PriorStart } from "@/lib/horse-form"
 import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
+import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
   buildStatBoard,
@@ -420,11 +421,16 @@ function oddsRace(race: UpcomingRace, locked: Record<string, { winOdds: number; 
   const horses = race.horses.map((horse) => {
     const odds = locked[horseIdentityKey(horse)]
     if (!odds) return horse
-    const winOdds = odds.winOdds > 0 ? odds.winOdds : horse.winOdds
-    const popularity = odds.popularity > 0 ? odds.popularity : horse.popularity
-    if (winOdds === horse.winOdds && popularity === horse.popularity) return horse
+    const resolved = resolveEffectiveOdds({
+      liveWinOdds: horse.winOdds,
+      livePopularity: horse.popularity,
+      lockedWinOdds: odds.winOdds,
+      lockedPopularity: odds.popularity,
+      isLocked: true,
+    })
+    if (resolved.winOdds === horse.winOdds && resolved.popularity === horse.popularity) return horse
     changed = true
-    return { ...horse, winOdds, popularity }
+    return { ...horse, winOdds: resolved.winOdds, popularity: resolved.popularity }
   })
   return changed ? { ...race, horses } : race
 }

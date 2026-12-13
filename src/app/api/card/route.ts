@@ -26,6 +26,7 @@ import { buildRaceLockStatus, isPastLockCutoff } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
+import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
 import type { StatBoard } from "@/lib/stat-plan"
@@ -660,9 +661,14 @@ function statBoardOddsSignature(
     .filter((horse) => !horse.scratched)
     .map((horse) => {
       const lk = locked?.[horseIdentityKey(horse)]
-      const winOdds = lk && lk.winOdds > 0 ? lk.winOdds : horse.winOdds
-      const popularity = lk && lk.popularity > 0 ? lk.popularity : horse.popularity
-      return `${horse.number}:${popularity}:${winOdds}`
+      const resolved = resolveEffectiveOdds({
+        liveWinOdds: horse.winOdds,
+        livePopularity: horse.popularity,
+        lockedWinOdds: lk?.winOdds,
+        lockedPopularity: lk?.popularity,
+        isLocked: Boolean(locked),
+      })
+      return `${horse.number}:${resolved.popularity}:${resolved.winOdds}`
     })
   return `${locked ? "L" : "U"}|${parts.join(",")}`
 }

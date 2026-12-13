@@ -39,6 +39,7 @@ import {
   JOCKEY_GATE_DANGER_LABEL,
   RECOVERY_ITEM_TOTAL,
   recoveryHitCount,
+  resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
@@ -1282,15 +1283,14 @@ function pushRaceHistory(id: string) {
 
   function resolveDisplayOdds(horse: UpcomingRace["horses"][number], aiHorse: AiHorsePredictionRecord | null) {
     const lockedOdds = lockedOddsByNumber?.[horseIdentityKey(horse)] ?? null
-    const liveOdds = Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0
-    const lockedWin = lockedOdds && lockedOdds.winOdds > 0 ? lockedOdds.winOdds : 0
-    const aiWin = aiHorse?.winOdds && aiHorse.winOdds > 0 ? aiHorse.winOdds : 0
-    const livePop = Number.isFinite(horse.popularity) && horse.popularity > 0 ? horse.popularity : 0
-    const lockedPop = lockedOdds && lockedOdds.popularity > 0 ? lockedOdds.popularity : 0
-    return {
-      winOdds: liveOdds > 0 ? liveOdds : lockedWin > 0 ? lockedWin : aiWin,
-      popularity: livePop > 0 ? livePop : lockedPop,
-    }
+    return resolveEffectiveOdds({
+      liveWinOdds: horse.winOdds,
+      livePopularity: horse.popularity,
+      lockedWinOdds: lockedOdds?.winOdds,
+      lockedPopularity: lockedOdds?.popularity,
+      aiWinOdds: aiHorse?.winOdds,
+      isLocked: Boolean(lockedOddsByNumber),
+    })
   }
 
   function resolveHorseAlerts(horse: UpcomingRace["horses"][number]) {

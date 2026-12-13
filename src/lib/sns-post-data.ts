@@ -11,12 +11,12 @@ import {
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
   recoveryHitCount,
+  resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { SITE_URL } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { raceGradeLabel } from "@/lib/stakes"
-import type { StatBoard } from "@/lib/stat-plan"
-import { formatFixedPlan } from "@/lib/ticket-lines"
+import { resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { formatTrack, hasPopularityData, horseIdentityKey, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
 
@@ -205,21 +205,17 @@ function resolveOddsForHorse(
   locked: boolean
 ) {
   const lockedOdds = locked ? readHorseRecord(lockedOddsByNumber, horse.number, horse.name) : null
-  if (lockedOdds && lockedOdds.winOdds > 0) {
-    return {
-      winOdds: lockedOdds.winOdds,
-      popularity: lockedOdds.popularity > 0 ? lockedOdds.popularity : horse.popularity > 0 ? horse.popularity : null,
-    }
-  }
-  if (locked && aiHorse?.winOdds && aiHorse.winOdds > 0) {
-    return {
-      winOdds: aiHorse.winOdds,
-      popularity: horse.popularity > 0 ? horse.popularity : null,
-    }
-  }
+  const resolved = resolveEffectiveOdds({
+    liveWinOdds: horse.winOdds,
+    livePopularity: horse.popularity,
+    lockedWinOdds: lockedOdds?.winOdds,
+    lockedPopularity: lockedOdds?.popularity,
+    aiWinOdds: locked ? aiHorse?.winOdds : null,
+    isLocked: locked,
+  })
   return {
-    winOdds: horse.winOdds > 0 ? horse.winOdds : null,
-    popularity: horse.popularity > 0 ? horse.popularity : null,
+    winOdds: resolved.winOdds > 0 ? resolved.winOdds : null,
+    popularity: resolved.popularity > 0 ? resolved.popularity : null,
   }
 }
 
@@ -717,10 +713,12 @@ export function buildGradedSnsBundle(
   const gradeInfo = resolveGraded(race)
   const shownLabel = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.label : forecast.strategy.label
   const shownShort = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.tier : forecast.strategy.shortLabel
-  const shownPlan = formatFixedPlan(
-    forecast.marks.map((item) => item.number),
-    forecast.strategy.kind
-  ).join("\n")
+  const selectedPlan = statBoard ? resolveStatPlanSelection(statBoard) : null
+  const shownPlan = selectedPlan
+    ? selectedPlan.plan.active
+      ? selectedPlan.plan.lines.join("\n")
+      : selectedPlan.plan.summary || "条件を満たす買い目がないため見送り"
+    : "買い目プランを集計中です。"
 
   const xPostText = buildXPostText({
     raceName: race.raceName,

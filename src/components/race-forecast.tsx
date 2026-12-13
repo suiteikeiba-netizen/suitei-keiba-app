@@ -7,6 +7,7 @@ import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
+import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
@@ -195,14 +196,15 @@ export function RaceForecastPanel({
                     : item.number > 0
                       ? lockedOddsByNumber?.[String(item.number)] ?? null
                       : null
-                  const liveOdds =
-                    matchedHorse && Number.isFinite(matchedHorse.winOdds) && matchedHorse.winOdds > 0
-                      ? matchedHorse.winOdds
-                      : lockedOdds && lockedOdds.winOdds > 0
-                        ? lockedOdds.winOdds
-                        : null
-                  const displayOdds =
-                    typeof item.winOdds === "number" && item.winOdds > 0 ? item.winOdds : liveOdds
+                  const resolvedOdds = resolveEffectiveOdds({
+                    liveWinOdds: matchedHorse?.winOdds,
+                    livePopularity: matchedHorse?.popularity,
+                    lockedWinOdds: lockedOdds?.winOdds ?? (lockStatus?.locked ? item.winOdds : null),
+                    lockedPopularity: lockedOdds?.popularity ?? (lockStatus?.locked ? item.popularity : null),
+                    aiWinOdds: item.winOdds,
+                    isLocked: Boolean(lockStatus?.locked),
+                  })
+                  const displayOdds = resolvedOdds.winOdds > 0 ? resolvedOdds.winOdds : null
                   const displayExpectedRoi =
                     typeof item.expectedRoi === "number" && item.expectedRoi > 0
                       ? item.expectedRoi
