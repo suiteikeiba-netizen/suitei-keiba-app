@@ -1785,6 +1785,10 @@ function pushRaceHistory(id: string) {
                   <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#991B1B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7] shadow-xs">
                     【乾坤一擲対象レース（波乱スイッチON）】
                   </span>
+                ) : selectedStatPlan.mode === "graded-pass" ? (
+                  <span className="inline-flex items-center rounded-md border border-[#94A3B8] bg-[#1E293B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
+                    【重賞・統計見送り（参考印のみ公開）】
+                  </span>
                 ) : selectedStatPlan.mode === "graded" ? (
                   <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#1B4332] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
                     【重賞専用対象】
@@ -1832,6 +1836,10 @@ function pushRaceHistory(id: string) {
                     selectedStatPlan.mode === "kenkon" ? (
                       <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#991B1B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] shadow-xs sm:text-xs">
                         【乾坤一擲対象レース（波乱スイッチON）】
+                      </span>
+                    ) : selectedStatPlan.mode === "graded-pass" ? (
+                      <span className="shrink-0 rounded-md border border-[#94A3B8] bg-[#1E293B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                        【重賞・統計見送り（参考印のみ公開）】
                       </span>
                     ) : selectedStatPlan.mode === "graded" ? (
                       <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
@@ -2354,18 +2362,22 @@ function pushRaceHistory(id: string) {
                       <td className={cn(bodyCell, "text-center whitespace-nowrap tabular-nums")}>
                         {(() => {
                           const bd = evaluation.scoreBreakdown
+                          const m15 = evaluation.modal15 ?? bd?.modal15
+                          const m15Score = m15?.pureScore ?? bd?.modal15Points ?? 0
                           const plusSum = bd ? bd.plusItems.reduce((s, item) => s + item.points, 0) : 0
                           const minusSum = bd ? bd.minusItems.reduce((s, item) => s + item.points, 0) : 0
                           const tip = bd
                             ? [
-                                ...(bd.courseProfileLabel ? [bd.courseProfileLabel] : []),
-                                `${bd.baseLabel}: ${bd.basePoints}点`,
-                                ...(bd.pillars
-                                  ? [bd.pillars.map((p) => `${p.label}${p.score}(${p.weightPct}%)`).join("・")]
+                                `総合実力スコア: ${bd.total}点（基礎AI勝率点 ${bd.aiBasePoints ?? bd.basePoints}点 ＋ モーダル15軸加減点 ${m15Score >= 0 ? `+${m15Score}` : m15Score}点）`,
+                                ...(m15
+                                  ? [
+                                      `純粋モーダル15軸合計点: ${m15.pureScore >= 0 ? `+${m15.pureScore}` : m15.pureScore}点（狙い目${m15.hotCount}件／注意${m15.coldCount}件）`,
+                                      ...m15.items.map((i) => `${i.points > 0 ? `+${i.points}` : i.points}点：${i.label}`),
+                                    ]
                                   : []),
+                                ...(bd.courseProfileLabel ? [bd.courseProfileLabel] : []),
                                 ...bd.plusItems.map((i) => `${i.label} +${i.points}点`),
                                 ...bd.minusItems.map((i) => `${i.label} ${i.points}点`),
-                                `→ 合計 ${bd.total}点`,
                               ].join(" ／ ")
                             : undefined
                           return (
@@ -2378,7 +2390,20 @@ function pushRaceHistory(id: string) {
                                   {horse.scratched ? "取消" : `${evaluation.score}点`}
                                 </span>
                               </div>
-                              {!horse.scratched && (plusSum > 0 || minusSum < 0) ? (
+                              {!horse.scratched && m15 && m15.validAxesCount > 0 ? (
+                                <span
+                                  className={cn(
+                                    "rounded px-1 text-[9px] leading-tight font-bold",
+                                    m15.pureScore >= 6
+                                      ? "bg-[#ECFDF5] text-[#14532D] ring-1 ring-[#86EFAC]"
+                                      : m15.pureScore <= -4
+                                        ? "bg-[#FEF2F2] text-[#991B1B]"
+                                        : "bg-[#F1F5F9] text-[#475569]"
+                                  )}
+                                >
+                                  15軸 {m15.pureScore >= 0 ? `+${m15.pureScore}` : m15.pureScore}
+                                </span>
+                              ) : !horse.scratched && (plusSum > 0 || minusSum < 0) ? (
                                 <span className="text-[9px] leading-none font-semibold">
                                   {plusSum > 0 ? <span className="text-[#15803D]">+{plusSum}</span> : null}
                                   {plusSum > 0 && minusSum < 0 ? <span className="mx-0.5 text-[#94A3B8]">／</span> : null}
@@ -2477,6 +2502,46 @@ function pushRaceHistory(id: string) {
                               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
                             </span>
                           </div>
+                          {!horse.scratched && evaluation.scoreBreakdown ? (
+                            <div className="mb-2.5 rounded-xl border border-[#DCE4DE] bg-white px-3 py-2.5 text-xs">
+                              {(() => {
+                                const bd = evaluation.scoreBreakdown!
+                                const m15 = evaluation.modal15 ?? bd.modal15
+                                const m15Pts = m15?.pureScore ?? bd.modal15Points ?? 0
+                                return (
+                                  <div className="space-y-1.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <span className="font-bold text-[#1B4332]">
+                                        総合実力スコア：{bd.total}点（基礎AI勝率点 {bd.aiBasePoints ?? bd.basePoints}点 ＋ モーダル15軸加減点 {m15Pts >= 0 ? `+${m15Pts}` : m15Pts}点）
+                                      </span>
+                                      <span className="font-bold tabular-nums text-[#14532D]">
+                                        純粋モーダル15軸合計点：{m15Pts >= 0 ? `+${m15Pts}点` : `${m15Pts}点`}（狙い目100%+該当数 {m15?.hotCount ?? 0}件 ／ 注意50%-該当数 {m15?.coldCount ?? 0}件）
+                                      </span>
+                                    </div>
+                                    {m15 && m15.items.length > 0 ? (
+                                      <div className="flex flex-wrap gap-1.5">
+                                        {m15.items.map((item, idx) => (
+                                          <span
+                                            key={`${item.axis}-${idx}`}
+                                            className={cn(
+                                              "inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-semibold",
+                                              item.kind === "hot"
+                                                ? "bg-[#ECFDF5] text-[#14532D] ring-1 ring-[#BBF7D0]"
+                                                : "bg-[#FEF2F2] text-[#991B1B] ring-1 ring-[#FECACA]"
+                                            )}
+                                          >
+                                            {item.points > 0 ? `+${item.points}点` : `${item.points}点`}：{item.label}
+                                          </span>
+                                        ))}
+                                      </div>
+                                    ) : (
+                                      <p className="text-[11px] text-[#4A5568]">モーダル15軸：10〜15走以上の該当軸なし（0点）</p>
+                                    )}
+                                  </div>
+                                )
+                              })()}
+                            </div>
+                          ) : null}
                           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
                             {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => (
                               <div key={item.label} className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">

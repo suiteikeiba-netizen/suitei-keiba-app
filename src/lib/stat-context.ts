@@ -482,12 +482,25 @@ function oddsRace(race: UpcomingRace, locked: Record<string, { winOdds: number; 
 }
 
 function evalMap(rows: EvaluatedHorseEntry[]) {
-  const map: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+  const map: Record<
+    string,
+    {
+      lowRoiCount: number
+      highRoiCount: number
+      goodFactorCount: number
+      pureModalScore?: number
+      modalHotCount?: number
+      modalColdCount?: number
+    }
+  > = {}
   for (const row of rows) {
     const snap = {
       lowRoiCount: row.evaluation.lowRoiCount ?? 0,
       highRoiCount: row.evaluation.highRoiCount ?? 0,
       goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+      pureModalScore: row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0,
+      modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
+      modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
     }
     if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
     if (row.horseName) map[`name:${row.horseName}`] = snap

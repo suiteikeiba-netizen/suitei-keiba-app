@@ -29,15 +29,18 @@ export function StatPlanPanel({
   const selected = resolveStatPlanSelection(board)
   const isKenkonHit = selected.mode === "kenkon"
   const isDataPass = isCompletePassSelection(selected)
+  const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
 
   const headingTitle = isDataPass
     ? "【データ見送りレース（印・買い目なし）】"
-    : isKenkonHit
-      ? "【乾坤一擲プラン（穴馬狙い・3区分統計対象）】"
-      : isGraded
-        ? "【重賞専用プラン（3区分統計対象）】"
-        : "【AI推奨・最適買い目プラン（3区分統計対象）】"
+    : isGradedPass
+      ? "【重賞・統計見送り（参考印のみ公開）】"
+      : isKenkonHit
+        ? "【乾坤一擲プラン（穴馬狙い・3区分統計対象）】"
+        : isGraded
+          ? "【重賞専用プラン（3区分統計対象）】"
+          : "【AI推奨・最適買い目プラン（3区分統計対象）】"
 
   return (
     <section
@@ -47,7 +50,7 @@ export function StatPlanPanel({
       <div
         className={cn(
           "overflow-hidden rounded-xl border",
-          isDataPass
+          isDataPass || isGradedPass
             ? "border-[#CBD5CE] bg-[#F8FAFC]"
             : isKenkonHit
               ? "border-2 border-[#B7791F] bg-gradient-to-br from-[#FEF2F2] via-[#FDF6E7] to-[#FEF3C7]"
@@ -61,15 +64,17 @@ export function StatPlanPanel({
             "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5",
             isDataPass
               ? "border-b border-[#CBD5CE] bg-[#334155] text-white"
-              : isKenkonHit
-                ? "border-b border-[#B7791F]/40 bg-[#991B1B] text-[#FEF3C7]"
-                : isGraded
-                  ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
-                  : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
+              : isGradedPass
+                ? "border-b border-[#1B4332]/30 bg-[#1E293B] text-[#FEF3C7]"
+                : isKenkonHit
+                  ? "border-b border-[#B7791F]/40 bg-[#991B1B] text-[#FEF3C7]"
+                  : isGraded
+                    ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
+                    : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
           )}
         >
           <p className="text-xs leading-snug font-bold tracking-[0.04em] sm:text-sm">{headingTitle}</p>
-          {isGraded && gradeLabel ? (
+          {(isGraded || isGradedPass) && gradeLabel ? (
             <span className="shrink-0 rounded border border-[#FEF3C7]/45 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-[#FEF3C7]">
               {gradeLabel}
             </span>
@@ -111,11 +116,23 @@ export function StatPlanPanel({
                 ※印（◎○▲☆△×）は全馬「－」とし、3区分回収率統計の投資対象からも完全除外されます。
               </p>
             </div>
+          ) : isGradedPass ? (
+            <div className="space-y-1.5">
+              <p className="text-sm leading-6 font-bold text-[#1E293B]">
+                【重賞・統計見送り（参考印のみ公開）】
+              </p>
+              {selected.passReason ? (
+                <p className="text-xs leading-5 text-[#475569]">統計見送り根拠：{selected.passReason}</p>
+              ) : null}
+              <p className="text-xs leading-5 text-[#64748B]">
+                ※平地重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
+              </p>
+            </div>
           ) : selected.plan.summary ? (
-            <p className="mt-1.5 text-sm leading-6 text-[#1A202C]">{selected.plan.summary}</p>
+            <p className="mt-1.5 text-sm leading-6 font-semibold text-[#1A202C]">{selected.plan.summary}</p>
           ) : null}
 
-          {!isDataPass && selected.plan.active ? (
+          {!isDataPass && !isGradedPass && selected.plan.active ? (
             <ul className="mt-2.5 space-y-1.5">
               {selected.plan.lines.map((line) => (
                 <li

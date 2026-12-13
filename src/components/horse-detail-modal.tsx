@@ -404,15 +404,57 @@ export function HorseDetailModal({
             )}
           </div>
 
-          {/* AI予測スコア算出内訳（コース特性別12セグメント5大柱＋実測加減点の透明公開） */}
+          {/* AI予測スコア算出内訳（2大エンジン：総合実力スコア＆純粋モーダル15軸スコア完全公開） */}
           {evaluation.scoreBreakdown && !horse.scratched ? (
             <div className="rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI予測スコア算出内訳（コース特性別5大柱＋実測加減点）</p>
+                <p className="text-xs font-bold tracking-wide text-[#1B4332]">総合実力スコア・純粋モーダル15軸 採点内訳</p>
                 <span className="text-xs font-bold tabular-nums text-[#1B4332]">
-                  最終スコア {evaluation.scoreBreakdown.total}点
+                  総合実力スコア {evaluation.scoreBreakdown.total}点（基礎AI勝率点 {evaluation.scoreBreakdown.aiBasePoints ?? evaluation.scoreBreakdown.basePoints}点 ＋ モーダル15軸加減点 {(evaluation.scoreBreakdown.modal15Points ?? 0) >= 0 ? `+${evaluation.scoreBreakdown.modal15Points ?? 0}` : `${evaluation.scoreBreakdown.modal15Points ?? 0}`}点）
                 </span>
               </div>
+              {(() => {
+                const m15 = evaluation.modal15 ?? evaluation.scoreBreakdown.modal15
+                const pureScore = m15?.pureScore ?? 0
+                const hotCount = m15?.hotCount ?? 0
+                const coldCount = m15?.coldCount ?? 0
+                return (
+                  <div className="mt-2 rounded-lg border border-[#1B4332]/25 bg-white p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-[#1B4332]">
+                        純粋モーダル15軸合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
+                      </span>
+                      <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
+                        狙い目100%+該当数 {hotCount}件 ／ 注意50%-該当数 {coldCount}件
+                      </span>
+                    </div>
+                    {m15 && m15.items.length > 0 ? (
+                      <ul className="mt-1.5 space-y-0.5 text-[11px]">
+                        {m15.items.map((item, idx) => (
+                          <li
+                            key={`${item.axis}-${idx}`}
+                            className={cn(
+                              "flex items-center justify-between gap-2 rounded px-1.5 py-0.5",
+                              item.kind === "hot" ? "bg-[#ECFDF5] text-[#14532D]" : "bg-[#FEF2F2] text-[#991B1B]"
+                            )}
+                          >
+                            <span>
+                              ・{item.points > 0 ? `+${item.points}点` : `${item.points}点`}：{item.label}
+                            </span>
+                            <span className="shrink-0 font-bold tabular-nums">
+                              {item.points > 0 ? `+${item.points}点` : `${item.points}点`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-[#4A5568]">
+                        該当軸なし（10〜15走以上の有効軸で100%以上・50%以下の該当なし）
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
               {evaluation.scoreBreakdown.courseProfileLabel ? (
                 <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1.5 text-[11px] font-bold text-[#744210]">
                   {evaluation.scoreBreakdown.courseProfileLabel}

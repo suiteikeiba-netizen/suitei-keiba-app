@@ -69,7 +69,7 @@ export function ExpectancyTen({
             <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
             <p className="text-sm leading-relaxed text-[#4A5568]">
-              {dateLabel}の全開催場・全レースからハイブリッド選出（前半5頭 [鉄板軸] ＋ 後半5頭 [妙味中穴]）
+              {dateLabel}の全開催場・全レースからハイブリッド選出（前半5頭 [鉄板軸] ＋ 後半5頭 [純粋15軸・妙味穴]）
             </p>
             <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">
               集計開始時期：こちらも2026年12月13日の新ロジック刷新後の純粋な実測統計を正確に把握するため、2026年12月19日（土）開催分より新規集計スタートとしています（12月12日〜13日分は集計対象外）。各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
@@ -199,7 +199,7 @@ export function ExpectancyTen({
                       </span>
                     ) : pick.tier === "chuan" ? (
                       <span className="inline-flex h-4 shrink-0 items-center rounded border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 text-[10px] leading-none font-bold text-[#975A16]">
-                        [妙味中穴]
+                        [純粋15軸・妙味穴]
                       </span>
                     ) : null}
                     <span className="truncate">{pick.name}</span>

@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { evaluateRace, resolveCourseProfile } from "../src/lib/card"
+import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
 import { topExpectancyByRace } from "../src/lib/expectancy"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
@@ -1243,6 +1243,178 @@ async function main() {
     passed: c12Failures.length === 0,
     details: c12Details,
     failures: c12Failures,
+  })
+
+  // --- 13. 2大エンジン役割分担・モーダル15軸・単勝100%超えゾーン・重賞ハイブリッド見送り ---
+  const c13Details: string[] = []
+  const c13Failures: string[] = []
+  {
+    const testRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "実力軸A", jockey: "騎手A", gate: 1, runningStyle: "先行", winOdds: 2.4, popularity: 1, prevFinish: 1 }),
+        makeHorse({ number: 2, name: "実力軸B", jockey: "騎手B", gate: 2, runningStyle: "差し", winOdds: 4.2, popularity: 2, prevFinish: 2 }),
+        makeHorse({ number: 3, name: "普通馬C", jockey: "騎手C", gate: 3, runningStyle: "先行", winOdds: 6.5, popularity: 3, prevFinish: 3 }),
+        makeHorse({ number: 4, name: "純粋15軸中穴D", jockey: "騎手D", gate: 4, runningStyle: "差し", winOdds: 18.0, popularity: 8, prevFinish: 5, sire: "キズナ", trainer: "堀宣行" }),
+      ],
+      { id: "2026-12-19|中山|11", meetingDate: "2026-12-19", venue: "中山", surface: "芝", distance: 1600, raceCondition: "3勝クラス" }
+    )
+    // キズナ×コース・堀宣行×コースの2軸（+6点）が中山芝1600mで過去12走好回収になるPIT履歴を構築
+    const pitHistory: import("../src/lib/types").RaceEntry[] = []
+    for (let i = 0; i < 12; i += 1) {
+      pitHistory.push({
+        id: `2025-05-${String(i + 1).padStart(2, "0")}-06-11-${i + 1}`,
+        date: `2025-05-${String(i + 1).padStart(2, "0")}`,
+        raceName: "過去テスト",
+        horse: `過去馬${i}`,
+        venue: "中山",
+        surface: "芝",
+        distance: 1600,
+        direction: "右",
+        loop: "外",
+        courseCode: "A",
+        meetingDay: 1,
+        raceClass: "1勝",
+        fieldSize: 16,
+        sire: "キズナ",
+        sireLine: "サンデー系",
+        broodmareSire: "クロフネ",
+        broodmareSireLine: "ミスプロ系",
+        farm: "ノーザンF",
+        sex: "牡",
+        age: 4,
+        bodyWeight: 480,
+        weightDiff: 0,
+        prevFinish: 1,
+        finishTimeSec: 94.0,
+        bestCourseTimeSec: 94.0,
+        bestCourseGoing: "良",
+        prevMarginSec: 0.2,
+        prevMarginLabel: "0.2秒差",
+        distanceChange: "距離延長",
+        interval: "休み明け",
+        speedIndex: 62,
+        jockey: "別騎手X",
+        jockeyChange: "あり",
+        rideStreak: "テン乗り",
+        trainer: "堀宣行",
+        center: "美浦",
+        owner: "クラブ",
+        gate: 7,
+        impost: 56,
+        runningStyle: "追込",
+        popularity: 5,
+        trackCondition: "良",
+        cushion: null,
+        first3f: 35.0,
+        last3f: 34.5,
+        lapType: "ミドルペース",
+        pci: 50,
+        pci3: 50,
+        rpci: 50,
+        finish: i % 4 === 0 ? 1 : 4,
+        winOdds: i % 4 === 0 ? 12.0 : 15.0,
+        placeOdds: i % 4 === 0 ? 3.5 : 0,
+        winPayout: i % 4 === 0 ? 1200 : 0,
+        placePayout: i % 4 === 0 ? 350 : 0,
+      })
+    }
+    const m15D = evaluateModal15Axes(pitHistory, testRace.horses[3]!, testRace)
+    if (m15D.pureScore !== 6 || m15D.hotCount !== 2 || m15D.items.length !== 2) {
+      c13Failures.push(`evaluateModal15Axes 期待加点不一致: pureScore=${m15D.pureScore}, hot=${m15D.hotCount}`)
+    }
+
+    const aiTest = makeAiBundle(testRace.id, [
+      { number: 1, name: "実力軸A", prob: 0.38, odds: 2.4 },
+      { number: 2, name: "実力軸B", prob: 0.28, odds: 4.2 },
+      { number: 3, name: "普通馬C", prob: 0.20, odds: 6.5 },
+      { number: 4, name: "純粋15軸中穴D", prob: 0.08, odds: 18.0 }, // EV=144%, 8人気, 純粋15軸+6点（総合スコアでは3番より下だが▲に選出されるべき）
+    ])
+    const evaluatedTest = evaluateRace(testRace, pitHistory, aiTest)
+    const marksTest = selectMarks(evaluatedTest, aiTest)
+    const honmei = marksTest.find((m) => m.mark === "◎")
+    const taikou = marksTest.find((m) => m.mark === "○")
+    const sankaku = marksTest.find((m) => m.mark === "▲")
+    if (!honmei || honmei.number !== 1 || !taikou || taikou.number !== 2 || !sankaku || sankaku.number !== 4) {
+      c13Failures.push(
+        `役割分担異常: 期待=◎1/○2/▲4 実際=◎${honmei?.number ?? "-"}/○${taikou?.number ?? "-"}/▲${sankaku?.number ?? "-"}`
+      )
+    }
+
+    // 純粋15軸・単勝100%超えゾーン合致の単勝買い目優先発動チェック
+    const evalSnapMap: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number; pureModalScore: number; modalHotCount: number; modalColdCount: number }> = {}
+    for (const row of evaluatedTest) {
+      evalSnapMap[String(row.horse.number)] = {
+        lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+        highRoiCount: row.evaluation.highRoiCount ?? 0,
+        goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+        pureModalScore: row.evaluation.modal15?.pureScore ?? 0,
+        modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
+        modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
+      }
+    }
+    const boardTest = buildStatBoard(testRace, evalSnapMap, aiTest, emptyMaterials(), marksTest)
+    const hasPure15WinTicket = boardTest.aiPlan.tickets.some((t) => t.kind === "単勝" && t.horses[0] === 4)
+    if (!boardTest.aiPlan.summary.includes("【純粋15軸・単勝100%超えゾーン合致】") || !hasPure15WinTicket) {
+      c13Failures.push("純粋15軸・単勝100%超えゾーン合致の単勝買い目優先発動または根拠ラベルが未出力")
+    }
+
+    // 平地重賞ハイブリッド見送りチェック（期待値不足重賞は参考印公開・3区分統計除外）
+    const gradedPassRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "重賞低EV馬", winOdds: 2.2, popularity: 1 }),
+        makeHorse({ number: 2, name: "重賞相手B", winOdds: 4.5, popularity: 2 }),
+        makeHorse({ number: 3, name: "重賞相手C", winOdds: 9.0, popularity: 3 }),
+      ],
+      { id: "2026-12-20|中山|11", raceName: "朝日杯フューチュリティステークス", raceCondition: "2歳 オープン", gradeCode: "A" }
+    )
+    const gradedPassAi = makeAiBundle(gradedPassRace.id, [
+      { number: 1, name: "重賞低EV馬", prob: 0.35, odds: 2.2 }, // EV=77% < 100%, hot=0
+      { number: 2, name: "重賞相手B", prob: 0.20, odds: 4.5 },
+      { number: 3, name: "重賞相手C", prob: 0.08, odds: 9.0 },
+    ])
+    const gradedPassBoard = buildStatBoard(
+      gradedPassRace,
+      {},
+      gradedPassAi,
+      emptyMaterials(),
+      makeMarks([
+        { mark: "◎", number: 1, name: "重賞低EV馬" },
+        { mark: "○", number: 2, name: "重賞相手B" },
+        { mark: "▲", number: 3, name: "重賞相手C" },
+      ])
+    )
+    const gradedPassSel = resolveStatPlanSelection(gradedPassBoard)
+    if (
+      gradedPassSel.mode !== "graded-pass" ||
+      gradedPassSel.roiCategory !== null ||
+      isCompletePassSelection(gradedPassSel) ||
+      gradedPassSel.title !== "【重賞・統計見送り（参考印のみ公開）】"
+    ) {
+      c13Failures.push(`平地重賞ハイブリッド見送り異常: mode=${gradedPassSel.mode}, roi=${gradedPassSel.roiCategory}, completePass=${isCompletePassSelection(gradedPassSel)}`)
+    }
+
+    // UI表示ガード
+    const modalSrc = readFileSync(resolve(root, "src/components/horse-detail-modal.tsx"), "utf8")
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const statPanelSrc = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    const expTenSrc = readFileSync(resolve(root, "src/components/expectancy-ten.tsx"), "utf8")
+    if (!modalSrc.includes("純粋モーダル15軸合計点") || !cardBoardSrc.includes("純粋モーダル15軸合計点")) {
+      c13Failures.push("horse-detail-modal.tsx または card-board.tsx に純粋モーダル15軸合計点の内訳UIが未実装")
+    }
+    if (!statPanelSrc.includes("【重賞・統計見送り（参考印のみ公開）】") || !cardBoardSrc.includes("【重賞・統計見送り（参考印のみ公開）】")) {
+      c13Failures.push("stat-plan-panel.tsx または card-board.tsx に重賞ハイブリッド見送り表示が未実装")
+    }
+    if (!expTenSrc.includes("[純粋15軸・妙味穴]")) {
+      c13Failures.push("expectancy-ten.tsx に [純粋15軸・妙味穴] ラベルが未実装")
+    }
+    c13Details.push("2大エンジン(◎○=AI実力軸／▲☆=純粋15軸中穴)・単勝100%超えゾーン連動・平地重賞ハイブリッド見送り・全15軸内訳UIすべてOK")
+  }
+  results.push({
+    id: "13",
+    title: "2大エンジン役割分担・モーダル15軸内訳・単勝100%超えゾーン・重賞ハイブリッド見送り",
+    passed: c13Failures.length === 0,
+    details: c13Details,
+    failures: c13Failures,
   })
 
   // --- 結果出力 ---

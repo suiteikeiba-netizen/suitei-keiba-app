@@ -39,6 +39,32 @@ export type ScorePillarItem = {
   contribution: number
 }
 
+export type Modal15AxisItem = {
+  axis: string
+  bucket: string
+  starts: number
+  winRoi: number
+  placeRoi: number
+  points: 3 | -4
+  kind: "hot" | "cold"
+  label: string
+}
+
+export type Modal15Summary = {
+  /** 純粋モーダル15軸合計点（AI勝率ゼロ・+3点/-4点・上限なし） */
+  pureScore: number
+  /** 狙い目（単複いずれか100%以上）該当数 */
+  hotCount: number
+  /** 注意（単複とも50%以下）該当数 */
+  coldCount: number
+  /** 最小サンプル足切りを通過した判定有効軸数（最大15） */
+  validAxesCount: number
+  /** 有効軸の単複平均回収率（同点時タイブレーク用） */
+  avgRoi: number
+  /** 該当した全15軸の明細リスト */
+  items: Modal15AxisItem[]
+}
+
 export type ScoreBreakdown = {
   courseProfileId?: string
   courseProfileLabel?: string
@@ -47,6 +73,10 @@ export type ScoreBreakdown = {
   basePoints: number
   aiBasePoints?: number
   aptitudeBasePoints?: number
+  /** モーダル15軸加減点（+3/-4・上限なし） */
+  modal15Points?: number
+  /** 純粋モーダル15軸集計サマリ */
+  modal15?: Modal15Summary
   plusItems: ScoreBreakdownItem[]
   minusItems: ScoreBreakdownItem[]
   total: number
@@ -159,6 +189,8 @@ export type HorseEvaluation = {
   goodFactorCount?: number
   /** 透明なAIスコア算出内訳（基礎点・加点・減点・合計） */
   scoreBreakdown?: ScoreBreakdown
+  /** エンジンB：純粋モーダル15軸スコア（AI勝率ゼロ・+3/-4・10〜15走足切り） */
+  modal15?: Modal15Summary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1173,6 +1205,351 @@ function resolveRaceAiContext(
   return { aiFor, aiRankByKey, evByKey, topEvKeys }
 }
 
+const MODAL15_HOT_POINTS = 3 as const
+const MODAL15_COLD_POINTS = -4 as const
+const MODAL15_COURSE_MIN = 10
+const MODAL15_JOCKEY_MIN = 15
+const MODAL15_JOCKEY_FALLBACK_MIN = 10
+
+function modalPopBucket(popularity: number) {
+  if (!Number.isFinite(popularity) || popularity <= 0) return ""
+  return popularity <= 10 ? String(Math.trunc(popularity)) : "11+"
+}
+
+function modalWeightBucket(diff: number | null) {
+  if (diff === null || !Number.isFinite(diff)) return ""
+  if (diff <= -10) return "大幅減(-10kg以下)"
+  if (diff <= -4) return "減(-8〜-4kg)"
+  if (diff <= 3) return "増減なし(-2〜+2kg)"
+  if (diff <= 9) return "増(+4〜+8kg)"
+  return "大幅増(+10kg以上)"
+}
+
+function modalRotationBucket(interval: string) {
+  const value = interval.trim()
+  if (!value) return ""
+  if (value === "連闘") return "連闘"
+  if (value === "中1週") return "中1週"
+  if (value === "中2週" || value === "中3週") return "中2〜3週"
+  if (value === "休み明け") return "休み明け"
+  return value
+}
+
+function modalRideStreakBucket(horse: Pick<UpcomingHorse, "rideStreak" | "rideStreakCount">) {
+  if (typeof horse.rideStreakCount === "number" && Number.isFinite(horse.rideStreakCount)) {
+    if (horse.rideStreakCount <= 1) return "テン乗り"
+    if (horse.rideStreakCount === 2) return "継続2戦目"
+    return "継続3戦目以上"
+  }
+  const rs = (horse.rideStreak ?? "").trim()
+  if (rs === "継続2戦目") return "継続2戦目"
+  if (rs === "3〜4戦目" || rs === "5戦目以上") return "継続3戦目以上"
+  return "テン乗り"
+}
+
+function entryRideStreakBucket(entry: RaceEntry) {
+  const rs = (entry.rideStreak ?? "").trim()
+  if (rs === "継続2戦目") return "継続2戦目"
+  if (rs === "3〜4戦目" || rs === "5戦目以上") return "継続3戦目以上"
+  if (entry.jockeyChange === "なし") return "継続2戦目"
+  return "テン乗り"
+}
+
+function modalSurfaceChangeBucket(prevSurface: string | null | undefined, curSurface: string) {
+  const prev = (prevSurface ?? "").trim()
+  const cur = curSurface.trim()
+  if (prev === "芝" && cur === "ダート") return "芝→ダート"
+  if (prev === "ダート" && cur === "芝") return "ダート→芝"
+  if (prev === "芝" && cur === "芝") return "芝→芝"
+  if (prev === "ダート" && cur === "ダート") return "ダート→ダート"
+  return ""
+}
+
+function modalDistChangeBucket(distanceChange: string, distDiff: number | null) {
+  if (distDiff !== null && Number.isFinite(distDiff)) {
+    if (distDiff >= 400) return "距離延長(+400m以上)"
+    if (distDiff >= 200) return "距離延長(+200m)"
+    if (distDiff <= -400) return "距離短縮(-400m以下)"
+    if (distDiff <= -200) return "距離短縮(-200m)"
+    return "同距離"
+  }
+  const dc = (distanceChange ?? "").trim()
+  if (dc === "距離延長") return "距離延長"
+  if (dc === "距離短縮") return "距離短縮"
+  if (dc === "同距離") return "同距離"
+  return ""
+}
+
+function entryDistChangeMatches(entry: RaceEntry, targetBucket: string) {
+  const dc = (entry.distanceChange ?? "").trim()
+  if (targetBucket.startsWith("距離延長")) return dc === "距離延長"
+  if (targetBucket.startsWith("距離短縮")) return dc === "距離短縮"
+  if (targetBucket === "同距離") return dc === "同距離"
+  return false
+}
+
+/**
+ * エンジンB：データ分析モーダル全15軸の厳密Point-in-Time集計（AI勝率ゼロ・+3点/-4点・10〜15走足切り・上限なし）。
+ * profile-agg.ts と同一の軸区分・回収率判定（単複いずれか100%以上=+3点、単複とも50%以下=-4点）で算出する。
+ */
+export function evaluateModal15Axes(
+  entries: RaceEntry[],
+  horse: UpcomingHorse,
+  race: UpcomingRace
+): Modal15Summary {
+  const empty: Modal15Summary = {
+    pureScore: 0,
+    hotCount: 0,
+    coldCount: 0,
+    validAxesCount: 0,
+    avgRoi: 0,
+    items: [],
+  }
+  if (horse.scratched || entries.length === 0) return empty
+
+  const cutoffDate = race.meetingDate ? race.meetingDate.slice(0, 10) : ""
+  const pitEntries = entries.filter(
+    (entry) => entry.finish > 0 && (!cutoffDate || !entry.date || entry.date.slice(0, 10) < cutoffDate)
+  )
+  if (pitEntries.length === 0) return empty
+
+  const exactCourseRows = pitEntries.filter(
+    (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance
+  )
+  const courseLabel = `${race.venue}${race.surface}${race.distance}m`
+
+  const jockey = named(horse.jockey)
+  const jockeyRows = jockey ? pitEntries.filter((entry) => sameJockeyName(entry.jockey, jockey)) : []
+  const jockeyMin = jockeyRows.length >= MODAL15_JOCKEY_MIN * 4 ? MODAL15_JOCKEY_MIN : MODAL15_JOCKEY_FALLBACK_MIN
+
+  // 同一馬の前走馬場種別マップ（コース替わり軸用・追加DBクエリ0件）
+  const prevSurfaceById = new Map<string, string>()
+  if (jockeyRows.length >= MODAL15_JOCKEY_FALLBACK_MIN && horse.prevSurface) {
+    const byHorse = new Map<string, RaceEntry[]>()
+    for (const entry of pitEntries) {
+      const hKey = horseKey(entry.horse)
+      if (!hKey) continue
+      const list = byHorse.get(hKey)
+      if (list) list.push(entry)
+      else byHorse.set(hKey, [entry])
+    }
+    for (const list of byHorse.values()) {
+      if (list.length < 2) continue
+      list.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+      for (let i = 1; i < list.length; i += 1) {
+        prevSurfaceById.set(list[i]!.id, list[i - 1]!.surface)
+      }
+    }
+  }
+
+  type AxisCheck = { axis: string; bucket: string; rows: RaceEntry[]; minStarts: number }
+  const checks: AxisCheck[] = []
+
+  // 1. 騎手×コース
+  if (jockey) {
+    checks.push({
+      axis: "騎手×コース",
+      bucket: courseLabel,
+      rows: exactCourseRows.filter((entry) => sameJockeyName(entry.jockey, jockey)),
+      minStarts: MODAL15_COURSE_MIN,
+    })
+  }
+  // 2. 騎手×枠順
+  if (jockey && horse.gate >= 1 && horse.gate <= 8) {
+    checks.push({
+      axis: "騎手×枠順",
+      bucket: `${horse.gate}枠`,
+      rows: jockeyRows.filter((entry) => entry.gate === horse.gate),
+      minStarts: jockeyMin,
+    })
+  }
+  // 3. 騎手×脚質
+  if (jockey && horse.runningStyle) {
+    checks.push({
+      axis: "騎手×脚質",
+      bucket: horse.runningStyle,
+      rows: jockeyRows.filter((entry) => entry.runningStyle === horse.runningStyle),
+      minStarts: jockeyMin,
+    })
+  }
+  // 4. 騎手×人気
+  const popBucket = modalPopBucket(horse.popularity)
+  if (jockey && popBucket) {
+    checks.push({
+      axis: "騎手×人気",
+      bucket: popBucket === "11+" ? "11番人気以下" : `${popBucket}番人気`,
+      rows: jockeyRows.filter((entry) => modalPopBucket(entry.popularity) === popBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 5. 騎手×クラス
+  const cls = upcomingClass(race)
+  if (jockey && cls) {
+    checks.push({
+      axis: "騎手×クラス",
+      bucket: cls,
+      rows: jockeyRows.filter((entry) => normalizeClassLabel(entry.raceClass) === cls),
+      minStarts: jockeyMin,
+    })
+  }
+  // 6. 騎手×前走着順
+  const prevBucket = prevFinishBucket(horse.prevFinish)
+  if (jockey && prevBucket) {
+    checks.push({
+      axis: "騎手×前走着順",
+      bucket: prevBucket,
+      rows: jockeyRows.filter((entry) => prevFinishBucket(entry.prevFinish) === prevBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 7. 騎手×距離変更
+  const distDiff =
+    typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) && horse.prevDistance > 0
+      ? race.distance - horse.prevDistance
+      : null
+  const distBucket = modalDistChangeBucket(horse.distanceChange, distDiff)
+  if (jockey && distBucket && horse.prevFinish !== null) {
+    checks.push({
+      axis: "騎手×距離変更",
+      bucket: distBucket,
+      rows: jockeyRows.filter((entry) => entryDistChangeMatches(entry, distBucket)),
+      minStarts: jockeyMin,
+    })
+  }
+  // 8. 騎手×コース替わり
+  const surfBucket = modalSurfaceChangeBucket(horse.prevSurface, race.surface)
+  if (jockey && surfBucket) {
+    checks.push({
+      axis: "騎手×コース替わり",
+      bucket: surfBucket,
+      rows: jockeyRows.filter((entry) => modalSurfaceChangeBucket(prevSurfaceById.get(entry.id), entry.surface) === surfBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 9. 騎手×馬体重
+  const weightBucket = horse.prevFinish !== null ? modalWeightBucket(horse.bodyWeightDiff) : ""
+  if (jockey && weightBucket) {
+    checks.push({
+      axis: "騎手×馬体重",
+      bucket: weightBucket,
+      rows: jockeyRows.filter((entry) => modalWeightBucket(entry.weightDiff) === weightBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 10. 騎手×ローテ
+  const rotBucket = modalRotationBucket(horse.interval)
+  if (jockey && rotBucket && horse.prevFinish !== null) {
+    checks.push({
+      axis: "騎手×ローテ",
+      bucket: rotBucket,
+      rows: jockeyRows.filter((entry) => modalRotationBucket(entry.interval) === rotBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 11. 騎手×乗り替わり
+  const rideBucket = modalRideStreakBucket(horse)
+  if (jockey && rideBucket) {
+    checks.push({
+      axis: "騎手×乗り替わり",
+      bucket: rideBucket,
+      rows: jockeyRows.filter((entry) => entryRideStreakBucket(entry) === rideBucket),
+      minStarts: jockeyMin,
+    })
+  }
+  // 12. 種牡馬×コース
+  const sire = named(horse.sire)
+  if (sire) {
+    checks.push({
+      axis: "種牡馬×コース",
+      bucket: `${sire}・${courseLabel}`,
+      rows: exactCourseRows.filter((entry) => named(entry.sire) === sire),
+      minStarts: MODAL15_COURSE_MIN,
+    })
+  }
+  // 13. 母父×コース
+  const broodmare = broodmareSireOf(horse, pitEntries)
+  if (broodmare) {
+    checks.push({
+      axis: "母父×コース",
+      bucket: `${broodmare}・${courseLabel}`,
+      rows: exactCourseRows.filter((entry) => named(entry.broodmareSire) === broodmare),
+      minStarts: MODAL15_COURSE_MIN,
+    })
+  }
+  // 14. 調教師×コース
+  const trainer = named(horse.trainer)
+  if (trainer) {
+    checks.push({
+      axis: "調教師×コース",
+      bucket: `${trainer}・${courseLabel}`,
+      rows: exactCourseRows.filter((entry) => named(entry.trainer) === trainer),
+      minStarts: MODAL15_COURSE_MIN,
+    })
+  }
+  // 15. コース×枠×脚質
+  if (horse.gate >= 1 && horse.gate <= 8 && horse.runningStyle) {
+    checks.push({
+      axis: "コース×枠×脚質",
+      bucket: `${courseLabel}・${horse.gate}枠・${horse.runningStyle}`,
+      rows: exactCourseRows.filter((entry) => entry.gate === horse.gate && entry.runningStyle === horse.runningStyle),
+      minStarts: MODAL15_COURSE_MIN,
+    })
+  }
+
+  const items: Modal15AxisItem[] = []
+  let hotCount = 0
+  let coldCount = 0
+  let validAxesCount = 0
+  let roiSum = 0
+
+  for (const check of checks) {
+    if (check.rows.length < check.minStarts) continue
+    const summary = summarize(check.rows)
+    if (summary.starts < check.minStarts) continue
+    validAxesCount += 1
+    const avg = (summary.winRoi + summary.placeRoi) / 2
+    roiSum += avg
+    const winRoi = Math.round(summary.winRoi)
+    const placeRoi = Math.round(summary.placeRoi)
+
+    if (summary.winRoi >= 100 || summary.placeRoi >= 100) {
+      hotCount += 1
+      const metricText = summary.winRoi >= summary.placeRoi ? `単回収${winRoi}%` : `複回収${placeRoi}%`
+      items.push({
+        axis: check.axis,
+        bucket: check.bucket,
+        starts: summary.starts,
+        winRoi,
+        placeRoi,
+        points: MODAL15_HOT_POINTS,
+        kind: "hot",
+        label: `${check.axis}（${metricText}・${summary.starts}走）`,
+      })
+    } else if (summary.winRoi <= 50 && summary.placeRoi <= 50) {
+      coldCount += 1
+      items.push({
+        axis: check.axis,
+        bucket: check.bucket,
+        starts: summary.starts,
+        winRoi,
+        placeRoi,
+        points: MODAL15_COLD_POINTS,
+        kind: "cold",
+        label: `${check.axis}（単複${Math.round(avg)}%・${summary.starts}走）`,
+      })
+    }
+  }
+
+  return {
+    pureScore: hotCount * MODAL15_HOT_POINTS + coldCount * MODAL15_COLD_POINTS,
+    hotCount,
+    coldCount,
+    validAxesCount,
+    avgRoi: validAxesCount > 0 ? Math.round((roiSum / validAxesCount) * 10) / 10 : 0,
+    items,
+  }
+}
+
 function buildTransparentScore(args: {
   race: UpcomingRace
   legacy: HorseEvaluation
@@ -1181,12 +1558,13 @@ function buildTransparentScore(args: {
   aiRank: number | null
   isTopEv: boolean
   statBadges: readonly StatBadgeLike[]
+  modal15?: Modal15Summary
 }): {
   score: number
   jockeyGateDanger: boolean
   scoreBreakdown: ScoreBreakdown
 } {
-  const { race, legacy, horse, ai, aiRank, isTopEv, statBadges } = args
+  const { race, legacy, horse, ai, aiRank, isTopEv, statBadges, modal15 } = args
   const profile = resolveCourseProfile(race)
   const hasAiProb = Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   const aiPillarScore = hasAiProb && ai ? Math.round(aiProbToScore(ai.aiWinProb)) : Math.round(clamp(legacy.baseScore, 0, 100))
@@ -1254,17 +1632,28 @@ function buildTransparentScore(args: {
   const winOdds = Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0
   const ev = hasAiProb && ai && winOdds > 0 ? ai.aiWinProb * winOdds * 100 : null
 
-  // --- 実測プラス加点（最終チューニング確定値） ---
-  if (badgeLabels.has("コース好相性騎手") && isAiTop3) {
+  const modal15AxesSet = new Set((modal15?.items ?? []).map((item) => item.axis))
+
+  // --- モーダル15軸加減点（+3点 / -4点・上限なし） ---
+  for (const item of modal15?.items ?? []) {
+    if (item.kind === "hot") {
+      plusItems.push({ label: item.label, points: item.points, kind: "plus" })
+    } else {
+      minusItems.push({ label: item.label, points: item.points, kind: "minus" })
+    }
+  }
+
+  // --- 実測プラス加点（最終チューニング確定値・モーダル15軸と重複するコース系は二重計上を回避） ---
+  if (badgeLabels.has("コース好相性騎手") && isAiTop3 && !modal15AxesSet.has("騎手×コース")) {
     plusItems.push({ label: "コース好相性騎手×AI1〜3位", points: 5, kind: "plus" })
   }
-  if (badgeLabels.has("コース好相性調教師") && isAiTop3) {
+  if (badgeLabels.has("コース好相性調教師") && isAiTop3 && !modal15AxesSet.has("調教師×コース")) {
     plusItems.push({ label: "コース好相性調教師×AI1〜3位", points: 4, kind: "plus" })
   }
-  if (badgeLabels.has("種牡馬コース得意") && isAiTop3) {
+  if (badgeLabels.has("種牡馬コース得意") && isAiTop3 && !modal15AxesSet.has("種牡馬×コース")) {
     plusItems.push({ label: "種牡馬コース得意×AI1〜3位", points: 4, kind: "plus" })
   }
-  if (badgeLabels.has("母父コース得意") && isAiTop3) {
+  if (badgeLabels.has("母父コース得意") && isAiTop3 && !modal15AxesSet.has("母父×コース")) {
     plusItems.push({ label: "母父コース得意×AI1〜3位", points: 3, kind: "plus" })
   }
   if (badgeLabels.has("基準点+3超") || badgeLabels.has("基準指数+3超")) {
@@ -1355,6 +1744,8 @@ function buildTransparentScore(args: {
       basePoints,
       aiBasePoints: hasAiProb ? aiBasePoints : undefined,
       aptitudeBasePoints,
+      modal15Points: modal15?.pureScore ?? 0,
+      modal15,
       plusItems,
       minusItems,
       total: score,
@@ -1400,6 +1791,7 @@ export function applyStatBadgesToEvaluated(
       aiRank: aiRankByKey.get(key) ?? null,
       isTopEv: topEvKeys.has(key),
       statBadges,
+      modal15: entry.evaluation.modal15,
     })
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     return {
@@ -1411,6 +1803,7 @@ export function applyStatBadgesToEvaluated(
         badge: badgeOf(next.score, horse, placeLean, hasPopularity),
         jockeyGateDanger: next.jockeyGateDanger,
         scoreBreakdown: next.scoreBreakdown,
+        modal15: entry.evaluation.modal15,
       },
     }
   })
@@ -1441,6 +1834,7 @@ export function evaluateRace(
     const key = horseIdentityKey(horse)
     const statBadges = statBadgesByKey?.[key] ?? statBadgesByKey?.[String(horse.number)] ?? []
     const rideAdj = jockeyRideAdjustment(horse, entries)
+    const modal15 = evaluateModal15Axes(entries, horse, race)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1450,6 +1844,7 @@ export function evaluateRace(
       aiRank: aiRankByKey.get(key) ?? null,
       isTopEv: topEvKeys.has(key),
       statBadges,
+      modal15,
     })
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
@@ -1466,6 +1861,7 @@ export function evaluateRace(
         badge,
         jockeyGateDanger,
         scoreBreakdown,
+        modal15,
         jockey: nextJockey,
       },
     }

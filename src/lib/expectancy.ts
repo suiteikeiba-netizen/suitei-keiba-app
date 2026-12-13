@@ -31,9 +31,19 @@ export type ExpectancyPick = {
 
 const RANK_ORDER: Record<CardRank, number> = { S: 0, A: 1, B: 2, C: 3 }
 
-function reasonLine(tags: string[], rideStreak: string, winProb?: number | null, ev?: number | null, tier?: ExpectancyTier) {
+function reasonLine(
+  tags: string[],
+  rideStreak: string,
+  winProb?: number | null,
+  ev?: number | null,
+  tier?: ExpectancyTier,
+  pureModalScore?: number | null
+) {
   const labels = tags.map((tag) => (tag === "継続好走" ? rideStreak : tag)).filter((tag) => tag !== "突出材料なし")
   const head: string[] = []
+  if (tier === "chuan" && typeof pureModalScore === "number" && pureModalScore > 0) {
+    head.push(`純粋15軸+${pureModalScore}点`)
+  }
   if (typeof winProb === "number" && winProb > 0) head.push(`AI勝率${(winProb * 100).toFixed(1)}%`)
   if (tier === "chuan" && typeof ev === "number" && ev > 0) head.push(`期待値${Math.round(ev)}%`)
   const merged = [...head, ...labels]
@@ -53,8 +63,8 @@ export function topExpectancy(
 
 /**
  * ハイブリッド注目馬10選（2026-12-19以降集計対象・同名馬重複除外・単勝50倍未満）：
- * ・前半5頭 [鉄板軸]（最大5頭）：非危険人気馬 × 新スコア1〜3位 × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
- * ・後半5頭 [妙味中穴]（最大5頭）：単勝6.0〜25.0倍 × 非危険人気馬 × 新スコア1〜3位 × AI勝率5%以上 × EV降順
+ * ・前半5頭 [鉄板軸]（最大5頭）：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
+ * ・後半5頭 [純粋15軸・妙味穴]（最大5頭）：エンジンB（純粋モーダル15軸合計点+6点以上） × 6番人気以下（単勝10.0〜50.0倍） × 非危険の上位5頭（不足時のみ単勝6.0倍以上の純粋15軸上位・EV上位で補完）
  */
 export function topExpectancyByRace(
   races: UpcomingRace[],
@@ -65,6 +75,8 @@ export function topExpectancyByRace(
     winProb: number
     ev: number
     winOdds: number
+    popularity: number
+    pureModalScore: number
     hasBaselinePlus3: boolean
     safeRank: number
     isDanger: boolean
@@ -132,6 +144,7 @@ export function topExpectancyByRace(
         row.evaluation.scoreBreakdown?.plusItems.some((item) => item.label === "基準指数+3超" || item.label === "基準点+3超")
       )
       const safeRank = safeRankByName.get(row.horse.name) ?? 99
+      const pureModalScore = row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0
       allCandidates.push({
         place: 0,
         venue: race.venue,
@@ -145,6 +158,8 @@ export function topExpectancyByRace(
         winProb,
         ev,
         winOdds,
+        popularity: Number.isFinite(row.horse.popularity) ? row.horse.popularity : 0,
+        pureModalScore,
         hasBaselinePlus3,
         safeRank,
         isDanger,
@@ -162,11 +177,12 @@ export function topExpectancyByRace(
     rank: cand.rank,
     score: cand.score,
     reasons: reasonLine(
-      cand.reasons.split("・").filter((part) => !part.startsWith("AI勝率") && !part.startsWith("期待値")),
+      cand.reasons.split("・").filter((part) => !part.startsWith("AI勝率") && !part.startsWith("期待値") && !part.startsWith("純粋15軸")),
       "",
       cand.winProb > 0 ? cand.winProb : null,
       cand.ev > 0 ? cand.ev : null,
-      tier
+      tier,
+      cand.pureModalScore
     ),
     tier,
   })
@@ -184,7 +200,7 @@ export function topExpectancyByRace(
       .map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
   }
 
-  // 前半5頭 [鉄板軸]：非危険人気馬 × 新スコア1〜3位 × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
+  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
   const teppanMap = new Map<string, Candidate>()
   for (const cand of allCandidates) {
     if (cand.isDanger || cand.safeRank > 3 || cand.winProb < 0.15) continue
@@ -196,6 +212,7 @@ export function topExpectancyByRace(
   const teppan5 = [...teppanMap.values()]
     .sort(
       (a, b) =>
+        Number(a.safeRank <= 2 ? 0 : 1) - Number(b.safeRank <= 2 ? 0 : 1) ||
         Number(b.hasBaselinePlus3) - Number(a.hasBaselinePlus3) ||
         b.winProb - a.winProb ||
         b.score - a.score ||
@@ -207,28 +224,62 @@ export function topExpectancyByRace(
 
   const usedNames = new Set(teppan5.map((c) => c.name))
 
-  // 後半5頭 [妙味中穴]：単勝6.0〜25.0倍 × 非危険人気馬 × 新スコア1〜3位 × AI勝率5%以上 × EV降順
-  const chuanMap = new Map<string, Candidate>()
+  // 後半5頭 [純粋15軸・妙味穴]：
+  // 1) 最優先：エンジンB（純粋モーダル15軸合計点+6点以上）× 6番人気以下（単勝10.0〜50.0倍）× 非危険
+  // 2) 不足時補完：単勝6.0倍以上（50.0倍未満）× 非危険の純粋15軸上位、さらに不足時は単勝6.0〜25.0倍×AI勝率5%以上×EV降順
+  const primaryPureMap = new Map<string, Candidate>()
+  const fallbackPureMap = new Map<string, Candidate>()
+  const legacyChuanMap = new Map<string, Candidate>()
+
   for (const cand of allCandidates) {
-    if (usedNames.has(cand.name)) continue
-    if (cand.isDanger || cand.safeRank > 3) continue
-    if (cand.winOdds < 6.0 || cand.winOdds > 25.0) continue
-    if (cand.winProb < 0.05) continue
-    const prev = chuanMap.get(cand.name)
-    if (!prev || cand.ev > prev.ev || (cand.ev === prev.ev && cand.score > prev.score)) {
-      chuanMap.set(cand.name, cand)
+    if (usedNames.has(cand.name) || cand.isDanger) continue
+    const isMidHoleBand =
+      (cand.popularity >= 6 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0) ||
+      (cand.popularity === 0 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0)
+    if (cand.pureModalScore >= 6 && isMidHoleBand) {
+      const prev = primaryPureMap.get(cand.name)
+      if (!prev || cand.pureModalScore > prev.pureModalScore || (cand.pureModalScore === prev.pureModalScore && cand.ev > prev.ev)) {
+        primaryPureMap.set(cand.name, cand)
+      }
+      continue
+    }
+    if (cand.pureModalScore > 0 && cand.winOdds >= 6.0 && cand.winOdds <= 50.0) {
+      const prev = fallbackPureMap.get(cand.name)
+      if (!prev || cand.pureModalScore > prev.pureModalScore || (cand.pureModalScore === prev.pureModalScore && cand.ev > prev.ev)) {
+        fallbackPureMap.set(cand.name, cand)
+      }
+    }
+    if (cand.safeRank <= 3 && cand.winOdds >= 6.0 && cand.winOdds <= 25.0 && cand.winProb >= 0.05) {
+      const prev = legacyChuanMap.get(cand.name)
+      if (!prev || cand.ev > prev.ev || (cand.ev === prev.ev && cand.score > prev.score)) {
+        legacyChuanMap.set(cand.name, cand)
+      }
     }
   }
-  const chuan5 = [...chuanMap.values()]
-    .sort(
-      (a, b) =>
-        b.ev - a.ev ||
-        b.score - a.score ||
-        b.winProb - a.winProb ||
-        a.raceNo - b.raceNo ||
-        a.number - b.number
+
+  const sortByPure = (a: Candidate, b: Candidate) =>
+    b.pureModalScore - a.pureModalScore ||
+    b.ev - a.ev ||
+    b.score - a.score ||
+    a.raceNo - b.raceNo ||
+    a.number - b.number
+
+  const chuan5: Candidate[] = []
+  const addChuan = (list: Candidate[]) => {
+    for (const cand of list) {
+      if (chuan5.length >= 5) break
+      if (usedNames.has(cand.name)) continue
+      usedNames.add(cand.name)
+      chuan5.push(cand)
+    }
+  }
+  addChuan([...primaryPureMap.values()].sort(sortByPure))
+  addChuan([...fallbackPureMap.values()].sort(sortByPure))
+  addChuan(
+    [...legacyChuanMap.values()].sort(
+      (a, b) => b.ev - a.ev || b.score - a.score || b.winProb - a.winProb || a.raceNo - b.raceNo || a.number - b.number
     )
-    .slice(0, 5)
+  )
 
   const combined: ExpectancyPick[] = [
     ...teppan5.map((cand, idx) => toPick(cand, "teppan", idx + 1)),

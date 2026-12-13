@@ -62,8 +62,10 @@ export type StatBoard = {
   kenkon: StatPlanView
   aiPlan: StatPlanView
   graded: boolean
-  /** 新馬・障害・期待値不足による完全見送り判定 */
+  /** 新馬・障害・期待値不足による完全見送り判定（平場のみ・印非表示） */
   dataPass?: { on: boolean; reason: string }
+  /** 平地重賞の期待値不足による統計見送り判定（参考印は必ず公開・3区分統計除外） */
+  gradedStatPass?: { on: boolean; reason: string }
 }
 
 export type HorseStartSnap = {
@@ -123,6 +125,9 @@ type EvalSnap = {
   lowRoiCount: number
   highRoiCount: number
   goodFactorCount: number
+  pureModalScore?: number
+  modalHotCount?: number
+  modalColdCount?: number
 }
 
 type Signal = {
@@ -146,6 +151,9 @@ type Signal = {
   dangerPopular: boolean
   hotBadgeCount: number
   aiProb: number
+  pureModalScore: number
+  modalHotCount: number
+  modalColdCount: number
 }
 
 function compactName(value: string) {
@@ -404,22 +412,39 @@ function buildAiPlanFromAxis(
   aiTitle: string,
   aiTarget: number,
   graded: boolean,
-  pocketNote = ""
+  pocketNote = "",
+  pure15WinPick: Signal | null = null
 ): StatPlanView {
   if (head === null) {
     return emptyPlan("ai", aiTitle, "軸にできる印馬がいないため見送り")
+  }
+  const prependPure15Win = (baseTickets: StatTicket[]) => {
+    if (!pure15WinPick || pure15WinPick.horse.number <= 0) return baseTickets
+    const hasAlready = baseTickets.some(
+      (t) => t.kind === "単勝" && t.horses.length === 1 && t.horses[0] === pure15WinPick.horse.number
+    )
+    if (hasAlready) return baseTickets
+    const winTicket: StatTicket = {
+      kind: "単勝",
+      horses: [pure15WinPick.horse.number],
+      text: `単勝 ${pure15WinPick.label}`,
+    }
+    return [winTicket, ...baseTickets]
   }
   const partnerPool = selectAiPartners(head, signals)
   if (graded) {
     // 重賞厳選6点構成：◎軸の単勝1・複勝1・馬連流し2(○▲)・ワイド流し2(○▲)＝600円/R
     const topTwoPartners = partnerPool.slice(0, 2)
-    const tickets = fitTickets([head], topTwoPartners, 6, false).filter((ticket) => ticket.horses.length > 0)
+    const baseTickets = fitTickets([head], topTwoPartners, 6, false).filter((ticket) => ticket.horses.length > 0)
+    const tickets = prependPure15Win(baseTickets)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
       const evLabel =
-        head.ev !== null && head.ev >= 100
-          ? "【重賞EV100%超・単勝期待値特化軸】厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
-          : "厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+        pocketNote
+          ? pocketNote
+          : head.ev !== null && head.ev >= 100
+            ? "【重賞EV100%超・単勝期待値特化軸】厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+            : "厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
       return {
         id: "ai",
         title: aiTitle,
@@ -435,9 +460,10 @@ function buildAiPlanFromAxis(
   const valueHolePartners = partnerPool.filter(
     (item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)
   )
-  const tickets = fitTickets([head], partnerPool, aiTarget, valueHolePartners.length >= 2).filter(
+  const baseTickets = fitTickets([head], partnerPool, aiTarget, valueHolePartners.length >= 2).filter(
     (ticket) => ticket.horses.length > 0
   )
+  const tickets = prependPure15Win(baseTickets)
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
     return {
@@ -473,6 +499,13 @@ function guardStatBoardOutput(
       aiPlan: emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", board.dataPass.reason),
     }
   }
+  if (board.gradedStatPass?.on) {
+    return {
+      ...board,
+      graded: true,
+      aiPlan: emptyPlan("ai", "【重賞・統計見送り（参考印のみ公開）】", board.gradedStatPass.reason),
+    }
+  }
   const gradeInfo = resolveGraded(race)
   const expectedGraded = gradeInfo !== null
   const expectedTitle = gradeInfo
@@ -499,8 +532,16 @@ function guardStatBoardOutput(
     const axisNumbers = new Set<number>()
     const allNumbers = new Set<number>()
     for (const ticket of aiPlan.tickets) {
-      if (ticket.horses.length > 0) axisNumbers.add(ticket.horses[0]!)
+      // 純粋15軸単勝特注の追加単勝チケットは別馬番の単独単勝として許可（軸チェックは連系・複勝または◎軸で行う）
+      if (ticket.horses.length > 0 && ticket.kind !== "単勝") {
+        axisNumbers.add(ticket.horses[0]!)
+      }
       for (const num of ticket.horses) allNumbers.add(num)
+    }
+    if (axisNumbers.size === 0) {
+      for (const ticket of aiPlan.tickets) {
+        if (ticket.horses.length > 0) axisNumbers.add(ticket.horses[0]!)
+      }
     }
 
     const expectedAxis = selectAiAxis(signals)
@@ -852,6 +893,11 @@ export function buildStatBoard(
       })
     }
     const hotBadgeCount = badges.filter((badge) => badge.tone === "hot").length
+    const modalEvalSnap = evalByKey[key] ?? evalByKey[String(horse.number)]
+    const markEntry = marks.find((m) => (horse.number > 0 ? m.number === horse.number : m.name.trim() === horse.name.trim()))
+    const pureModalScore = modalEvalSnap?.pureModalScore ?? markEntry?.pureModalScore ?? 0
+    const modalHotCount = modalEvalSnap?.modalHotCount ?? markEntry?.modalHotCount ?? 0
+    const modalColdCount = modalEvalSnap?.modalColdCount ?? markEntry?.modalColdCount ?? 0
     return {
       horse,
       key,
@@ -873,6 +919,9 @@ export function buildStatBoard(
       dangerPopular,
       hotBadgeCount,
       aiProb: prob,
+      pureModalScore,
+      modalHotCount,
+      modalColdCount,
     }
   })
 
@@ -992,17 +1041,61 @@ export function buildStatBoard(
             sig.horse.winOdds <= 30
         ) ?? null
       : null
-  const pocketNote = pocketB
-    ? `【単勝黄金ポケット発動】${pocketB.horse.number}番${pocketB.horse.name}（4戦以上連続騎乗×EV1位${pocketB.ev}%×単勝${pocketB.horse.winOdds.toFixed(1)}倍・OOS単回収157.7%実測根拠）`
-    : pocketA
-      ? `【単勝黄金ポケット発動】${pocketA.horse.number}番${pocketA.horse.name}（芝×AI1〜3位×EV1位${pocketA.ev}%×単勝${pocketA.horse.winOdds.toFixed(1)}倍）`
-      : ""
+  // 純粋モーダル15軸・単勝100%超えゾーン合致判定（▲・☆または上位印から最優先抽出）
+  const isPure15ZoneA = (sig: Signal) =>
+    !sig.measuredDanger &&
+    sig.mark !== null &&
+    AXIS_MARKS.includes(sig.mark) &&
+    sig.pureModalScore >= 6 &&
+    sig.modalColdCount <= 1 &&
+    sig.ev !== null &&
+    sig.ev >= 100 &&
+    sig.horse.winOdds >= 10 &&
+    sig.horse.winOdds < 100 &&
+    (sig.horse.popularity === 0 || sig.horse.popularity >= 7)
+
+  const isPure15ZoneB = (sig: Signal) =>
+    !sig.measuredDanger &&
+    sig.mark !== null &&
+    AXIS_MARKS.includes(sig.mark) &&
+    race.surface === "芝" &&
+    sig.modalHotCount >= 2 &&
+    sig.modalColdCount === 0 &&
+    sig.ev !== null &&
+    sig.ev >= 100 &&
+    sig.horse.winOdds >= 6 &&
+    sig.horse.winOdds <= 30
+
+  const pure15Candidates = signals
+    .filter((sig) => isPure15ZoneA(sig) || isPure15ZoneB(sig))
+    .sort((a, b) => {
+      const holeMarkA = a.mark === "▲" || a.mark === "☆" ? 0 : 1
+      const holeMarkB = b.mark === "▲" || b.mark === "☆" ? 0 : 1
+      if (holeMarkA !== holeMarkB) return holeMarkA - holeMarkB
+      const zoneA = isPure15ZoneA(a) ? 0 : 1
+      const zoneB = isPure15ZoneA(b) ? 0 : 1
+      if (zoneA !== zoneB) return zoneA - zoneB
+      return b.pureModalScore - a.pureModalScore || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number
+    })
+  const pure15WinPick = pure15Candidates[0] ?? null
+  const pure15Note = pure15WinPick
+    ? `【純粋15軸・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・狙${pure15WinPick.modalHotCount}/注${pure15WinPick.modalColdCount}・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
+    : ""
+
+  const pocketNote = pure15Note
+    ? pure15Note
+    : pocketB
+      ? `【単勝黄金ポケット発動】${pocketB.horse.number}番${pocketB.horse.name}（4戦以上連続騎乗×EV1位${pocketB.ev}%×単勝${pocketB.horse.winOdds.toFixed(1)}倍・OOS単回収157.7%実測根拠）`
+      : pocketA
+        ? `【単勝黄金ポケット発動】${pocketA.horse.number}番${pocketA.horse.name}（芝×AI1〜3位×EV1位${pocketA.ev}%×単勝${pocketA.horse.winOdds.toFixed(1)}倍）`
+        : ""
 
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
 
   let dataPass: { on: boolean; reason: string } = { on: false, reason: "" }
+  let gradedStatPass: { on: boolean; reason: string } = { on: false, reason: "" }
   if (maidenOrJump) {
     const isJump = race.surface === "障害" || `${race.raceCondition ?? ""} ${race.raceName}`.includes("障害")
     dataPass = {
@@ -1011,13 +1104,25 @@ export function buildStatBoard(
         ? "障害戦（競技特性相違のため完全見送り）"
         : "新馬戦（過去走データ不足のため完全見送り）",
     }
-  } else if (!graded && !(upsetOn && kenkon.active)) {
+  } else if (graded) {
+    // 平地重賞ハイブリッド見送り：印（◎〜×）は必ず公開し、期待値不足の重賞のみ3区分統計から除外する
+    if (head && !pure15WinPick && !pocketB && !pocketA) {
+      const lowEvReason = flatLowEvPassReason({
+        ev: head.ev,
+        winOdds: head.horse.winOdds,
+        hotBadgeCount: head.hotBadgeCount + (head.pureModalScore >= 6 ? 1 : 0),
+      })
+      if (lowEvReason) {
+        gradedStatPass = { on: true, reason: lowEvReason }
+      }
+    }
+  } else if (!(upsetOn && kenkon.active)) {
     if (upsetOn && !kenkon.active) {
       dataPass = {
         on: false,
         reason: "",
       }
-    } else if (head) {
+    } else if (head && !pure15WinPick) {
       const lowEvReason = flatLowEvPassReason({
         ev: head.ev,
         winOdds: head.horse.winOdds,
@@ -1031,7 +1136,9 @@ export function buildStatBoard(
 
   const aiPlan = dataPass.on
     ? emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", dataPass.reason)
-    : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote)
+    : gradedStatPass.on
+      ? emptyPlan("ai", "【重賞・統計見送り（参考印のみ公開）】", gradedStatPass.reason)
+      : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote, pure15WinPick)
 
   const rawBoard: StatBoard = {
     baseline,
@@ -1041,13 +1148,14 @@ export function buildStatBoard(
     aiPlan,
     graded,
     dataPass,
+    gradedStatPass,
   }
   return guardStatBoardOutput(rawBoard, signals, race, aiTarget)
 }
 
 export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
 
-export type ResolvedStatPlanMode = "graded" | "kenkon" | "kenkon-pass" | "data-pass" | "ai-normal"
+export type ResolvedStatPlanMode = "graded" | "graded-pass" | "kenkon" | "kenkon-pass" | "data-pass" | "ai-normal"
 
 export type ResolvedStatPlan = {
   mode: ResolvedStatPlanMode
@@ -1055,8 +1163,10 @@ export type ResolvedStatPlan = {
   title: string
   plan: StatPlanView
   upsetReasons: string[]
-  /** 新馬・障害・期待値不足・波乱見送りによる完全見送りフラグ（印非表示・統計対象外） */
+  /** 新馬・障害・平場期待値不足・波乱見送りによる完全見送りフラグ（印非表示・統計対象外） */
   isPass?: boolean
+  /** 平地重賞の期待値不足による統計見送りフラグ（参考印は必ず公開・3区分統計除外） */
+  isStatPass?: boolean
   passReason?: string
 }
 
@@ -1089,6 +1199,22 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
     }
   }
   if (board.graded) {
+    if (board.gradedStatPass?.on) {
+      return {
+        mode: "graded-pass",
+        roiCategory: null,
+        title: "【重賞・統計見送り（参考印のみ公開）】",
+        plan: emptyPlan(
+          "ai",
+          "【重賞・統計見送り（参考印のみ公開）】",
+          board.gradedStatPass.reason || "期待値不足のため3区分統計からは見送り（参考印のみ公開）"
+        ),
+        upsetReasons: [],
+        isPass: false,
+        isStatPass: true,
+        passReason: board.gradedStatPass.reason || "期待値不足のため3区分統計からは見送り",
+      }
+    }
     return {
       mode: "graded",
       roiCategory: "graded",
@@ -1096,6 +1222,7 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
       plan: board.aiPlan,
       upsetReasons: [],
       isPass: false,
+      isStatPass: false,
     }
   }
   if (board.upset.on) {

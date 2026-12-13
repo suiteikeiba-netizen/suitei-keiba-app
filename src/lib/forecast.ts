@@ -36,6 +36,9 @@ export type MarkPick = {
   name: string
   reason: string
   score: number
+  pureModalScore?: number | null
+  modalHotCount?: number | null
+  modalColdCount?: number | null
   winProb?: number | null
   expectedRoi?: number | null
   winOdds?: number | null
@@ -103,9 +106,13 @@ function clampRoi(value: number) {
   return Math.round(Math.max(42, Math.min(168, value)) * 10) / 10
 }
 
-function reasonOf(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
+function reasonOf(row: ScoredHorse, ai?: AiHorsePredictionRecord | null, mark?: ForecastMark) {
   const tags = row.evaluation.tags.filter((tag) => tag !== "突出材料なし" && tag !== "妙味特注")
   const parts: string[] = []
+  const m15 = row.evaluation.modal15
+  if ((mark === "▲" || mark === "☆") && m15 && m15.pureScore >= 6) {
+    parts.push(`純粋15軸+${m15.pureScore}点（狙${m15.hotCount}/注${m15.coldCount}）`)
+  }
   if (row.evaluation.badge === "妙味特注") {
     parts.push("妙味特注（上位評価×10〜49倍帯）")
   }
@@ -196,13 +203,26 @@ function excludedFromTopThree(row: ScoredHorse) {
   )
 }
 
+const PURE_MODAL_HOLE_MIN_SCORE = 6
+const PURE_MODAL_HOLE_MIN_POP = 7
+
+function isPureModalMidHole(row: ScoredHorse) {
+  const pure = row.evaluation.modal15?.pureScore ?? 0
+  if (pure < PURE_MODAL_HOLE_MIN_SCORE) return false
+  const odds = row.horse.winOdds
+  if (Number.isFinite(odds) && odds >= MAX_TOP3_ODDS) return false
+  const pop = row.horse.popularity
+  const isMidHolePop = Number.isFinite(pop) && pop >= PURE_MODAL_HOLE_MIN_POP
+  const isMidHoleOdds = Number.isFinite(odds) && odds >= 10 && odds < MAX_TOP3_ODDS
+  return isMidHolePop || isMidHoleOdds
+}
+
 /**
- * AI勝率（7割）＋コース基礎適性（3割）＋21.9万走実測根拠加減点の総合スコア順に印を選出する。
- * 危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）は ◎・○・▲ から完全除外する。
- * 危険4/14以上は印全体からも原則除外し、頭数が足りないときだけスコア順で補完する。
- * 好相性5個以上は、本命候補のスコア4点以内なら◎を優先する。
- * ◎○▲は軸除外外のスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ期待回収率100%以上、継続・リターンを優先する。
- * 単勝50倍以上の無理な大穴は◎にせず、1〜2位評価かつ10〜49.9倍の馬は妙味特注として強調する。
+ * 2大エンジン役割分担ハイブリッド選出：
+ * ・◎（本命軸）・○（対抗軸）：エンジンA（AI勝率基礎点＋モーダル15軸加減点の総合実力スコア）上位2頭（危険馬・100倍以上除外）。
+ * ・▲（単勝特注）・☆（穴特注）：◎○以外からエンジンB（純粋モーダル15軸合計点のみ）上位を選出。
+ *   特に「純粋合計点+6点以上 かつ 7番人気以下〜単勝99.9倍の中穴帯（非危険）」を最優先する。
+ * ・△（連下）・×（押さえ）：残りのエンジンA上位馬を選出（危険4/14以上は最後回し）。
  */
 export function selectMarks(
   rows: ScoredHorse[],
@@ -214,6 +234,7 @@ export function selectMarks(
     const ai = aiFor(row.horse)
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
+  const hasModal15 = active.some((row) => (row.evaluation.modal15?.validAxesCount ?? 0) > 0)
 
   const byScore = (a: ScoredHorse, b: ScoredHorse) => {
     const scoreDiff = b.evaluation.score - a.evaluation.score
@@ -226,6 +247,19 @@ export function selectMarks(
     return a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
   }
 
+  const byPureModal = (a: ScoredHorse, b: ScoredHorse) => {
+    const midA = isPureModalMidHole(a) ? 0 : 1
+    const midB = isPureModalMidHole(b) ? 0 : 1
+    if (midA !== midB) return midA - midB
+    const pureA = a.evaluation.modal15?.pureScore ?? -999
+    const pureB = b.evaluation.modal15?.pureScore ?? -999
+    if (pureB !== pureA) return pureB - pureA
+    const avgA = a.evaluation.modal15?.avgRoi ?? 0
+    const avgB = b.evaluation.modal15?.avgRoi ?? 0
+    if (avgB !== avgA) return avgB - avgA
+    return byScore(a, b)
+  }
+
   const ranked = [...active].sort(byScore)
 
   const honmeiEligible = (row: ScoredHorse) =>
@@ -234,12 +268,12 @@ export function selectMarks(
     !(row.horse.winOdds >= MAX_TOP3_ODDS)
   const chosen: ScoredHorse[] = []
 
-  if (hasAi) {
-    // ◎・○・▲ は危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）を完全除外
-    const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
-    const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
-    const severeDanger = ranked.filter((row) => excludedByDanger(row))
+  const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
+  const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
+  const severeDanger = ranked.filter((row) => excludedByDanger(row))
 
+  if (hasAi) {
+    // 1. ◎・○（本命軸・対抗軸）：エンジンA上位2頭（危険人気馬・騎手枠脚質危険・100倍以上除外）
     const headSource = [...topSafe]
     for (const row of midDanger) {
       if (headSource.length >= 3) break
@@ -262,10 +296,39 @@ export function selectMarks(
       honmeiTop ??
       headSource[0]
     take(chosen, honmeiPick)
+    // ○（対抗軸）：エンジンAの次点
     for (const row of headSource) {
-      if (chosen.length >= 3) break
+      if (chosen.length >= 2) break
       take(chosen, row)
     }
+
+    // 2. ▲（単勝特注）・☆（穴特注）：◎○以外からエンジンB（純粋モーダル15軸）上位を選出
+    if (hasModal15) {
+      const safeModalCandidates = topSafe
+        .filter((row) => !chosen.includes(row) && (row.evaluation.modal15?.pureScore ?? 0) > 0)
+        .sort(byPureModal)
+      // ▲（単勝特注）：危険除外・100倍未満の中からエンジンB最上位
+      if (safeModalCandidates[0]) {
+        take(chosen, safeModalCandidates[0])
+      } else {
+        for (const row of headSource) {
+          if (chosen.length >= 3) break
+          take(chosen, row)
+        }
+      }
+      // ☆（穴特注）：エンジンB次点（非危険優先）
+      const hoshiModal = safeModalCandidates.find((row) => !chosen.includes(row))
+      if (hoshiModal) {
+        take(chosen, hoshiModal)
+      }
+    } else {
+      for (const row of headSource) {
+        if (chosen.length >= 3) break
+        take(chosen, row)
+      }
+    }
+
+    // 3. 残りの枠（☆未選出時および△・×）：エンジンA上位順（好相性・非危険優先）
     const tailEligible = [...topSafe, ...midDanger].filter((row) => !chosen.includes(row))
     const tailPool = tailEligible.sort((a, b) => {
       const dangerA = excludedFromTopThree(a) ? 1 : 0
@@ -303,13 +366,7 @@ export function selectMarks(
         )
         .slice(0, 5)
     )
-    const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
-    const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
-    const severeDanger = ranked.filter((row) => excludedByDanger(row))
-    const ordered =
-      topSafe.length >= 3
-        ? [...topSafe, ...midDanger, ...severeDanger]
-        : [...topSafe, ...midDanger, ...severeDanger]
+    const ordered = [...topSafe, ...midDanger, ...severeDanger]
     const honmeiPool = ordered.filter(honmeiEligible)
     const honmeiTop = honmeiPool[0]
     const honmeiPick =
@@ -332,6 +389,13 @@ export function selectMarks(
         topSafe.find((row) => !chosen.includes(row) && top5Base.has(row)) ??
         topSafe.find((row) => !chosen.includes(row))
     )
+    if (hasModal15) {
+      const safeModalCandidates = topSafe
+        .filter((row) => !chosen.includes(row) && (row.evaluation.modal15?.pureScore ?? 0) > 0)
+        .sort(byPureModal)
+      if (safeModalCandidates[0]) take(chosen, safeModalCandidates[0])
+      if (safeModalCandidates[1]) take(chosen, safeModalCandidates[1])
+    }
     for (const row of ordered) {
       if (chosen.length >= 3) break
       take(chosen, row)
@@ -340,6 +404,7 @@ export function selectMarks(
       chosen,
       ordered.find(
         (row) =>
+          !chosen.includes(row) &&
           !excludedFromTopThree(row) &&
           (row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
       )
@@ -360,12 +425,16 @@ export function selectMarks(
 
   return chosen.map((row, index) => {
     const ai = aiFor(row.horse) ?? null
+    const mark = MARKS[index]
     return {
-      mark: MARKS[index],
+      mark,
       number: row.horse.number,
       name: row.horse.name,
-      reason: reasonOf(row, ai),
+      reason: reasonOf(row, ai, mark),
       score: row.evaluation.score,
+      pureModalScore: row.evaluation.modal15 ? row.evaluation.modal15.pureScore : null,
+      modalHotCount: row.evaluation.modal15 ? row.evaluation.modal15.hotCount : null,
+      modalColdCount: row.evaluation.modal15 ? row.evaluation.modal15.coldCount : null,
       winProb: ai ? ai.aiWinProb : null,
       expectedRoi: liveExpectedRoi(row, ai),
       winOdds: row.horse.winOdds > 0 ? row.horse.winOdds : null,
