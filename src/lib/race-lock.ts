@@ -1,3 +1,4 @@
+// [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import { todayInTokyo } from "@/lib/window"
 
 /** 発走何分前にAIの印・スコア・買い目を完全確定ロックするか */

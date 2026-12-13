@@ -1,3 +1,4 @@
+// [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import { summarize, type Summary } from "@/lib/stats"
 import { todayInTokyo, yearsAgo } from "@/lib/window"
 import { isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"

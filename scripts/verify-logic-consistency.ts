@@ -3,17 +3,21 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { ROI_STATS_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
-import type { ForecastMark, MarkPick } from "../src/lib/forecast"
+import { evaluateRace } from "../src/lib/card"
+import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
+import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { resolveGraded } from "../src/lib/race-grade"
 import {
+  isDangerPopularHorse,
+  isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
   RECOVERY_BADGE_HITS,
   RECOVERY_EXCLUDE_HITS,
   RECOVERY_ITEM_TOTAL,
+  resolveEffectiveOdds,
 } from "../src/lib/recovery-judgment"
-import { buildStatBoard, emptyMaterials, type StatMaterials } from "../src/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, type StatMaterials } from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
@@ -193,7 +197,10 @@ async function fetchRecentRealRaces(): Promise<{
 
   const headers = { apikey: key, Authorization: `Bearer ${key}` }
   const rest = async (path: string) => {
-    const res = await fetch(`${url}/rest/v1/${path}`, { headers })
+    const res = await fetch(`${url}/rest/v1/${path}`, {
+      headers,
+      signal: AbortSignal.timeout(8_000),
+    })
     if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}`)
     return res.json()
   }
@@ -696,6 +703,269 @@ async function main() {
     passed: c5Failures.length === 0,
     details: c5Details,
     failures: c5Failures,
+  })
+
+  // --- チェック⑥：(a) AIスコア・印算出＆コース基準点（基準点超え／基準点+3超）判定の正常性 ---
+  const c6Failures: string[] = []
+  const c6Details: string[] = []
+  {
+    const horses = Array.from({ length: 10 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `基準点検証馬${num}`,
+        winOdds: 2.5 + idx * 1.5,
+        popularity: num,
+      })
+    })
+    const race = makeRace(horses)
+    const ai = makeAiBundle(
+      race.id,
+      horses.map((h, idx) => ({
+        number: h.number,
+        name: h.name,
+        prob: Math.max(0.02, 0.28 - idx * 0.025),
+        odds: h.winOdds,
+      }))
+    )
+    const evaluated = evaluateRace(race, [], ai)
+    const marks = selectMarks(evaluated, ai)
+    if (evaluated.length !== horses.length || marks.length === 0 || marks[0]?.mark !== "◎") {
+      c6Failures.push(`AIスコア・印算出が異常 (evaluated=${evaluated.length}, marks=${marks.length})`)
+    }
+    const materials: StatMaterials = {
+      ...emptyMaterials(),
+      startsLoaded: true,
+      podiumExact: Array.from({ length: 8 }, (_, idx) => ({ raceKey: `R${idx + 1}`, speed: 70 })),
+      startsByHorse: {
+        基準点検証馬1: [{ date: "2026-11-01", surface: "芝", finish: 1, speed: 73, pci: 50, broodmareSire: "" }],
+        基準点検証馬2: [{ date: "2026-11-01", surface: "芝", finish: 2, speed: 70, pci: 50, broodmareSire: "" }],
+        基準点検証馬3: [{ date: "2026-11-01", surface: "芝", finish: 4, speed: 65, pci: 50, broodmareSire: "" }],
+      },
+    }
+    const board = buildStatBoard(race, {}, ai, materials, marks)
+    const h1 = board.horses.find((h) => h.number === 1)?.badges.map((b) => b.label) ?? []
+    const h2 = board.horses.find((h) => h.number === 2)?.badges.map((b) => b.label) ?? []
+    const h3 = board.horses.find((h) => h.number === 3)?.badges.map((b) => b.label) ?? []
+    if (board.baseline.value !== 70) {
+      c6Failures.push(`コース基準点が70ではない (${board.baseline.value})`)
+    }
+    if (!h1.includes("基準点+3超")) c6Failures.push(`指数73の馬に「基準点+3超」が付与されていない (${h1.join(",")})`)
+    if (!h2.includes("基準点超え")) c6Failures.push(`指数70の馬に「基準点超え」が付与されていない (${h2.join(",")})`)
+    if (h3.includes("基準点超え") || h3.includes("基準点+3超")) {
+      c6Failures.push(`指数65の馬に基準点バッジが誤付与 (${h3.join(",")})`)
+    }
+  }
+  c6Details.push("evaluateRace・selectMarks正常 ／ コース基準点70に対し 73→基準点+3超・70→基準点超え・65→未付与OK")
+  results.push({
+    id: "6",
+    title: "AIスコア・印算出ロジックおよびコース基準点判定の正常性",
+    passed: c6Failures.length === 0,
+    details: c6Details,
+    failures: c6Failures,
+  })
+
+  // --- チェック⑦：(b) 危険人気馬判定＆実測根拠バッジ6種の維持 ---
+  const c7Failures: string[] = []
+  const c7Details: string[] = []
+  if (
+    isRecoveryOrMeasuredDanger(2, false) ||
+    !isRecoveryOrMeasuredDanger(3, false) ||
+    !isRecoveryOrMeasuredDanger(0, true) ||
+    isRecoveryMarkExclude(3) ||
+    !isRecoveryMarkExclude(4) ||
+    !isDangerPopularHorse(1, 3, false) ||
+    !isDangerPopularHorse(3, 0, true) ||
+    isDangerPopularHorse(4, 4, true)
+  ) {
+    c7Failures.push("recovery-judgment.ts の危険人気馬判定しきい値が仕様（3/14・4/14・騎手枠脚質危険・1〜3番人気）と不一致")
+  }
+  const statPlanSrc = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+  const requiredBadges = [
+    "巻き返し穴",
+    "PCI適性合致",
+    "若駒得意血統",
+    "母父コース得意",
+    "コース好相性騎手",
+    "騎手枠脚質危険",
+  ]
+  for (const badge of requiredBadges) {
+    if (!statPlanSrc.includes(`"${badge}"`)) {
+      c7Failures.push(`src/lib/stat-plan.ts から実測根拠バッジ「${badge}」が欠落`)
+    }
+  }
+  c7Details.push(`危険人気馬判定境界値OK ／ 実測根拠バッジ6種（${requiredBadges.join("・")}）すべて維持`)
+  results.push({
+    id: "7",
+    title: "危険人気馬判定および実測根拠バッジ6種の維持",
+    passed: c7Failures.length === 0,
+    details: c7Details,
+    failures: c7Failures,
+  })
+
+  // --- チェック⑧：(c) resolveEffectiveOdds ロック最優先＆全レイヤー100%一致照合 ---
+  const c8Failures: string[] = []
+  const c8Details: string[] = []
+  {
+    const lockedPri = resolveEffectiveOdds({
+      liveWinOdds: 3.7,
+      livePopularity: 1,
+      lockedWinOdds: 4.6,
+      lockedPopularity: 1,
+      isLocked: true,
+    })
+    const unlocked = resolveEffectiveOdds({
+      liveWinOdds: 3.8,
+      livePopularity: 1,
+      lockedWinOdds: 4.6,
+      lockedPopularity: 1,
+      isLocked: false,
+    })
+    const lockedFallback = resolveEffectiveOdds({
+      liveWinOdds: 15.0,
+      livePopularity: 6,
+      lockedWinOdds: 0,
+      lockedPopularity: 0,
+      isLocked: true,
+    })
+    if (lockedPri.winOdds !== 4.6 || lockedPri.popularity !== 1) {
+      c8Failures.push(`ロック済みオッズ最優先が破損 (${JSON.stringify(lockedPri)})`)
+    }
+    if (unlocked.winOdds !== 3.8 || unlocked.popularity !== 1) {
+      c8Failures.push(`未ロック時ライブオッズ優先が破損 (${JSON.stringify(unlocked)})`)
+    }
+    if (lockedFallback.winOdds !== 15.0 || lockedFallback.popularity !== 6) {
+      c8Failures.push(`ロック後オッズ補完が破損 (${JSON.stringify(lockedFallback)})`)
+    }
+
+    // resolveStatPlanSelection の4区分排他テスト
+    const dummyPlan = { id: "ai" as const, title: "【AI推奨・最適買い目プラン】", active: true, summary: "", lines: ["単勝 1", "複勝 1"], tickets: [], pointCount: 2 }
+    const dummyKenkonOn = { id: "kenkon" as const, title: "【乾坤一擲プラン】", active: true, summary: "", lines: ["単勝 10", "複勝 10"], tickets: [], pointCount: 2 }
+    const dummyKenkonOff = { id: "kenkon" as const, title: "【乾坤一擲プラン】", active: false, summary: "条件を満たす穴馬がいないため見送り", lines: [], tickets: [], pointCount: 0 }
+    const baseBoard = { baseline: { value: null, races: 0, source: "none" as const, label: "" }, horses: [] }
+    if (resolveStatPlanSelection({ ...baseBoard, graded: true, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOn, aiPlan: { ...dummyPlan, title: "【重賞専用プラン】G1" } }).roiCategory !== "graded") {
+      c8Failures.push("resolveStatPlanSelection: 重賞優先振り分けが破損")
+    }
+    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOn, aiPlan: dummyPlan }).roiCategory !== "kenkon") {
+      c8Failures.push("resolveStatPlanSelection: 乾坤一擲振り分けが破損")
+    }
+    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOff, aiPlan: dummyPlan }).roiCategory !== null) {
+      c8Failures.push("resolveStatPlanSelection: 乾坤一擲見送り時に統計除外(null)にならない")
+    }
+    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: false, guard: "", reasons: [] }, kenkon: dummyKenkonOff, aiPlan: dummyPlan }).roiCategory !== "ai-normal") {
+      c8Failures.push("resolveStatPlanSelection: 通常レース振り分けが破損")
+    }
+
+    // ソースコード単一参照チェック
+    const mustUseEffectiveOdds = [
+      "src/lib/stat-context.ts",
+      "src/components/card-board.tsx",
+      "src/components/race-forecast.tsx",
+      "src/lib/sns-post-data.ts",
+      "src/app/api/card/route.ts",
+    ]
+    for (const rel of mustUseEffectiveOdds) {
+      const content = readFileSync(resolve(root, rel), "utf8")
+      if (!content.includes("resolveEffectiveOdds")) {
+        c8Failures.push(`${rel} が共通関数 resolveEffectiveOdds を参照していない`)
+      }
+    }
+    const mustUseSelection = [
+      "src/components/stat-plan-panel.tsx",
+      "src/lib/stat-roi.ts",
+      "src/components/card-board.tsx",
+      "src/lib/sns-post-data.ts",
+    ]
+    for (const rel of mustUseSelection) {
+      const content = readFileSync(resolve(root, rel), "utf8")
+      if (!content.includes("resolveStatPlanSelection")) {
+        c8Failures.push(`${rel} が共通関数 resolveStatPlanSelection を参照していない`)
+      }
+    }
+    if (!statRoiSrc.includes("loadUpcomingVenueRaces(")) {
+      c8Failures.push("src/lib/stat-roi.ts が過去走補完済みの loadUpcomingVenueRaces を使用していない")
+    }
+  }
+  c8Details.push("resolveEffectiveOdds 3ケースOK ／ resolveStatPlanSelection 4区分排他OK ／ 全レイヤー単一参照一致")
+  results.push({
+    id: "8",
+    title: "resolveEffectiveOdds ロック最優先および画面・ロック・統計100%一致照合",
+    passed: c8Failures.length === 0,
+    details: c8Details,
+    failures: c8Failures,
+  })
+
+  // --- チェック⑨：(d) TICKET_START・CARD_REVALIDATE_SECONDS=120・心臓部ロック宣言維持 ---
+  const c9Failures: string[] = []
+  const c9Details: string[] = []
+  if (TICKET_START !== "2026-12-19") {
+    c9Failures.push(`TICKET_START が 2026-12-19 ではない (${TICKET_START})`)
+  }
+  const cardRouteSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+  if (!/const\s+CARD_REVALIDATE_SECONDS\s*=\s*120\b/.test(cardRouteSrc)) {
+    c9Failures.push("src/app/api/card/route.ts の CARD_REVALIDATE_SECONDS が 120 ではない")
+  }
+  const lockedCoreFiles = [
+    "src/lib/recovery-judgment.ts",
+    "src/lib/stat-context.ts",
+    "src/lib/stat-plan.ts",
+    "src/lib/stat-roi.ts",
+    "src/lib/expectancy-roi.ts",
+    "src/lib/roi-records.ts",
+    "src/lib/card.ts",
+    "src/lib/forecast.ts",
+    "src/lib/race-analysis.ts",
+    "src/lib/race-lock.ts",
+    "src/lib/race-lock-server.ts",
+    "src/lib/expectancy.ts",
+  ]
+  for (const rel of lockedCoreFiles) {
+    const firstLine = readFileSync(resolve(root, rel), "utf8").split(/\r?\n/)[0] ?? ""
+    if (!firstLine.includes("[LOCKED CORE LOGIC]")) {
+      c9Failures.push(`${rel} の1行目に [LOCKED CORE LOGIC] 変更厳禁宣言がない`)
+    }
+  }
+  c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=120 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
+  results.push({
+    id: "9",
+    title: "統計開始日(2026-12-19)・120秒キャッシュ・心臓部ロック宣言の維持",
+    passed: c9Failures.length === 0,
+    details: c9Details,
+    failures: c9Failures,
+  })
+
+  // --- チェック⑩：(e) src配下全ファイルの絵文字0文字スキャン ---
+  const c10Failures: string[] = []
+  const c10Details: string[] = []
+  {
+    const emojiRe = /\p{Extended_Pictographic}/gu
+    const allowedSymbols = new Set([
+      "◎", "○", "▲", "☆", "△", "×", "・", "【", "】", "／", "→", "－", "▼",
+      "©", "®", "™", "※", "◆", "◇", "■", "□", "●", "★", "▶", "◀", "↑", "↓", "←", "↔", "✓", "✕", "✖", "✗",
+    ])
+    const allSrcFiles = walkSourceFiles(resolve(root, "src"))
+    for (const file of allSrcFiles) {
+      const rel = relative(root, file).replace(/\\/g, "/")
+      const lines = readFileSync(file, "utf8").split(/\r?\n/)
+      lines.forEach((line, idx) => {
+        const matches = line.match(emojiRe)
+        if (!matches) return
+        const bad = matches.filter(
+          (ch) => !allowedSymbols.has(ch) && !/^[\u2190-\u21FF\u2500-\u25FF\u2600-\u2606\u2713-\u2718]$/.test(ch)
+        )
+        if (bad.length > 0) {
+          c10Failures.push(`${rel}:${idx + 1} に禁止絵文字 [${[...new Set(bad)].join("")}] を検出`)
+        }
+      })
+    }
+    c10Details.push(`src配下 ${allSrcFiles.length} ファイルをスキャンし禁止絵文字0文字を確認`)
+  }
+  results.push({
+    id: "10",
+    title: "src配下全ファイルに絵文字が0文字であること",
+    passed: c10Failures.length === 0,
+    details: c10Details,
+    failures: c10Failures,
   })
 
   // --- 結果出力 ---

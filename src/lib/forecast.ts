@@ -1,3 +1,4 @@
+// [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import { isRecoveryHonmeiBlock, isRecoveryMarkExclude, recoveryHitCount } from "@/lib/recovery-judgment"

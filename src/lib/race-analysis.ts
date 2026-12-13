@@ -1,3 +1,4 @@
+// [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosDiagnosis } from "@/lib/chaos"
