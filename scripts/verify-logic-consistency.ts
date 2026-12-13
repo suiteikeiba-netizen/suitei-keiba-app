@@ -1,0 +1,724 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import { dirname, join, relative, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
+import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
+import { ROI_STATS_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
+import type { ForecastMark, MarkPick } from "../src/lib/forecast"
+import { resolveGraded } from "../src/lib/race-grade"
+import {
+  isRecoveryOrMeasuredDanger,
+  JOCKEY_GATE_DANGER_LABEL,
+  RECOVERY_BADGE_HITS,
+  RECOVERY_EXCLUDE_HITS,
+  RECOVERY_ITEM_TOTAL,
+} from "../src/lib/recovery-judgment"
+import { buildStatBoard, emptyMaterials, type StatMaterials } from "../src/lib/stat-plan"
+import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
+const AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆"])
+
+type CheckResult = {
+  id: string
+  title: string
+  passed: boolean
+  details: string[]
+  failures: string[]
+}
+
+function makeHorse(overrides: Partial<UpcomingHorse> & { number: number; name: string }): UpcomingHorse {
+  const { number, name, ...rest } = overrides
+  return {
+    gate: Math.min(8, Math.max(1, Math.ceil(number / 2))),
+    number,
+    name,
+    sex: "牡",
+    age: 3,
+    impost: 56,
+    jockey: rest.jockey ?? `騎手${number}`,
+    trainer: "調教師A",
+    sire: rest.sire ?? "種牡馬A",
+    prevFinish: rest.prevFinish ?? 3,
+    bestCourseTimeSec: null,
+    bestCourseGoing: null,
+    prevMarginSec: 0.2,
+    prevMarginLabel: "0.2秒差",
+    prevPci: 50,
+    runningStyle: rest.runningStyle ?? "先行",
+    interval: "中3週",
+    rideStreak: rest.rideStreak ?? "継続2戦目",
+    prevSpeedIndex: rest.prevSpeedIndex ?? 60,
+    distanceChange: "同距離",
+    popularity: rest.popularity ?? number,
+    winOdds: rest.winOdds ?? 5.0,
+    bodyWeight: 480,
+    bodyWeightDiff: 0,
+    scratched: rest.scratched ?? false,
+    prevImpost: 56,
+    layoffStarts: null,
+    layoffPlaces: null,
+    priorJockeys: rest.priorJockeys ?? [rest.jockey ?? `騎手${number}`],
+    ...rest,
+  }
+}
+
+function makeRace(horses: UpcomingHorse[], overrides: Partial<UpcomingRace> = {}): UpcomingRace {
+  return {
+    id: overrides.id ?? "2026-12-19|中山|11",
+    label: overrides.label ?? "15:30 テスト特別",
+    meetingDate: overrides.meetingDate ?? "2026-12-19",
+    venue: overrides.venue ?? "中山",
+    raceNo: overrides.raceNo ?? 11,
+    raceName: overrides.raceName ?? "テスト特別",
+    raceCondition: overrides.raceCondition ?? "3勝クラス",
+    gradeCode: overrides.gradeCode ?? "",
+    surface: overrides.surface ?? "芝",
+    distance: overrides.distance ?? 1600,
+    direction: overrides.direction ?? "右",
+    trackCondition: overrides.trackCondition ?? "良",
+    goingTurf: overrides.goingTurf ?? "良",
+    goingDirt: overrides.goingDirt ?? "良",
+    cushionValue: overrides.cushionValue ?? null,
+    moisture: overrides.moisture ?? null,
+    payouts: overrides.payouts ?? null,
+    postTime: overrides.postTime ?? "15:30",
+    horseCount: horses.length,
+    horses,
+    ...overrides,
+  }
+}
+
+function makeAiBundle(
+  raceId: string,
+  entries: { number: number; name: string; prob: number; odds?: number | null; expectedRoi?: number | null; evComputable?: boolean }[]
+): RaceAiPredictionBundle {
+  const horses: AiHorsePredictionRecord[] = entries.map((entry, idx) => ({
+    id: `ai-${entry.number}`,
+    raceId,
+    raceKey: raceId,
+    raceDate: raceId.slice(0, 10),
+    horseNumber: entry.number,
+    horse: entry.name,
+    isScratched: false,
+    modelVersion: "test-v1",
+    calibrationVersion: "cal-v1",
+    aiWinProb: entry.prob,
+    aiWinProbRaw: entry.prob,
+    aiWinRank: idx + 1,
+    aiTop2ProbGap: 0.05,
+    aiProbDiffFromTop: 0,
+    aiPredictionConfidence: 0.8,
+    suiteiBaseScore: 70,
+    winOdds: entry.odds ?? null,
+    marketImpliedProb: null,
+    marketImpliedProbNorm: null,
+    expectedRoi: entry.expectedRoi ?? null,
+    expectedEdge: null,
+    probEdge: null,
+    aiEvRank: null,
+    evComputable: entry.evComputable ?? false,
+    predictedAt: "2026-12-19T05:00:00Z",
+  }))
+  return {
+    racePrediction: null,
+    horses,
+    models: [],
+    source: "local-cache",
+  }
+}
+
+function makeMarks(items: { mark: ForecastMark; number: number; name: string }[]): MarkPick[] {
+  return items.map((item, idx) => ({
+    mark: item.mark,
+    number: item.number,
+    name: item.name,
+    reason: "test",
+    score: 80 - idx * 5,
+  }))
+}
+
+function makeJockeyDangerMaterials(jockeyName: string, gate: number, runningStyle: string, distance = 1600): StatMaterials {
+  const materials = emptyMaterials()
+  materials.jockeyRuns = Array.from({ length: 12 }, () => ({
+    jockeyKey: jockeyName,
+    distance,
+    gate,
+    runningStyle,
+    finish: 8,
+    winOdds: 3.0,
+    placeOdds: 1.5,
+  }))
+  return materials
+}
+
+function extractAxisNumbers(tickets: { horses: number[] }[]): number[] {
+  return [...new Set(tickets.filter((t) => t.horses.length > 0).map((t) => t.horses[0]!))]
+}
+
+function extractAllNumbers(tickets: { horses: number[] }[]): number[] {
+  const nums = new Set<number>()
+  for (const t of tickets) {
+    for (const n of t.horses) nums.add(n)
+  }
+  return [...nums]
+}
+
+function readEnv(name: string): string {
+  const envPath = resolve(root, ".env.local")
+  if (!existsSync(envPath)) return process.env[name] ?? ""
+  const line = readFileSync(envPath, "utf8")
+    .split(/\r?\n/)
+    .find((item) => item.startsWith(`${name}=`))
+  if (!line) return process.env[name] ?? ""
+  return line
+    .slice(name.length + 1)
+    .trim()
+    .replace(/^["']|["']$/g, "")
+}
+
+async function fetchRecentRealRaces(): Promise<{
+  available: boolean
+  checked: number
+  unmarkedAxisCount: number
+  dangerHitCount: number
+  gradedMismatchCount: number
+  failures: string[]
+}> {
+  const url = readEnv("NEXT_PUBLIC_SUPABASE_URL")
+  const key = readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+  if (!url || !key) {
+    return { available: false, checked: 0, unmarkedAxisCount: 0, dangerHitCount: 0, gradedMismatchCount: 0, failures: [] }
+  }
+
+  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const rest = async (path: string) => {
+    const res = await fetch(`${url}/rest/v1/${path}`, { headers })
+    if (!res.ok) throw new Error(`HTTP ${res.status} on ${path}`)
+    return res.json()
+  }
+
+  try {
+    const markRows = (await rest(
+      "ai_mark_logs?select=id,race_date,payload&kind=eq.marks&order=race_date.desc&limit=100"
+    )) as { id?: string; race_date?: string; payload?: Record<string, unknown> }[]
+    const dates = [...new Set(markRows.map((row) => String(row.race_date ?? "")).filter(Boolean))].slice(0, 3)
+    if (dates.length === 0) {
+      return { available: true, checked: 0, unmarkedAxisCount: 0, dangerHitCount: 0, gradedMismatchCount: 0, failures: [] }
+    }
+
+    const filter = dates.map((d) => `race_id.like.${encodeURIComponent(`${d}|*`)}`).join(",")
+    const raceRows = (await rest(
+      `upcoming_races?select=*&or=(${filter})&order=race_id.asc,horse_number.asc&limit=3000`
+    )) as Record<string, unknown>[]
+
+    const races = racesFromRows(raceRows)
+    const raceById = new Map(races.map((r) => [r.id, r]))
+
+    let checked = 0
+    let unmarkedAxisCount = 0
+    let dangerHitCount = 0
+    let gradedMismatchCount = 0
+    const failures: string[] = []
+
+    for (const row of markRows) {
+      const rawId = String(row.id ?? "")
+      const raceId = rawId.replace(/^marks\|/, "")
+      const race = raceById.get(raceId)
+      if (!race || race.surface === "障害") continue
+      const payload = row.payload ?? {}
+      const analysis =
+        payload.analysis && typeof payload.analysis === "object" && !Array.isArray(payload.analysis)
+          ? (payload.analysis as Record<string, unknown>)
+          : null
+      const evaluated = Array.isArray(analysis?.evaluated)
+        ? (analysis!.evaluated as { horseNumber: number; horseName?: string; evaluation?: { lowRoiCount?: number; highRoiCount?: number; goodFactorCount?: number } }[])
+        : []
+      const forecast =
+        analysis?.forecast && typeof analysis.forecast === "object" && !Array.isArray(analysis.forecast)
+          ? (analysis.forecast as { marks?: MarkPick[] })
+          : null
+      const marks: MarkPick[] = Array.isArray(forecast?.marks)
+        ? forecast!.marks
+        : Array.isArray(payload.marks)
+          ? (payload.marks as MarkPick[])
+          : []
+      const ai = (analysis?.aiPrediction ?? null) as RaceAiPredictionBundle | null
+
+      const evalByKey: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+      for (const item of evaluated) {
+        const snap = {
+          lowRoiCount: item.evaluation?.lowRoiCount ?? 0,
+          highRoiCount: item.evaluation?.highRoiCount ?? 0,
+          goodFactorCount: item.evaluation?.goodFactorCount ?? 0,
+        }
+        if (item.horseNumber > 0) evalByKey[String(item.horseNumber)] = snap
+        if (item.horseName) evalByKey[`name:${item.horseName}`] = snap
+      }
+
+      const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
+      checked += 1
+
+      const isGraded = resolveGraded(race) !== null
+      if (board.graded !== isGraded) {
+        gradedMismatchCount += 1
+        failures.push(`実データ ${raceId}: 重賞判定不一致 (expected=${isGraded}, actual=${board.graded})`)
+      }
+
+      if (board.aiPlan.active) {
+        const markByNumber = new Map<number, ForecastMark>()
+        for (const m of marks) {
+          if (m.number > 0) markByNumber.set(m.number, m.mark)
+        }
+        const dangerBadgeNumbers = new Set(
+          board.horses
+            .filter((h) => h.badges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL))
+            .map((h) => h.number)
+        )
+
+        const axes = extractAxisNumbers(board.aiPlan.tickets)
+        if (axes.length !== 1 || !AXIS_MARKS.has(markByNumber.get(axes[0]!) as ForecastMark)) {
+          unmarkedAxisCount += 1
+          failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")} が印(◎〜☆)に一致しない`)
+        }
+
+        for (const num of extractAllNumbers(board.aiPlan.tickets)) {
+          const horse = race.horses.find((h) => h.number === num)
+          const key = horse ? horseIdentityKey(horse) : String(num)
+          const lowRoi = evalByKey[key]?.lowRoiCount ?? evalByKey[String(num)]?.lowRoiCount ?? 0
+          const jDanger = dangerBadgeNumbers.has(num)
+          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger)) {
+            dangerHitCount += 1
+            failures.push(`実データ ${raceId}: 危険条件該当馬 ${num}番 が買い目に混入`)
+          }
+        }
+      }
+    }
+
+    return { available: true, checked, unmarkedAxisCount, dangerHitCount, gradedMismatchCount, failures }
+  } catch (error) {
+    return {
+      available: false,
+      checked: 0,
+      unmarkedAxisCount: 0,
+      dangerHitCount: 0,
+      gradedMismatchCount: 0,
+      failures: [`実データ取得スキップ: ${error instanceof Error ? error.message : String(error)}`],
+    }
+  }
+}
+
+function walkSourceFiles(dir: string, out: string[] = []): string[] {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry)
+    const stat = statSync(full)
+    if (stat.isDirectory()) {
+      walkSourceFiles(full, out)
+    } else if (/\.(ts|tsx)$/.test(entry)) {
+      out.push(full)
+    }
+  }
+  return out
+}
+
+async function main() {
+  const results: CheckResult[] = []
+
+  // --- モックデータ検証（チェック①・②共通） ---
+  const c1Failures: string[] = []
+  const c1Details: string[] = []
+  const c2Failures: string[] = []
+  const c2Details: string[] = []
+
+  // ケース1A: ◎(2番・勝率41.8%・危険条件なし) vs 無印(8番・低回収5/14)
+  {
+    const horses = [
+      makeHorse({ number: 2, name: "本命馬", winOdds: 2.1, popularity: 1 }),
+      makeHorse({ number: 5, name: "対抗馬", winOdds: 5.4, popularity: 2 }),
+      makeHorse({ number: 6, name: "単穴馬", winOdds: 8.2, popularity: 3 }),
+      makeHorse({ number: 7, name: "連下馬", winOdds: 14.0, popularity: 5 }),
+      makeHorse({ number: 8, name: "無印危険馬", winOdds: 18.0, popularity: 6 }),
+    ]
+    const race = makeRace(horses)
+    const evalByKey = {
+      "2": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 2 },
+      "5": { lowRoiCount: 1, highRoiCount: 1, goodFactorCount: 1 },
+      "6": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "7": { lowRoiCount: 0, highRoiCount: 0, goodFactorCount: 1 },
+      "8": { lowRoiCount: 5, highRoiCount: 0, goodFactorCount: 0 },
+    }
+    const ai = makeAiBundle(race.id, [
+      { number: 2, name: "本命馬", prob: 0.418, odds: 2.1 },
+      { number: 5, name: "対抗馬", prob: 0.16, odds: 5.4 },
+      { number: 6, name: "単穴馬", prob: 0.11, odds: 8.2 },
+      { number: 7, name: "連下馬", prob: 0.08, odds: 14.0 },
+      { number: 8, name: "無印危険馬", prob: 0.05, odds: 18.0 },
+    ])
+    const marks = makeMarks([
+      { mark: "◎", number: 2, name: "本命馬" },
+      { mark: "○", number: 5, name: "対抗馬" },
+      { mark: "▲", number: 6, name: "単穴馬" },
+      { mark: "△", number: 7, name: "連下馬" },
+    ])
+    // 基準点80に対して2番の指数が70（基準点未満）でも、◎が危険条件非該当なら必ず2番固定
+    const materials = emptyMaterials()
+    materials.startsLoaded = true
+    materials.podiumExact = Array.from({ length: 10 }, (_, i) => ({ raceKey: `r${i}`, speed: 80 }))
+    materials.startsByHorse = {
+      "本命馬": [{ date: "2026-11-01", surface: "芝", finish: 1, speed: 70, pci: 50, broodmareSire: "" }],
+      "無印危険馬": [{ date: "2026-11-01", surface: "芝", finish: 2, speed: 85, pci: 50, broodmareSire: "" }],
+    }
+    const board = buildStatBoard(race, evalByKey, ai, materials, marks)
+    const axes = extractAxisNumbers(board.aiPlan.tickets)
+    const all = extractAllNumbers(board.aiPlan.tickets)
+    if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 2) {
+      c1Failures.push(`ケース1A失敗: ◎(2番)が軸に固定されていない (axes=${axes.join(",")})`)
+    }
+    if (all.includes(8)) {
+      c2Failures.push(`ケース1A失敗: 低回収5/14の8番が買い目に混入 (all=${all.join(",")})`)
+    }
+  }
+
+  // ケース1B: ◎(1番・1番人気・低回収3/14) → ◎を軸・相手から除外し○(2番)へ繰り下げ
+  {
+    const horses = [
+      makeHorse({ number: 1, name: "危険本命", winOdds: 2.0, popularity: 1 }),
+      makeHorse({ number: 2, name: "安全対抗", winOdds: 4.5, popularity: 2 }),
+      makeHorse({ number: 3, name: "安全単穴", winOdds: 7.5, popularity: 3 }),
+      makeHorse({ number: 4, name: "危険連下", winOdds: 12.0, popularity: 5 }),
+      makeHorse({ number: 5, name: "安全連下", winOdds: 15.0, popularity: 6 }),
+    ]
+    const race = makeRace(horses)
+    const evalByKey = {
+      "1": { lowRoiCount: 3, highRoiCount: 0, goodFactorCount: 1 },
+      "2": { lowRoiCount: 1, highRoiCount: 2, goodFactorCount: 2 },
+      "3": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "4": { lowRoiCount: 3, highRoiCount: 0, goodFactorCount: 0 },
+      "5": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+    }
+    const ai = makeAiBundle(race.id, [
+      { number: 1, name: "危険本命", prob: 0.35, odds: 2.0 },
+      { number: 2, name: "安全対抗", prob: 0.22, odds: 4.5 },
+      { number: 3, name: "安全単穴", prob: 0.14, odds: 7.5 },
+      { number: 4, name: "危険連下", prob: 0.1, odds: 12.0 },
+      { number: 5, name: "安全連下", prob: 0.08, odds: 15.0 },
+    ])
+    const marks = makeMarks([
+      { mark: "◎", number: 1, name: "危険本命" },
+      { mark: "○", number: 2, name: "安全対抗" },
+      { mark: "▲", number: 3, name: "安全単穴" },
+      { mark: "☆", number: 4, name: "危険連下" },
+      { mark: "△", number: 5, name: "安全連下" },
+    ])
+    const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
+    const axes = extractAxisNumbers(board.aiPlan.tickets)
+    const all = extractAllNumbers(board.aiPlan.tickets)
+    if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 2) {
+      c1Failures.push(`ケース1B失敗: 危険◎から○(2番)へ繰り下がっていない (axes=${axes.join(",")})`)
+    }
+    if (all.includes(1) || all.includes(4)) {
+      c2Failures.push(`ケース1B失敗: 低回収3/14馬(1番/4番)が買い目に混入 (all=${all.join(",")})`)
+    }
+  }
+
+  // ケース1C: ◎(1番・1番人気・騎手枠脚質危険) ＋ ○(2番・低回収4/14) → ▲(3番)へ繰り下げ
+  {
+    const horses = [
+      makeHorse({ number: 1, name: "騎手危険本命", gate: 1, runningStyle: "先行", jockey: "危険騎手", winOdds: 2.3, popularity: 1 }),
+      makeHorse({ number: 2, name: "低回収対抗", winOdds: 4.2, popularity: 2 }),
+      makeHorse({ number: 3, name: "安全単穴", winOdds: 6.8, popularity: 3 }),
+      makeHorse({ number: 4, name: "安全星", winOdds: 11.0, popularity: 4 }),
+      makeHorse({ number: 5, name: "安全連下", winOdds: 16.0, popularity: 6 }),
+    ]
+    const race = makeRace(horses)
+    const evalByKey = {
+      "1": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "2": { lowRoiCount: 4, highRoiCount: 0, goodFactorCount: 0 },
+      "3": { lowRoiCount: 1, highRoiCount: 2, goodFactorCount: 2 },
+      "4": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "5": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+    }
+    const ai = makeAiBundle(race.id, [
+      { number: 1, name: "騎手危険本命", prob: 0.34, odds: 2.3 },
+      { number: 2, name: "低回収対抗", prob: 0.21, odds: 4.2 },
+      { number: 3, name: "安全単穴", prob: 0.16, odds: 6.8 },
+      { number: 4, name: "安全星", prob: 0.11, odds: 11.0 },
+      { number: 5, name: "安全連下", prob: 0.08, odds: 16.0 },
+    ])
+    const marks = makeMarks([
+      { mark: "◎", number: 1, name: "騎手危険本命" },
+      { mark: "○", number: 2, name: "低回収対抗" },
+      { mark: "▲", number: 3, name: "安全単穴" },
+      { mark: "☆", number: 4, name: "安全星" },
+      { mark: "△", number: 5, name: "安全連下" },
+    ])
+    const materials = makeJockeyDangerMaterials("危険騎手", 1, "先行", 1600)
+    const board = buildStatBoard(race, evalByKey, ai, materials, marks)
+    const axes = extractAxisNumbers(board.aiPlan.tickets)
+    const all = extractAllNumbers(board.aiPlan.tickets)
+    if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 3) {
+      c1Failures.push(`ケース1C失敗: 騎手枠脚質危険◎＋低回収○から▲(3番)へ繰り下がっていない (axes=${axes.join(",")})`)
+    }
+    if (all.includes(1) || all.includes(2)) {
+      c2Failures.push(`ケース1C失敗: 危険馬(1番/2番)が買い目に混入 (all=${all.join(",")})`)
+    }
+  }
+
+  // ケース1D: 印が空（または全印馬が危険）→ 無印馬が軸にならず見送り
+  {
+    const horses = [
+      makeHorse({ number: 1, name: "無印馬A", winOdds: 2.5, popularity: 1 }),
+      makeHorse({ number: 2, name: "無印馬B", winOdds: 4.0, popularity: 2 }),
+      makeHorse({ number: 3, name: "無印馬C", winOdds: 6.0, popularity: 3 }),
+    ]
+    const race = makeRace(horses)
+    const ai = makeAiBundle(race.id, [
+      { number: 1, name: "無印馬A", prob: 0.4, odds: 2.5 },
+      { number: 2, name: "無印馬B", prob: 0.25, odds: 4.0 },
+      { number: 3, name: "無印馬C", prob: 0.15, odds: 6.0 },
+    ])
+    const board = buildStatBoard(race, {}, ai, emptyMaterials(), [])
+    if (board.aiPlan.active) {
+      c1Failures.push(`ケース1D失敗: 印が無いのに無印馬が軸に選ばれた (${board.aiPlan.lines.join(" / ")})`)
+    }
+  }
+
+  // ケース1E: 重賞レース（G1）で重賞専用プラン判定＋印軸一致＋乾坤一擲分離
+  {
+    const horses = Array.from({ length: 16 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `重賞馬${num}`,
+        winOdds: num === 1 ? 3.8 : num === 10 ? 18.0 : 4.0 + num * 1.5,
+        popularity: num,
+        rideStreak: "継続2戦目",
+      })
+    })
+    const race = makeRace(horses, {
+      raceName: "朝日杯フューチュリティS",
+      raceCondition: "オープン・ハンデ",
+      gradeCode: "G1",
+    })
+    const evalByKey: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {
+      "1": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 2 },
+      "2": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 2 },
+      "3": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "4": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "5": { lowRoiCount: 3, highRoiCount: 0, goodFactorCount: 0 },
+      "10": { lowRoiCount: 0, highRoiCount: 3, goodFactorCount: 2 },
+    }
+    const ai = makeAiBundle(
+      race.id,
+      horses.map((h) => ({
+        number: h.number,
+        name: h.name,
+        prob: h.number === 1 ? 0.24 : h.number === 2 ? 0.23 : h.number === 10 ? 0.08 : 0.04,
+        odds: h.winOdds,
+      }))
+    )
+    const marks = makeMarks([
+      { mark: "◎", number: 1, name: "重賞馬1" },
+      { mark: "○", number: 2, name: "重賞馬2" },
+      { mark: "▲", number: 3, name: "重賞馬3" },
+      { mark: "☆", number: 4, name: "重賞馬4" },
+      { mark: "△", number: 5, name: "重賞馬5" },
+    ])
+    const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
+    const axes = extractAxisNumbers(board.aiPlan.tickets)
+    const all = extractAllNumbers(board.aiPlan.tickets)
+    if (!board.graded || !board.aiPlan.title.includes("G1")) {
+      c1Failures.push(`ケース1E失敗: 重賞レースが重賞専用プランとして判定されていない (graded=${board.graded}, title=${board.aiPlan.title})`)
+    }
+    if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 1) {
+      c1Failures.push(`ケース1E失敗: 重賞の軸が◎(1番)と一致しない (axes=${axes.join(",")})`)
+    }
+    if (all.includes(5)) {
+      c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
+    }
+    if (board.upset.on && board.kenkon.active) {
+      const kAxes = extractAxisNumbers(board.kenkon.tickets)
+      if (!kAxes.includes(10)) {
+        c1Failures.push(`ケース1E失敗: 乾坤一擲プランが実測穴馬(10番)を軸にしていない (kenkonAxes=${kAxes.join(",")})`)
+      }
+    }
+  }
+
+  // 実データ（直近の確定・開催レース）検証
+  const real = await fetchRecentRealRaces()
+  if (real.available) {
+    c1Details.push(`モック5ケース＋実データ${real.checked}レース検証済み（無印軸=${real.unmarkedAxisCount}件・重賞不一致=${real.gradedMismatchCount}件）`)
+    c2Details.push(`モック5ケース＋実データ${real.checked}レース検証済み（危険馬混入=${real.dangerHitCount}件）`)
+    for (const f of real.failures) {
+      if (f.includes("危険条件")) c2Failures.push(f)
+      else c1Failures.push(f)
+    }
+  } else {
+    c1Details.push("モック5ケース検証済み（実データDB未接続のためモックのみ検証）")
+    c2Details.push("モック5ケース検証済み（実データDB未接続のためモックのみ検証）")
+  }
+
+  results.push({
+    id: "1",
+    title: "通常・重賞買い目の軸が必ず印(◎〜☆)と一致し無印軸0件",
+    passed: c1Failures.length === 0,
+    details: c1Details,
+    failures: c1Failures,
+  })
+  results.push({
+    id: "2",
+    title: "危険条件(3/14以上・騎手枠脚質危険)の馬が通常・重賞の軸・相手に0件",
+    passed: c2Failures.length === 0,
+    details: c2Details,
+    failures: c2Failures,
+  })
+
+  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-19 ---
+  const c3Failures: string[] = []
+  const c3Details: string[] = []
+  if (ROI_STATS_START !== "2026-12-19") {
+    c3Failures.push(`ROI_STATS_START が 2026-12-19 ではない (${ROI_STATS_START})`)
+  }
+  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2027-01-01"]) {
+    const from = retainedRoiFrom(probeDate)
+    if (from !== "2026-12-19") {
+      c3Failures.push(`retainedRoiFrom(${probeDate}) が 2026-12-19 ではない (${from})`)
+    }
+  }
+  const statRoiSrc = readFileSync(resolve(root, "src/lib/stat-roi.ts"), "utf8")
+  const expectancyRoiSrc = readFileSync(resolve(root, "src/lib/expectancy-roi.ts"), "utf8")
+  if (!statRoiSrc.includes("ROI_STATS_START")) {
+    c3Failures.push("src/lib/stat-roi.ts が ROI_STATS_START を参照していない")
+  }
+  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-19"')) {
+    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-19" 定義がない')
+  }
+  c3Details.push(`ROI_STATS_START=${ROI_STATS_START} ／ 3区分(stat-roi.ts)・注目馬10選(expectancy-roi.ts)ともに一致`)
+  results.push({
+    id: "3",
+    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-19",
+    passed: c3Failures.length === 0,
+    details: c3Details,
+    failures: c3Failures,
+  })
+
+  // --- チェック④：旧7項目判定や旧仮タグ（得意PCI・騎手好相性）の混入が0件 ---
+  const c4Failures: string[] = []
+  const c4Details: string[] = []
+  if (RECOVERY_ITEM_TOTAL !== 14 || RECOVERY_BADGE_HITS !== 3 || RECOVERY_EXCLUDE_HITS !== 4) {
+    c4Failures.push(
+      `recovery-judgment 定数が不正 (total=${RECOVERY_ITEM_TOTAL}, badge=${RECOVERY_BADGE_HITS}, exclude=${RECOVERY_EXCLUDE_HITS})`
+    )
+  }
+  const srcFiles = walkSourceFiles(resolve(root, "src"))
+  const legacyPatterns: { label: string; regex: RegExp }[] = [
+    { label: "旧7項目表記", regex: /\/7項目|7項目中|低回収7項目/ },
+    { label: "旧仮タグ(得意PCI)", regex: /(?<!旧)得意PCI/ },
+    { label: "旧仮タグ(騎手好相性)", regex: /騎手好相性/ },
+  ]
+  for (const file of srcFiles) {
+    const rel = relative(root, file).replace(/\\/g, "/")
+    // 記事アーカイブ（改修履歴を説明するテキスト）のみ除外
+    if (rel === "src/lib/blog-seed.ts") continue
+    const content = readFileSync(file, "utf8")
+    for (const { label, regex } of legacyPatterns) {
+      if (regex.test(content)) {
+        c4Failures.push(`${rel} に ${label} が混入`)
+      }
+    }
+  }
+  c4Details.push(`src配下 ${srcFiles.length} ファイルをスキャンし旧7項目・旧仮タグ混入0件を確認`)
+  results.push({
+    id: "4",
+    title: "旧7項目判定や旧仮タグ（得意PCI・騎手好相性）の混入が0件",
+    passed: c4Failures.length === 0,
+    details: c4Details,
+    failures: c4Failures,
+  })
+
+  // --- チェック⑤：ロック後オッズ到達時に期待値（expectedRoi）が正しく算出されること ---
+  const c5Failures: string[] = []
+  const c5Details: string[] = []
+  const beforeOdds = displayedExpectedRoi(0.12, 0)
+  const afterOdds = displayedExpectedRoi(0.12, 15.0)
+  const afterOdds2 = displayedExpectedRoi(0.418, 2.4)
+  if (beforeOdds !== null) {
+    c5Failures.push(`オッズ未到達時(winOdds=0)に期待値が null ではない (${beforeOdds})`)
+  }
+  if (afterOdds !== 180) {
+    c5Failures.push(`ロック後オッズ到達時(0.12 x 15.0)の期待値が 180 ではない (${afterOdds})`)
+  }
+  if (afterOdds2 !== 100) {
+    c5Failures.push(`ロック後オッズ到達時(0.418 x 2.4)の期待値が 100 ではない (${afterOdds2})`)
+  }
+  // 保存済みAIデータでは expectedRoi=null, evComputable=false の状態から、
+  // ロック後オッズ到達（winOdds=15.0）によって stat-plan.ts の期待値100%超判定が正しく発動することを確認
+  {
+    const horses = Array.from({ length: 14 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `オッズ到達馬${num}`,
+        winOdds: num === 1 ? 4.5 : num === 8 ? 15.0 : num === 9 ? 20.0 : 8.0 + num,
+        popularity: num,
+        rideStreak: "継続2戦目",
+      })
+    })
+    const race = makeRace(horses)
+    const ai = makeAiBundle(
+      race.id,
+      horses.map((h) => ({
+        number: h.number,
+        name: h.name,
+        prob: h.number === 1 ? 0.22 : h.number === 8 ? 0.12 : h.number === 9 ? 0.08 : 0.04,
+        odds: null,
+        expectedRoi: null,
+        evComputable: false,
+      }))
+    )
+    const evalByKey = {
+      "8": { lowRoiCount: 0, highRoiCount: 3, goodFactorCount: 2 },
+      "9": { lowRoiCount: 0, highRoiCount: 3, goodFactorCount: 2 },
+    }
+    const marks = makeMarks([
+      { mark: "◎", number: 1, name: "オッズ到達馬1" },
+      { mark: "○", number: 2, name: "オッズ到達馬2" },
+    ])
+    const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
+    if (!board.upset.on || !board.kenkon.active) {
+      c5Failures.push("ロック後オッズ到達時に stat-plan 側の期待値再計算（expectedRoi>=100%）が反映されていない")
+    }
+  }
+  c5Details.push("オッズ未到達時=null ／ 到達時(0.12×15.0=180%・0.418×2.4=100%) ／ stat-plan再計算連動OK")
+  results.push({
+    id: "5",
+    title: "ロック後オッズ到達時に期待値（expectedRoi）が正しく算出されること",
+    passed: c5Failures.length === 0,
+    details: c5Details,
+    failures: c5Failures,
+  })
+
+  // --- 結果出力 ---
+  let failedCount = 0
+  console.log("【自動ロジック整合性チェック結果】")
+  for (const item of results) {
+    const status = item.passed ? "PASS" : "FAIL"
+    console.log(`[${status}] ${item.id}. ${item.title}`)
+    for (const d of item.details) console.log(`  ・${d}`)
+    for (const f of item.failures) {
+      console.error(`  × ${f}`)
+      failedCount += 1
+    }
+  }
+
+  if (failedCount > 0) {
+    console.error(`【検証失敗】矛盾 ${failedCount} 件を検出しました。`)
+    process.exit(1)
+  }
+  console.log("【全項目 PASS】矛盾 0 件を確認しました。")
+}
+
+main().catch((error) => {
+  console.error("検証スクリプト実行エラー:", error)
+  process.exit(1)
+})

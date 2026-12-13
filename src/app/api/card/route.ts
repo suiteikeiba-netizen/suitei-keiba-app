@@ -660,7 +660,8 @@ function loadCachedStatBoard(
   race: RacePayload["race"],
   evaluated: RacePayload["analysis"]["evaluated"],
   ai: RaceAiPredictionBundle | null,
-  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
+  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null,
+  marks: RacePayload["analysis"]["forecast"]["marks"]
 ) {
   const hadOdds = raceHasWinOdds(race)
   const hit = statBoardCache.get(race.id)
@@ -668,7 +669,7 @@ function loadCachedStatBoard(
   if (hit && !oddsArrived && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) return Promise.resolve(hit.board)
   const pending = statBoardInflight.get(race.id)
   if (pending && !oddsArrived) return pending
-  const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null)
+  const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
     .then((board) => {
       const current = statBoardCache.get(race.id)
       if (!(current && current.hadOdds && !hadOdds)) {
@@ -707,7 +708,13 @@ async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   try {
     const locked = finished.analysis.lockStatus.locked ? (finished.analysis.lockedOddsByNumber ?? null) : null
     const ai = finished.analysis.aiPrediction ?? finished.aiPrediction
-    const statBoard = await loadCachedStatBoard(finished.race, finished.analysis.evaluated, ai, locked)
+    const statBoard = await loadCachedStatBoard(
+      finished.race,
+      finished.analysis.evaluated,
+      ai,
+      locked,
+      finished.analysis.forecast.marks
+    )
     return { ...finished, statBoard }
   } catch {
     return finished

@@ -1,6 +1,7 @@
 import "server-only"
 
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import type { MarkPick } from "@/lib/forecast"
 import { priorSpeed, type PriorStart } from "@/lib/horse-form"
 import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
@@ -447,11 +448,12 @@ export async function loadStatBoardForRace(
   race: UpcomingRace,
   evaluated: EvaluatedHorseEntry[],
   ai: RaceAiPredictionBundle | null,
-  lockedOdds: Record<string, { winOdds: number; popularity: number }> | null
+  lockedOdds: Record<string, { winOdds: number; popularity: number }> | null,
+  marks: MarkPick[] = []
 ): Promise<StatBoard> {
   const viewed = oddsRace(race, lockedOdds)
   if (viewed.surface === "障害" || !viewed.meetingDate || viewed.horses.length === 0) {
-    return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials())
+    return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials(), marks)
   }
   const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
   const classKey = raceClassKey(viewed)
@@ -510,5 +512,5 @@ export async function loadStatBoardForRace(
     (value) => !value.startsLoaded,
     emptyMaterials()
   )
-  return buildStatBoard(viewed, evalMap(evaluated), ai, materials)
+  return buildStatBoard(viewed, evalMap(evaluated), ai, materials, marks)
 }

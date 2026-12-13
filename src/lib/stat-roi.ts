@@ -71,7 +71,8 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       const evaluated = snapshot?.analysis?.evaluated ?? []
       const ai = snapshot?.analysis?.aiPrediction ?? null
       const locked = snapshot?.analysis?.oddsByNumber ?? null
-      const board = await loadStatBoardForRace(race, evaluated, ai, locked).catch(() => null)
+      const marks = snapshot?.analysis?.forecast?.marks ?? snapshot?.marks ?? []
+      const board = await loadStatBoardForRace(race, evaluated, ai, locked, marks).catch(() => null)
       if (!board) continue
       const kenkon = settleStatPlan(board.kenkon, race.payouts)
       if (kenkon) settled.push({ date: race.meetingDate, category: "kenkon", byKind: kenkon })

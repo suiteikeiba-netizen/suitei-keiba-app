@@ -1,5 +1,6 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { rideFamiliarity } from "@/lib/card"
+import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { resolveGraded } from "@/lib/race-grade"
@@ -128,7 +129,10 @@ type Signal = {
   affinity: number
   ev: number | null
   familiar: boolean
+  mark: ForecastMark | null
+  measuredDanger: boolean
   dangerPopular: boolean
+  hotBadgeCount: number
   aiProb: number
 }
 
@@ -290,6 +294,185 @@ function aiLookup(bundle: RaceAiPredictionBundle | null) {
     (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name.trim()) ?? null
 }
 
+function markLookup(marks: MarkPick[]) {
+  const byNumber = new Map<number, ForecastMark>()
+  const byName = new Map<string, ForecastMark>()
+  for (const item of marks) {
+    if (item.number > 0 && !byNumber.has(item.number)) byNumber.set(item.number, item.mark)
+    const name = item.name.trim()
+    if (name && !byName.has(name)) byName.set(name, item.mark)
+  }
+  return (horse: UpcomingHorse): ForecastMark | null =>
+    (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name.trim()) ?? null
+}
+
+const AXIS_MARKS: readonly ForecastMark[] = ["◎", "○", "▲", "☆"]
+const FALLBACK_AXIS_MARKS: readonly ForecastMark[] = ["○", "▲", "☆"]
+const PARTNER_MARKS: readonly ForecastMark[] = ["◎", "○", "▲", "☆", "△"]
+
+function selectAiAxis(signals: Signal[]): Signal | null {
+  const honmei = signals.find((item) => item.mark === "◎") ?? null
+  if (honmei && !honmei.dangerPopular && !honmei.measuredDanger) return honmei
+  for (const candidateMark of FALLBACK_AXIS_MARKS) {
+    const nextAxis = signals.find((item) => item.mark === candidateMark && !item.measuredDanger)
+    if (nextAxis) return nextAxis
+  }
+  return null
+}
+
+function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
+  const markedPartners = signals
+    .filter(
+      (item) =>
+        item.key !== head.key &&
+        !item.measuredDanger &&
+        item.mark !== null &&
+        PARTNER_MARKS.includes(item.mark)
+    )
+    .sort(
+      (a, b) =>
+        PARTNER_MARKS.indexOf(a.mark!) - PARTNER_MARKS.indexOf(b.mark!) ||
+        b.aiProb - a.aiProb ||
+        b.hotBadgeCount - a.hotBadgeCount ||
+        a.horse.number - b.horse.number
+    )
+  const markedKeys = new Set(markedPartners.map((item) => item.key))
+  const statPartners = signals
+    .filter(
+      (item) =>
+        item.key !== head.key &&
+        !markedKeys.has(item.key) &&
+        !item.measuredDanger &&
+        item.hotBadgeCount > 0 &&
+        !item.belowBaseline &&
+        !(item.horse.winOdds >= HOLE_ODDS_MAX)
+    )
+    .sort(
+      (a, b) =>
+        b.aiProb - a.aiProb ||
+        b.hotBadgeCount - a.hotBadgeCount ||
+        (b.ev ?? 0) - (a.ev ?? 0) ||
+        a.horse.number - b.horse.number
+    )
+  return [...markedPartners, ...statPartners]
+}
+
+function buildAiPlanFromAxis(
+  head: Signal | null,
+  signals: Signal[],
+  aiTitle: string,
+  aiTarget: number,
+  graded: boolean
+): StatPlanView {
+  if (head === null) {
+    return emptyPlan("ai", aiTitle, "軸にできる印馬がいないため見送り")
+  }
+  const partnerPool = selectAiPartners(head, signals)
+  const valueHolePartners = partnerPool.filter(
+    (item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)
+  )
+  const tickets = fitTickets([head], partnerPool, aiTarget, graded || valueHolePartners.length >= 2).filter(
+    (ticket) => ticket.horses.length > 0
+  )
+  const lines = planLines(tickets)
+  if (tickets.length >= 2 && lines.length > 1) {
+    return {
+      id: "ai",
+      title: aiTitle,
+      active: true,
+      summary: "",
+      lines,
+      tickets,
+      pointCount: tickets.length,
+    }
+  }
+  return emptyPlan("ai", aiTitle, "買い目を組めませんでした")
+}
+
+/**
+ * 出力前自動検閲ガード（アサーション・強制矯正）。
+ * 1. 重賞レース（G1〜G3）は必ず重賞専用プランとして判定・タイトル付与する。
+ * 2. 通常・重賞プランの軸馬は必ず有効な印馬（◎・○・▲・☆）であることを保証する。
+ * 3. 通常・重賞プランの軸・相手に危険条件該当馬（3/14以上 OR 騎手枠脚質危険）が1頭も含まれないことを保証する。
+ */
+function guardStatBoardOutput(
+  board: StatBoard,
+  signals: Signal[],
+  race: UpcomingRace,
+  aiTarget: number
+): StatBoard {
+  const gradeInfo = resolveGraded(race)
+  const expectedGraded = gradeInfo !== null
+  const expectedTitle = gradeInfo
+    ? `【AI推奨・最適買い目プラン】${gradeInfo.label}`
+    : "【AI推奨・最適買い目プラン】通常レース"
+
+  let aiPlan = board.aiPlan
+  let graded = board.graded
+  let needsRebuild = false
+
+  if (graded !== expectedGraded) {
+    graded = expectedGraded
+    needsRebuild = true
+  }
+  if (aiPlan.title !== expectedTitle) {
+    aiPlan = { ...aiPlan, title: expectedTitle }
+  }
+
+  if (aiPlan.active) {
+    const byNumber = new Map<number, Signal>()
+    for (const signal of signals) {
+      if (signal.horse.number > 0) byNumber.set(signal.horse.number, signal)
+    }
+    const axisNumbers = new Set<number>()
+    const allNumbers = new Set<number>()
+    for (const ticket of aiPlan.tickets) {
+      if (ticket.horses.length > 0) axisNumbers.add(ticket.horses[0]!)
+      for (const num of ticket.horses) allNumbers.add(num)
+    }
+
+    const expectedAxis = selectAiAxis(signals)
+    if (axisNumbers.size !== 1 || !expectedAxis) {
+      needsRebuild = true
+    } else {
+      const [axisNum] = [...axisNumbers]
+      const axisSignal = byNumber.get(axisNum!)
+      if (
+        !axisSignal ||
+        axisSignal.mark === null ||
+        !AXIS_MARKS.includes(axisSignal.mark) ||
+        axisSignal.measuredDanger ||
+        (axisSignal.mark === "◎" && axisSignal.dangerPopular) ||
+        axisSignal.key !== expectedAxis.key
+      ) {
+        needsRebuild = true
+      }
+    }
+
+    if (!needsRebuild) {
+      for (const num of allNumbers) {
+        const sig = byNumber.get(num)
+        if (!sig || sig.measuredDanger) {
+          needsRebuild = true
+          break
+        }
+      }
+    }
+  }
+
+  if (needsRebuild) {
+    const safeAxis = selectAiAxis(signals)
+    const safeTarget = pointTarget(signals.length, expectedGraded ? "graded" : "normal")
+    aiPlan = buildAiPlanFromAxis(safeAxis, signals, expectedTitle, Math.min(aiTarget, safeTarget), expectedGraded)
+  }
+
+  return {
+    ...board,
+    graded: expectedGraded,
+    aiPlan,
+  }
+}
+
 function expectedRoi(prob: number, odds: number) {
   if (!Number.isFinite(prob) || prob <= 0 || !Number.isFinite(odds) || odds <= 0) return null
   return Math.round(prob * 100 * odds)
@@ -401,7 +584,8 @@ export function buildStatBoard(
   race: UpcomingRace,
   evalByKey: Record<string, EvalSnap>,
   ai: RaceAiPredictionBundle | null,
-  materials: StatMaterials
+  materials: StatMaterials,
+  marks: MarkPick[] = []
 ): StatBoard {
   const gradeInfo = resolveGraded(race)
   const graded = gradeInfo !== null
@@ -451,6 +635,7 @@ export function buildStatBoard(
   const expectedBand = meanBand(materials.courseRpci)
 
   const findAi = aiLookup(ai)
+  const findMark = markLookup(marks)
   const signals: Signal[] = active.map((horse) => {
     const key = horseIdentityKey(horse)
     const past = pasts.get(key)
@@ -506,6 +691,8 @@ export function buildStatBoard(
     const affinity = evalSnap.highRoiCount + evalSnap.goodFactorCount + (ev !== null && ev >= 100 ? 1 : 0)
     const familiarKind = rideFamiliarity(horse)
     const familiar = familiarKind === "continue" || familiarKind === "return"
+    const mark = findMark(horse)
+    const measuredDanger = isRecoveryOrMeasuredDanger(evalSnap.lowRoiCount, jockeyDanger)
     const dangerPopular = isDangerPopularHorse(horse.popularity, evalSnap.lowRoiCount, jockeyDanger)
     const badges: StatBadge[] = []
     if (plus3) {
@@ -571,6 +758,7 @@ export function buildStatBoard(
         detail: `騎手×コース×${GATE_LABEL[gate]}×${STYLE_LABEL[style]}が${dangerRoi.starts}走、単複平均${dangerRoi.avg.toFixed(0)}%（1〜3番人気時は単回収55〜59%台に急落）`,
       })
     }
+    const hotBadgeCount = badges.filter((badge) => badge.tone === "hot").length
     return {
       horse,
       key,
@@ -587,7 +775,10 @@ export function buildStatBoard(
       affinity,
       ev,
       familiar,
+      mark,
+      measuredDanger,
       dangerPopular,
+      hotBadgeCount,
       aiProb: prob,
     }
   })
@@ -673,45 +864,12 @@ export function buildStatBoard(
     }
   }
 
-  const aiCandidates = signals.filter((item) => usable(item) && !item.dangerPopular && item.aiProb > 0)
-  aiCandidates.sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
+  const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  let aiPlan = emptyPlan(
-    "ai",
-    aiTitle,
-    aiCandidates.length === 0 ? "AI勝率とオッズが揃った候補がいないため見送り" : "買い目を組めませんでした"
-  )
-  if (aiCandidates.length > 0) {
-    const head = aiCandidates[0]!
-    const holes = signals.filter(
-      (item) =>
-        item.key !== head.key &&
-        usable(item) &&
-        !item.dangerPopular &&
-        item.familiar &&
-        item.ev !== null &&
-        item.ev >= 100 &&
-        inHoleOdds(item.horse.winOdds)
-    )
-    const rest = aiCandidates.filter((item) => item.key !== head.key && !holes.some((hole) => hole.key === item.key))
-    const partnerPool = holes.length >= 2 ? [...holes, ...rest] : [...rest, ...holes]
-    const tickets = fitTickets([head], partnerPool, aiTarget, graded || holes.length >= 2).filter((ticket) => ticket.horses.length > 0)
-    const lines = planLines(tickets)
-    if (tickets.length >= 2 && lines.length > 1) {
-      aiPlan = {
-        id: "ai",
-        title: aiTitle,
-        active: true,
-        summary: "",
-        lines,
-        tickets,
-        pointCount: tickets.length,
-      }
-    }
-  }
+  const aiPlan = buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded)
 
-  return {
+  const rawBoard: StatBoard = {
     baseline,
     upset: { on: upsetOn, guard, reasons },
     horses: signals.map((item) => ({ number: item.horse.number, name: item.horse.name, badges: item.badges })),
@@ -719,6 +877,7 @@ export function buildStatBoard(
     aiPlan,
     graded,
   }
+  return guardStatBoardOutput(rawBoard, signals, race, aiTarget)
 }
 
 export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
