@@ -617,6 +617,42 @@ function finishDisplayedRace(payload: RacePayload): RacePayload {
   return withLiveMarks(payload)
 }
 
+const statBoardCache = new Map<string, { at: number; board: StatBoard }>()
+const statBoardInflight = new Map<string, Promise<StatBoard>>()
+
+function loadCachedStatBoard(
+  race: RacePayload["race"],
+  evaluated: RacePayload["analysis"]["evaluated"],
+  ai: RaceAiPredictionBundle | null,
+  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
+) {
+  const hit = statBoardCache.get(race.id)
+  if (hit && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) return Promise.resolve(hit.board)
+  const pending = statBoardInflight.get(race.id)
+  if (pending) return pending
+  const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null)
+    .then((board) => {
+      statBoardCache.set(race.id, { at: Date.now(), board })
+      return board
+    })
+    .finally(() => {
+      if (statBoardInflight.get(race.id) === task) statBoardInflight.delete(race.id)
+    })
+  statBoardInflight.set(race.id, task)
+  return task
+}
+
+/** 初期表示。統計集計は待たず、保存済みの出走表だけを partial で返す。 */
+function fastRaceBody(payload: RacePayload) {
+  const shown = finishDisplayedRace(payload)
+  return {
+    race: shown.race,
+    analysis: shown.analysis,
+    aiPrediction: shown.aiPrediction,
+    partial: true as const,
+  }
+}
+
 async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   let finished = payload
   try {
@@ -630,7 +666,7 @@ async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   try {
     const locked = finished.analysis.lockStatus.locked ? (finished.analysis.lockedOddsByNumber ?? null) : null
     const ai = finished.analysis.aiPrediction ?? finished.aiPrediction
-    const statBoard = await loadStatBoardForRace(finished.race, finished.analysis.evaluated, ai, locked)
+    const statBoard = await loadCachedStatBoard(finished.race, finished.analysis.evaluated, ai, locked)
     return { ...finished, statBoard }
   } catch {
     return finished
@@ -881,7 +917,7 @@ async function buildFastRaceResponse(raceId: string) {
   if (canServeFrozenAnalysis(rawRace, frozen)) {
     const payload = frozenRacePayload(rawRace, asOf, frozen)
     rememberRace(payload)
-    return overlayRacePayload(payload)
+    return fastRaceBody(payload)
   }
   const aiPrediction = await loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null)
   const race = { ...rawRace, horseCount: rawRace.horses.length }
@@ -898,15 +934,18 @@ export async function GET(request: Request) {
 
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
+    const fast = url.searchParams.get("fast") === "1"
     const cached = computedRaceCache.get(raceId)
     if (cached && !needsLiveSeal(cached.data) && hasScoreHistory(cached.data)) {
       if (Date.now() - cached.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
+      if (fast) return json(fastRaceBody(cached.data))
       return json(await overlayRacePayload(cached.data))
     }
     const warm = await readWarmRace(raceId)
     if (warm && !needsLiveSeal(warm)) {
       rememberRace(warm)
       revalidateRaceInBackground(raceId)
+      if (fast) return json(fastRaceBody(warm))
       return json(await overlayRacePayload(warm))
     }
     if (isOpenMeetingDate(raceId.slice(0, 10))) {
@@ -914,10 +953,11 @@ export async function GET(request: Request) {
       if (persisted && isRacePayload(persisted.payload) && persisted.payload.race.id === raceId && hasScoreHistory(persisted.payload) && !needsLiveSeal(persisted.payload)) {
         rememberRace(persisted.payload)
         if (Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
+        if (fast) return json(fastRaceBody(persisted.payload))
         return json(await overlayRacePayload(persisted.payload))
       }
     }
-    if (url.searchParams.get("fast") === "1") {
+    if (fast) {
       return json(await buildFastRaceResponse(raceId))
     }
     const asOf = todayInTokyo()
