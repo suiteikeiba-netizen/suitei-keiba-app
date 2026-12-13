@@ -1,16 +1,38 @@
 import type { PciBand, PrevMargin, Surface, TrackCondition } from "@/lib/types"
 
-const GOING_ADD: Record<TrackCondition, number> = { 良: 0, 稍重: 0.7, 重: 1.5, 不良: 2.4 }
+export const GOING_ADD: Record<TrackCondition, number> = { 良: 0, 稍重: 0.7, 重: 1.5, 不良: 2.4 }
+export const SPEED_INDEX_TURF_BASE_SPEED = 16.95
+export const SPEED_INDEX_DIRT_BASE_SPEED = 16.05
+export const SPEED_INDEX_JUMP_BASE_SPEED = 14.0
+export const SPEED_INDEX_BASE_POINTS = 95
+export const SPEED_INDEX_SCALE_FACTOR = 7
+export const SPEED_INDEX_MIN = 1
+export const SPEED_INDEX_MAX = 140
+export const PCI_LAST3F_MIN = 20
+export const PCI_LAST3F_MAX = 60
+export const PCI_VALUE_MIN = 15
+export const PCI_VALUE_MAX = 95
+
+/** 距離・馬場種別に応じた現代JRA標準速度（m/s）。 */
+export function baseSpeedForDistance(distance: number, surface: Surface) {
+  if (surface === "芝") {
+    return Math.max(16.0, Math.min(17.7, SPEED_INDEX_TURF_BASE_SPEED + (1600 - distance) * 0.00075))
+  }
+  if (surface === "ダート") {
+    return Math.max(15.1, Math.min(16.9, SPEED_INDEX_DIRT_BASE_SPEED + (1600 - distance) * 0.00125))
+  }
+  return SPEED_INDEX_JUMP_BASE_SPEED
+}
 
 /** 馬場を加えた、その距離・種別の基準タイム（秒）。 */
 export function courseParSeconds(distance: number, surface: Surface, going: TrackCondition) {
-  const speed = surface === "芝" ? 16.7 : surface === "ダート" ? 15.8 : 14
+  const speed = baseSpeedForDistance(distance, surface)
   return distance / speed + GOING_ADD[going]
 }
 
 /**
  * 基準タイムとの差を距離で換算した独自スピード指数。
- * 基準付近が70前後で、走破が遅いほど下がる。
+ * 現代の標準走破時計で95〜107前後、上限140で天井張り付き（デッドロック）を防ぐ。
  */
 export function speedIndexFromClock(
   distance: number,
@@ -19,9 +41,9 @@ export function speedIndexFromClock(
   finishTimeSec: number
 ) {
   const par = courseParSeconds(distance, surface, going)
-  const scale = (2000 / distance) * 15
-  const raw = 80 - (finishTimeSec - par) * scale
-  return Math.round(Math.max(1, Math.min(120, raw)))
+  const scale = (2000 / distance) * SPEED_INDEX_SCALE_FACTOR
+  const raw = SPEED_INDEX_BASE_POINTS - (finishTimeSec - par) * scale
+  return Math.round(Math.max(SPEED_INDEX_MIN, Math.min(SPEED_INDEX_MAX, raw)))
 }
 
 export function formatFinishTime(seconds: number | null) {
@@ -59,14 +81,15 @@ export function pciValue(finishTime: number | null, last3f: number | null, dista
     last3f === null ||
     !Number.isFinite(finishTime) ||
     !Number.isFinite(last3f) ||
-    last3f <= 0 ||
+    last3f <= PCI_LAST3F_MIN ||
+    last3f >= PCI_LAST3F_MAX ||
     distance <= 600 ||
     finishTime <= last3f
   ) {
     return null
   }
   const value = (((finishTime - last3f) / (distance - 600)) * 600) / last3f * 50
-  if (!Number.isFinite(value) || value <= 0) return null
+  if (!Number.isFinite(value) || value < PCI_VALUE_MIN || value > PCI_VALUE_MAX) return null
   return Math.round(value * 10) / 10
 }
 

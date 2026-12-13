@@ -37,6 +37,19 @@ import {
   type StatMaterials,
 } from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
+import {
+  PCI_LAST3F_MAX,
+  PCI_LAST3F_MIN,
+  PCI_VALUE_MAX,
+  PCI_VALUE_MIN,
+  pciValue,
+  SPEED_INDEX_BASE_POINTS,
+  SPEED_INDEX_DIRT_BASE_SPEED,
+  SPEED_INDEX_MAX,
+  SPEED_INDEX_SCALE_FACTOR,
+  SPEED_INDEX_TURF_BASE_SPEED,
+  speedIndexFromClock,
+} from "../src/lib/time"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆"])
@@ -1466,6 +1479,120 @@ async function main() {
     passed: c13Failures.length === 0,
     details: c13Details,
     failures: c13Failures,
+  })
+
+  // =========================================================================
+  // 14. 再発防止ロック（スピード指数デッドロック・PCI異常値・AI推論入力・履歴統一・継続表示）
+  // =========================================================================
+  const c14Details: string[] = []
+  const c14Failures: string[] = []
+  {
+    // 14-1. スピード指数デッドロック防止（現代標準タイム5例が85〜110に収まり上限張り付きしないこと）
+    const speedBenchmarks: Array<{ label: string; d: number; s: "芝" | "ダート"; t: number }> = [
+      { label: "芝1200m 1:08.5", d: 1200, s: "芝", t: 68.5 },
+      { label: "芝1600m 1:33.5", d: 1600, s: "芝", t: 93.5 },
+      { label: "芝2000m 1:59.5", d: 2000, s: "芝", t: 119.5 },
+      { label: "ダート1200m 1:11.5", d: 1200, s: "ダート", t: 71.5 },
+      { label: "ダート1800m 1:52.5", d: 1800, s: "ダート", t: 112.5 },
+    ]
+    const benchOut: string[] = []
+    for (const b of speedBenchmarks) {
+      const idx = speedIndexFromClock(b.d, b.s, "良", b.t)
+      benchOut.push(`${b.label}=${idx}`)
+      if (idx < 85 || idx > 110 || idx >= SPEED_INDEX_MAX) {
+        c14Failures.push(`スピード指数異常（デッドロック懸念）: ${b.label} -> ${idx} (期待 85〜110, 上限 ${SPEED_INDEX_MAX})`)
+      }
+    }
+    if (SPEED_INDEX_MAX < 135) {
+      c14Failures.push(`SPEED_INDEX_MAX が低すぎます: ${SPEED_INDEX_MAX} (135以上が必要)`)
+    }
+
+    // 14-2. PCI異常値ガード（障害レースの1Fタイム13.4秒や600m以下は必ずnull）
+    const jumpPci = pciValue(185.0, 13.4, 2860)
+    const shortPci = pciValue(34.0, 33.5, 600)
+    const normalPci = pciValue(93.5, 34.2, 1600)
+    if (jumpPci !== null) {
+      c14Failures.push(`PCI異常値ガード漏れ: last3f=13.4 で ${jumpPci} が算出されました（null必須）`)
+    }
+    if (shortPci !== null) {
+      c14Failures.push(`PCI距離ガード漏れ: distance=600 で ${shortPci} が算出されました（null必須）`)
+    }
+    if (normalPci === null || normalPci < PCI_VALUE_MIN || normalPci > PCI_VALUE_MAX) {
+      c14Failures.push(`PCI正常算出失敗: 芝1600m 1:33.5/34.2 -> ${normalPci}`)
+    }
+
+    // 14-3. import_jravan.py / ml/features.py / src/lib/time.ts の定数・ガード完全一致チェック
+    const importPySrc = readFileSync(resolve(root, "scripts/import_jravan.py"), "utf8")
+    const featuresPySrc = readFileSync(resolve(root, "ml/features.py"), "utf8")
+    const extractPySrc = readFileSync(resolve(root, "ml/extract_jravan_history.py"), "utf8")
+    const predictPySrc = readFileSync(resolve(root, "ml/predict_upcoming.py"), "utf8")
+    const freezeTsSrc = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
+    const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+
+    const expectedSpeedTokens = [
+      String(SPEED_INDEX_TURF_BASE_SPEED),
+      String(SPEED_INDEX_DIRT_BASE_SPEED),
+      String(SPEED_INDEX_MAX),
+      `${SPEED_INDEX_BASE_POINTS}`,
+      `${SPEED_INDEX_SCALE_FACTOR}`,
+    ]
+    for (const tok of expectedSpeedTokens) {
+      if (!importPySrc.includes(tok)) {
+        c14Failures.push(`scripts/import_jravan.py にスピード指数定数 ${tok} が一致していません`)
+      }
+      if (!featuresPySrc.includes(tok)) {
+        c14Failures.push(`ml/features.py にスピード指数定数 ${tok} が一致していません`)
+      }
+    }
+    if (
+      !importPySrc.includes(`agari <= ${PCI_LAST3F_MIN}.0`) ||
+      !importPySrc.includes(`agari >= ${PCI_LAST3F_MAX}.0`) ||
+      !importPySrc.includes(`value < ${PCI_VALUE_MIN}.0`) ||
+      !importPySrc.includes(`value > ${PCI_VALUE_MAX}.0`)
+    ) {
+      c14Failures.push("scripts/import_jravan.py の pci_value に last_3f(20〜60) / PCI(15〜95) ガードが不足しています")
+    }
+
+    // 14-4. AI推論特徴量ハードコード固定禁止 ＆ weight_diff 999 除外ロック
+    if (/["']loop["']\s*:\s*["']["']/.test(predictPySrc)) {
+      c14Failures.push('ml/predict_upcoming.py に "loop": "" のハードコード固定が残っています')
+    }
+    if (/["']course_code["']\s*:\s*["']A["']/.test(predictPySrc)) {
+      c14Failures.push('ml/predict_upcoming.py に "course_code": "A" のハードコード固定が残っています')
+    }
+    if (!predictPySrc.includes("_resolve_loop(") || !predictPySrc.includes("_resolve_course_code(")) {
+      c14Failures.push("ml/predict_upcoming.py に _resolve_loop / _resolve_course_code が組み込まれていません")
+    }
+    if (!featuresPySrc.includes("np.abs(wd) <= 60")) {
+      c14Failures.push("ml/features.py に weight_diff 異常値除外ガード（np.abs(wd) <= 60）がありません")
+    }
+    if (!importPySrc.includes("weight_delta_raw > 60") || !extractPySrc.includes("weight_delta_raw > 60")) {
+      c14Failures.push("import_jravan.py または extract_jravan_history.py に weight_diff > 60 除外ガードがありません")
+    }
+
+    // 14-5. バッチ・Web間のキャリア履歴統一ロック
+    if (!freezeTsSrc.includes("mergeCareerHistory")) {
+      c14Failures.push("scripts/freeze-marks.ts に mergeCareerHistory の結合処理が組み込まれていません")
+    }
+
+    // 14-6. 直近開催日の継続表示フォールバック＆UI注記ロック
+    if (!upcomingLoadSrc.includes("isFallbackPast")) {
+      c14Failures.push("src/lib/upcoming-load.ts に直近過去開催日へのフォールバック処理がありません")
+    }
+    if (!cardBoardSrc.includes("直近開催の確定出走表を表示中（次開催の出走馬確定まで継続表示）")) {
+      c14Failures.push("src/components/card-board.tsx に直近開催継続表示の案内文言がありません")
+    }
+
+    c14Details.push(`スピード指数5標準時計: ${benchOut.join(" / ")} (上限${SPEED_INDEX_MAX})`)
+    c14Details.push("PCI異常値ガード・weight_diff 999除外・predict_upcoming loop/course_code動的解決・freeze-marks履歴統一・直近開催継続表示すべてロック確認済み")
+  }
+  results.push({
+    id: "14",
+    title: "再発防止ロック（スピード指数デッドロック・PCI/馬体重異常値・AI推論入力・履歴統一・継続表示）",
+    passed: c14Failures.length === 0,
+    details: c14Details,
+    failures: c14Failures,
   })
 
   // --- 結果出力 ---

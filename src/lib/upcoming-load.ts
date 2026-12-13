@@ -101,7 +101,7 @@ type WeekIndexCache = {
 let weekIndexCache: WeekIndexCache | null = null
 let weekIndexPending: Promise<WeekIndexCache> | null = null
 
-type MeetingWindow = { meetingDate: string; weekEnd: string }
+type MeetingWindow = { meetingDate: string; weekEnd: string; isFallbackPast: boolean }
 let windowCache: { at: number; window: MeetingWindow } | null = null
 let windowPending: Promise<MeetingWindow | null> | null = null
 
@@ -178,7 +178,11 @@ async function readPages<T>(fetchPage: (page: number) => Promise<T[] | null>): P
   return rows
 }
 
-/** 直近の開催週の開始日。出走表の全件取得と初期レース特定で1回だけ共有する。 */
+/**
+ * 直近の開催週ウィンドウ。
+ * 1) 当日（JST）以降の未来開催日が存在すれば、従来通り当日または直近未来開催日を優先する。
+ * 2) 当日以降がまだ未登録の場合（月〜木曜の枠順確定前等）は、DB上の直近過去開催週（前週末の土・日等）へ自動フォールバックする。
+ */
 async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
   const now = Date.now()
   if (windowCache && now - windowCache.at < SERVER_CACHE_MS) return windowCache.window
@@ -196,10 +200,35 @@ async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
       .order("race_id", { ascending: true })
       .limit(1)
       .maybeSingle()
-    if (nearest.error || !nearest.data?.race_id) return null
-    const meetingDate = meetingDateOf(String(nearest.data.race_id))
-    if (!meetingDate) return null
-    const window = { meetingDate, weekEnd: addIsoDays(meetingDate, 7) }
+    if (!nearest.error && nearest.data?.race_id) {
+      const meetingDate = meetingDateOf(String(nearest.data.race_id))
+      if (meetingDate) {
+        const window: MeetingWindow = {
+          meetingDate,
+          weekEnd: addIsoDays(meetingDate, 7),
+          isFallbackPast: false,
+        }
+        windowCache = { at: Date.now(), window }
+        return window
+      }
+    }
+
+    // 当日以降の開催日が未登録の場合は、DBに保存されている直近の確定開催日（前週末の土日等）を継続表示する
+    const latestPast = await supabase
+      .from("upcoming_races")
+      .select("race_id")
+      .lt("race_id", fromDate)
+      .order("race_id", { ascending: false })
+      .limit(1)
+      .maybeSingle()
+    if (latestPast.error || !latestPast.data?.race_id) return null
+    const latestDate = meetingDateOf(String(latestPast.data.race_id))
+    if (!latestDate) return null
+    const window: MeetingWindow = {
+      meetingDate: addIsoDays(latestDate, -3),
+      weekEnd: addIsoDays(latestDate, 1),
+      isFallbackPast: true,
+    }
     windowCache = { at: Date.now(), window }
     return window
   })().finally(() => {
@@ -466,9 +495,27 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
         .order("horse_number", { ascending: true })
         .limit(BOARD_INDEX_LIMIT)
       if (error || !data) return empty
+      let rows = data as unknown as Record<string, unknown>[]
+      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）へ自動フォールバックする
+      if (rows.length === 0) {
+        const fallbackWindow = await resolveMeetingWindow()
+        if (fallbackWindow) {
+          const pastRes = await supabase
+            .from("upcoming_races")
+            .select(WEEK_INDEX_COLUMNS.join(","))
+            .gte("race_id", fallbackWindow.meetingDate)
+            .lt("race_id", fallbackWindow.weekEnd)
+            .order("race_id", { ascending: true })
+            .order("horse_number", { ascending: true })
+            .limit(BOARD_INDEX_LIMIT)
+          if (!pastRes.error && pastRes.data) {
+            rows = pastRes.data as unknown as Record<string, unknown>[]
+          }
+        }
+      }
       const built: WeekIndexCache = {
         at: Date.now(),
-        summaries: summariesFromIndexRows(rowsForCompleteDays(data as unknown as Record<string, unknown>[])),
+        summaries: summariesFromIndexRows(rowsForCompleteDays(rows)),
         source: "database",
       }
       boardIndexCache = built

@@ -282,11 +282,16 @@ def speed_index_from_clock(distance: float, surface: str, going: str, finish_tim
     max_sec = distance / 9.5
     if finish_time_sec < min_sec or finish_time_sec > max_sec:
         return float("nan")
-    speed = 16.7 if surface == "芝" else 15.8 if surface == "ダート" else 14.0
+    if surface == "芝":
+        speed = max(16.0, min(17.7, 16.95 + (1600.0 - distance) * 0.00075))
+    elif surface == "ダート":
+        speed = max(15.1, min(16.9, 16.05 + (1600.0 - distance) * 0.00125))
+    else:
+        speed = 14.0
     par = distance / speed + _GOING_ADD.get(going, 0.0)
-    scale = (2000.0 / distance) * 15.0
-    raw = 80.0 - (finish_time_sec - par) * scale
-    return float(round(max(1.0, min(120.0, raw))))
+    scale = (2000.0 / distance) * 7.0
+    raw = 95.0 - (finish_time_sec - par) * scale
+    return float(round(max(1.0, min(140.0, raw))))
 
 
 def compute_pci(finish_time_sec: float | None, last_3f: float | None, distance: float) -> float | None:
@@ -472,11 +477,12 @@ def build_feature_dataframe(
     pop_raw = pd.to_numeric(df["popularity"], errors="coerce")
     df["popularity_clean"] = np.where(pop_raw > 0, pop_raw, np.nan).astype("float32")
 
-    # 発走前確定属性のクレンジング（無理な補完なし）
+    # 発走前確定属性のクレンジング（無理な補完なし・JRA-VAN未計測ダミー値999や極端値|wd|>60を除外）
     bw = pd.to_numeric(df["body_weight"], errors="coerce")
     wd = pd.to_numeric(df["weight_diff"], errors="coerce")
+    valid_wd = (bw > 0) & wd.notna() & (np.abs(wd) <= 60)
     df["body_weight"] = np.where(bw > 0, bw, np.nan).astype("float32")
-    df["weight_diff"] = np.where(bw > 0, wd, np.nan).astype("float32")
+    df["weight_diff"] = np.where(valid_wd, wd, np.nan).astype("float32")
     df["body_weight_diff_abs"] = np.abs(df["weight_diff"]).astype("float32")
     df["cushion"] = pd.to_numeric(df["cushion"], errors="coerce").astype("float32")
 

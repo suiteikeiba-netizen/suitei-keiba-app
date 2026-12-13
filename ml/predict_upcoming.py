@@ -278,6 +278,15 @@ def _build_lookup_maps(hist_raw: pd.DataFrame) -> dict[str, dict[str, str]]:
         if "blood_id" in h_tail.columns
         else {}
     )
+    venue_course_map: dict[str, str] = {}
+    if "venue" in hist_raw.columns and "course_code" in hist_raw.columns:
+        turf_cc = hist_raw[
+            (hist_raw.get("surface", "") == "芝")
+            & hist_raw["course_code"].isin(["A", "B", "C", "D"])
+        ]
+        if not turf_cc.empty:
+            v_tail = turf_cc.drop_duplicates(subset=["venue"], keep="last")
+            venue_course_map = dict(zip(v_tail["venue"].astype(str), v_tail["course_code"].astype(str)))
     return {
         "horse_blood_id": blood_map,
         "horse_bms": dict(zip(h_tail["horse"], h_tail["broodmare_sire"].fillna("欠損"))),
@@ -286,7 +295,38 @@ def _build_lookup_maps(hist_raw: pd.DataFrame) -> dict[str, dict[str, str]]:
         "horse_center": dict(zip(h_tail["horse"], h_tail["center"].fillna("欠損"))),
         "horse_owner": dict(zip(h_tail["horse"], h_tail["owner"].fillna("欠損"))),
         "sire_line": dict(zip(s_tail["sire"], s_tail["sire_line"].fillna("欠損"))),
+        "venue_course_code": venue_course_map,
     }
+
+
+def _resolve_loop(row: pd.Series, race_label: str) -> str:
+    raw_col = str(row.get("loop") or "").strip()
+    if raw_col in ("内", "外"):
+        return raw_col
+    parts = [p.strip() for p in race_label.split("||")]
+    if len(parts) >= 3 and parts[2] in ("内", "外"):
+        return parts[2]
+    return ""
+
+
+def _resolve_course_code(
+    row: pd.Series,
+    race_label: str,
+    venue: str,
+    surface: str,
+    venue_course_map: dict[str, str],
+) -> str:
+    raw_col = str(row.get("course_code") or "").strip().upper()
+    if raw_col in ("A", "B", "C", "D"):
+        return raw_col
+    parts = [p.strip().upper() for p in race_label.split("||")]
+    if len(parts) >= 6 and parts[5] in ("A", "B", "C", "D"):
+        return parts[5]
+    if surface == "芝":
+        inferred = venue_course_map.get(venue, "")
+        if inferred in ("A", "B", "C", "D"):
+            return inferred
+    return "A"
 
 
 def map_upcoming_to_raw_rows(
@@ -350,7 +390,11 @@ def map_upcoming_to_raw_rows(
         bw = row.get("body_weight")
         wd = row.get("body_weight_diff")
         bw_val = float(bw) if bw is not None and pd.notna(bw) and float(bw) > 0 else np.nan
-        wd_val = float(wd) if pd.notna(bw_val) and wd is not None and pd.notna(wd) else np.nan
+        wd_val = (
+            float(wd)
+            if pd.notna(bw_val) and wd is not None and pd.notna(wd) and abs(float(wd)) <= 60.0
+            else np.nan
+        )
 
         impost_raw = row.get("impost")
         impost_val = float(impost_raw) if impost_raw is not None and pd.notna(impost_raw) and float(impost_raw) > 0 else np.nan
@@ -371,8 +415,10 @@ def map_upcoming_to_raw_rows(
                 "surface": surface,
                 "distance": int(row["distance"]),
                 "direction": str(row.get("direction") or "右"),
-                "loop": "",
-                "course_code": "A",
+                "loop": _resolve_loop(row, race_label),
+                "course_code": _resolve_course_code(
+                    row, race_label, venue, surface, lookups["venue_course_code"]
+                ),
                 "meeting_day": 1,
                 "race_class": parse_race_class_from_label(race_label),
                 "field_size": int(field_sizes.loc[idx]),

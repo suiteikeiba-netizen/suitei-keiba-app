@@ -428,9 +428,11 @@ def extract_races_and_masters(
         if cur and cur["rank"] > rank:
             return
         weight_sign = text_of(raw, 328, 1)
-        weight_delta = int_of(raw, 329, 3) or 0
-        if weight_sign == "-":
-            weight_delta = -weight_delta
+        weight_delta_raw = int_of(raw, 329, 3)
+        if weight_delta_raw is None or weight_delta_raw > 60:
+            weight_delta: int | str = ""
+        else:
+            weight_delta = -weight_delta_raw if weight_sign == "-" else weight_delta_raw
         runners[key] = {
             "rank": rank,
             "race_key": (year, mmdd, vc, rno),

@@ -9,6 +9,7 @@ import type {
   RaceAiPredictionBundle,
 } from "../src/lib/ai-prediction-types"
 import { evaluateRace } from "../src/lib/card"
+import { mergeCareerHistory } from "../src/lib/first-time-treasure"
 import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
@@ -630,7 +631,7 @@ async function main() {
     }
     const list = names.map((name) => encodeURIComponent(name)).join(",")
     const columns =
-      "date,horse,jockey,finish,distance,venue,surface,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
+      "date,horse,jockey,finish,distance,venue,surface,direction,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
     const rows = (await rest(
       `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&horse=in.(${list})&finish=gt.0&order=date.desc&limit=1000`
     )) as Record<string, unknown>[] | null
@@ -643,15 +644,15 @@ async function main() {
     writeJsonCache(priorsCachePath, priorsCache)
   }
 
-  const races = applyHorseForm(loadedRaces, form.priors, form.complete)
+  const formRaces = applyHorseForm(loadedRaces, form.priors, form.complete)
   const beforeDate = dates.slice().sort()[0]
   const entriesFingerprint = createHash("sha256")
     .update(
       JSON.stringify({
         beforeDate,
-        venues: [...new Set(races.map((r) => r.venue).filter(Boolean))].sort(),
-        sires: [...new Set(races.flatMap((r) => r.horses.map((h) => h.sire)).filter((n) => n && n !== "不明"))].sort(),
-        jockeys: [...new Set(races.flatMap((r) => r.horses.map((h) => h.jockey)).filter(Boolean))].sort(),
+        venues: [...new Set(formRaces.map((r) => r.venue).filter(Boolean))].sort(),
+        sires: [...new Set(formRaces.flatMap((r) => r.horses.map((h) => h.sire)).filter((n) => n && n !== "不明"))].sort(),
+        jockeys: [...new Set(formRaces.flatMap((r) => r.horses.map((h) => h.jockey)).filter(Boolean))].sort(),
       })
     )
     .digest("hex")
@@ -662,12 +663,20 @@ async function main() {
   const [entries, aiByRaceId] = await Promise.all([
     cachedEntries
       ? Promise.resolve(cachedEntries)
-      : loadEntries(beforeDate, races).then((loaded) => {
+      : loadEntries(beforeDate, formRaces).then((loaded) => {
           writeJsonCache(entriesCachePath, loaded)
           return loaded
         }),
     loadAiPredictions(dates),
   ])
+  // Web API（horse-form-load.ts）と同様に、全出走馬へ厳密PITのキャリア履歴（careerHistory）を結合する
+  const races: UpcomingRace[] = formRaces.map((race) => ({
+    ...race,
+    horses: race.horses.map((horse) => ({
+      ...horse,
+      careerHistory: mergeCareerHistory(entries, horse, race.meetingDate),
+    })),
+  }))
   const { logs, protectedLockedCount, newlyLockedCount, updatedUnlockedCount } = logsFor(
     races,
     entries,

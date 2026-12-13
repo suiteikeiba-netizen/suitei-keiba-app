@@ -484,15 +484,22 @@ def pci_value(finish_time: object, last_3f: object, distance: object) -> float |
         metres = int(distance)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
-    if agari <= 0 or metres <= 600 or time_sec <= agari:
+    if agari <= 20.0 or agari >= 60.0 or metres <= 600 or time_sec <= agari:
         return None
     value = (((time_sec - agari) / (metres - 600)) * 600 / agari) * 50
-    if value <= 0:
+    if value < 15.0 or value > 95.0:
         return None
     return round(value, 1)
 
 
 GOING_ADD = {"良": 0.0, "稍重": 0.7, "重": 1.5, "不良": 2.4}
+SPEED_INDEX_TURF_BASE_SPEED = 16.95
+SPEED_INDEX_DIRT_BASE_SPEED = 16.05
+SPEED_INDEX_JUMP_BASE_SPEED = 14.0
+SPEED_INDEX_BASE_POINTS = 95.0
+SPEED_INDEX_SCALE_FACTOR = 7.0
+SPEED_INDEX_MIN = 1
+SPEED_INDEX_MAX = 140
 
 
 def plausible_clock(distance: object, seconds: object) -> bool:
@@ -509,17 +516,22 @@ def plausible_clock(distance: object, seconds: object) -> bool:
 
 
 def speed_index_of(distance: object, surface: object, going: object, seconds: object) -> int | None:
-    """画面の speedIndexFromClock と同じ。基準付近が70前後。"""
+    """画面の speedIndexFromClock と完全同一。現代標準時計で95〜107前後、上限140。"""
     if not plausible_clock(distance, seconds):
         return None
     metres = int(distance)  # type: ignore[arg-type]
     clock = float(seconds)  # type: ignore[arg-type]
     ground = GOING_ADD.get(str(going or "良"), 0.0)
-    base = 16.7 if surface == "芝" else 15.8 if surface == "ダート" else 14.0
+    if surface == "芝":
+        base = max(16.0, min(17.7, SPEED_INDEX_TURF_BASE_SPEED + (1600.0 - metres) * 0.00075))
+    elif surface == "ダート":
+        base = max(15.1, min(16.9, SPEED_INDEX_DIRT_BASE_SPEED + (1600.0 - metres) * 0.00125))
+    else:
+        base = SPEED_INDEX_JUMP_BASE_SPEED
     par = metres / base + ground
-    scale = (2000 / metres) * 15
-    raw = 80 - (clock - par) * scale
-    return int(max(1, min(120, round(raw))))
+    scale = (2000.0 / metres) * SPEED_INDEX_SCALE_FACTOR
+    raw = SPEED_INDEX_BASE_POINTS - (clock - par) * scale
+    return int(max(SPEED_INDEX_MIN, min(SPEED_INDEX_MAX, round(raw))))
 
 
 def apply_pci(rows: list[dict]) -> None:
@@ -779,9 +791,11 @@ class Bundle:
         if scratched:
             finish = 0
         weight_sign = text_of(raw, 328, 1)
-        weight_delta = int_of(raw, 329, 3) or 0
-        if weight_sign == "-":
-            weight_delta = -weight_delta
+        weight_delta_raw = int_of(raw, 329, 3)
+        if weight_delta_raw is None or weight_delta_raw > 60:
+            weight_delta = 0
+        else:
+            weight_delta = -weight_delta_raw if weight_sign == "-" else weight_delta_raw
         previous_jockey = normalize_jockey_code(text_of(raw, 302, 5))
         jockey_code = normalize_jockey_code(text_of(raw, 297, 5))
         changed = bool(previous_jockey) and previous_jockey != jockey_code
@@ -1095,10 +1109,11 @@ def build_upcoming_race_label(race: dict, latest_weather: str | None = None) -> 
     loop = str(race.get("loop") or "")
     weather = str(latest_weather or race.get("weather") or "")
     grade = str(race.get("grade_code") or "").strip()
+    course_code = str(race.get("course_code") or "").strip()
     post = str(race.get("post_time") or "").strip()
     head = f"{post} {display_name}".strip()
-    if condition_text or loop or weather or grade:
-        return f"{head} || {condition_text} || {loop} || {weather} || {grade}".rstrip()
+    if condition_text or loop or weather or grade or course_code:
+        return f"{head} || {condition_text} || {loop} || {weather} || {grade} || {course_code}".rstrip()
     return head
 
 
@@ -3322,7 +3337,7 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             if named and str(row.get("sire") or "") in {"", "不明"}:
                 row["sire"] = named
             stored_speed = latest.get("speed_index")
-            if isinstance(stored_speed, (int, float)) and 1 < int(stored_speed) < 120:
+            if isinstance(stored_speed, (int, float)) and 1 < int(stored_speed) <= SPEED_INDEX_MAX:
                 row["prev_speed_index"] = int(stored_speed)
             same = [
                 item
@@ -3337,7 +3352,7 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
                     )
                     or 0
                 )
-                <= 110
+                <= SPEED_INDEX_MAX
             ]
             if same:
                 best = min(same, key=lambda item: float(item["finish_time_sec"]))

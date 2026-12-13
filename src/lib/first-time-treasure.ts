@@ -75,7 +75,7 @@ function isMaidenOrJump(race: Pick<UpcomingRace, "surface" | "raceName" | "raceC
   return text.includes("障害") || text.includes("ジャンプ") || text.includes("新馬") || text.includes("メイクデビュー")
 }
 
-function mergeCareerHistory(
+export function mergeCareerHistory(
   entries: readonly RaceEntry[],
   horse: Pick<UpcomingHorse, "name" | "jockey" | "priorJockeys" | "careerHistory" | "prevFinish" | "prevDistance" | "prevSurface">,
   raceDate: string

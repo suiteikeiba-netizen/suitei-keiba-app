@@ -31,6 +31,7 @@ import { StatPlanPanel } from "@/components/stat-plan-panel"
 import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
+import { todayInTokyo } from "@/lib/window"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
@@ -450,8 +451,15 @@ function MeetingTabs({
   onSelectVenue: (venue: MeetingGroup) => void
   onPrefetchVenue?: (venue: MeetingGroup) => void
 }) {
+  const latestDay = days.reduce((max, item) => (item.date > max ? item.date : max), "")
+  const isPastFallback = Boolean(latestDay && latestDay < todayInTokyo())
   return (
     <>
+      {isPastFallback ? (
+        <div className="border-b border-[#D8E2DC] bg-[#F4F7F5] px-3 py-1.5 text-[11px] font-semibold text-[#1B4332]">
+          直近開催の確定出走表を表示中（次開催の出走馬確定まで継続表示）
+        </div>
+      ) : null}
       <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b">
         {days.map((day, index) => {
           const selected = day.date === selectedDate
