@@ -183,7 +183,7 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   ctx.fillText(planLabel, 98, y + 6)
   ctx.fillStyle = GOLD
   ctx.font = `600 20px ${FONT}`
-  ctx.fillText("基本の固定買い目", 88, y + 52)
+  ctx.fillText("AI推奨買い目プラン", 88, y + 52)
   ctx.fillStyle = WHITE
   ctx.font = `500 18px ${FONT}`
   const planLines = input.forecast.plan

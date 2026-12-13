@@ -53,25 +53,45 @@ function readTrainingInfo(
   }
 }
 
+function resolveLiveExpectedRoi(
+  aiHorse: AiHorsePredictionRecord | null,
+  odds: number
+): number | null {
+  if (!aiHorse) return null
+  if (Number.isFinite(odds) && odds > 0 && Number.isFinite(aiHorse.aiWinProb) && aiHorse.aiWinProb > 0) {
+    return aiHorse.aiWinProb * odds * 100
+  }
+  if (typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)) {
+    return aiHorse.expectedRoi
+  }
+  return null
+}
+
 function isTopEvInRace(
   aiHorse: AiHorsePredictionRecord | null,
+  odds: number,
+  peers: readonly UpcomingHorse[],
   allAiHorses: readonly AiHorsePredictionRecord[]
 ): boolean {
   if (!aiHorse || aiHorse.isScratched) return false
-  if (typeof aiHorse.expectedRoi !== "number" || !Number.isFinite(aiHorse.expectedRoi) || aiHorse.expectedRoi < 100) {
-    return false
+  const myEv = resolveLiveExpectedRoi(aiHorse, odds)
+  if (myEv === null || myEv < 100) return false
+  if (aiHorse.aiEvRank === 1 && typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)) {
+    return true
   }
-  if (aiHorse.aiEvRank === 1) return true
-  if (aiHorse.aiEvRank !== null && aiHorse.aiEvRank > 1) return false
-  // aiEvRank 未設定時のフォールバック判定
   let maxEv = -Infinity
   for (const item of allAiHorses) {
     if (item.isScratched) continue
-    if (typeof item.expectedRoi === "number" && Number.isFinite(item.expectedRoi) && item.expectedRoi > maxEv) {
-      maxEv = item.expectedRoi
+    const peer = peers.find((p) =>
+      item.horseNumber > 0 ? p.number === item.horseNumber : p.name.trim() === item.horse.trim()
+    )
+    const peerOdds = peer && Number.isFinite(peer.winOdds) && peer.winOdds > 0 ? peer.winOdds : 0
+    const ev = resolveLiveExpectedRoi(item, peerOdds)
+    if (ev !== null && ev > maxEv) {
+      maxEv = ev
     }
   }
-  return maxEv >= 100 && Math.abs(aiHorse.expectedRoi - maxEv) < 1e-6
+  return maxEv >= 100 && Math.abs(myEv - maxEv) < 1e-6
 }
 
 /**
@@ -104,10 +124,7 @@ export function evaluateValueAlertState(
       horse.number > 0 ? item.horseNumber === horse.number : item.horse.trim() === horse.name.trim()
     ) ?? null
   const aiWinRank = aiHorse?.aiWinRank ?? null
-  const expectedRoi =
-    aiHorse && typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)
-      ? aiHorse.expectedRoi
-      : null
+  const expectedRoi = resolveLiveExpectedRoi(aiHorse, odds)
   const upsetTier = aiPrediction?.racePrediction?.upsetTier ?? null
   const raceMeta = aiPrediction?.racePrediction?.metadata ?? {}
 
@@ -233,7 +250,7 @@ export function evaluateValueAlertState(
   //    見送るべき条件（6項目）に一切該当しない馬のみ判定する
   // =========================================================================
   if (!excluded) {
-    const topEv = isTopEvInRace(aiHorse, allAiHorses)
+    const topEv = isTopEvInRace(aiHorse, odds, peers, allAiHorses)
     const isStreak4 =
       (horse.number > 0 && streak4Set.has(horse.number)) ||
       streak4NameSet.has(horse.name.trim()) ||

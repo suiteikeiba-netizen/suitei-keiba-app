@@ -34,7 +34,12 @@ import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
-import { RECOVERY_ITEM_TOTAL, recoveryHitCount } from "@/lib/recovery-judgment"
+import {
+  isRecoveryOrMeasuredDanger,
+  JOCKEY_GATE_DANGER_LABEL,
+  RECOVERY_ITEM_TOTAL,
+  recoveryHitCount,
+} from "@/lib/recovery-judgment"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -625,7 +630,59 @@ export function CardBoard({
     }
   }, [initialAiPrediction, initialAnalysis, initialRace])
 
-  const opening = initialRace ?? openingRace(races, meetings, boardFocus)
+const LAST_RACE_STORAGE_KEY = "suitei:lastRaceId"
+
+function readSavedRaceId(): string | null {
+  if (typeof window === "undefined") return null
+  try {
+    const val = window.sessionStorage.getItem(LAST_RACE_STORAGE_KEY)
+    return val && val.trim() ? val.trim() : null
+  } catch {
+    return null
+  }
+}
+
+function writeSavedRaceId(id: string) {
+  if (typeof window === "undefined" || !id) return
+  try {
+    window.sessionStorage.setItem(LAST_RACE_STORAGE_KEY, id)
+  } catch {
+    // プライベートブラウジング等では無視
+  }
+}
+
+function pushRaceHistory(id: string) {
+  if (typeof window === "undefined" || !id) return
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("view") !== "card" && params.get("tab") !== "comments") {
+      params.set("view", "card")
+    }
+    params.set("race", id)
+    const next = `${window.location.pathname}?${params.toString()}`
+    const current = `${window.location.pathname}${window.location.search}`
+    if (current !== next) {
+      window.history.pushState({ ...(window.history.state ?? {}), __suiteiRace: id }, "", next)
+    }
+  } catch {
+    // 履歴操作が制限される環境では無視
+  }
+}
+
+  const opening = useMemo(() => {
+    if (boardFocus) {
+      const focused = races.find((r) => r.id === boardFocus)
+      if (focused) return focused
+    }
+    if (!boardFocus) {
+      const savedId = readSavedRaceId()
+      if (savedId) {
+        const saved = races.find((r) => r.id === savedId)
+        if (saved) return saved
+      }
+    }
+    return initialRace ?? openingRace(races, meetings, boardFocus)
+  }, [boardFocus, initialRace, meetings, races])
   const [meetingKey, setMeetingKey] = useState(opening ? `${opening.meetingDate}|${opening.venue}` : (meetings[0]?.key ?? ""))
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
   const seededRaceIdRef = useRef<string | null>(raceId)
@@ -1187,13 +1244,37 @@ export function CardBoard({
     return detectValueAlerts(horse, race, race.horses, currentAiBundle)
   }
 
-  function openRace(id: string) {
+  useEffect(() => {
+    if (!raceId) return
+    writeSavedRaceId(raceId)
+  }, [raceId])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search)
+      const urlRaceId = params.get("race")
+      if (!urlRaceId || urlRaceId === raceId) return
+      const next = racesCache.get(urlRaceId) ?? races.find((item) => item.id === urlRaceId)
+      if (!next) return
+      setMeetingKey(`${next.meetingDate}|${next.venue}`)
+      setRaceId(next.id)
+      setOpenKey(null)
+      setDetailKey(null)
+    }
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
+  }, [raceId, races, racesCache])
+
+  function openRace(id: string, recordHistory = true) {
     const next = racesCache.get(id) ?? races.find((item) => item.id === id)
     if (!next) return
     setMeetingKey(`${next.meetingDate}|${next.venue}`)
     setRaceId(next.id)
     setOpenKey(null)
     setDetailKey(null)
+    writeSavedRaceId(next.id)
+    if (recordHistory) pushRaceHistory(next.id)
   }
   const detailRow = race && detailKey !== null ? (rows.find((item) => horseIdentityKey(item.horse) === detailKey) ?? null) : null
   const watchedRaceIds = useMemo(() => {
@@ -1666,12 +1747,14 @@ export function CardBoard({
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
             const displayedRoi = displayedExpectedRoi(aiHorse?.aiWinProb, displayWinOdds)
+            const mobileStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
+            const hasJockeyGateDanger = mobileStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
             const overpopular = overpopularNotice({
               scratched: horse.scratched,
               popularity: displayPopularity,
               hasPopularity,
               expectedRoi: displayedRoi,
-              lowRoi: evaluation.lowRoi,
+              lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger),
             })
             return (
               <div
@@ -1893,12 +1976,14 @@ export function CardBoard({
                 const rowAi = aiLookup(horse)
                 const rowOdds = resolveDisplayOdds(horse, rowAi)
                 const rowRoi = displayedExpectedRoi(rowAi?.aiWinProb, rowOdds.winOdds)
+                const rowStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
+                const rowHasJockeyGateDanger = rowStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
                 const rowOverpopular = overpopularNotice({
                   scratched: horse.scratched,
                   popularity: rowOdds.popularity,
                   hasPopularity,
                   expectedRoi: rowRoi,
-                  lowRoi: evaluation.lowRoi,
+                  lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), rowHasJockeyGateDanger),
                 })
                 return (
                   <Fragment key={hKey}>
@@ -2152,6 +2237,8 @@ export function CardBoard({
           lockStatus={lockStatus}
           preDraw={preDraw}
           gradeLabel={gradeInfo?.label ?? null}
+          horses={race.horses}
+          lockedOddsByNumber={lockedOddsByNumber}
           snsSource={
             diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
               ? ({
@@ -2163,6 +2250,7 @@ export function CardBoard({
                   alertsByNumber,
                   lockedOddsByNumber,
                   lockStatus,
+                  statBoard,
                 } satisfies GradedSnsSourceInput)
               : null
           }

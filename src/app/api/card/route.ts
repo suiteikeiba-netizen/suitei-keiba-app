@@ -612,10 +612,38 @@ async function warmOpenRaces(races: UpcomingRace[]) {
   if (open.length > 0) await warmCourseHistory(open).catch(() => {})
 }
 
+/** ロック済みキャッシュへ、後から到着した最新オッズ・人気・払戻・結果だけを重ねる（印・スコアの analysis は固定維持）。 */
+function mergeLiveOddsIntoPinned(pinned: RacePayload, liveRace: UpcomingRace): RacePayload {
+  const byNumber = new Map(liveRace.horses.map((horse) => [horse.number, horse]))
+  const byName = new Map(liveRace.horses.map((horse) => [horse.name, horse]))
+  let changed = false
+  const horses = pinned.race.horses.map((horse) => {
+    const next = (horse.number > 0 ? byNumber.get(horse.number) : undefined) ?? byName.get(horse.name)
+    if (!next) return horse
+    const winOdds = next.winOdds > 0 ? next.winOdds : horse.winOdds
+    const popularity = next.popularity > 0 ? next.popularity : horse.popularity
+    if (winOdds === horse.winOdds && popularity === horse.popularity && next.scratched === horse.scratched) return horse
+    changed = true
+    return { ...horse, winOdds, popularity, scratched: next.scratched }
+  })
+  const payouts = liveRace.payouts && liveRace.payouts.length > 0 ? liveRace.payouts : pinned.race.payouts
+  const results = liveRace.results && liveRace.results.length > 0 ? liveRace.results : pinned.race.results
+  if (!changed && payouts === pinned.race.payouts && results === pinned.race.results) return pinned
+  return {
+    ...pinned,
+    race: {
+      ...pinned.race,
+      horses,
+      payouts,
+      results,
+    },
+  }
+}
+
 function finishDisplayedRace(payload: RacePayload): RacePayload {
   if (!isOpenMeetingDate(payload.race.meetingDate)) return payload
   const pinned = sealedOpenRaces.get(payload.race.id)
-  if (pinned) return pinned
+  if (pinned) return mergeLiveOddsIntoPinned(pinned, payload.race)
   if (payload.analysis.lockStatus.locked) return payload
   if (isRacePastCutoff(payload.race)) return holdOpenRace(payload)
   return withLiveMarks(payload)

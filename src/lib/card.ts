@@ -325,7 +325,6 @@ export function evaluateHorse(
   const score = Math.round(clamp(base + bonus, 0, 100))
   const marginBand = prevMarginBand(horse.prevFinish, horse.prevMarginSec)
   const tags = [
-    pace.aptitude ? "得意PCI" : "",
     pace.comeback ? "前走ハイペース善戦" : "",
     clock.fastest ? "持ちタイム最速" : clock.points >= 5 ? "持ちタイム上位" : "",
     speed.top ? "指数最上位" : speed.points >= 5 ? "指数上位" : "",
@@ -334,7 +333,6 @@ export function evaluateHorse(
     marginBand === "前走惜敗(ハナ〜0.2秒差)" ? "前走惜敗" : "",
     marginBand === "前走1着(0.3秒以上圧勝)" ? "前走圧勝" : "",
     blood.score >= 68 ? "種牡馬好走" : "",
-    rider.score >= 68 ? "騎手好相性" : "",
     hasGate && gate.score >= 68 ? "枠順プラス" : "",
     style.score >= 68 ? "脚質合致" : "",
     previous.score >= 68 ? "前走好走" : "",

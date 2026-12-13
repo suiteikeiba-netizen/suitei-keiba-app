@@ -11,7 +11,12 @@ import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
-import { formatRecoveryCondition, JOCKEY_GATE_DANGER_LABEL } from "@/lib/recovery-judgment"
+import {
+  formatRecoveryCondition,
+  isRecoveryOrMeasuredDanger,
+  JOCKEY_GATE_DANGER_LABEL,
+  recoveryHitCount,
+} from "@/lib/recovery-judgment"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
@@ -167,12 +172,13 @@ export function HorseDetailModal({
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
+  const hasJockeyGateDanger = statBadges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)
   const overpopular = overpopularNotice({
     scratched: horse.scratched,
     popularity: horse.popularity,
     hasPopularity,
     expectedRoi,
-    lowRoi: evaluation.lowRoi,
+    lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger),
   })
 
   const watchlist = useWatchlist()

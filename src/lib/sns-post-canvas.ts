@@ -1583,7 +1583,7 @@ function drawIgSlide6HonmeiPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundl
   ctx.textBaseline = "top"
   ctx.fillStyle = C.goldDark
   ctx.font = `700 21px ${FONT_SANS}`
-  ctx.fillText("基本の固定買い目", padX + 44, planY + 16)
+  ctx.fillText("AI推奨買い目プラン", padX + 44, planY + 16)
   ctx.fillStyle = C.ink
   ctx.font = `600 18px ${FONT_SANS}`
   const planWidth = IG_WIDTH - padX * 2 - 88
@@ -1858,7 +1858,7 @@ function drawXPlanBlock(
   ctx.textBaseline = "top"
   ctx.fillStyle = X_GOLD
   ctx.font = `700 22px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, "基本の固定買い目", w), x, textY)
+  ctx.fillText(truncateText(ctx, "AI推奨買い目プラン", w), x, textY)
   textY += 28
 
   ctx.fillStyle = X_WHITE

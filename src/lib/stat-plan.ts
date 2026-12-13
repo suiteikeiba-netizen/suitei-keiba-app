@@ -448,7 +448,6 @@ export function buildStatBoard(
   const courseJockey = materials.jockeyRuns.filter((run) => sameBand(run.distance, race.distance))
   const courseSire = materials.sireRuns.filter((run) => sameBand(run.distance, race.distance))
   const courseBrood = materials.broodmareRuns.filter((run) => sameBand(run.distance, race.distance))
-  const sireRpci = bestRpciBand(materials.sireRuns)
   const expectedBand = meanBand(materials.courseRpci)
 
   const findAi = aiLookup(ai)
@@ -470,6 +469,8 @@ export function buildStatBoard(
     const prob = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
     const ev = expectedRoi(prob, horse.winOdds)
     const goodPci = past?.goodPci ?? []
+    const horseSireAllRuns = materials.sireRuns.filter((run) => sireKey(run.name) === sireKey(horse.sire))
+    const sireRpci = bestRpciBand(horseSireAllRuns)
     const pciFit =
       expectedBand !== null &&
       inHoleOdds(horse.winOdds) &&

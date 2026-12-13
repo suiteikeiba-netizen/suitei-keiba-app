@@ -1,14 +1,16 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { displayedExpectedRoi } from "@/components/horse-detail-modal"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
 import type { ForecastCardInput } from "@/lib/forecast-image"
-import type { RaceLockStatus } from "@/lib/race-lock"
+import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
+import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 
 const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
@@ -31,6 +33,8 @@ export function RaceForecastPanel({
   snsSource,
   preDraw = false,
   gradeLabel = null,
+  horses = [],
+  lockedOddsByNumber = null,
 }: {
   forecast: RaceForecast
   card?: ForecastCardInput | null
@@ -38,6 +42,8 @@ export function RaceForecastPanel({
   snsSource?: GradedSnsSourceInput | null
   preDraw?: boolean
   gradeLabel?: string | null
+  horses?: UpcomingHorse[]
+  lockedOddsByNumber?: Record<string, LockedHorseOdds> | null
 }) {
   const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
@@ -180,7 +186,28 @@ export function RaceForecastPanel({
               <p className="mt-2 text-sm text-muted-foreground">印を付けられる馬がいません。</p>
             ) : (
               <ul className="mt-2 divide-y divide-border">
-                {forecast.marks.map((item) => (
+                {forecast.marks.map((item) => {
+                  const matchedHorse = horses.find((h) =>
+                    item.number > 0 ? h.number === item.number : h.name.trim() === item.name.trim()
+                  )
+                  const lockedOdds = matchedHorse
+                    ? lockedOddsByNumber?.[horseIdentityKey(matchedHorse)] ?? null
+                    : item.number > 0
+                      ? lockedOddsByNumber?.[String(item.number)] ?? null
+                      : null
+                  const liveOdds =
+                    matchedHorse && Number.isFinite(matchedHorse.winOdds) && matchedHorse.winOdds > 0
+                      ? matchedHorse.winOdds
+                      : lockedOdds && lockedOdds.winOdds > 0
+                        ? lockedOdds.winOdds
+                        : null
+                  const displayOdds =
+                    typeof item.winOdds === "number" && item.winOdds > 0 ? item.winOdds : liveOdds
+                  const displayExpectedRoi =
+                    typeof item.expectedRoi === "number" && item.expectedRoi > 0
+                      ? item.expectedRoi
+                      : displayedExpectedRoi(item.winProb, displayOdds)
+                  return (
                   <li key={item.mark} className="grid grid-cols-[1.5rem_2.5rem_minmax(0,1fr)] items-baseline gap-2 py-2">
                     <span className="font-heading text-lg text-primary">{item.mark}</span>
                     <span className="font-semibold tabular-nums">
@@ -206,26 +233,27 @@ export function RaceForecastPanel({
                             勝率 {(item.winProb * 100).toFixed(1)}%
                           </span>
                         ) : null}
-                        {typeof item.expectedRoi === "number" && item.expectedRoi > 0 ? (
+                        {typeof displayExpectedRoi === "number" && displayExpectedRoi > 0 ? (
                           <span
                             className={cn(
                               "text-[11px] font-bold tabular-nums",
-                              item.expectedRoi >= 100 ? "text-[#B7791F]" : "text-[#4A5568]"
+                              displayExpectedRoi >= 100 ? "text-[#B7791F]" : "text-[#4A5568]"
                             )}
                           >
-                            期待値 {item.expectedRoi.toFixed(0)}%
+                            期待値 {displayExpectedRoi.toFixed(0)}%
                           </span>
                         ) : null}
-                        {typeof item.winOdds === "number" && item.winOdds > 0 ? (
+                        {typeof displayOdds === "number" && displayOdds > 0 ? (
                           <span className="text-xs font-medium text-[#1A202C] tabular-nums">
-                            {item.winOdds.toFixed(1)}倍
+                            {displayOdds.toFixed(1)}倍
                           </span>
                         ) : null}
                       </span>
                       <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{item.reason}</span>
                     </span>
                   </li>
-                ))}
+                  )
+                })}
               </ul>
             )}
           </section>

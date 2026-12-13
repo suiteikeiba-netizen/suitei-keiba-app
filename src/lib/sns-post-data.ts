@@ -6,9 +6,16 @@ import type { ForecastMark, RaceForecast } from "@/lib/forecast"
 import { sameJockeyName } from "@/lib/jockey-name"
 import type { BiasItem, CourseReport, StatLine } from "@/lib/profile-agg"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
+import {
+  isDangerPopularHorse,
+  isRecoveryOrMeasuredDanger,
+  JOCKEY_GATE_DANGER_LABEL,
+  recoveryHitCount,
+} from "@/lib/recovery-judgment"
 import { SITE_URL } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { raceGradeLabel } from "@/lib/stakes"
+import type { StatBoard } from "@/lib/stat-plan"
 import { formatFixedPlan } from "@/lib/ticket-lines"
 import { formatTrack, hasPopularityData, horseIdentityKey, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
@@ -22,6 +29,7 @@ export type GradedSnsSourceInput = {
   alertsByNumber: Record<string, ValueAlertBadge[]> | null
   lockedOddsByNumber: Record<string, LockedHorseOdds> | null
   lockStatus: RaceLockStatus | null
+  statBoard?: StatBoard | null
 }
 
 export type SnsBarStat = {
@@ -591,25 +599,44 @@ export function buildGradedSnsBundle(
     placeRoi: item.summary.placeRoi,
   }))
 
+  const statBoard = input.statBoard ?? null
+  const jockeyDangerSet = new Set<string>()
+  if (statBoard) {
+    for (const h of statBoard.horses) {
+      if (h.badges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)) {
+        if (h.number > 0) jockeyDangerSet.add(`num:${h.number}`)
+        if (h.name.trim()) jockeyDangerSet.add(`name:${h.name.trim()}`)
+      }
+    }
+  }
+
   const allRiskCandidates: SnsDangerHorse[] = activePairs.map((item) => {
     const alerts = readHorseRecord(alertsByNumber, item.horse.number, item.horse.name) ?? []
     const fadeAlerts = alerts.filter((a) => a.type === "fade").map((a) => a.text)
-    const count = item.evaluation.lowRoiCount ?? item.evaluation.lowRoiReasons?.length ?? 0
+    const hasJockeyGateDanger =
+      (item.horse.number > 0 && jockeyDangerSet.has(`num:${item.horse.number}`)) ||
+      jockeyDangerSet.has(`name:${item.horse.name.trim()}`)
+    const count = recoveryHitCount(item.evaluation)
+    const combinedLowRoi = isRecoveryOrMeasuredDanger(count, hasJockeyGateDanger)
     const isPopularDanger =
       hasPop &&
       item.popularity !== null &&
-      item.popularity <= 3 &&
-      (item.evaluation.lowRoi || fadeAlerts.length > 0)
+      (isDangerPopularHorse(item.popularity, count, hasJockeyGateDanger) ||
+        (item.popularity >= 1 && item.popularity <= 3 && fadeAlerts.length > 0))
+    const mergedFadeAlerts =
+      hasJockeyGateDanger && !fadeAlerts.includes(JOCKEY_GATE_DANGER_LABEL)
+        ? [JOCKEY_GATE_DANGER_LABEL, ...fadeAlerts]
+        : fadeAlerts
     return {
       number: item.horse.number,
       gate: item.horse.gate,
       name: item.horse.name,
       popularity: item.popularity,
       winOdds: item.winOdds,
-      lowRoi: item.evaluation.lowRoi,
+      lowRoi: combinedLowRoi,
       lowRoiCount: count,
       lowRoiReasons: item.evaluation.lowRoiReasons ?? [],
-      fadeAlerts,
+      fadeAlerts: mergedFadeAlerts,
       isPopularDanger,
     }
   })

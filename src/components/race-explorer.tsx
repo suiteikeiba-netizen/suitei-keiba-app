@@ -253,7 +253,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       prefetchedCardRef.current = false
     })
   }
-  const scrollIntent = useRef<"racecard" | "top10" | "board" | "lab" | null>(null)
+  const scrollIntent = useRef<"racecard" | "restoreCard" | "top10" | "board" | "lab" | null>(null)
+  const savedCardScrollY = useRef<number | null>(null)
   if (commentsRaceId && !commentsFast) {
     setCommentsFast(true)
     setBoardFocus(commentsRaceId)
@@ -303,6 +304,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (intent === "board" && view === "racecard") {
       scrollIntent.current = null
     }
+    if (intent === "restoreCard" && view === "racecard") {
+      scrollIntent.current = null
+      const restoreY = savedCardScrollY.current
+      savedCardScrollY.current = null
+      if (restoreY !== null && typeof window !== "undefined") {
+        window.scrollTo({ top: restoreY, behavior: "auto" })
+        return
+      }
+      document.getElementById("race-card-view")?.scrollIntoView({ behavior: "smooth", block: "start" })
+    }
     if (intent === "racecard" && view === "racecard") {
       scrollIntent.current = null
       document.getElementById("race-card-view")?.scrollIntoView({ behavior: "smooth", block: "start" })
@@ -328,42 +339,52 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     alignSearchOnOpen.current = `done:${opened}`
   }, [view])
 
-  useLayoutEffect(() => {
-    if (!labSearchModal) return
-    const y = window.scrollY
-    const body = document.body
-    const prev = {
-      position: body.style.position,
-      top: body.style.top,
-      left: body.style.left,
-      right: body.style.right,
-      width: body.style.width,
+  function pushUrlState(next: string, mode: "push" | "replace" = "push") {
+    if (typeof window === "undefined") return
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    if (current === next) return
+    try {
+      if (mode === "replace") {
+        window.history.replaceState(null, "", next)
+      } else {
+        window.history.pushState(null, "", next)
+      }
+    } catch {
+      // 履歴操作が制限される環境では無視
     }
-    body.style.position = "fixed"
-    body.style.top = `-${y}px`
-    body.style.left = "0"
-    body.style.right = "0"
-    body.style.width = "100%"
-    return () => {
-      body.style.position = prev.position
-      body.style.top = prev.top
-      body.style.left = prev.left
-      body.style.right = prev.right
-      body.style.width = prev.width
-      window.scrollTo({ top: y, behavior: "auto" })
-    }
-  }, [labSearchModal])
+  }
 
-  function writeLab(query: string) {
+  function writeLab(query: string, mode: "push" | "replace" = "push") {
     const params = new URLSearchParams(window.location.search)
-    for (const key of ["lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey", "pkind", "pedigree", "pcourse"]) params.delete(key)
+    for (const key of ["view", "race", "lab", "jockey", "jcourse", "venue", "surface", "distance", "stakes", "sjockey", "pkind", "pedigree", "pcourse"]) params.delete(key)
     new URLSearchParams(query).forEach((value, key) => {
       if (value) params.set(key, value)
     })
     const qs = params.toString()
     const next = `${window.location.pathname}${qs ? `?${qs}` : ""}`
-    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`
-    if (current !== next) window.history.replaceState(null, "", next)
+    pushUrlState(next, mode)
+  }
+
+  function writeCardUrl(mode: "push" | "replace" = "push") {
+    if (typeof window === "undefined") return
+    const params = new URLSearchParams()
+    params.set("view", "card")
+    try {
+      const savedId = window.sessionStorage.getItem("suitei:lastRaceId")
+      if (savedId && savedId.trim()) params.set("race", savedId.trim())
+    } catch {
+      // ignore
+    }
+    pushUrlState(`${window.location.pathname}?${params.toString()}`, mode)
+  }
+
+  function returnToCardPreservingScroll() {
+    scrollIntent.current = savedCardScrollY.current !== null ? "restoreCard" : "racecard"
+    setIsTop10Open(false)
+    setFromCard(false)
+    setInLabSubpage(false)
+    setView("racecard")
+    writeCardUrl("push")
   }
 
   function openRaceCard() {
@@ -373,7 +394,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setFromCard(false)
     setInLabSubpage(false)
     setView("racecard")
-    writeLab("")
+    writeCardUrl("push")
   }
 
   function goTop() {
@@ -385,9 +406,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setCourseTarget(null)
     setStakesId("")
     setStakesJockey("")
+    setPedigreeName("")
+    setPedigreeCourse("")
     setLab("jockey")
     setView("jockey")
-    writeLab("")
+    writeLab("", "push")
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" })
     }
@@ -397,37 +420,43 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (isTop10Open) {
       setIsTop10Open(false)
       if (view === "racecard") {
-        scrollIntent.current = "racecard"
-      } else if (typeof window !== "undefined") {
-        window.scrollTo({ top: 0, behavior: "smooth" })
+        scrollIntent.current = savedCardScrollY.current !== null ? "restoreCard" : "racecard"
+        writeCardUrl("push")
+      } else {
+        writeLab("", "push")
+        if (typeof window !== "undefined") {
+          window.scrollTo({ top: 0, behavior: "smooth" })
+        }
       }
       return
     }
-    if (fromCard) {
-      scrollIntent.current = "racecard"
-      setIsTop10Open(false)
-      setFromCard(false)
-      setInLabSubpage(false)
-      setView("racecard")
-      writeLab("")
+    if (fromCard && view !== "racecard") {
+      returnToCardPreservingScroll()
+      return
+    }
+    if (view === "racecard") {
+      goTop()
       return
     }
     if (view === "stakes" && stakesId) {
       setStakesId("")
       setStakesJockey("")
-      writeLab(stakesLabQuery("", ""))
+      writeLab(stakesLabQuery("", ""), "push")
       return
     }
     if (view === "pedigree" && pedigreeName) {
       setPedigreeName("")
       setPedigreeCourse("")
-      writeLab(pedigreeLabQuery(pedigreeKind, "", ""))
+      writeLab(pedigreeLabQuery(pedigreeKind, "", ""), "push")
       return
     }
     goTop()
   }
 
   function returnToLab() {
+    if (typeof window !== "undefined" && view === "racecard") {
+      savedCardScrollY.current = window.scrollY
+    }
     scrollIntent.current = "lab"
     setFromCard(true)
     setInLabSubpage(true)
@@ -439,14 +468,18 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           ? courseLabQuery(courseTarget)
           : lab === "pedigree"
             ? pedigreeLabQuery(pedigreeKind, pedigreeName, pedigreeCourse)
-            : stakesLabQuery(stakesId, stakesJockey)
+            : stakesLabQuery(stakesId, stakesJockey),
+      "push"
     )
   }
 
   function openJockeyLab(name: string, fromRaceCard: boolean) {
     const trimmed = name.trim()
     if (!trimmed) return
-    if (fromRaceCard) setFromCard(true)
+    if (fromRaceCard) {
+      if (typeof window !== "undefined") savedCardScrollY.current = window.scrollY
+      setFromCard(true)
+    }
     setInLabSubpage(true)
     setIsTop10Open(false)
     setCourseTarget(null)
@@ -458,12 +491,15 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setJockeyCourse("")
     setLab("jockey")
     setView("jockey")
-    writeLab(jockeyLabQuery(trimmed, ""))
+    writeLab(jockeyLabQuery(trimmed, ""), "push")
     scrollIntent.current = "lab"
   }
 
   function openCourseLab(course: CourseTarget, fromRaceCard: boolean) {
-    if (fromRaceCard) setFromCard(true)
+    if (fromRaceCard) {
+      if (typeof window !== "undefined") savedCardScrollY.current = window.scrollY
+      setFromCard(true)
+    }
     setInLabSubpage(true)
     setIsTop10Open(false)
     setJockeyName("")
@@ -475,7 +511,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     setCourseTarget(course)
     setLab("course")
     setView("course")
-    writeLab(courseLabQuery(course))
+    writeLab(courseLabQuery(course), "push")
     scrollIntent.current = "lab"
   }
 
@@ -519,23 +555,107 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   function toggleTop10() {
     setAsOf((current) => current || todayInTokyo())
-    setIsTop10Open((open) => {
-      if (!open) scrollIntent.current = "top10"
-      return !open
-    })
+    if (!isTop10Open) {
+      if (typeof window !== "undefined" && view === "racecard") {
+        savedCardScrollY.current = window.scrollY
+      }
+      scrollIntent.current = "top10"
+      setIsTop10Open(true)
+      pushUrlState(`${window.location.pathname}?view=top10`, "push")
+    } else {
+      setIsTop10Open(false)
+      if (view === "racecard") {
+        scrollIntent.current = savedCardScrollY.current !== null ? "restoreCard" : "racecard"
+        writeCardUrl("push")
+      } else {
+        writeLab("", "push")
+      }
+    }
   }
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("view") === "top10") {
+      setAsOf((current) => current || todayInTokyo())
+      setIsTop10Open(true)
+      return
+    }
     const target = boardTargetFromLocation(window.location.search, window.location.hash)
     if (target === null) return
-    const params = new URLSearchParams(window.location.search)
     const wantsComments = params.get("tab") === "comments" || window.location.hash === "#race-board" || window.location.hash === "#comments"
-    setBoardFocus(target)
+    let resolvedTarget = target
+    if (!resolvedTarget) {
+      try {
+        const savedId = window.sessionStorage.getItem("suitei:lastRaceId")
+        if (savedId && savedId.trim()) resolvedTarget = savedId.trim()
+      } catch {
+        // ignore
+      }
+    }
+    setBoardFocus(resolvedTarget)
     scrollIntent.current = wantsComments ? "board" : "racecard"
     setAsOf((current) => current || todayInTokyo())
     setIsTop10Open(false)
     setInLabSubpage(false)
     setView("racecard")
+  }, [])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search)
+      const viewParam = params.get("view")
+      if (viewParam === "top10") {
+        setAsOf((current) => current || todayInTokyo())
+        setIsTop10Open(true)
+        return
+      }
+      if (viewParam === "card" || params.get("tab") === "comments") {
+        setIsTop10Open(false)
+        setFromCard(false)
+        setInLabSubpage(false)
+        setView("racecard")
+        if (savedCardScrollY.current !== null) {
+          scrollIntent.current = "restoreCard"
+        }
+        return
+      }
+      const nextLab = readLabSearch(window.location.search)
+      if (nextLab) {
+        setIsTop10Open(false)
+        setInLabSubpage(true)
+        setLab(nextLab.lab)
+        setView(nextLab.lab)
+        setJockeyName(nextLab.lab === "jockey" ? nextLab.jockey : "")
+        setJockeyCourse(nextLab.lab === "jockey" ? nextLab.jcourse : "")
+        setCourseTarget(
+          nextLab.lab === "course" && nextLab.venue && nextLab.surface && Number.isInteger(nextLab.distance)
+            ? { venue: nextLab.venue, surface: nextLab.surface, distance: nextLab.distance }
+            : null
+        )
+        setPedigreeKind(nextLab.lab === "pedigree" ? nextLab.pkind : "sire")
+        setPedigreeName(nextLab.lab === "pedigree" ? nextLab.pedigree : "")
+        setPedigreeCourse(nextLab.lab === "pedigree" ? nextLab.pcourse : "")
+        setStakesId(nextLab.lab === "stakes" ? nextLab.stakes : "")
+        setStakesJockey(nextLab.lab === "stakes" ? nextLab.sjockey : "")
+        return
+      }
+      // トップへ戻す
+      setIsTop10Open(false)
+      setFromCard(false)
+      setInLabSubpage(false)
+      setJockeyName("")
+      setJockeyCourse("")
+      setCourseTarget(null)
+      setStakesId("")
+      setStakesJockey("")
+      setPedigreeName("")
+      setPedigreeCourse("")
+      setLab("jockey")
+      setView("jockey")
+    }
+    window.addEventListener("popstate", onPopState)
+    return () => window.removeEventListener("popstate", onPopState)
   }, [])
 
   useEffect(() => {
@@ -651,32 +771,34 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   const isLabFocusMode = view !== "racecard" && !isTop10Open && hasLabResult
 
-  const showSubpageNav = isTop10Open || hasLabResult || (fromCard && inLabSubpage && view !== "racecard")
+  const showSubpageNav = view === "racecard" || isTop10Open || hasLabResult || (fromCard && inLabSubpage)
 
   const isHomeView = view !== "racecard" && !showSubpageNav && !isLabFocusMode
 
   const selectedStakesItem = stakesId ? findStakesById(stakesId) : null
   const subpageTitle = isTop10Open
     ? "注目馬10選"
-    : view === "jockey"
-      ? jockeyName
-        ? `${jockeyName}（騎手データ）`
-        : "データ検索"
-      : view === "course"
-        ? courseTarget
-          ? `${courseTarget.venue}${courseTarget.surface}${courseTarget.distance}m`
+    : view === "racecard"
+      ? "出走表・AI評価"
+      : view === "jockey"
+        ? jockeyName
+          ? `${jockeyName}（騎手データ）`
           : "データ検索"
-        : view === "pedigree"
-          ? pedigreeName
-            ? `${pedigreeName}（${pedigreeKind === "sire" ? "種牡馬" : "母父"}）`
+        : view === "course"
+          ? courseTarget
+            ? `${courseTarget.venue}${courseTarget.surface}${courseTarget.distance}m`
             : "データ検索"
-          : view === "stakes"
-            ? selectedStakesItem
-              ? stakesJockey
-                ? `${selectedStakesItem.name}・${stakesJockey}`
-                : `${selectedStakesItem.name}（${selectedStakesItem.grade}）`
+          : view === "pedigree"
+            ? pedigreeName
+              ? `${pedigreeName}（${pedigreeKind === "sire" ? "種牡馬" : "母父"}）`
               : "データ検索"
-            : ""
+            : view === "stakes"
+              ? selectedStakesItem
+                ? stakesJockey
+                  ? `${selectedStakesItem.name}・${stakesJockey}`
+                  : `${selectedStakesItem.name}（${selectedStakesItem.grade}）`
+                : "データ検索"
+              : ""
 
   return (
     <div data-page-root className="flex min-h-full flex-1 flex-col bg-[#FAF9F5] text-[#1A202C]">
@@ -685,7 +807,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           title={subpageTitle}
           onBack={handleSubpageBack}
           onOpenCard={openRaceCard}
+          onOpenTop10={toggleTop10}
           onOpenTop={goTop}
+          cardActive={view === "racecard" && !isTop10Open}
+          top10Active={isTop10Open}
         />
       ) : null}
       <p
@@ -862,15 +987,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   setJockeyCourse(key)
                   writeLab(jockeyLabQuery(jockeyName, key))
                 }}
-                onBackToCard={
-                  fromCard
-                    ? () => {
-                        scrollIntent.current = "racecard"
-                        setView("racecard")
-                        writeLab("")
-                      }
-                    : undefined
-                }
+                onBackToCard={fromCard ? returnToCardPreservingScroll : undefined}
               />
             ) : null}
             {view === "course" ? (
@@ -884,15 +1001,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   setCourseTarget(next)
                   writeLab(courseLabQuery(next))
                 }}
-                onBackToCard={
-                  fromCard
-                    ? () => {
-                        scrollIntent.current = "racecard"
-                        setView("racecard")
-                        writeLab("")
-                      }
-                    : undefined
-                }
+                onBackToCard={fromCard ? returnToCardPreservingScroll : undefined}
               />
             ) : null}
             {view === "stakes" ? (
@@ -912,15 +1021,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   setStakesJockey(next)
                   writeLab(stakesLabQuery(stakesId, next))
                 }}
-                onBackToCard={
-                  fromCard
-                    ? () => {
-                        scrollIntent.current = "racecard"
-                        setView("racecard")
-                        writeLab("")
-                      }
-                    : undefined
-                }
+                onBackToCard={fromCard ? returnToCardPreservingScroll : undefined}
               />
             ) : null}
             {view === "pedigree" ? (
@@ -948,15 +1049,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   setPedigreeCourse(key)
                   writeLab(pedigreeLabQuery(pedigreeKind, pedigreeName, key))
                 }}
-                onBackToCard={
-                  fromCard
-                    ? () => {
-                        scrollIntent.current = "racecard"
-                        setView("racecard")
-                        writeLab("")
-                      }
-                    : undefined
-                }
+                onBackToCard={fromCard ? returnToCardPreservingScroll : undefined}
               />
             ) : null}
           </div>

@@ -9,6 +9,8 @@ type SubpageNavBarProps = {
   onBack?: () => void
   /** 右側の「出走表」を押したときの独自処理。未指定なら /?view=card へ移動。 */
   onOpenCard?: () => void
+  /** 右側の「注目馬10選」を押したときの独自処理。指定時のみボタン表示。 */
+  onOpenTop10?: () => void
   /** 右側の「トップ」を押したときの独自処理。未指定なら / へ移動。 */
   onOpenTop?: () => void
   /** 現在の画面名（任意・スマホ幅ではコンパクトに表示） */
@@ -17,15 +19,19 @@ type SubpageNavBarProps = {
   theme?: "dark" | "blog"
   /** 「出走表」ボタンをハイライトするかどうか */
   cardActive?: boolean
+  /** 「注目馬10選」ボタンをハイライトするかどうか */
+  top10Active?: boolean
 }
 
 export function SubpageNavBar({
   onBack,
   onOpenCard,
+  onOpenTop10,
   onOpenTop,
   title,
   theme = "dark",
   cardActive = false,
+  top10Active = false,
 }: SubpageNavBarProps) {
   const router = useRouter()
   const isBlog = theme === "blog"
@@ -101,19 +107,30 @@ export function SubpageNavBar({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {onOpenCard ? (
+          {onOpenTop10 ? (
             <button
               type="button"
-              onClick={onOpenCard}
-              className={navBtnClass(cardActive)}
+              onClick={onOpenTop10}
+              className={navBtnClass(top10Active)}
             >
-              出走表
+              注目馬10選
             </button>
-          ) : (
-            <Link href="/?view=card" className={navBtnClass(cardActive)}>
-              出走表
-            </Link>
-          )}
+          ) : null}
+          {!cardActive ? (
+            onOpenCard ? (
+              <button
+                type="button"
+                onClick={onOpenCard}
+                className={navBtnClass(cardActive)}
+              >
+                出走表
+              </button>
+            ) : (
+              <Link href="/?view=card" className={navBtnClass(cardActive)}>
+                出走表
+              </Link>
+            )
+          ) : null}
           {onOpenTop ? (
             <button
               type="button"

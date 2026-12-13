@@ -77,11 +77,20 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       if (kenkon) settled.push({ date: race.meetingDate, category: "kenkon", byKind: kenkon })
       const aiKind = settleStatPlan(board.aiPlan, race.payouts)
       if (aiKind) {
-        settled.push({
-          date: race.meetingDate,
-          category: isGradedCard(race) ? "graded" : "ai-normal",
-          byKind: aiKind,
-        })
+        const graded = isGradedCard(race)
+        if (graded) {
+          settled.push({
+            date: race.meetingDate,
+            category: "graded",
+            byKind: aiKind,
+          })
+        } else if (!board.upset.on) {
+          settled.push({
+            date: race.meetingDate,
+            category: "ai-normal",
+            byKind: aiKind,
+          })
+        }
       }
     }
   }
