@@ -11,6 +11,7 @@ import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
+import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
 import {
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -479,6 +480,72 @@ export function HorseDetailModal({
                     ) : (
                       <p className="mt-1 text-[11px] text-[#4A5568]">
                         該当軸なし（10〜15走以上の有効軸で100%以上・50%以下の該当なし）
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
+              {(() => {
+                const ped = evaluation.pedigreeTurf
+                if (!ped || !ped.eligible) return null
+                const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
+                const pedSuperHole = isPedigreeTurfSuperHole(ped, horse, m15Pure, false)
+                const pedBadge = formatPedigreeTurfBadge(ped, pedSuperHole)
+                return (
+                  <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDFBF5] p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#1B4332]">
+                          芝・厳選血統6軸診断（独立フィルター）：{ped.pureScore >= 0 ? `+${ped.pureScore}点` : `${ped.pureScore}点`}
+                        </span>
+                        {pedBadge ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                              pedSuperHole
+                                ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                            )}
+                          >
+                            {pedBadge}
+                          </span>
+                        ) : null}
+                        {ped.isSpecial && ped.isVenueOrGoingBoost ? (
+                          <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#1E40AF] ring-1 ring-[#93C5FD]">
+                            {ped.isFocusVenue && ped.isBadTrack
+                              ? "特定場・道悪ダブルブースト"
+                              : ped.isFocusVenue
+                                ? "特定場（京都・阪神・札幌）ブースト"
+                                : "芝・道悪ブースト"}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
+                        狙い目 {ped.hotCount}件 ／ 注意 {ped.coldCount}件（15軸スコア非合算）
+                      </span>
+                    </div>
+                    {ped.items.length > 0 ? (
+                      <ul className="mt-1.5 space-y-0.5 text-[11px]">
+                        {ped.items.map((item, idx) => (
+                          <li
+                            key={`${item.axis}-${idx}`}
+                            className={cn(
+                              "flex items-center justify-between gap-2 rounded px-1.5 py-0.5",
+                              item.kind === "hot" ? "bg-[#ECFDF5] text-[#14532D]" : "bg-[#FEF2F2] text-[#991B1B]"
+                            )}
+                          >
+                            <span>
+                              ・{item.points > 0 ? `+${item.points}点` : `${item.points}点`}：{item.label}
+                            </span>
+                            <span className="shrink-0 font-bold tabular-nums">
+                              {item.points > 0 ? `+${item.points}点` : `${item.points}点`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-[#4A5568]">
+                        該当軸なし（芝限定・最低10走以上の厳選6軸で100%以上・50%以下の該当なし）
                       </p>
                     )}
                   </div>

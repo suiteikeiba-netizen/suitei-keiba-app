@@ -1,6 +1,7 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
+import { evaluatePedigreeTurf6Axes, type PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -198,6 +199,8 @@ export type HorseEvaluation = {
   scoreBreakdown?: ScoreBreakdown
   /** エンジンB：純粋モーダル15軸スコア（AI勝率ゼロ・+3/-4・10〜15走足切り） */
   modal15?: Modal15Summary
+  /** 芝レース限定・厳選血統6軸（現行15軸とは完全独立のフィルター診断） */
+  pedigreeTurf?: PedigreeTurfSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1822,6 +1825,7 @@ export function applyStatBadgesToEvaluated(
         jockeyGateDanger: next.jockeyGateDanger,
         scoreBreakdown: next.scoreBreakdown,
         modal15: m15,
+        pedigreeTurf: entry.evaluation.pedigreeTurf,
       },
     }
   })
@@ -1853,6 +1857,7 @@ export function evaluateRace(
     const statBadges = statBadgesByKey?.[key] ?? statBadgesByKey?.[String(horse.number)] ?? []
     const rideAdj = jockeyRideAdjustment(horse, entries)
     const modal15 = evaluateModal15Axes(entries, horse, race)
+    const pedigreeTurf = evaluatePedigreeTurf6Axes(entries, horse, race, { modal15PureScore: modal15.pureScore })
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1889,6 +1894,7 @@ export function evaluateRace(
         jockeyGateDanger,
         scoreBreakdown,
         modal15,
+        pedigreeTurf,
         jockey: nextJockey,
       },
     }

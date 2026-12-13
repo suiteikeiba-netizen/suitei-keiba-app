@@ -6,6 +6,7 @@ import type { MarkPick } from "@/lib/forecast"
 import { priorSpeed, type PriorStart } from "@/lib/horse-form"
 import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
+import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
@@ -491,6 +492,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pureModalScore?: number
       modalHotCount?: number
       modalColdCount?: number
+      pedigreeTurf?: PedigreeTurfSummary
     }
   > = {}
   for (const row of rows) {
@@ -501,6 +503,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pureModalScore: row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0,
       modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
       modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
+      pedigreeTurf: row.evaluation.pedigreeTurf,
     }
     if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
     if (row.horseName) map[`name:${row.horseName}`] = snap

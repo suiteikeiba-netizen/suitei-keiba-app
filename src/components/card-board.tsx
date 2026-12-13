@@ -33,6 +33,7 @@ import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
+import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
 import {
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -2436,8 +2437,35 @@ function pushRaceHistory(id: string) {
                             const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, rowHasJockeyGateDanger, horse.winOdds)
                             const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                             const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+                            const pedTurf = evaluation.pedigreeTurf
+                            const rowMark = raceMarks[hKey] ?? ""
+                            const isPedSuperHole = isPedigreeTurfSuperHole(
+                              pedTurf,
+                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds },
+                              evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0,
+                              rowMark === "▲" || rowMark === "☆"
+                            )
+                            const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
                             return (
                               <>
+                                {pedBadgeText ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      pedTurf && pedTurf.items.length > 0
+                                        ? `芝・厳選血統6軸（独立フィルター）：${pedTurf.items.map((i) => i.label).join(" ／ ")}`
+                                        : pedBadgeText
+                                    }
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      isPedSuperHole
+                                        ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                        : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                                    )}
+                                  >
+                                    {pedBadgeText}
+                                  </span>
+                                ) : null}
                                 {isDangerPop ? (
                                   <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
                                     {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}

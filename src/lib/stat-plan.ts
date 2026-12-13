@@ -1,6 +1,7 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { isRideStreakGe4, rideFamiliarity } from "@/lib/card"
+import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
@@ -128,6 +129,7 @@ type EvalSnap = {
   pureModalScore?: number
   modalHotCount?: number
   modalColdCount?: number
+  pedigreeTurf?: PedigreeTurfSummary
 }
 
 type Signal = {
@@ -154,6 +156,7 @@ type Signal = {
   pureModalScore: number
   modalHotCount: number
   modalColdCount: number
+  pedigreeTurf?: PedigreeTurfSummary
 }
 
 function compactName(value: string) {
@@ -923,6 +926,7 @@ export function buildStatBoard(
       pureModalScore,
       modalHotCount,
       modalColdCount,
+      pedigreeTurf: modalEvalSnap?.pedigreeTurf,
     }
   })
 
@@ -1071,21 +1075,44 @@ export function buildStatBoard(
     sig.horse.winOdds >= 6 &&
     sig.horse.winOdds <= 30
 
+  const isTurfPedigreeZone = (sig: Signal) =>
+    !sig.measuredDanger &&
+    sig.mark !== null &&
+    AXIS_MARKS.includes(sig.mark) &&
+    race.surface === "芝" &&
+    Boolean(sig.pedigreeTurf?.isSpecial) &&
+    sig.ev !== null &&
+    sig.ev >= 100 &&
+    sig.horse.winOdds >= 10 &&
+    sig.horse.winOdds < 100 &&
+    (sig.horse.popularity === 0 || sig.horse.popularity >= 7) &&
+    (sig.pureModalScore >= 6 || sig.mark === "▲" || sig.mark === "☆")
+
   const pure15Candidates = signals
-    .filter((sig) => isPure15ZoneA(sig) || isPure15ZoneB(sig))
+    .filter((sig) => isPure15ZoneA(sig) || isPure15ZoneB(sig) || isTurfPedigreeZone(sig))
     .sort((a, b) => {
       const holeMarkA = a.mark === "▲" || a.mark === "☆" ? 0 : 1
       const holeMarkB = b.mark === "▲" || b.mark === "☆" ? 0 : 1
       if (holeMarkA !== holeMarkB) return holeMarkA - holeMarkB
-      const zoneA = isPure15ZoneA(a) ? 0 : 1
-      const zoneB = isPure15ZoneA(b) ? 0 : 1
+      const zoneA = isPure15ZoneA(a) || isTurfPedigreeZone(a) ? 0 : 1
+      const zoneB = isPure15ZoneA(b) || isTurfPedigreeZone(b) ? 0 : 1
       if (zoneA !== zoneB) return zoneA - zoneB
       return b.pureModalScore - a.pureModalScore || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number
     })
   const pure15WinPick = pure15Candidates[0] ?? null
-  const pure15Note = pure15WinPick
-    ? `【純粋15軸・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・狙${pure15WinPick.modalHotCount}/注${pure15WinPick.modalColdCount}・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
-    : ""
+  const pure15Note = (() => {
+    if (!pure15WinPick) return ""
+    const hitPure15 = isPure15ZoneA(pure15WinPick) || isPure15ZoneB(pure15WinPick)
+    const hitTurfPed = isTurfPedigreeZone(pure15WinPick)
+    const ped = pure15WinPick.pedigreeTurf
+    if (hitPure15 && hitTurfPed && ped) {
+      return `【純粋15軸・単勝100%超えゾーン合致】【芝血統特注・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・芝血統+${ped.pureScore}点/注0・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
+    }
+    if (hitTurfPed && ped) {
+      return `【芝血統特注・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（芝厳選血統+${ped.pureScore}点・注意0・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
+    }
+    return `【純粋15軸・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・狙${pure15WinPick.modalHotCount}/注${pure15WinPick.modalColdCount}・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
+  })()
 
   const pocketNote = pure15Note
     ? pure15Note
