@@ -173,7 +173,7 @@ if ($code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode 
       $prevErrFr = $ErrorActionPreference
       $ErrorActionPreference = "Continue"
       $argLine = ($dateArgs -join " ")
-      cmd /c "chcp 65001 >nul & npx.cmd tsx `"$freezeScript`" $argLine >> `"$log`" 2>&1"
+      cmd /c "chcp 65001 >nul & npx.cmd --yes tsx `"$freezeScript`" $argLine >> `"$log`" 2>&1"
       $ErrorActionPreference = $prevErrFr
     }
   }
