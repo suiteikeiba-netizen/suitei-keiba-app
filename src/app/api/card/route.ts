@@ -711,6 +711,8 @@ function fastRaceBody(payload: RacePayload) {
   }
 }
 
+const STAT_BOARD_OVERLAY_TIMEOUT_MS = 5_500
+
 async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   let finished = payload
   try {
@@ -724,14 +726,20 @@ async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   try {
     const locked = finished.analysis.lockStatus.locked ? (finished.analysis.lockedOddsByNumber ?? null) : null
     const ai = finished.analysis.aiPrediction ?? finished.aiPrediction
-    const statBoard = await loadCachedStatBoard(
+    const statTask = loadCachedStatBoard(
       finished.race,
       finished.analysis.evaluated,
       ai,
       locked,
       finished.analysis.forecast.marks
     )
-    return { ...finished, statBoard }
+    const statBoard = await Promise.race([
+      statTask,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
+    ])
+    if (statBoard) return { ...finished, statBoard }
+    void statTask.catch(() => {})
+    return finished
   } catch {
     return finished
   }
@@ -1115,12 +1123,14 @@ export async function GET(request: Request) {
   }
 
   if (part === "roi") {
-    const body = await loadRoiRecords().catch(() => ({
-      fromDate: ROI_STATS_START,
-      top10Records: [],
-      ticketRaces: [],
-    }))
-    const planRaces = await loadPlanRoiRaces().catch(() => [])
+    const [body, planRaces] = await Promise.all([
+      loadRoiRecords().catch(() => ({
+        fromDate: ROI_STATS_START,
+        top10Records: [],
+        ticketRaces: [],
+      })),
+      loadPlanRoiRaces().catch(() => []),
+    ])
     return Response.json({ ...body, planRaces }, { headers: { "Cache-Control": CACHE_CONTROL } })
   }
 

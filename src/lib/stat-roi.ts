@@ -2,11 +2,12 @@
 import "server-only"
 
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
+import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
-import { loadUpcomingVenueRaces } from "@/lib/upcoming-load"
+import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const ROI_MS = 60 * 1000
@@ -64,10 +65,13 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       frozen = await loadFrozenRaceSnapshotsForDate(meeting.date).catch(() => new Map())
       frozenByDate.set(meeting.date, frozen)
     }
-    const card = await loadUpcomingVenueRaces(meeting.date, meeting.venue).catch(() => [])
+    const rawCard = await loadUpcomingVenueRacesRaw(meeting.date, meeting.venue).catch(() => [])
+    const confirmedRaw = rawCard.filter(
+      (race) => race.surface !== "障害" && Boolean(race.payouts?.length) && Boolean(race.results?.length)
+    )
+    if (confirmedRaw.length === 0) continue
+    const card = await attachHorseForm(confirmedRaw).catch(() => confirmedRaw)
     for (const race of card) {
-      if (race.surface === "障害") continue
-      if (!race.payouts || race.payouts.length === 0 || !race.results || race.results.length === 0) continue
       const snapshot = frozen.get(race.id)
       const evaluated = snapshot?.analysis?.evaluated ?? []
       const ai = snapshot?.analysis?.aiPrediction ?? null

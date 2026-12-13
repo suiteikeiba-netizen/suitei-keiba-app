@@ -882,8 +882,8 @@ async function main() {
         c8Failures.push(`${rel} が共通関数 resolveStatPlanSelection を参照していない`)
       }
     }
-    if (!statRoiSrc.includes("loadUpcomingVenueRaces(")) {
-      c8Failures.push("src/lib/stat-roi.ts が過去走補完済みの loadUpcomingVenueRaces を使用していない")
+    if (!statRoiSrc.includes("attachHorseForm(")) {
+      c8Failures.push("src/lib/stat-roi.ts が確定レースに対する過去走補完 attachHorseForm を使用していない")
     }
   }
   c8Details.push("resolveEffectiveOdds 3ケースOK ／ resolveStatPlanSelection 4区分排他OK ／ 全レイヤー単一参照一致")
@@ -966,6 +966,38 @@ async function main() {
     passed: c10Failures.length === 0,
     details: c10Details,
     failures: c10Failures,
+  })
+
+  // --- チェック⑪：パフォーマンス防衛（初期表示の軽量維持・タイムアウトガード） ---
+  const c11Failures: string[] = []
+  const c11Details: string[] = []
+  {
+    const fastFnMatch = /async function buildFastRaceResponse[\s\S]*?\n\}/.exec(cardRouteSrc)
+    const fastFnBody = fastFnMatch?.[0] ?? ""
+    if (!fastFnBody) {
+      c11Failures.push("src/app/api/card/route.ts に buildFastRaceResponse が見つからない")
+    } else {
+      for (const heavyCall of ["loadPlanRoiRaces", "loadRoiRecords", "loadStatBoardForRace", "attachHorseForm"]) {
+        if (fastFnBody.includes(heavyCall)) {
+          c11Failures.push(`初期表示ルート buildFastRaceResponse(fast=1) に重い処理 ${heavyCall} が混入`)
+        }
+      }
+    }
+    if (!cardRouteSrc.includes("STAT_BOARD_OVERLAY_TIMEOUT_MS")) {
+      c11Failures.push("overlayRacePayload の statBoard タイムアウトガード(STAT_BOARD_OVERLAY_TIMEOUT_MS)が欠落")
+    }
+    const clientCacheSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
+    if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
+      c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
+    }
+    c11Details.push("fast=1 重クエリ混入0件 ／ overlayRacePayload 5.5秒タイムアウトOK ／ client-cache 6〜8秒タイムアウトOK")
+  }
+  results.push({
+    id: "11",
+    title: "高速化ルール保護（初期表示の軽量維持・タイムアウトガード・120秒キャッシュ）",
+    passed: c11Failures.length === 0,
+    details: c11Details,
+    failures: c11Failures,
   })
 
   // --- 結果出力 ---

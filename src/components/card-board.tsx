@@ -629,6 +629,8 @@ export function CardBoard({
     return map
   })
   const [loadingRaceId, setLoadingRaceId] = useState<string | null>(null)
+  const [raceLoadError, setRaceLoadError] = useState<string>("")
+  const [raceRetryTick, setRaceRetryTick] = useState(0)
   const [raceScoreEntries, setRaceScoreEntries] = useState<RaceEntry[]>(() => scoreEntries ?? entries)
   const [partialRaceIds, setPartialRaceIds] = useState<ReadonlySet<string>>(() => {
     const set = new Set<string>()
@@ -1054,12 +1056,18 @@ function pushRaceHistory(id: string) {
     }
 
     setLoadingRaceId(raceId)
+    setRaceLoadError("")
     cachedJson<RaceApiPayload>(
       `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`,
       "high"
     )
       .then((data) => {
         if (cancel) return
+        if (!data.race) {
+          setRaceLoadError("該当レースの出走表データが見つかりませんでした。")
+          setLoadingRaceId((current) => (current === raceId ? null : current))
+          return
+        }
         setPartialRaceIds((prev) => {
           const has = prev.has(raceId)
           if (data.partial === has) return prev
@@ -1072,14 +1080,20 @@ function pushRaceHistory(id: string) {
         setLoadingRaceId((current) => (current === raceId ? null : current))
         if (data.partial) startFullRaceFetch(raceId)
       })
-      .catch(() => {
-        if (!cancel) setLoadingRaceId(null)
+      .catch((error: unknown) => {
+        if (cancel) return
+        setRaceLoadError(
+          error instanceof Error && error.message
+            ? error.message
+            : "出走表の読み込みに失敗しました。通信環境をご確認のうえ再読み込みしてください。"
+        )
+        setLoadingRaceId((current) => (current === raceId ? null : current))
       })
     return () => {
       cancel = true
       window.clearInterval(timer)
     }
-  }, [aiPredictionsCache, analysisCache, raceId, raceScoreEntries.length, racesCache])
+  }, [raceId, raceRetryTick])
 
   const recent = useMemo(() => {
     const base = [...(scoreEntries ?? entries), ...raceScoreEntries]
@@ -1467,7 +1481,7 @@ function pushRaceHistory(id: string) {
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
-            onPrefetch={prefetchRaceById}
+            onPrefetch={prefetchFastRaceById}
             label="レース番号（上部）"
             kenkonRaceIds={kenkonRaceIds}
           />
@@ -1555,12 +1569,13 @@ function pushRaceHistory(id: string) {
             </div>
           </div>
         </div>
-      ) : raceId && loadingRaceId === raceId ? (
+      ) : raceId && (loadingRaceId === raceId || Boolean(raceLoadError)) ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white p-4 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:p-5">
           <button
             type="button"
             onClick={() => {
               setRaceId(null)
+              setRaceLoadError("")
               setOpenKey(null)
             }}
             className="mb-3 rounded-lg bg-muted px-3 py-1.5 text-xs font-medium text-foreground hover:bg-accent"
@@ -1594,15 +1609,44 @@ function pushRaceHistory(id: string) {
             races={meeting.races}
             currentNo={races.find((r) => r.id === raceId)?.raceNo ?? 1}
             onSelect={openRace}
-            onPrefetch={prefetchRaceById}
+            onPrefetch={prefetchFastRaceById}
             label="レース番号（上部）"
             kenkonRaceIds={kenkonRaceIds}
           />
-          <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
-            <div className="size-6 animate-spin rounded-full border-2 border-[#1B4332] border-t-transparent" />
-            <p className="text-sm font-medium text-[#1A202C]">出走表・全頭評価を読み込んでいます...</p>
-            <p className="text-xs text-muted-foreground">出走馬の過去成績・AIスコアを即時集計中</p>
-          </div>
+          {raceLoadError ? (
+            <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
+              <p className="text-sm font-bold text-[#991B1B]">{raceLoadError}</p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceLoadError("")
+                    setRaceRetryTick((prev) => prev + 1)
+                  }}
+                  className="cursor-pointer rounded-lg bg-[#1B4332] px-4 py-2 text-xs font-bold text-white hover:bg-[#143527]"
+                >
+                  再読み込み
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRaceId(null)
+                    setRaceLoadError("")
+                    setOpenKey(null)
+                  }}
+                  className="cursor-pointer rounded-lg border border-[#CBD5CE] bg-[#F8F9F6] px-4 py-2 text-xs font-semibold text-[#1A202C] hover:bg-[#E8F1EC]"
+                >
+                  レース一覧へ戻る
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
+              <div className="size-6 animate-spin rounded-full border-2 border-[#1B4332] border-t-transparent" />
+              <p className="text-sm font-medium text-[#1A202C]">出走表・全頭評価を読み込んでいます...</p>
+              <p className="text-xs text-muted-foreground">出走馬の過去成績・AIスコアを即時集計中</p>
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -2457,7 +2501,7 @@ function pushRaceHistory(id: string) {
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
-            onPrefetch={prefetchRaceById}
+            onPrefetch={prefetchFastRaceById}
             label="レース番号（下部）"
             kenkonRaceIds={kenkonRaceIds}
           />

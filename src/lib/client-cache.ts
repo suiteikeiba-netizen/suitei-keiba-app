@@ -10,6 +10,8 @@ if (LIVE_TTL_MS > 120 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = "3"
 const STATIC_TTL_MS = 15 * 60 * 1000
+const FAST_FETCH_TIMEOUT_MS = 6_000
+const DEFAULT_FETCH_TIMEOUT_MS = 8_000
 
 function defaultTtlFor(url: string): number {
   if (url.startsWith("/api/card") || url.startsWith("/api/ai-predictions")) {
@@ -18,9 +20,17 @@ function defaultTtlFor(url: string): number {
   return STATIC_TTL_MS
 }
 
+function defaultTimeoutFor(url: string): number {
+  if (url.includes("fast=1") || url.startsWith("/api/card?part=board")) {
+    return FAST_FETCH_TIMEOUT_MS
+  }
+  return DEFAULT_FETCH_TIMEOUT_MS
+}
+
 /**
  * 同じURLの取得結果を一時保存して再利用する。
  * 当日更新される出走表・オッズ・AI予測は60秒で自動更新し、過去集計は15分間再利用する。
+ * すべての取得に厳格なタイムアウト（6秒〜8秒）を設け、無限読み込みフリーズを防止する。
  */
 function liveCardUrl(url: string): string {
   if (!url.startsWith("/api/card") || /[?&]lv=/.test(url)) return url
@@ -33,7 +43,12 @@ export function peekCachedJson<T>(url: string): T | undefined {
   return stored ? (stored.data as T) : undefined
 }
 
-export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", ttlMs?: number): Promise<T> {
+export function cachedJson<T>(
+  url: string,
+  priority?: "high" | "low" | "auto",
+  ttlMs?: number,
+  timeoutMs?: number
+): Promise<T> {
   const requestUrl = liveCardUrl(url)
   const ttl = ttlMs ?? defaultTtlFor(url)
   const stored = memory.get(requestUrl)
@@ -42,10 +57,19 @@ export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", t
   }
   const pending = inflight.get(requestUrl)
   if (pending) return pending as Promise<T>
+
+  const limitMs = timeoutMs ?? defaultTimeoutFor(url)
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null
+  const timer =
+    controller && typeof globalThis.setTimeout === "function"
+      ? globalThis.setTimeout(() => controller.abort(), limitMs)
+      : null
+
   const task = fetch(requestUrl, {
     headers: { Accept: "application/json" },
     priority,
     cache: url.startsWith("/api/card") ? "no-store" : undefined,
+    signal: controller?.signal,
   })
     .then(async (response) => {
       if (!response.ok) {
@@ -57,12 +81,17 @@ export function cachedJson<T>(url: string, priority?: "high" | "low" | "auto", t
     })
     .then((data) => {
       memory.set(requestUrl, { at: Date.now(), data })
-      inflight.delete(requestUrl)
       return data
     })
     .catch((error) => {
-      inflight.delete(requestUrl)
+      if (error instanceof Error && error.name === "AbortError") {
+        throw new Error("読み込みがタイムアウトしました。時間をおいて再度お試しください。")
+      }
       throw error
+    })
+    .finally(() => {
+      if (timer !== null) globalThis.clearTimeout(timer)
+      inflight.delete(requestUrl)
     })
   inflight.set(requestUrl, task)
   return task
