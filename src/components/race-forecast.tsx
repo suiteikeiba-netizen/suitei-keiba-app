@@ -4,7 +4,6 @@ import { useMemo, useState } from "react"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
-import { formatFixedPlan } from "@/lib/ticket-lines"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -45,10 +44,6 @@ export function RaceForecastPanel({
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
   const strategy = forecast.strategy
   const strategyLabel = strategy && strategy.kind === "standard" && gradeLabel ? gradeLabel : strategy?.label
-  const fixedLines = formatFixedPlan(
-    forecast.marks.map((item) => item.number),
-    strategy?.kind
-  )
   const showResultImages = Boolean(
     snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
   )
@@ -241,31 +236,6 @@ export function RaceForecastPanel({
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
             <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">{forecast.basis}</p>
-          </section>
-          <section className="relative rounded-xl border border-[#B7791F]/35 bg-[#F8F9F6] px-3.5 pt-5 pb-3.5">
-            <h3 className="absolute top-0 left-3 -translate-y-1/2 rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-bold tracking-[0.08em] text-[#975A16]">
-              おすすめ買い目プラン
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-bold text-[#1A202C]">基本の固定買い目</p>
-              {strategy ? (
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-bold",
-                    STRATEGY_BADGE_CLASS[strategy.kind]
-                  )}
-                >
-                  {strategyLabel}
-                </span>
-              ) : null}
-            </div>
-            <ul className="mt-2 space-y-1">
-              {fixedLines.map((line) => (
-                <li key={line} className="text-sm leading-6 font-semibold text-[#1A202C]">
-                  {line}
-                </li>
-              ))}
-            </ul>
           </section>
       </div>
       {snsModalOpen && snsSource ? (

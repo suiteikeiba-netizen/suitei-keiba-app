@@ -1,6 +1,6 @@
 import "server-only"
 
-import { TICKET_START } from "@/lib/expectancy-roi"
+import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { isGradedCard, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
@@ -14,7 +14,7 @@ let planCache: { at: number; races: PlanRoiRace[] } | null = null
 let planPending: Promise<PlanRoiRace[]> | null = null
 
 /**
- * 2026-12-12以降の確定レースについて、別枠プランだけの回収を読む。
+ * 2026-12-19以降の確定レースについて、別枠プランだけの回収を読む。
  * 固定買い目の集計と発走ロックの保存内容は変更しない。
  */
 export async function loadPlanRoiRaces(): Promise<PlanRoiRace[]> {
@@ -29,11 +29,11 @@ export async function loadPlanRoiRaces(): Promise<PlanRoiRace[]> {
 
 async function collectPlanRoi() {
   const asOf = todayInTokyo()
-  if (asOf < TICKET_START) {
+  if (asOf < ROI_STATS_START) {
     planCache = { at: Date.now(), races: [] }
     return []
   }
-  const races = await settleConfirmedPlans(TICKET_START, asOf)
+  const races = await settleConfirmedPlans(ROI_STATS_START, asOf)
   planCache = { at: Date.now(), races }
   return races
 }

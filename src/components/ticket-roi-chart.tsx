@@ -1,14 +1,7 @@
 "use client"
 
 import { useMemo, useState, useSyncExternalStore } from "react"
-import {
-  aiTicketRaces,
-  summarizeAiTicket,
-  type AiTicketName,
-  type AiTicketRace,
-  type AiTicketSummary,
-  type RacePayout,
-} from "@/lib/expectancy-roi"
+import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import type { PlanRoiCategory, PlanRoiRace, StatTicketKind } from "@/lib/stat-plan"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
@@ -20,12 +13,13 @@ const subscribeNoop = () => () => {}
 const getClientToday = () => todayInTokyo()
 const getServerToday = () => null
 
-const CATEGORIES: { id: "fixed" | PlanRoiCategory; label: string }[] = [
-  { id: "fixed", label: "基本の固定買い目" },
+const CATEGORIES: { id: PlanRoiCategory; label: string }[] = [
   { id: "ai-normal", label: "AI推奨（通常）" },
   { id: "kenkon", label: "乾坤一擲（穴馬）" },
   { id: "graded", label: "重賞専用" },
 ]
+
+const EMPTY_RACES = "0レース（2026年12月19日開催より集計開始）"
 
 const PLAN_GROUPS: {
   id: string
@@ -52,37 +46,6 @@ const PLAN_GROUPS: {
     id: "trio",
     label: "3連複",
     tickets: [{ name: "3連複", tone: "win", betLabel: "3連複（1点100円）" }],
-  },
-]
-
-const GROUPS: {
-  id: string
-  label: string
-  tickets: { name: AiTicketName; tone: "win" | "place"; betLabel: string }[]
-}[] = [
-  {
-    id: "single",
-    label: "単勝・複勝",
-    tickets: [
-      { name: "単勝", tone: "win", betLabel: "単勝 ◎（1点）" },
-      { name: "複勝", tone: "place", betLabel: "複勝 ◎（1点）" },
-    ],
-  },
-  {
-    id: "pair",
-    label: "馬連・馬単",
-    tickets: [
-      { name: "馬連", tone: "win", betLabel: "馬連 ◎-○▲（2点）" },
-      { name: "馬単", tone: "place", betLabel: "馬単 ◎→○▲（2点）" },
-    ],
-  },
-  {
-    id: "triple",
-    label: "3連複・3連単",
-    tickets: [
-      { name: "3連複", tone: "place", betLabel: "3連複 ◎-○▲-○▲☆△×（7点）" },
-      { name: "3連単", tone: "win", betLabel: "3連単 ◎→○▲→○▲☆△×（8点）" },
-    ],
   },
 ]
 
@@ -179,9 +142,6 @@ function summarizePlan(races: PlanRoiRace[], category: PlanRoiCategory, kind: St
 }
 
 export function TicketRoiChart({
-  entries,
-  payouts,
-  precomputedRaces,
   planRaces = [],
 }: {
   entries: RaceEntry[]
@@ -189,10 +149,6 @@ export function TicketRoiChart({
   precomputedRaces?: AiTicketRace[]
   planRaces?: PlanRoiRace[]
 }) {
-  const races = useMemo(
-    () => (precomputedRaces ? precomputedRaces : aiTicketRaces(entries, payouts)),
-    [entries, payouts, precomputedRaces]
-  )
   const [year, setYear] = useState("all")
   const [selectedYear, setSelectedYear] = useState<string | null>(null)
   const [month, setMonth] = useState(0)
@@ -204,37 +160,26 @@ export function TicketRoiChart({
   const displayYear = selectedYear ?? defaultYear
   const displayMonth = selectedMonth ?? defaultMonth
   const isAllPeriod = year === "all" && month === 0
-  const [groupId, setGroupId] = useState(GROUPS[0].id)
   const [planGroupId, setPlanGroupId] = useState(PLAN_GROUPS[0].id)
-  const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("fixed")
+  const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("ai-normal")
   const [rulesOpen, setRulesOpen] = useState(false)
-  const fixedMode = category === "fixed"
-  const group = GROUPS.find((item) => item.id === groupId) ?? GROUPS[0]
   const planGroup = PLAN_GROUPS.find((item) => item.id === planGroupId) ?? PLAN_GROUPS[0]
-  const summaries = useMemo(() => {
-    const next = new Map<AiTicketName, AiTicketSummary>()
-    for (const ticket of group.tickets) next.set(ticket.name, summarizeAiTicket(races, ticket.name, year, month))
-    return next
-  }, [races, group, year, month])
   const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
-  const counted = summaries.get(group.tickets[0].name)?.races ?? 0
-  const planCategory = category === "fixed" ? null : category
   const planStats = useMemo(() => {
-    if (!planCategory) return []
     return planGroup.tickets.map((ticket) => ({
       ticket,
-      summary: summarizePlan(planRaces, planCategory, ticket.name, year, month),
+      summary: summarizePlan(planRaces, category, ticket.name, year, month),
     }))
-  }, [planCategory, planGroup, planRaces, year, month])
+  }, [category, planGroup, planRaces, year, month])
   const planCounted = planStats.reduce((max, item) => Math.max(max, item.summary.races), 0)
 
   return (
-    <section aria-label="AI算出買い目の回収率実績" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
+    <section aria-label="3区分回収率統計" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
       <div className="mb-3 flex flex-col gap-1.5">
         <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-snug font-bold tracking-[0.06em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
-          AI算出買い目の回収率実績
+          3区分回収率統計
         </h2>
-        <div className="grid grid-cols-2 gap-1 sm:grid-cols-4" role="tablist" aria-label="回収率の区分">
+        <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="回収率の区分">
           {CATEGORIES.map((item) => (
             <button
               key={item.id}
@@ -251,9 +196,14 @@ export function TicketRoiChart({
             </button>
           ))}
         </div>
-        <p className="text-sm leading-relaxed text-[#4A5568]">
-          2026年12月12日以降の確定済み全レース（新馬・障害除く）を自動集計。発走10分前に確定ロックしたおすすめ買い目プランを1点100円で均等購入し、総払戻金 ÷ 総投資額 × 100で算出しています。
-        </p>
+        <div className="space-y-1.5 text-sm leading-relaxed text-[#4A5568]">
+          <p>
+            集計開始時期：2026年12月19日（土）開催分より新規集計スタート（2026年12月13日実施の「21.9万走実測ロジック大刷新・オッズ連動完全化」後の純粋な新ロジック成績を正確に検証するため、プレ稼働期間の12月12日〜13日分は統計から除外しています）。
+          </p>
+          <p>
+            方針改善（3区分への一本化）：オッズや期待値を考慮しない機械的な「基本の固定買い目」は廃止し、単勝オッズ・期待回収率・実測データ条件をすべて反映した「AI推奨（通常）」「乾坤一擲（穴馬）」「重賞専用」の3区分のみを、各買い目1点あたり100円均等購入の「総払戻金 ÷ 総投資額 × 100」で自動集計します。
+          </p>
+        </div>
         <div>
           <button
             type="button"
@@ -266,20 +216,16 @@ export function TicketRoiChart({
           {rulesOpen ? (
             <div className="mt-2 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
               <p>
-                <span className="font-bold text-[#1B4332]">集計期間：</span>
-                2026年12月12日以降の確定済み全レース（新馬・障害除く）を自動集計。
+                <span className="font-bold text-[#1B4332]">集計開始時期：</span>
+                2026年12月19日（土）開催分より新規集計スタート（2026年12月13日実施の「21.9万走実測ロジック大刷新・オッズ連動完全化」後の純粋な新ロジック成績を正確に検証するため、プレ稼働期間の12月12日〜13日分は統計から除外しています）。
               </p>
               <p>
-                <span className="font-bold text-[#1B4332]">計算基準：</span>
-                各レースで発走10分前に確定ロックされた「おすすめ買い目プラン」の提示買い目を、すべて1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」で算出。
+                <span className="font-bold text-[#1B4332]">方針改善（3区分への一本化）：</span>
+                オッズや期待値を考慮しない機械的な「基本の固定買い目」は廃止し、単勝オッズ・期待回収率・実測データ条件をすべて反映した「AI推奨（通常）」「乾坤一擲（穴馬）」「重賞専用」の3区分のみを、各買い目1点あたり100円均等購入の「総払戻金 ÷ 総投資額 × 100」で自動集計します。
               </p>
               <div>
-                <p className="font-bold text-[#1B4332]">4区分の対象内訳</p>
+                <p className="font-bold text-[#1B4332]">3区分の対象内訳</p>
                 <dl className="mt-1 divide-y divide-[#E2E8E4]">
-                  <div className="py-1.5">
-                    <dt className="font-semibold text-[#975A16]">【基本の固定買い目】</dt>
-                    <dd>全対象レースにおける王道ベース買い目の通算回収率</dd>
-                  </div>
                   <div className="py-1.5">
                     <dt className="font-semibold text-[#975A16]">【AI推奨（通常）】</dt>
                     <dd>波乱判定外の通常レースにおけるAI最適買い目プランの回収率</dd>
@@ -294,35 +240,6 @@ export function TicketRoiChart({
                   </div>
                 </dl>
               </div>
-              {fixedMode ? (
-                <div className="space-y-2 border-t border-[#E2E8E4] pt-2">
-                  <p className="text-xs font-bold tracking-[0.04em] text-[#1B4332]">
-                    基本の固定買い目の点数（すべて1点100円）
-                  </p>
-                  <dl className="divide-y divide-[#E2E8E4] text-[11px] leading-5 sm:text-xs">
-                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                      <dt className="font-semibold text-[#975A16]">単勝・複勝</dt>
-                      <dd className="min-w-0">◎（各1点・100円）</dd>
-                    </div>
-                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                      <dt className="font-semibold text-[#975A16]">馬連</dt>
-                      <dd className="min-w-0">◎-○▲（厳選2点・200円）</dd>
-                    </div>
-                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                      <dt className="font-semibold text-[#975A16]">馬単</dt>
-                      <dd className="min-w-0">◎→○▲（◎1着固定・厳選2点・200円）</dd>
-                    </div>
-                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                      <dt className="font-semibold text-[#975A16]">3連複</dt>
-                      <dd className="min-w-0">◎-○▲-○▲☆△×（フォーメーション・7点・700円）</dd>
-                    </div>
-                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                      <dt className="font-semibold text-[#975A16]">3連単</dt>
-                      <dd className="min-w-0">◎→○▲→○▲☆△×（1着◎固定フォーメーション・8点・800円）</dd>
-                    </div>
-                  </dl>
-                </div>
-              ) : null}
             </div>
           ) : null}
         </div>
@@ -405,28 +322,27 @@ export function TicketRoiChart({
           </label>
         </div>
         <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="券種">
-          {(fixedMode ? GROUPS : PLAN_GROUPS).map((item) => (
+          {PLAN_GROUPS.map((item) => (
             <button
               key={item.id}
               type="button"
               role="tab"
-              aria-selected={(fixedMode ? group.id : planGroup.id) === item.id}
-              onClick={() => (fixedMode ? setGroupId(item.id) : setPlanGroupId(item.id))}
+              aria-selected={planGroup.id === item.id}
+              onClick={() => setPlanGroupId(item.id)}
               className={cn(
                 "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-sm",
-                (fixedMode ? group.id : planGroup.id) === item.id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
+                planGroup.id === item.id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
               )}
             >
               {item.label}
             </button>
           ))}
         </div>
-        {!fixedMode ? (
-          planCounted === 0 ? (
-            <div className="space-y-3 py-6 text-center">
-              <p className="text-sm text-muted-foreground">{period}に、この区分で集計できる確定レースはまだありません。</p>
-            </div>
-          ) : (
+        {planCounted === 0 ? (
+          <div className="space-y-3 py-6 text-center">
+            <p className="text-sm font-semibold text-[#1A202C]">{EMPTY_RACES}</p>
+          </div>
+        ) : (
             <>
               <div className={cn("grid gap-3 sm:gap-6", planStats.length > 1 ? "grid-cols-2" : "grid-cols-1")}>
                 {planStats.map(({ ticket, summary }) => (
@@ -459,58 +375,6 @@ export function TicketRoiChart({
                 ))}
               </p>
             </>
-          )
-        ) : counted === 0 ? (
-          <div className="space-y-3 py-6 text-center">
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {group.tickets.map((ticket) => (
-                <span
-                  key={ticket.name}
-                  className="inline-flex items-center rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-medium text-[#975A16]"
-                >
-                  {ticket.betLabel}
-                </span>
-              ))}
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {period}に集計できる実績がありません（2026年12月12日以降の勝負レースから新AIモデルの厳選買い目実績を集計開始します）。
-            </p>
-          </div>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-3 sm:gap-6">
-              {group.tickets.map((ticket) => (
-                <Gauge
-                  key={ticket.name}
-                  label={`${ticket.name}回収率`}
-                  betLabel={ticket.betLabel}
-                  value={summaries.get(ticket.name)?.roi ?? 0}
-                  tone={ticket.tone}
-                  compact={false}
-                />
-              ))}
-            </div>
-            <p className="text-center text-sm leading-6 text-muted-foreground">
-              <span className="whitespace-nowrap">{period}</span>
-              <span className="mx-1.5 text-foreground/30">·</span>
-              <span className="whitespace-nowrap">
-                対象勝負レース
-                <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{counted}</span>
-                レース
-              </span>
-              {group.tickets.map((ticket) => (
-                <span key={ticket.name}>
-                  <span className="mx-1.5 text-foreground/30">·</span>
-                  <span className="whitespace-nowrap">
-                    {ticket.name}的中率
-                    <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">
-                      {(summaries.get(ticket.name)?.hitRate ?? 0).toFixed(1)}%
-                    </span>
-                  </span>
-                </span>
-              ))}
-            </p>
-          </>
         )}
       </div>
     </section>

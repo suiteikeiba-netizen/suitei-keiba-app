@@ -69,6 +69,9 @@ export function ExpectancyTen({
             <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
             <p className="text-sm leading-relaxed text-[#4A5568]">{dateLabel}の全開催場・全レースから総合スコア上位10頭</p>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">
+              集計開始時期：こちらも2026年12月13日の新ロジック刷新後の純粋な実測統計を正確に把握するため、2026年12月19日（土）開催分より新規集計スタートとしています（12月12日〜13日分は集計対象外）。各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
+            </p>
           </div>
           <div className="flex flex-wrap items-start gap-2">
             <div className="flex flex-col items-start gap-1.5">

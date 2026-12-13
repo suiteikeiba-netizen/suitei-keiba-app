@@ -5,6 +5,11 @@ import type { RaceEntry } from "@/lib/types"
 
 /** 公開後の新AIモデル実績として数える最初の日。これより前のレースは採点の材料にだけ使い、回収率には入れない。 */
 export const SERVICE_START = "2026-12-12"
+/**
+ * 回収率統計の集計開始日。
+ * 12月12日〜13日の確定ロックは削除せず残し、統計の分母・分子には入れない。
+ */
+export const ROI_STATS_START = "2026-12-19"
 const ROI_FIRST_YEAR = 2026
 const ROI_KEEP_YEARS = 5
 
@@ -18,10 +23,10 @@ export function retainedRoiYears(asOf = todayInTokyo()) {
   return years
 }
 
-/** 回収率に残す最初の日。2026-12-12 と、実行日から5年前の遅い方。 */
+/** 回収率に残す最初の日。2026-12-19 と、実行日から5年前の遅い方。 */
 export function retainedRoiFrom(asOf = todayInTokyo()) {
   const byAge = yearsAgo(asOf, ROI_KEEP_YEARS)
-  return byAge > SERVICE_START ? byAge : SERVICE_START
+  return byAge > ROI_STATS_START ? byAge : ROI_STATS_START
 }
 
 /** 開催日ごとに、出走表と同じ総合スコアの上位10頭。日付順に、その日より前の成績だけで採点する。 */
@@ -286,7 +291,7 @@ export function historicalExpectancyStarts(entries: RaceEntry[], asOf = todayInT
 }
 
 /** 固定買い目の回収率に入れる最初の日。これより前は印の材料にだけ使う。 */
-export const TICKET_START = "2026-12-12"
+export const TICKET_START = ROI_STATS_START
 
 export const AI_TICKETS = ["単勝", "複勝", "馬連", "馬単", "3連複", "3連単"] as const
 export type AiTicketName = (typeof AI_TICKETS)[number]
@@ -527,7 +532,7 @@ export type Top10RoiRecord = {
   placePayout: number
 }
 
-/** 確定済みの注目馬10選レコード（2026-12-12以降）から年・月ごとの成績・回収率を集計する。 */
+/** 確定済みの注目馬10選レコード（2026-12-19以降）から年・月ごとの成績・回収率を集計する。 */
 export function summarizeTop10Records(records: Top10RoiRecord[], year: string, month: number): Summary {
   let starts = 0
   let wins = 0
@@ -536,7 +541,7 @@ export function summarizeTop10Records(records: Top10RoiRecord[], year: string, m
   let winReturn = 0
   let placeReturn = 0
   for (const item of records) {
-    if (item.date < SERVICE_START) continue
+    if (item.date < ROI_STATS_START) continue
     if (year !== "all" && item.date.slice(0, 4) !== year) continue
     if (month !== 0 && Number(item.date.slice(5, 7)) !== month) continue
     if (item.finish <= 0) continue

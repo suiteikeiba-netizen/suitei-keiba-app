@@ -3,6 +3,7 @@ import "server-only"
 import type { ExpectancyPick } from "@/lib/expectancy"
 import {
   retainedRoiFrom,
+  ROI_STATS_START,
   SERVICE_START,
   TICKET_START,
   type AiTicketName,
@@ -314,9 +315,9 @@ function logLocked(log: Record<string, unknown>) {
 }
 
 /**
- * 2026年12月12日以降の確定ロックについて、
+ * 2026年12月19日以降の確定ロックについて、
  * ・「高期待値・注目馬10選の回収率実績」
- * ・「AI算出買い目の回収率実績」
+ * ・「3区分回収率統計」
  * を、保存済みの印・買い目と JRA 確定払戻だけから集計して返す（60秒キャッシュ）。
  * モデル版や frozenFrom では絞り込まない。過去走の再検索はしない。
  */
@@ -327,7 +328,7 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
 
   roiPending = (async (): Promise<RoiRecordsBundle> => {
     const asOf = todayInTokyo()
-    const fromDate = retainedRoiFrom(asOf) > SERVICE_START ? retainedRoiFrom(asOf) : SERVICE_START
+    const fromDate = retainedRoiFrom(asOf) > ROI_STATS_START ? retainedRoiFrom(asOf) : ROI_STATS_START
     const ticketFromDate = fromDate > TICKET_START ? fromDate : TICKET_START
     const supabase = createServerSupabase()
 
@@ -339,7 +340,7 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     for (const log of logs) {
       const kind = logKind(log)
       const raceDate = raceDateOf(log)
-      if (!kind || !raceDate || raceDate < SERVICE_START || raceDate < fromDate) continue
+      if (!kind || !raceDate || raceDate < ROI_STATS_START || raceDate < fromDate) continue
       if (kind === "top10") {
         const prev = top10ByDate.get(raceDate)
         const nextScore = (logLocked(log) ? 1000 : 0) + parseTop10Picks(log.payload).length

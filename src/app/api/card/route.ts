@@ -15,7 +15,7 @@ import {
   writeCardCacheEntries,
   WARM_HOLD_SECONDS,
 } from "@/lib/card-warmup"
-import { SERVICE_START } from "@/lib/expectancy-roi"
+import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
 import { annotateJockeySamples, jockeySampleNames } from "@/lib/card"
@@ -1065,7 +1065,7 @@ export async function GET(request: Request) {
 
   if (part === "roi") {
     const body = await loadRoiRecords().catch(() => ({
-      fromDate: SERVICE_START,
+      fromDate: ROI_STATS_START,
       top10Records: [],
       ticketRaces: [],
     }))

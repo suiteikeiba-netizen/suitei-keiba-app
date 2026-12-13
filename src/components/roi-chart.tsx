@@ -89,7 +89,7 @@ export function RoiChart({
           高期待値・注目馬10選の回収率実績
         </h2>
         <p className="text-sm leading-relaxed font-medium text-[#4A5568]">
-          2026年12月12日以降のレースを対象に、新AIモデルで選んだ注目馬10選の実績を集計します（直近5年分まで保持）。
+          集計開始時期：こちらも2026年12月13日の新ロジック刷新後の純粋な実測統計を正確に把握するため、2026年12月19日（土）開催分より新規集計スタートとしています（12月12日〜13日分は集計対象外）。各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
         </p>
       </div>
       <div className="space-y-4">
@@ -170,8 +170,8 @@ export function RoiChart({
           </label>
         </div>
         {summary.starts === 0 ? (
-          <p className="py-8 text-center text-sm leading-relaxed text-[#4A5568]">
-            選択中の条件に該当する実績がありません。
+          <p className="py-8 text-center text-sm font-semibold leading-relaxed text-[#1A202C]">
+            0レース（2026年12月19日開催より集計開始）
           </p>
         ) : (
           <>

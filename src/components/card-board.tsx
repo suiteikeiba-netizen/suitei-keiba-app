@@ -1775,9 +1775,9 @@ export function CardBoard({
                   ) : null}
                   <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] leading-4 text-[#4A5568]">
                     <span>{horse.sex}{horse.age}</span>
-                    <span aria-hidden className="text-[#CBD5CE]">/</span>
+                    <span aria-hidden className="text-[#CBD5CE]">／</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
-                    <span aria-hidden className="text-[#CBD5CE]">/</span>
+                    <span aria-hidden className="text-[#CBD5CE]">／</span>
                     <span className="inline-flex items-center gap-0.5">
                       <button
                         type="button"
