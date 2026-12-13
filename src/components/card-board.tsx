@@ -350,7 +350,7 @@ function ExpectedRoiBadge({ roi }: { roi: number | null }) {
   return (
     <span
       className={cn(
-        "rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ring-1",
+        "rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
         hot ? "bg-[#ECFDF5] text-[#14532D] ring-[#B7791F]" : "bg-[#F4F6F3] text-[#4A5568] ring-[#DCE4DE]"
       )}
     >
@@ -1718,52 +1718,53 @@ export function CardBoard({
                   </button>
                 </div>
 
-                {/* 中央〜右側: 3行縦整理 */}
+                {/* 中央〜右側: 馬名と数値バッジを段で分け、横にはみ出して重ねない */}
                 <div className="min-w-0 flex-1 space-y-1.5">
-                  {/* 1行目: 馬名 ＋ 右端にオッズ/人気・AI勝率/期待値 */}
-                  <div className="flex items-start justify-between gap-2">
+                  {/* 上段: 左に馬名、右に単勝オッズ。名前は省略せず、右列の下にもぐらない */}
+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
                     <button
                       type="button"
                       onClick={(event) => {
                         event.stopPropagation()
                         setDetailKey(hKey)
                       }}
-                      className="min-w-0 text-left text-[15px] leading-snug font-bold text-[#1B4332] underline decoration-[#B7791F]/45 underline-offset-2"
+                      className="flex min-w-0 flex-col items-start gap-0.5 text-left text-[15px] leading-snug font-bold text-[#1B4332] underline decoration-[#B7791F]/45 underline-offset-2"
                     >
-                      {watchedEntry ? (
-                        <span className="mr-1 inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 align-middle text-[10px] leading-none font-bold text-[#975A16] no-underline">
-                          [注目]
-                        </span>
-                      ) : null}
                       {statBoard ? (
-                        <span className="mb-0.5 flex flex-wrap gap-1 no-underline">
+                        <span className="flex max-w-full flex-wrap gap-1 no-underline">
                           <StatBadgePills badges={statBadgesFor(statBoard, horse.number, horse.name)} />
                         </span>
                       ) : null}
-                      <span className="whitespace-nowrap">{horse.name}</span>
-                      {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
-                      {horse.scratched ? <span className="ml-1.5 text-xs font-normal text-rose-600">(取消)</span> : null}
-                    </button>
-                    <div className="shrink-0 text-right leading-tight">
-                      <p className="text-[11px] font-semibold tabular-nums text-[#975A16]">
-                        {horse.scratched
-                          ? "取消"
-                          : hasValidOdds
-                            ? `${displayWinOdds.toFixed(1)}倍${displayPopularity > 0 ? ` (${displayPopularity}番人気)` : ""}`
-                            : "オッズ未確定"}
-                      </p>
-                      <div className="mt-0.5 flex flex-wrap items-center justify-end gap-1">
-                        {aiHorse && !horse.scratched ? (
-                          <span className="rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#14532D] ring-1 ring-[#86EFAC]">
-                            勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
+                      <span className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
+                        {watchedEntry ? (
+                          <span className="inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[10px] leading-none font-bold text-[#975A16] no-underline">
+                            [注目]
                           </span>
                         ) : null}
-                        <ExpectedRoiBadge roi={displayedRoi} />
-                        <Badge className={cn("h-4 px-1.5 text-[10px]", RANK_CLASS[evaluation.rank])}>
-                          {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
-                        </Badge>
-                      </div>
-                    </div>
+                        <span className="whitespace-normal">{horse.name}</span>
+                        {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
+                        {horse.scratched ? <span className="text-xs font-normal text-rose-600 no-underline">(取消)</span> : null}
+                      </span>
+                    </button>
+                    <p className="shrink-0 pt-0.5 text-right text-[11px] leading-tight font-semibold whitespace-nowrap text-[#975A16] tabular-nums">
+                      {horse.scratched
+                        ? "取消"
+                        : hasValidOdds
+                          ? `${displayWinOdds.toFixed(1)}倍${displayPopularity > 0 ? ` (${displayPopularity}番人気)` : ""}`
+                          : "オッズ未確定"}
+                    </p>
+                  </div>
+                  {/* 中段: 勝率・期待値・スコア。馬名の行とは別段 */}
+                  <div className="flex flex-wrap items-center gap-1">
+                    {aiHorse && !horse.scratched ? (
+                      <span className="rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-[#14532D] tabular-nums ring-1 ring-[#86EFAC]">
+                        勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
+                      </span>
+                    ) : null}
+                    <ExpectedRoiBadge roi={displayedRoi} />
+                    <Badge className={cn("h-4 px-1.5 text-[10px] whitespace-nowrap", RANK_CLASS[evaluation.rank])}>
+                      {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
+                    </Badge>
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
