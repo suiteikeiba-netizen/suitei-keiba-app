@@ -6,6 +6,7 @@ import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand 
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { detectValueAlerts, isValueExcludedHorse } from "@/lib/value-alerts"
+import { isRecoveryBadge, RECOVERY_BADGE_HITS, RECOVERY_EXCLUDE_HITS } from "@/lib/recovery-judgment"
 
 export type CardRank = "S" | "A" | "B" | "C"
 export type ValueBadge =
@@ -459,8 +460,8 @@ function groundAdjustment(horse: UpcomingHorse, race: UpcomingRace, speedPoints:
 const CONDITION_MIN_STARTS = 5
 const LOW_ROI_MAX_AVG = 50
 const HIGH_ROI_MIN = 100
-export const LOW_ROI_EXCLUDE_HITS = 4
-const LOW_ROI_PENALTY_HITS = 3
+export const LOW_ROI_EXCLUDE_HITS = RECOVERY_EXCLUDE_HITS
+const LOW_ROI_PENALTY_HITS = RECOVERY_BADGE_HITS
 const EXACT_THREE_PENALTY = 3
 
 function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
@@ -761,7 +762,7 @@ function evaluateRecoveryProfile(
 
   return {
     // バッジは3個以上。印からの除外は4個以上のまま（forecast が lowRoiCount で見る）。
-    lowRoi: dangerReasons.length >= LOW_ROI_PENALTY_HITS,
+    lowRoi: isRecoveryBadge(dangerReasons.length),
     dangerCount: dangerReasons.length,
     dangerReasons,
     highCount,

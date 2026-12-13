@@ -496,7 +496,7 @@ function buildIgCaptionText(args: {
     "1. 表紙と波乱度",
     "2. コース傾向（脚質・枠順）",
     "3. 過去5年の消去条件",
-    `4. 低回収条件（7項目中3つ以上）${args.dangerCount > 0 ? ` 該当${args.dangerCount}頭` : ""}`,
+    `4. 低回収条件（14項目中3つ以上）${args.dangerCount > 0 ? ` 該当${args.dangerCount}頭` : ""}`,
     "5. AI推奨6頭（◎○▲☆△×）と総合スコア",
     `6. ◎本命の評価内訳と券種（中心: ${args.bestTicket}）`,
     "7. 数値の参照先",
@@ -624,12 +624,12 @@ export function buildGradedSnsBundle(
     return a.number - b.number
   }
 
-  // 低回収条件（7項目中3つ以上）または危険人気馬アラート点灯馬を優先表示
+  // 低回収条件（14項目中3つ以上）または危険人気馬アラート点灯馬を優先表示
   const dangerHorses = allRiskCandidates
     .filter((h) => h.lowRoi || h.fadeAlerts.length > 0)
     .sort(dangerSort)
 
-  // 該当0頭時のフォールバック注意馬（2/7該当など）
+  // 該当0頭時のフォールバック注意馬（2/14該当など）
   const cautionHorses = allRiskCandidates
     .filter((h) => !h.lowRoi && h.fadeAlerts.length === 0 && h.lowRoiCount >= 2)
     .sort(dangerSort)

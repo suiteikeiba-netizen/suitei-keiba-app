@@ -34,6 +34,7 @@ import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
+import { RECOVERY_ITEM_TOTAL, recoveryHitCount } from "@/lib/recovery-judgment"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -1825,7 +1826,7 @@ export function CardBoard({
                       {overpopular ? <OverpopularBadge detail={overpopular.detail} /> : null}
                       {evaluation.lowRoi ? (
                         <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-tight font-bold text-rose-700 ring-1 ring-rose-200">
-                          低回収条件
+                          低回収{recoveryHitCount(evaluation)}/{RECOVERY_ITEM_TOTAL}
                         </span>
                       ) : null}
                     </div>
@@ -2050,7 +2051,7 @@ export function CardBoard({
                           {rowOverpopular ? <OverpopularBadge detail={rowOverpopular.detail} compact /> : null}
                           {evaluation.lowRoi ? (
                             <span data-reason-tag className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-4 font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
-                              低回収条件あり
+                              低回収{recoveryHitCount(evaluation)}/{RECOVERY_ITEM_TOTAL}
                             </span>
                           ) : null}
                         </div>

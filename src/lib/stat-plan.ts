@@ -1,5 +1,6 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { rideFamiliarity } from "@/lib/card"
+import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { resolveGraded } from "@/lib/race-grade"
 import { formatStatTicketLines } from "@/lib/ticket-lines"
@@ -504,7 +505,7 @@ export function buildStatBoard(
     const affinity = evalSnap.highRoiCount + evalSnap.goodFactorCount + (ev !== null && ev >= 100 ? 1 : 0)
     const familiarKind = rideFamiliarity(horse)
     const familiar = familiarKind === "continue" || familiarKind === "return"
-    const dangerPopular = horse.popularity >= 1 && horse.popularity <= 3 && (evalSnap.lowRoiCount >= 3 || jockeyDanger)
+    const dangerPopular = isDangerPopularHorse(horse.popularity, evalSnap.lowRoiCount, jockeyDanger)
     const badges: StatBadge[] = []
     if (plus3) {
       badges.push({
@@ -611,7 +612,10 @@ export function buildStatBoard(
     }
     if (!graded && favOdds >= 4) {
       const dangerTop = signals.some(
-        (item) => item.horse.popularity >= 1 && item.horse.popularity <= 2 && ((evalByKey[item.key]?.lowRoiCount ?? 0) >= 3 || item.jockeyDanger)
+        (item) =>
+          item.horse.popularity >= 1 &&
+          item.horse.popularity <= 2 &&
+          isRecoveryOrMeasuredDanger(evalByKey[item.key]?.lowRoiCount ?? 0, item.jockeyDanger)
       )
       const valueHoles = signals.filter((item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
       if (dangerTop && valueHoles >= 2) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の継続・リターン穴馬が2頭以上")

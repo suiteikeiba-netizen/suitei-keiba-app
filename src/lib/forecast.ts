@@ -1,5 +1,6 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { LOW_ROI_EXCLUDE_HITS, MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { isRecoveryHonmeiBlock, isRecoveryMarkExclude, recoveryHitCount } from "@/lib/recovery-judgment"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import { resolveGraded } from "@/lib/race-grade"
@@ -173,9 +174,9 @@ function affinityCount(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
   return high + good + expected
 }
 
-/** 印から外すのは危険4個以上だけ。3個は lowRoi バッジの対象だが印には残す。 */
+/** 印から外すのは危険4/14以上だけ。3/14は lowRoi バッジの対象だが印には残す。 */
 function excludedByDanger(row: ScoredHorse) {
-  return (row.evaluation.lowRoiCount ?? 0) >= LOW_ROI_EXCLUDE_HITS
+  return isRecoveryMarkExclude(recoveryHitCount(row.evaluation))
 }
 
 /**
@@ -210,7 +211,7 @@ export function selectMarks(
   const ranked = [...active].sort(byScore)
 
   const honmeiEligible = (row: ScoredHorse) =>
-    !row.evaluation.lowRoi && (row.evaluation.lowRoiCount ?? 0) !== 3 && !(row.horse.winOdds >= MAX_HONMEI_ODDS)
+    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation)) && !(row.horse.winOdds >= MAX_HONMEI_ODDS)
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {

@@ -11,6 +11,7 @@ import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
 import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
+import { formatRecoveryCondition, JOCKEY_GATE_DANGER_LABEL } from "@/lib/recovery-judgment"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
@@ -464,11 +465,12 @@ export function HorseDetailModal({
             <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI分析タグ・注目根拠</p>
             <div className="flex flex-wrap gap-1.5">
               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
-              {evaluation.lowRoi ? (
+              {evaluation.lowRoi || statBadges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL) ? (
                 <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 whitespace-normal">
-                  {evaluation.lowRoiReasons && evaluation.lowRoiReasons.length > 0
-                    ? `低回収条件あり（${evaluation.lowRoiCount ?? evaluation.lowRoiReasons.length}/7項目該当：${evaluation.lowRoiReasons.join("・")}）`
-                    : "低回収条件あり"}
+                  {formatRecoveryCondition(
+                    evaluation.lowRoi ? (evaluation.lowRoiReasons ?? []) : [],
+                    statBadges.filter((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL).map((badge) => badge.label)
+                  )}
                 </span>
               ) : null}
             </div>

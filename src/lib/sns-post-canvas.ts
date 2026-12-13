@@ -562,18 +562,6 @@ function drawStrategyTone(kind: GradedSnsBundle["strategy"]["kind"]) {
   return { bg: "#f4f6f3", fg: "#1b4332", border: "#cbd5ce" }
 }
 
-/** 7段階ドットゲージ（低回収条件） */
-function drawSevenDots(ctx: CanvasRenderingContext2D, x: number, y: number, count: number, radius = 7, gap = 20) {
-  ctx.save()
-  const active = Math.max(0, Math.min(7, count))
-  for (let i = 0; i < 7; i += 1) {
-    ctx.beginPath()
-    ctx.arc(x + i * gap + radius, y + radius, radius, 0, Math.PI * 2)
-    ctx.fillStyle = i < active ? (active >= 4 ? C.danger : "#e11d48") : "#e2e8f0"
-    ctx.fill()
-  }
-  ctx.restore()
-}
 
 function drawInsetTitle(
   ctx: CanvasRenderingContext2D,
@@ -1111,17 +1099,13 @@ function drawDangerHorseCard(
   ctx.font = `600 ${compact ? 17 : 20}px ${FONT_SANS}`
   ctx.fillText(oddsText, x + pad + plateW + 14, y + (compact ? 45 : 56))
 
-  // 右上：7段階ドットゲージ＆該当数
+  // 右上：14項目判定の該当数
   const rightX = x + w - pad
   if (horse.lowRoiCount > 0) {
-    const dotR = compact ? 5.5 : 7
-    const dotGap = compact ? 15 : 19
-    const dotsW = 6 * dotGap + dotR * 2
-    drawSevenDots(ctx, rightX - dotsW, y + (compact ? 16 : 20), horse.lowRoiCount, dotR, dotGap)
     ctx.textAlign = "right"
     ctx.fillStyle = horse.lowRoi ? C.danger : C.warn
     ctx.font = `700 ${compact ? 17 : 20}px ${FONT_SANS}`
-    ctx.fillText(`低回収 ${horse.lowRoiCount}/7項目`, rightX, y + (compact ? 36 : 44))
+    ctx.fillText(`低回収 ${horse.lowRoiCount}/14項目`, rightX, y + (compact ? 22 : 28))
   } else if (horse.fadeAlerts.length > 0) {
     ctx.textAlign = "right"
     ctx.fillStyle = C.warn
@@ -1186,7 +1170,7 @@ function drawIgSlide4DangerHorses(ctx: CanvasRenderingContext2D, b: GradedSnsBun
   ctx.fillStyle = C.danger
   ctx.font = `700 20px ${FONT_SANS}`
   ctx.fillText(
-    "判定基準：直近2年データ7項目中3つ以上が平均回収率50%以下、またはAI危険人気馬アラート該当",
+    "判定基準：14項目中3つ以上が平均回収率50%以下、または騎手枠脚質危険・危険人気馬アラート該当",
     padX + 20,
     y + 31
   )
@@ -1199,7 +1183,7 @@ function drawIgSlide4DangerHorses(ctx: CanvasRenderingContext2D, b: GradedSnsBun
     ctx.textBaseline = "top"
     ctx.fillStyle = C.profit
     ctx.font = `700 36px ${FONT_SANS}`
-    ctx.fillText("低回収3項目該当の危険馬なし", IG_WIDTH / 2, y + 100)
+    ctx.fillText("低回収3/14項目該当の危険馬なし", IG_WIDTH / 2, y + 100)
     ctx.fillStyle = C.forest
     ctx.font = `600 24px ${FONT_SANS}`
     ctx.fillText("極端に回収率が落ち込む割引馬は見当たりません。", IG_WIDTH / 2, y + 166)
@@ -1210,7 +1194,7 @@ function drawIgSlide4DangerHorses(ctx: CanvasRenderingContext2D, b: GradedSnsBun
       ctx.fillStyle = C.warn
       ctx.font = `700 21px ${FONT_SANS}`
       ctx.textBaseline = "top"
-      ctx.fillText("※3項目以上該当馬は0頭のため、2項目該当の注意馬を表示しています", padX, y)
+      ctx.fillText("※3/14項目以上の該当馬は0頭のため、2/14項目該当の注意馬を表示しています", padX, y)
       y += 34
     }
     const maxCount = Math.min(list.length, 6)
@@ -2018,7 +2002,7 @@ export function renderInstagramSlides(bundle: GradedSnsBundle): RenderedSnsSlide
     {
       id: "ig-4",
       title: "4. 低回収・危険馬リスト",
-      subtitle: "7項目中3つ以上該当・危険人気馬",
+      subtitle: "14項目中3つ以上該当・危険人気馬",
       draw: (ctx) => drawIgSlide4DangerHorses(ctx, bundle),
     },
     {
