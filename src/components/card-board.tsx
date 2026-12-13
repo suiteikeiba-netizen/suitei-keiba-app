@@ -1826,30 +1826,12 @@ export function CardBoard({
                           <span>{badge.text}</span>
                         </button>
                       ))}
-                      {horse.prevSpeedIndex !== null ? (
-                        <span className="rounded-full bg-[#F4F6F3] px-1.5 py-0.5 text-[10px] leading-tight font-medium tabular-nums text-[#1A202C] ring-1 ring-[#DCE4DE]">
-                          スピ指{horse.prevSpeedIndex}
-                        </span>
-                      ) : null}
                       {overpopular ? <OverpopularBadge detail={overpopular.detail} /> : null}
                       {evaluation.lowRoi ? (
                         <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-tight font-bold text-rose-700 ring-1 ring-rose-200">
                           低回収条件
                         </span>
                       ) : null}
-                      {evaluation.tags.slice(0, 3).map((tag) => (
-                        <span
-                          key={tag}
-                          className={cn(
-                            "rounded-full px-1.5 py-0.5 text-[10px] leading-tight",
-                            tag === "妙味特注"
-                              ? "bg-[#FDF6E7] font-bold text-[#975A16] ring-1 ring-[#B7791F]/45"
-                              : "bg-secondary text-secondary-foreground"
-                          )}
-                        >
-                          {tag}
-                        </span>
-                      ))}
                     </div>
                     <span className="shrink-0 text-[11px] font-semibold text-[#1B4332]">詳細 ›</span>
                   </div>
@@ -2070,20 +2052,6 @@ export function CardBoard({
                               低回収条件あり
                             </span>
                           ) : null}
-                          {evaluation.tags.map((tag) => (
-                            <span
-                              data-reason-tag
-                              key={tag}
-                              className={cn(
-                                "rounded-full px-1.5 py-0.5 text-[10px] leading-4 whitespace-nowrap",
-                                tag === "妙味特注"
-                                  ? "bg-[#FDF6E7] font-bold text-[#975A16] ring-1 ring-[#B7791F]/45"
-                                  : "bg-secondary text-secondary-foreground"
-                              )}
-                            >
-                              {tag}
-                            </span>
-                          ))}
                         </div>
                       </td>
                     </tr>

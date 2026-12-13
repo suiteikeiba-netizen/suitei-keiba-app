@@ -252,9 +252,7 @@ export function TicketRoiChart({
           ))}
         </div>
         <p className="text-sm leading-relaxed text-[#4A5568]">
-          {fixedMode
-            ? "2026年12月12日以降のレースのうち、見送り推奨レースを除外した勝負レース（堅実軸レース・通常レース・妙味一撃レース）のみを対象に、発走10分前までに確定したAI推奨印に基づく厳選買い目（各1点100円）で集計しています。JRA確定払戻金から自動算出しています。"
-            : "2026年12月12日以降の確定レースを対象に、選んだ区分の買い目だけを独立して集計しています。1点100円。単勝100倍以上の馬は穴馬から外し、基準点未満の馬も買い目から外しています。"}
+          2026年12月12日以降の確定済み全レース（新馬・障害除く）を自動集計。発走10分前に確定ロックしたおすすめ買い目プランを1点100円で均等購入し、総払戻金 ÷ 総投資額 × 100で算出しています。
         </p>
         <div>
           <button
@@ -263,54 +261,68 @@ export function TicketRoiChart({
             onClick={() => setRulesOpen((open) => !open)}
             className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1.5 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
           >
-            <span>{rulesOpen ? "集計ルール・厳選買い目内訳を閉じる ▲" : "集計ルール・厳選買い目内訳を見る"}</span>
+            <span>{rulesOpen ? "回収率の算出ルールを閉じる ▲" : "回収率の算出ルールを見る"}</span>
           </button>
-          {rulesOpen && !fixedMode ? (
+          {rulesOpen ? (
             <div className="mt-2 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
-              <p>AI推奨（通常）は重賞以外、重賞専用は重賞だけ、乾坤一擲（穴馬）は波乱スイッチがオンで穴条件を満たしたレースだけを数えます。</p>
-              <p>出走表に出した買い目の行と点数を、そのまま1点100円で数えます。的中はJRA確定払戻で判定します。</p>
-            </div>
-          ) : null}
-          {rulesOpen && fixedMode ? (
-            <div className="mt-2 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs text-[#1A202C]">
-              <p className="text-xs font-bold tracking-[0.04em] text-[#1B4332]">
-                厳選買い目の内訳（見送り推奨除外・勝負レースのみ／すべて1点100円・JRA確定払戻金から自動集計）
+              <p>
+                <span className="font-bold text-[#1B4332]">集計期間：</span>
+                2026年12月12日以降の確定済み全レース（新馬・障害除く）を自動集計。
               </p>
-              <dl className="divide-y divide-[#E2E8E4] text-[11px] leading-5 sm:text-xs">
-                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                  <dt className="font-semibold text-[#975A16]">単勝・複勝</dt>
-                  <dd className="min-w-0">
-                    ◎（各1点・100円）
-                  </dd>
-                </div>
-                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                  <dt className="font-semibold text-[#975A16]">馬連</dt>
-                  <dd className="min-w-0">
-                    ◎-○▲（厳選2点・200円）
-                  </dd>
-                </div>
-                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                  <dt className="font-semibold text-[#975A16]">馬単</dt>
-                  <dd className="min-w-0">
-                    ◎→○▲（◎1着固定・厳選2点・200円）
-                  </dd>
-                </div>
-                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                  <dt className="font-semibold text-[#975A16]">3連複</dt>
-                  <dd className="min-w-0">
-                    ◎-○▲-○▲☆△×（フォーメーション・7点・700円）
-                  </dd>
-                </div>
-                <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
-                  <dt className="font-semibold text-[#975A16]">3連単</dt>
-                  <dd className="min-w-0">
-                    ◎→○▲→○▲☆△×（1着◎固定フォーメーション・8点・800円）
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-sm leading-relaxed text-[#4A5568]">
-                ※ 2026年12月12日以降の確定レースのうち、見送り推奨レースを除外した勝負レース（堅実軸・通常・妙味一撃）のみが対象です。推奨印（6頭）に出走取消・除外馬が含まれるレースや6頭未満のレースは集計対象外としています。
+              <p>
+                <span className="font-bold text-[#1B4332]">計算基準：</span>
+                各レースで発走10分前に確定ロックされた「おすすめ買い目プラン」の提示買い目を、すべて1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」で算出。
               </p>
+              <div>
+                <p className="font-bold text-[#1B4332]">4区分の対象内訳</p>
+                <dl className="mt-1 divide-y divide-[#E2E8E4]">
+                  <div className="py-1.5">
+                    <dt className="font-semibold text-[#975A16]">【基本の固定買い目】</dt>
+                    <dd>全対象レースにおける王道ベース買い目の通算回収率</dd>
+                  </div>
+                  <div className="py-1.5">
+                    <dt className="font-semibold text-[#975A16]">【AI推奨（通常）】</dt>
+                    <dd>波乱判定外の通常レースにおけるAI最適買い目プランの回収率</dd>
+                  </div>
+                  <div className="py-1.5">
+                    <dt className="font-semibold text-[#975A16]">【乾坤一擲（穴馬）】</dt>
+                    <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の特別買い目回収率</dd>
+                  </div>
+                  <div className="py-1.5">
+                    <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
+                    <dd>G1・G2・G3重賞レース専用の買い目プラン回収率</dd>
+                  </div>
+                </dl>
+              </div>
+              {fixedMode ? (
+                <div className="space-y-2 border-t border-[#E2E8E4] pt-2">
+                  <p className="text-xs font-bold tracking-[0.04em] text-[#1B4332]">
+                    基本の固定買い目の点数（すべて1点100円）
+                  </p>
+                  <dl className="divide-y divide-[#E2E8E4] text-[11px] leading-5 sm:text-xs">
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                      <dt className="font-semibold text-[#975A16]">単勝・複勝</dt>
+                      <dd className="min-w-0">◎（各1点・100円）</dd>
+                    </div>
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                      <dt className="font-semibold text-[#975A16]">馬連</dt>
+                      <dd className="min-w-0">◎-○▲（厳選2点・200円）</dd>
+                    </div>
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                      <dt className="font-semibold text-[#975A16]">馬単</dt>
+                      <dd className="min-w-0">◎→○▲（◎1着固定・厳選2点・200円）</dd>
+                    </div>
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                      <dt className="font-semibold text-[#975A16]">3連複</dt>
+                      <dd className="min-w-0">◎-○▲-○▲☆△×（フォーメーション・7点・700円）</dd>
+                    </div>
+                    <div className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-2 py-1.5">
+                      <dt className="font-semibold text-[#975A16]">3連単</dt>
+                      <dd className="min-w-0">◎→○▲→○▲☆△×（1着◎固定フォーメーション・8点・800円）</dd>
+                    </div>
+                  </dl>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>

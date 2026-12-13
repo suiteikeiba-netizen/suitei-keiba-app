@@ -459,11 +459,6 @@ export function HorseDetailModal({
                     : "低回収条件あり"}
                 </span>
               ) : null}
-              {evaluation.tags.map((tag) => (
-                <span key={tag} className="rounded-full bg-secondary px-2 py-0.5 text-[11px] text-secondary-foreground">
-                  {tag}
-                </span>
-              ))}
             </div>
             {alerts.length > 0 ? (
               <div className="flex flex-col gap-1.5 pt-1">
