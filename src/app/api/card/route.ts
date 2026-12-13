@@ -33,9 +33,9 @@ import { isGradedRace } from "@/lib/stakes"
 import {
   applyLiveRacePatch,
   loadLiveRacePatches,
+  loadBoardMeetingIndex,
   loadUpcomingRaceRaw,
   loadUpcomingVenueRacesRaw,
-  loadUpcomingWeekIndex,
 } from "@/lib/upcoming-load"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
@@ -381,9 +381,13 @@ function emptyBoard(source: "database" | "sample") {
  * 開催一覧は軽量クエリだけを返す。過去走・14項目・AIスコアはここでは計算しない。
  * 同期直後の事前計算があるレースだけ、そのスナップショットを添える。
  */
-async function buildBoardPayload(target: string, asOf: string) {
+async function buildBoardPayload(
+  target: string,
+  asOf: string,
+  preloaded?: { summaries: UpcomingRace[]; source: "database" | "sample" }
+) {
   void asOf
-  const week = await loadUpcomingWeekIndex()
+  const week = preloaded ?? (await loadBoardMeetingIndex())
   if (week.summaries.length === 0) return emptyBoard(week.source)
 
   let targetId = ""
@@ -907,19 +911,22 @@ function revalidateMeetingInBackground(date: string, venue: string) {
 
 /**
  * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
- * 出馬表の生データと保存済みAI予測だけを返す。確定ロックと再計算結果はここへ書かない。
+ * 出馬表・確定ロック・保存済みAI予測を同時に1往復で読む。確定ロックと再計算結果はここへ書かない。
  */
 async function buildFastRaceResponse(raceId: string) {
+  if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   const asOf = todayInTokyo()
-  const rawRace = await loadUpcomingRaceRaw(raceId)
+  const [rawRace, frozen, aiPrediction] = await Promise.all([
+    loadUpcomingRaceRaw(raceId),
+    loadFrozenRaceSnapshot(raceId).catch(() => null),
+    loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null),
+  ])
   if (!rawRace) return { race: null, analysis: null, aiPrediction: null }
-  const frozen = await loadFrozenRaceSnapshot(rawRace.id).catch(() => null)
   if (canServeFrozenAnalysis(rawRace, frozen)) {
     const payload = frozenRacePayload(rawRace, asOf, frozen)
     rememberRace(payload)
     return fastRaceBody(payload)
   }
-  const aiPrediction = await loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null)
   const race = { ...rawRace, horseCount: rawRace.horses.length }
   const analysis = computeRaceAnalysis(race, [], asOf, aiPrediction, null)
   const effectiveAiPrediction =
@@ -941,11 +948,11 @@ export async function GET(request: Request) {
       if (fast) return json(fastRaceBody(cached.data))
       return json(await overlayRacePayload(cached.data))
     }
+    if (fast) return json(await buildFastRaceResponse(raceId))
     const warm = await readWarmRace(raceId)
     if (warm && !needsLiveSeal(warm)) {
       rememberRace(warm)
       revalidateRaceInBackground(raceId)
-      if (fast) return json(fastRaceBody(warm))
       return json(await overlayRacePayload(warm))
     }
     if (isOpenMeetingDate(raceId.slice(0, 10))) {
@@ -953,12 +960,8 @@ export async function GET(request: Request) {
       if (persisted && isRacePayload(persisted.payload) && persisted.payload.race.id === raceId && hasScoreHistory(persisted.payload) && !needsLiveSeal(persisted.payload)) {
         rememberRace(persisted.payload)
         if (Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
-        if (fast) return json(fastRaceBody(persisted.payload))
         return json(await overlayRacePayload(persisted.payload))
       }
-    }
-    if (fast) {
-      return json(await buildFastRaceResponse(raceId))
     }
     const asOf = todayInTokyo()
     try {
@@ -1065,8 +1068,8 @@ export async function GET(request: Request) {
   const asOf = todayInTokyo()
   try {
     // 事前計算があるときは 120 秒キャッシュの中で読まない。内側のキャッシュが無視されるため。
-    const index = await readWarmIndex()
-    const board = index ? await buildBoardPayload(target, asOf) : await getCachedBoard(target, asOf)
+    const [index, week] = await Promise.all([readWarmIndex(), loadBoardMeetingIndex()])
+    const board = index ? await buildBoardPayload(target, asOf, week) : await getCachedBoard(target, asOf)
     if (board.races.length === 0) return json(emptyBoard(board.source))
     return json(await overlayBoard(board))
   } catch (error) {

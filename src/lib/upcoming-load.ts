@@ -1,5 +1,4 @@
 import { attachHorseForm } from "@/lib/horse-form-load"
-import { attachNextWatch } from "@/lib/next-watch-load"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
@@ -66,49 +65,6 @@ const LOOKAHEAD_DAYS = 14
 const SERVER_CACHE_MS = 60 * 1000
 
 let resolvedUpcomingColumns: string[] | null = null
-
-const NEXT_WATCH_MS = 15 * 60 * 1000
-let nextWatchMemo: { at: number; signature: string; byKey: Map<string, string | null> } | null = null
-
-function watchSignature(races: UpcomingRace[]) {
-  let hash = 2166136261
-  for (const race of races) {
-    for (const horse of race.horses) {
-      const token = `${race.id}\t${horse.number}\t${horse.name}\t${horse.jockey}`
-      for (let index = 0; index < token.length; index += 1) {
-        hash = Math.imul(hash ^ token.charCodeAt(index), 16777619)
-      }
-    }
-  }
-  return `${races.length}:${hash >>> 0}`
-}
-
-/** 次走注目は採点に使わない。馬名構成が同じあいだは再検索せず、オッズ列の再取得には載せない。 */
-async function attachNextWatchCached(races: UpcomingRace[]): Promise<UpcomingRace[]> {
-  if (races.length === 0) return races
-  const signature = watchSignature(races)
-  const now = Date.now()
-  if (nextWatchMemo && nextWatchMemo.signature === signature && now - nextWatchMemo.at < NEXT_WATCH_MS) {
-    const byKey = nextWatchMemo.byKey
-    return races.map((race) => ({
-      ...race,
-      horses: race.horses.map((horse) => {
-        const reason = byKey.get(`${race.id}|${horse.number}|${horse.name}`)
-        if (reason === undefined || (reason ?? null) === (horse.nextWatchReason ?? null)) return horse
-        return { ...horse, nextWatchReason: reason }
-      }),
-    }))
-  }
-  const annotated = await attachNextWatch(races)
-  const byKey = new Map<string, string | null>()
-  for (const race of annotated) {
-    for (const horse of race.horses) {
-      byKey.set(`${race.id}|${horse.number}|${horse.name}`, horse.nextWatchReason ?? null)
-    }
-  }
-  nextWatchMemo = { at: Date.now(), signature, byKey }
-  return annotated
-}
 
 const raceServerCache = new Map<string, { at: number; race: UpcomingRace | null }>()
 const raceServerPending = new Map<string, Promise<UpcomingRace | null>>()
@@ -303,12 +259,10 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
       })
       if (!rows) return empty
 
-      const rawRaces = await attachNextWatchCached(
-        racesFromRows(rows).map((race) => ({
-          ...race,
-          horseCount: race.horses.length,
-        }))
-      )
+      const rawRaces = racesFromRows(rows).map((race) => ({
+        ...race,
+        horseCount: race.horses.length,
+      }))
       const racesById = new Map<string, UpcomingRace>()
       for (const r of rawRaces) racesById.set(r.id, r)
       const built: WeekRawCache = {
@@ -383,8 +337,7 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
     if (!rows) return null
     const race = racesFromRows(rows)[0] ?? null
     if (!race) return null
-    const [annotated] = await attachNextWatchCached([{ ...race, horseCount: race.horses.length }])
-    return annotated ?? null
+    return { ...race, horseCount: race.horses.length }
   } catch {
     return null
   }
@@ -407,7 +360,7 @@ export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: stri
           .order("horse_number", { ascending: true })
           .limit(500)
       )
-      targets = rows ? await attachNextWatchCached(racesFromRows(rows)) : []
+      targets = rows ? racesFromRows(rows) : []
     }
     return targets
       .map((race) => ({ ...race, horseCount: race.horses.length }))
@@ -461,6 +414,74 @@ function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[]
   return [...groups.values()].sort(
     (a, b) => a.meetingDate.localeCompare(b.meetingDate) || a.venue.localeCompare(b.venue, "ja") || a.raceNo - b.raceNo
   )
+}
+
+const BOARD_INDEX_LIMIT = 1000
+let boardIndexCache: WeekIndexCache | null = null
+let boardIndexPending: Promise<WeekIndexCache> | null = null
+
+/** 上限ちょうどで終わった末尾の開催日は頭数が欠けているので、一覧に混ぜない。 */
+function rowsForCompleteDays(rows: Record<string, unknown>[]): Record<string, unknown>[] {
+  if (rows.length < BOARD_INDEX_LIMIT) return rows
+  const dates: string[] = []
+  for (const row of rows) {
+    const date = meetingDateOf(String(row.race_id ?? ""))
+    if (!date || dates[dates.length - 1] === date) continue
+    dates.push(date)
+  }
+  if (dates.length <= 1) return rows
+  const partial = dates[dates.length - 1] ?? ""
+  return rows.filter((row) => meetingDateOf(String(row.race_id ?? "")) !== partial)
+}
+
+/**
+ * 開催一覧の初回表示。保存済みインデックスがあればそれを使い、無ければ今日以降の出走を1クエリだけ読む。
+ * 週全体のページ走査と過去走の補完はしない。
+ */
+export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
+  const now = Date.now()
+  if (weekRawCache && now - weekRawCache.at < SERVER_CACHE_MS && weekRawCache.summaries.length > 0) {
+    return { summaries: weekRawCache.summaries, source: weekRawCache.source }
+  }
+  if (weekIndexCache && now - weekIndexCache.at < SERVER_CACHE_MS && weekIndexCache.summaries.length > 0) {
+    return { summaries: weekIndexCache.summaries, source: weekIndexCache.source }
+  }
+  if (boardIndexCache && now - boardIndexCache.at < SERVER_CACHE_MS) {
+    return { summaries: boardIndexCache.summaries, source: boardIndexCache.source }
+  }
+  if (boardIndexPending) return boardIndexPending
+
+  boardIndexPending = (async (): Promise<WeekIndexCache> => {
+    const empty: WeekIndexCache = { at: Date.now(), summaries: [], source: "database" }
+    try {
+      const today = todayInTokyo()
+      const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+      const supabase = createSupabase()
+      const { data, error } = await supabase
+        .from("upcoming_races")
+        .select(WEEK_INDEX_COLUMNS.join(","))
+        .gte("race_id", fromDate)
+        .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
+        .order("race_id", { ascending: true })
+        .order("horse_number", { ascending: true })
+        .limit(BOARD_INDEX_LIMIT)
+      if (error || !data) return empty
+      const built: WeekIndexCache = {
+        at: Date.now(),
+        summaries: summariesFromIndexRows(rowsForCompleteDays(data as unknown as Record<string, unknown>[])),
+        source: "database",
+      }
+      boardIndexCache = built
+      return built
+    } catch {
+      return empty
+    }
+  })().finally(() => {
+    boardIndexPending = null
+  })
+
+  const loaded = await boardIndexPending
+  return { summaries: loaded.summaries, source: loaded.source }
 }
 
 /**

@@ -59,8 +59,6 @@ export type UpcomingHorse = {
   jockeyRideSample?: { starts: number; winRate: number }
   /** 前走騎手の通算騎乗数と勝率（%）。前走がない、または未集計は undefined。 */
   prevJockeyRideSample?: { starts: number; winRate: number }
-  /** 直前走が次走注目条件に該当したときの表示理由。採点・印には使わない。 */
-  nextWatchReason?: string | null
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */
