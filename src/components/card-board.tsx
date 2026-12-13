@@ -1835,7 +1835,7 @@ function pushRaceHistory(id: string) {
                 <span className="text-muted-foreground">{formatWeatherAndTrack(race)}</span>
                 {statBoard?.baseline.value != null ? (
                   <span className="font-bold text-[#1B4332]" title={statBoard.baseline.label}>
-                    基準点：{statBoard.baseline.value}
+                    基準指数：{statBoard.baseline.value}
                   </span>
                 ) : null}
               </div>
@@ -2316,14 +2316,38 @@ function pushRaceHistory(id: string) {
                         )}
                       </td>
                       <td className={cn(bodyCell, "text-center whitespace-nowrap tabular-nums")}>
-                        <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
-                          <Badge className={cn("h-4.5 px-1 text-[10px] font-bold", RANK_CLASS[evaluation.rank])}>
-                            {evaluation.rank}
-                          </Badge>
-                          <span className="text-[11px] font-bold text-[#1A202C]">
-                            {horse.scratched ? "取消" : `${evaluation.score}点`}
-                          </span>
-                        </div>
+                        {(() => {
+                          const bd = evaluation.scoreBreakdown
+                          const plusSum = bd ? bd.plusItems.reduce((s, item) => s + item.points, 0) : 0
+                          const minusSum = bd ? bd.minusItems.reduce((s, item) => s + item.points, 0) : 0
+                          const tip = bd
+                            ? [
+                                `${bd.baseLabel}: ${bd.basePoints}点`,
+                                ...bd.plusItems.map((i) => `${i.label} +${i.points}点`),
+                                ...bd.minusItems.map((i) => `${i.label} ${i.points}点`),
+                                `→ 合計 ${bd.total}点`,
+                              ].join(" ／ ")
+                            : undefined
+                          return (
+                            <div className="inline-flex flex-col items-center justify-center gap-0.5 whitespace-nowrap" title={tip}>
+                              <div className="inline-flex items-center justify-center gap-1 whitespace-nowrap">
+                                <Badge className={cn("h-4.5 px-1 text-[10px] font-bold", RANK_CLASS[evaluation.rank])}>
+                                  {evaluation.rank}
+                                </Badge>
+                                <span className="text-[11px] font-bold text-[#1A202C]">
+                                  {horse.scratched ? "取消" : `${evaluation.score}点`}
+                                </span>
+                              </div>
+                              {!horse.scratched && (plusSum > 0 || minusSum < 0) ? (
+                                <span className="text-[9px] leading-none font-semibold">
+                                  {plusSum > 0 ? <span className="text-[#15803D]">+{plusSum}</span> : null}
+                                  {plusSum > 0 && minusSum < 0 ? <span className="mx-0.5 text-[#94A3B8]">／</span> : null}
+                                  {minusSum < 0 ? <span className="text-[#B91C1C]">{minusSum}</span> : null}
+                                </span>
+                              ) : null}
+                            </div>
+                          )
+                        })()}
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
                         <div className="flex flex-col items-start gap-0.5">

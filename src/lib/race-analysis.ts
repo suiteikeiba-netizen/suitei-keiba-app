@@ -75,7 +75,6 @@ export function canServeFrozenAnalysis(
   if (!snap || race.horses.length === 0) return false
   const covered = race.horses.every((horse) => snap.evaluated.some((item) => item.horseNumber === horse.number))
   if (!covered) return false
-  if (frozenSnapshot?.locked) return true
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
   return isPastLockCutoff(race.meetingDate, race.postTime, Date.now(), hasConfirmedResult)
 }
@@ -121,7 +120,7 @@ export function computeRaceAnalysis(
         hasConfirmedResult,
         lockedFromDb: Boolean(hasCompleteSnapshot && frozenSnapshot?.locked),
         hasVerifiedSnapshot: hasCompleteSnapshot,
-        lockedAt: hasCompleteSnapshot ? (frozenSnapshot?.lockedAt ?? frozenSnapshot?.frozenAt ?? aiMeta.lockedAt ?? null) : null,
+        lockedAt: hasCompleteSnapshot && frozenSnapshot?.locked ? (frozenSnapshot.lockedAt ?? null) : null,
         updatedAt: hasCompleteSnapshot
           ? (frozenSnapshot?.updatedAt ?? aiMeta.updatedAt ?? frozenSnapshot?.frozenAt ?? null)
           : (aiMeta.updatedAt ?? null),

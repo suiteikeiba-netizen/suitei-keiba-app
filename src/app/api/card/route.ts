@@ -18,7 +18,7 @@ import {
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight } from "@/lib/meeting-data"
-import { annotateJockeySamples, jockeySampleNames } from "@/lib/card"
+import { annotateJockeySamples, applyStatBadgesToEvaluated, jockeySampleNames } from "@/lib/card"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { selectMarks } from "@/lib/forecast"
 import { canServeFrozenAnalysis, buildOddsByNumber, computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
@@ -737,7 +737,30 @@ async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
       statTask,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
     ])
-    if (statBoard) return { ...finished, statBoard }
+    if (statBoard) {
+      if (!finished.analysis.lockStatus.locked) {
+        const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
+        for (const horseView of statBoard.horses) {
+          if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
+          if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
+        }
+        const nextEvaluated = applyStatBadgesToEvaluated(
+          finished.race,
+          finished.analysis.evaluated,
+          ai,
+          badgesByKey
+        )
+        const updated: RacePayload = {
+          ...finished,
+          analysis: {
+            ...finished.analysis,
+            evaluated: nextEvaluated,
+          },
+        }
+        return { ...withLiveMarks(updated), statBoard }
+      }
+      return { ...finished, statBoard }
+    }
     void statTask.catch(() => {})
     return finished
   } catch {

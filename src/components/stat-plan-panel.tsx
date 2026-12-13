@@ -125,7 +125,7 @@ export function StatPlanPanel({
               className="mt-2.5 border-t border-[#E2E8E4]/80 pt-1.5 text-[11px] leading-5 text-[#4A5568]"
               title={board.baseline.label}
             >
-              基準点：{board.baseline.value}（{board.baseline.label}）
+              基準指数：{board.baseline.value}（{board.baseline.label}）
             </p>
           ) : null}
         </div>

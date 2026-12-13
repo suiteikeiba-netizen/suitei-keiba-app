@@ -1,7 +1,12 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
-import { isRecoveryHonmeiBlock, isRecoveryMarkExclude, recoveryHitCount } from "@/lib/recovery-judgment"
+import {
+  isRecoveryHonmeiBlock,
+  isRecoveryMarkExclude,
+  isRecoveryOrMeasuredDanger,
+  recoveryHitCount,
+} from "@/lib/recovery-judgment"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
 import { resolveGraded } from "@/lib/race-grade"
@@ -180,11 +185,20 @@ function excludedByDanger(row: ScoredHorse) {
   return isRecoveryMarkExclude(recoveryHitCount(row.evaluation))
 }
 
+/** 危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）は ◎・○・▲ から完全除外する。 */
+function excludedFromTopThree(row: ScoredHorse) {
+  return isRecoveryOrMeasuredDanger(
+    recoveryHitCount(row.evaluation),
+    Boolean(row.evaluation.jockeyGateDanger)
+  )
+}
+
 /**
- * 新AI勝率（7割）＋コース適性・買い条件（3割）の総合スコア順に印を選出する。
- * 危険14項目が4個以上の馬は印から外し、頭数が足りないときだけスコア順で補完する。
- * ちょうど3個は◎にしない。好相性5個以上は、本命候補のスコア4点以内なら◎を優先する。
- * ◎○▲はスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ最新単勝オッズから出した期待回収率100%以上、継続・リターンを優先する。
+ * AI勝率（7割）＋コース基礎適性（3割）＋21.9万走実測根拠加減点の総合スコア順に印を選出する。
+ * 危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）は ◎・○・▲ から完全除外する。
+ * 危険4/14以上は印全体からも原則除外し、頭数が足りないときだけスコア順で補完する。
+ * 好相性5個以上は、本命候補のスコア4点以内なら◎を優先する。
+ * ◎○▲は軸除外外のスコア順。☆△×は好相性4個以上を先に置き、その中では勝率4%以上かつ期待回収率100%以上、継続・リターンを優先する。
  * 単勝50倍以上の無理な大穴は◎にせず、1〜2位評価かつ10〜49.9倍の馬は妙味特注として強調する。
  */
 export function selectMarks(
@@ -212,14 +226,23 @@ export function selectMarks(
   const ranked = [...active].sort(byScore)
 
   const honmeiEligible = (row: ScoredHorse) =>
-    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation)) && !(row.horse.winOdds >= MAX_HONMEI_ODDS)
+    !excludedFromTopThree(row) &&
+    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation)) &&
+    !(row.horse.winOdds >= MAX_HONMEI_ODDS)
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {
-    const eligible = ranked.filter((row) => !excludedByDanger(row))
-    const fillers = ranked.filter((row) => excludedByDanger(row))
-    const headSource = [...eligible]
-    for (const row of fillers) {
+    // ◎・○・▲ は危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）を完全除外
+    const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
+    const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
+    const severeDanger = ranked.filter((row) => excludedByDanger(row))
+
+    const headSource = [...topSafe]
+    for (const row of midDanger) {
+      if (headSource.length >= 3) break
+      headSource.push(row)
+    }
+    for (const row of severeDanger) {
       if (headSource.length >= 3) break
       headSource.push(row)
     }
@@ -240,7 +263,11 @@ export function selectMarks(
       if (chosen.length >= 3) break
       take(chosen, row)
     }
-    const tailPool = eligible.filter((row) => !chosen.includes(row)).sort((a, b) => {
+    const tailEligible = [...topSafe, ...midDanger].filter((row) => !chosen.includes(row))
+    const tailPool = tailEligible.sort((a, b) => {
+      const dangerA = excludedFromTopThree(a) ? 1 : 0
+      const dangerB = excludedFromTopThree(b) ? 1 : 0
+      if (dangerA !== dangerB) return dangerA - dangerB
       const affinityA = affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
       const affinityB = affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
       if (affinityA !== affinityB) return affinityA - affinityB
@@ -258,7 +285,7 @@ export function selectMarks(
       if (chosen.length >= MARKS.length) break
       take(chosen, row)
     }
-    for (const row of fillers) {
+    for (const row of severeDanger) {
       if (chosen.length >= MARKS.length) break
       take(chosen, row)
     }
@@ -273,8 +300,13 @@ export function selectMarks(
         )
         .slice(0, 5)
     )
-    const safe = ranked.filter((row) => !excludedByDanger(row))
-    const ordered = safe.length >= 3 ? [...safe, ...ranked.filter((row) => excludedByDanger(row))] : ranked
+    const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
+    const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
+    const severeDanger = ranked.filter((row) => excludedByDanger(row))
+    const ordered =
+      topSafe.length >= 3
+        ? [...topSafe, ...midDanger, ...severeDanger]
+        : [...topSafe, ...midDanger, ...severeDanger]
     const honmeiPool = ordered.filter(honmeiEligible)
     const honmeiTop = honmeiPool[0]
     const honmeiPick =
@@ -293,8 +325,9 @@ export function selectMarks(
     take(chosen, honmeiPick)
     take(
       chosen,
-      ordered.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
-        ordered.find((row) => !chosen.includes(row) && top5Base.has(row))
+      topSafe.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
+        topSafe.find((row) => !chosen.includes(row) && top5Base.has(row)) ??
+        topSafe.find((row) => !chosen.includes(row))
     )
     for (const row of ordered) {
       if (chosen.length >= 3) break
@@ -302,11 +335,18 @@ export function selectMarks(
     }
     take(
       chosen,
-      ordered.find((row) => row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
+      ordered.find(
+        (row) =>
+          !excludedFromTopThree(row) &&
+          (row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
+      )
     )
     const rest = ordered
       .filter((row) => !chosen.includes(row))
       .sort((a, b) => {
+        const dangerA = excludedFromTopThree(a) ? 1 : 0
+        const dangerB = excludedFromTopThree(b) ? 1 : 0
+        if (dangerA !== dangerB) return dangerA - dangerB
         const affinityA = !excludedByDanger(a) && affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
         const affinityB = !excludedByDanger(b) && affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
         if (affinityA !== affinityB) return affinityA - affinityB

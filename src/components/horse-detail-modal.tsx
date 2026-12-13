@@ -404,6 +404,66 @@ export function HorseDetailModal({
             )}
           </div>
 
+          {/* AI予測スコア算出内訳（100%実測根拠の透明公開） */}
+          {evaluation.scoreBreakdown && !horse.scratched ? (
+            <div className="rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI予測スコア算出内訳</p>
+                <span className="text-xs font-bold tabular-nums text-[#1B4332]">
+                  合計 {evaluation.scoreBreakdown.total}点
+                </span>
+              </div>
+              <div className="mt-2 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1.5">
+                  <span className="text-[#1A202C]">{evaluation.scoreBreakdown.baseLabel}</span>
+                  <span className="shrink-0 font-bold tabular-nums text-[#1A202C]">
+                    {evaluation.scoreBreakdown.basePoints}点
+                  </span>
+                </div>
+                {evaluation.scoreBreakdown.plusItems.length > 0 ? (
+                  <div className="rounded-lg border border-[#BBF7D0] bg-[#ECFDF5]/70 px-2.5 py-1.5">
+                    <p className="text-[11px] font-bold text-[#14532D]">実測根拠・期待値 加点</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {evaluation.scoreBreakdown.plusItems.map((item, idx) => (
+                        <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#14532D]">
+                          <span>・{item.label}</span>
+                          <span className="shrink-0 font-bold tabular-nums">+{item.points}点</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
+                    <span>実測根拠・期待値 加点</span>
+                    <span className="tabular-nums">該当なし（0点）</span>
+                  </div>
+                )}
+                {evaluation.scoreBreakdown.minusItems.length > 0 ? (
+                  <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2]/80 px-2.5 py-1.5">
+                    <p className="text-[11px] font-bold text-[#991B1B]">危険人気馬・低回収 減点</p>
+                    <ul className="mt-1 space-y-0.5">
+                      {evaluation.scoreBreakdown.minusItems.map((item, idx) => (
+                        <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#991B1B]">
+                          <span>・{item.label}</span>
+                          <span className="shrink-0 font-bold tabular-nums">{item.points}点</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
+                    <span>危険人気馬・低回収 減点</span>
+                    <span className="tabular-nums">該当なし（0点）</span>
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 border-t border-[#DCE4DE] pt-1.5 text-xs font-bold text-[#1B4332]">
+                  <span>→ 最終AI予測スコア（0〜100点収束）</span>
+                  <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
           {/* 4大スコア内訳 */}
           <div>
             <p className="mb-2 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>

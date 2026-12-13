@@ -382,6 +382,10 @@ function chooseLockedTimestamp(
   cutoffMs: number | null,
   nowIso: string
 ): string {
+  // 発走時刻が分かる場合は厳密な発走10分前（JST基準）を確定時刻とし、事前更新時刻のズレを防ぐ
+  if (cutoffMs !== null) {
+    return formatJstIso(cutoffMs)
+  }
   const candidates = [
     typeof prevPayload.lockedAt === "string" ? prevPayload.lockedAt : null,
     typeof prevPayload.updatedAt === "string" ? prevPayload.updatedAt : null,
@@ -391,10 +395,9 @@ function chooseLockedTimestamp(
     if (!c) continue
     const ms = Date.parse(c)
     if (!Number.isFinite(ms)) continue
-    if (cutoffMs !== null && ms > cutoffMs) continue
     return formatJstIso(ms)
   }
-  return cutoffMs !== null ? formatJstIso(cutoffMs) : nowIso
+  return nowIso
 }
 
 function logsFor(

@@ -6,7 +6,7 @@ import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
-import { detectValueAlerts, isValueExcludedHorse } from "@/lib/value-alerts"
+import { isValueExcludedHorse } from "@/lib/value-alerts"
 import { isRecoveryBadge, RECOVERY_BADGE_HITS, RECOVERY_EXCLUDE_HITS } from "@/lib/recovery-judgment"
 
 export type CardRank = "S" | "A" | "B" | "C"
@@ -24,6 +24,23 @@ export type FactorDetail = {
   note: string
 }
 
+export type ScoreBreakdownItem = {
+  label: string
+  points: number
+  kind: "base" | "plus" | "minus"
+  note?: string
+}
+
+export type ScoreBreakdown = {
+  baseLabel: string
+  basePoints: number
+  aiBasePoints?: number
+  aptitudeBasePoints?: number
+  plusItems: ScoreBreakdownItem[]
+  minusItems: ScoreBreakdownItem[]
+  total: number
+}
+
 export type HorseEvaluation = {
   score: number
   baseScore: number
@@ -32,10 +49,14 @@ export type HorseEvaluation = {
   lowRoi: boolean
   lowRoiCount?: number
   lowRoiReasons?: string[]
+  /** 実測の騎手×コース×枠×脚質の低回収条件（50%以下）該当フラグ */
+  jockeyGateDanger?: boolean
   /** 14項目のうち、5走以上かつ単複平均または複勝回収が100%以上の個数。 */
   highRoiCount?: number
   /** 好走4要素のうち、期待回収率を除く3要素（継続・リターン、前走上がり上位または0.5秒以内の惜敗、コース最多脚質）の該当数。 */
   goodFactorCount?: number
+  /** 透明なAIスコア算出内訳（基礎点・加点・減点・合計） */
+  scoreBreakdown?: ScoreBreakdown
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -461,7 +482,28 @@ const LOW_ROI_MAX_AVG = 50
 const HIGH_ROI_MIN = 100
 export const LOW_ROI_EXCLUDE_HITS = RECOVERY_EXCLUDE_HITS
 const LOW_ROI_PENALTY_HITS = RECOVERY_BADGE_HITS
-const EXACT_THREE_PENALTY = 3
+/** 低回収14項目が3項目以上該当した場合の一律減点 */
+export const LOW_ROI_DANGER_PENALTY = 12
+/** 騎手枠脚質危険（単独）の大幅減点 */
+export const JOCKEY_GATE_DANGER_PENALTY = 10
+/** 低回収14項目3以上と騎手枠脚質危険が重複した場合の追加減点 */
+export const JOCKEY_GATE_DANGER_EXTRA_PENALTY = 4
+
+export type StatBadgeLike = {
+  id?: string
+  label: string
+}
+
+/** 21.9万走実測プラス回収バッジごとの明確な加点テーブル */
+const STAT_BADGE_PLUS_POINTS: ReadonlyArray<{ label: string; points: number }> = [
+  { label: "基準点+3超", points: 6 },
+  { label: "基準点超え", points: 4 },
+  { label: "巻き返し穴", points: 5 },
+  { label: "PCI適性合致", points: 4 },
+  { label: "若駒得意血統", points: 4 },
+  { label: "母父コース得意", points: 4 },
+  { label: "コース好相性騎手", points: 4 },
+]
 
 function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
   if (gate <= 2) return "内枠"
@@ -769,16 +811,46 @@ function evaluateRecoveryProfile(
   }
 }
 
-function applyExactThreePenalty(evaluation: HorseEvaluation, horse: UpcomingHorse, hasPopularity: boolean) {
-  if (evaluation.lowRoiCount !== LOW_ROI_PENALTY_HITS) return evaluation
-  const score = clamp(evaluation.score - EXACT_THREE_PENALTY, 0, 100)
-  if (score === evaluation.score) return evaluation
+function applyDangerPenalty(
+  evaluation: HorseEvaluation,
+  horse: UpcomingHorse,
+  hasPopularity: boolean,
+  jockeyGateDanger = false
+): HorseEvaluation {
+  const lowCount = evaluation.lowRoiCount ?? 0
+  const hasLowRoiDanger = lowCount >= LOW_ROI_PENALTY_HITS
+  const penalty =
+    (hasLowRoiDanger ? LOW_ROI_DANGER_PENALTY : 0) +
+    (jockeyGateDanger ? (hasLowRoiDanger ? JOCKEY_GATE_DANGER_EXTRA_PENALTY : JOCKEY_GATE_DANGER_PENALTY) : 0)
+  if (penalty === 0) return evaluation
+  const score = clamp(evaluation.score - penalty, 0, 100)
   const placeLean = (evaluation.course.score + evaluation.rotation.score) / 2
+  const minusItems: ScoreBreakdownItem[] = [...(evaluation.scoreBreakdown?.minusItems ?? [])]
+  if (hasLowRoiDanger) {
+    minusItems.push({
+      label: `低回収条件該当（${lowCount}/14項目）`,
+      points: -LOW_ROI_DANGER_PENALTY,
+      kind: "minus",
+    })
+  }
+  if (jockeyGateDanger) {
+    const pts = hasLowRoiDanger ? -JOCKEY_GATE_DANGER_EXTRA_PENALTY : -JOCKEY_GATE_DANGER_PENALTY
+    minusItems.push({
+      label: "騎手枠脚質危険（実測低回収）",
+      points: pts,
+      kind: "minus",
+    })
+  }
   return {
     ...evaluation,
     score,
     rank: rankOf(score),
     badge: badgeOf(score, horse, placeLean, hasPopularity),
+    lowRoi: evaluation.lowRoi || hasLowRoiDanger,
+    jockeyGateDanger: evaluation.jockeyGateDanger || jockeyGateDanger,
+    scoreBreakdown: evaluation.scoreBreakdown
+      ? { ...evaluation.scoreBreakdown, minusItems, total: score }
+      : undefined,
   }
 }
 
@@ -939,25 +1011,179 @@ function applyRideAdjustment(
   }
 }
 
-function alertPoints(
-  horse: UpcomingHorse,
-  race: UpcomingRace,
-  aiPrediction?: RaceAiPredictionBundle | null
-) {
-  const alerts = detectValueAlerts(horse, race, race.horses, aiPrediction)
-  let buyBonus = 0
-  let fadePenalty = 0
-  for (const alert of alerts) {
-    if (alert.type === "buy") buyBonus += 6
-    else fadePenalty += 6
+function buildTransparentScore(args: {
+  legacy: HorseEvaluation
+  horse: UpcomingHorse
+  ai: AiHorsePredictionRecord | null
+  rideAdj: number
+  statBadges: readonly StatBadgeLike[]
+}): {
+  score: number
+  jockeyGateDanger: boolean
+  scoreBreakdown: ScoreBreakdown
+} {
+  const { legacy, horse, ai, rideAdj, statBadges } = args
+  const hasAiProb = Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
+  const aiBasePoints = hasAiProb && ai ? Math.round(aiProbToScore(ai.aiWinProb) * 0.7) : 0
+  const aptitudeBasePoints = hasAiProb
+    ? Math.round(clamp(legacy.baseScore, 0, 100) * 0.3)
+    : Math.round(clamp(legacy.score, 0, 100))
+  const basePoints = aiBasePoints + aptitudeBasePoints
+  const baseLabel = hasAiProb
+    ? `基礎点（AI勝率70%: ${aiBasePoints}点 ＋ コース基礎適性30%: ${aptitudeBasePoints}点）`
+    : `基礎点（コース基礎適性・条件スコア）`
+
+  const plusItems: ScoreBreakdownItem[] = []
+  const minusItems: ScoreBreakdownItem[] = []
+
+  const badgeLabels = new Set(statBadges.map((item) => item.label))
+  let hasBaselinePlus3 = false
+  for (const rule of STAT_BADGE_PLUS_POINTS) {
+    if (!badgeLabels.has(rule.label)) continue
+    if (rule.label === "基準点+3超") hasBaselinePlus3 = true
+    if (rule.label === "基準点超え" && hasBaselinePlus3) continue
+    plusItems.push({ label: rule.label, points: rule.points, kind: "plus" })
   }
-  return clamp(Math.min(12, buyBonus) - Math.min(12, fadePenalty), -12, 12)
+
+  // 期待回収率（AI勝率 × 単勝オッズ × 100）による実測加点
+  if (hasAiProb && ai && Number.isFinite(horse.winOdds) && horse.winOdds > 0) {
+    const ev = ai.aiWinProb * horse.winOdds * 100
+    if (ev >= 120) {
+      plusItems.push({
+        label: `期待値120%以上（${Math.round(ev)}%）`,
+        points: 5,
+        kind: "plus",
+      })
+    } else if (ev >= 100) {
+      plusItems.push({
+        label: `期待値100%以上（${Math.round(ev)}%）`,
+        points: 3,
+        kind: "plus",
+      })
+    }
+  }
+
+  // 乗り替わり・鞍上差補正
+  if (rideAdj > 0) {
+    plusItems.push({ label: "鞍上強化補正", points: rideAdj, kind: "plus" })
+  } else if (rideAdj < 0) {
+    minusItems.push({
+      label: rideAdj === -2 ? "完全初騎乗（テン乗り）" : "初騎乗・鞍上弱化",
+      points: rideAdj,
+      kind: "minus",
+    })
+  }
+
+  // 危険人気馬・低回収条件の大幅減点（3/14以上一律 -12点、騎手枠脚質危険 単独 -10点・重複 -4点）
+  const lowCount = legacy.lowRoiCount ?? 0
+  const hasLowRoiDanger = lowCount >= LOW_ROI_PENALTY_HITS
+  const jockeyGateDanger = badgeLabels.has("騎手枠脚質危険")
+  if (hasLowRoiDanger) {
+    minusItems.push({
+      label: `低回収条件該当（${lowCount}/14項目）`,
+      points: -LOW_ROI_DANGER_PENALTY,
+      kind: "minus",
+    })
+  }
+  if (jockeyGateDanger) {
+    const pts = hasLowRoiDanger ? -JOCKEY_GATE_DANGER_EXTRA_PENALTY : -JOCKEY_GATE_DANGER_PENALTY
+    minusItems.push({
+      label: "騎手枠脚質危険（実測低回収）",
+      points: pts,
+      kind: "minus",
+    })
+  }
+
+  const plusTotal = plusItems.reduce((sum, item) => sum + item.points, 0)
+  const minusTotal = minusItems.reduce((sum, item) => sum + item.points, 0)
+  const score = clamp(Math.round(basePoints + plusTotal + minusTotal), 0, 100)
+
+  return {
+    score,
+    jockeyGateDanger,
+    scoreBreakdown: {
+      baseLabel,
+      basePoints,
+      aiBasePoints: hasAiProb ? aiBasePoints : undefined,
+      aptitudeBasePoints,
+      plusItems,
+      minusItems,
+      total: score,
+    },
+  }
+}
+
+/**
+ * 既存の評価結果（fast表示やキャッシュ済み評価）に、21.9万走実測統計バッジ（statBoard）を反映し、
+ * スコア・内訳・危険フラグを100%最新仕様へ再計算する軽量ヘルパー（DBクエリ0件）。
+ */
+export function applyStatBadgesToEvaluated(
+  race: UpcomingRace,
+  evaluated: Array<{ horseNumber: number; horseName?: string; evaluation: HorseEvaluation }>,
+  aiPrediction: RaceAiPredictionBundle | null | undefined,
+  statBadgesByKey: Record<string, readonly StatBadgeLike[]>
+): Array<{ horseNumber: number; horseName?: string; evaluation: HorseEvaluation }> {
+  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
+  const aiByName = new Map<string, AiHorsePredictionRecord>()
+  for (const item of aiPrediction?.horses ?? []) {
+    if (item.horseNumber > 0) aiByNumber.set(item.horseNumber, item)
+    if (item.horse) aiByName.set(item.horse.trim(), item)
+  }
+  const hasPopularity = hasPopularityData(race.horses)
+  const horseByNumber = new Map<number, UpcomingHorse>()
+  const horseByName = new Map<string, UpcomingHorse>()
+  for (const horse of race.horses) {
+    if (horse.number > 0) horseByNumber.set(horse.number, horse)
+    horseByName.set(horse.name.trim(), horse)
+  }
+
+  return evaluated.map((entry) => {
+    const horse =
+      (entry.horseNumber > 0 ? horseByNumber.get(entry.horseNumber) : undefined) ??
+      (entry.horseName ? horseByName.get(entry.horseName.trim()) : undefined)
+    if (!horse || horse.scratched) return entry
+
+    const ai =
+      (horse.number > 0 ? aiByNumber.get(horse.number) : undefined) ??
+      aiByName.get(horse.name.trim()) ??
+      null
+    const key = horseIdentityKey(horse)
+    const statBadges = statBadgesByKey[key] ?? statBadgesByKey[String(horse.number)] ?? []
+
+    // 既存 scoreBreakdown から乗り替わり補正だけを引き継ぐ
+    const prevRideItem = [
+      ...(entry.evaluation.scoreBreakdown?.plusItems ?? []),
+      ...(entry.evaluation.scoreBreakdown?.minusItems ?? []),
+    ].find((item) => item.label === "鞍上強化補正" || item.label.includes("初騎乗"))
+    const rideAdj = prevRideItem?.points ?? 0
+
+    const next = buildTransparentScore({
+      legacy: entry.evaluation,
+      horse,
+      ai,
+      rideAdj,
+      statBadges,
+    })
+    const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
+    return {
+      ...entry,
+      evaluation: {
+        ...entry.evaluation,
+        score: next.score,
+        rank: rankOf(next.score),
+        badge: badgeOf(next.score, horse, placeLean, hasPopularity),
+        jockeyGateDanger: next.jockeyGateDanger,
+        scoreBreakdown: next.scoreBreakdown,
+      },
+    }
+  })
 }
 
 export function evaluateRace(
   race: UpcomingRace,
   entries: RaceEntry[],
-  aiPrediction?: RaceAiPredictionBundle | null
+  aiPrediction?: RaceAiPredictionBundle | null,
+  statBadgesByKey?: Record<string, readonly StatBadgeLike[]>
 ) {
   const aiByNumber = new Map<number, AiHorsePredictionRecord>()
   const aiByName = new Map<string, AiHorsePredictionRecord>()
@@ -968,51 +1194,6 @@ export function evaluateRace(
   const aiFor = (horse: Pick<UpcomingHorse, "number" | "name">) =>
     horse.number > 0 ? aiByNumber.get(horse.number) : aiByName.get(horse.name.trim())
 
-  const raceMetaObj = aiPrediction?.racePrediction?.metadata ?? {}
-  const trainingByHorse =
-    raceMetaObj.trainingByHorse && typeof raceMetaObj.trainingByHorse === "object"
-      ? (raceMetaObj.trainingByHorse as Record<
-          string,
-          { bonus?: number; tag?: string; grade?: string; summary?: string }
-        >)
-      : {}
-  const trainingByHorseName =
-    raceMetaObj.trainingByHorseName && typeof raceMetaObj.trainingByHorseName === "object"
-      ? (raceMetaObj.trainingByHorseName as Record<
-          string,
-          { bonus?: number; tag?: string; grade?: string; summary?: string }
-        >)
-      : {}
-  const overseasSet = new Set<number>(
-    Array.isArray(raceMetaObj.overseasReturnHorses)
-      ? (raceMetaObj.overseasReturnHorses as unknown[]).map(Number).filter(Number.isFinite)
-      : []
-  )
-  const overseasNameSet = new Set<string>(
-    Array.isArray(raceMetaObj.overseasReturnHorseNames)
-      ? (raceMetaObj.overseasReturnHorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
-      : []
-  )
-  const maidenTrapSet = new Set<number>(
-    Array.isArray(raceMetaObj.maidenTrapHorses)
-      ? (raceMetaObj.maidenTrapHorses as unknown[]).map(Number).filter(Number.isFinite)
-      : []
-  )
-  const maidenTrapNameSet = new Set<string>(
-    Array.isArray(raceMetaObj.maidenTrapHorseNames)
-      ? (raceMetaObj.maidenTrapHorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
-      : []
-  )
-  const streak4Set = new Set<number>(
-    Array.isArray(raceMetaObj.rideStreak4Horses)
-      ? (raceMetaObj.rideStreak4Horses as unknown[]).map(Number).filter(Number.isFinite)
-      : []
-  )
-  const streak4NameSet = new Set<string>(
-    Array.isArray(raceMetaObj.rideStreak4HorseNames)
-      ? (raceMetaObj.rideStreak4HorseNames as unknown[]).map((v) => String(v ?? "").trim()).filter(Boolean)
-      : []
-  )
   const hasAi = race.horses.some((horse) => {
     if (horse.scratched) return false
     const ai = aiFor(horse)
@@ -1022,78 +1203,25 @@ export function evaluateRace(
 
   const rows = race.horses.map((horse) => {
     const legacy = evaluateHorse(horse, race, entries)
-    if (!hasAi || horse.scratched) {
-      return {
-        horse,
-        evaluation: horse.scratched
-          ? legacy
-          : applyExactThreePenalty(applyRideAdjustment(legacy, horse, entries, hasPopularity), horse, hasPopularity),
-      }
+    if (horse.scratched) {
+      return { horse, evaluation: legacy }
     }
-    const ai = aiFor(horse)
-    if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) {
-      return {
-        horse,
-        evaluation: applyExactThreePenalty(applyRideAdjustment(legacy, horse, entries, hasPopularity), horse, hasPopularity),
-      }
-    }
-    const trainInfo =
-      horse.number > 0
-        ? (trainingByHorse[String(horse.number)] ?? trainingByHorseName[horse.name.trim()])
-        : trainingByHorseName[horse.name.trim()]
-    const trainBonus =
-      trainInfo && typeof trainInfo.bonus === "number" && Number.isFinite(trainInfo.bonus)
-        ? clamp(trainInfo.bonus, -4, 4)
-        : 0
-    const isOverseasReturn =
-      (horse.number > 0 && overseasSet.has(horse.number)) || overseasNameSet.has(horse.name.trim())
-    const isMaidenTrap =
-      (horse.number > 0 && maidenTrapSet.has(horse.number)) || maidenTrapNameSet.has(horse.name.trim())
-    const isStreak4 =
-      (horse.number > 0 && streak4Set.has(horse.number)) || streak4NameSet.has(horse.name.trim())
-    const extraAdj =
-      trainBonus +
-      (isOverseasReturn ? -2 : 0) +
-      (isMaidenTrap && hasPopularity && horse.popularity > 0 && horse.popularity <= 3 ? -3 : 0) +
-      (isStreak4 ? 1 : 0)
-
-    const probScore = aiProbToScore(ai.aiWinProb)
-    const aptitudeScore = clamp(legacy.score + alertPoints(horse, race, aiPrediction) + extraAdj, 20, 100)
-    // 新AIの勝率（7割）＋ コース適性・調教基準タイム・買い条件の加点（3割）。完全初騎乗と鞍上差は整数点で足す。
+    const ai = hasAi ? (aiFor(horse) ?? null) : null
+    const validAi = ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 ? ai : null
+    const key = horseIdentityKey(horse)
+    const statBadges = statBadgesByKey?.[key] ?? statBadgesByKey?.[String(horse.number)] ?? []
     const rideAdj = jockeyRideAdjustment(horse, entries)
-    const dangerPenalty = legacy.lowRoiCount === LOW_ROI_PENALTY_HITS ? EXACT_THREE_PENALTY : 0
-    const score = clamp(
-      Math.round(clamp(probScore * 0.7 + aptitudeScore * 0.3, 0, 100)) + rideAdj - dangerPenalty,
-      0,
-      100
-    )
+
+    const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
+      legacy,
+      horse,
+      ai: validAi,
+      rideAdj,
+      statBadges,
+    })
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
-
-    const extraTags: string[] = []
-    if (trainInfo?.tag) extraTags.push(trainInfo.tag)
-    if (isOverseasReturn) extraTags.push("海外帰り初戦")
-    if (isStreak4 && !legacy.tags.includes("継続好走")) extraTags.push("4戦連続騎乗")
-    const mergedTags =
-      extraTags.length > 0
-        ? [
-            ...extraTags,
-            ...legacy.tags.filter((t) => t !== "突出材料なし" && !extraTags.includes(t)),
-          ].slice(0, 4)
-        : legacy.tags
-    const extraNotes: string[] = []
-    if (trainInfo?.summary) {
-      const sign = trainBonus > 0 ? `+${trainBonus}` : String(trainBonus)
-      extraNotes.push(` / 調教 ${trainInfo.summary}（${trainInfo.grade ?? "標準"}${trainBonus !== 0 ? ` ${sign}` : ""}）`)
-    }
-    if (isOverseasReturn) {
-      extraNotes.push(" / 海外帰り初戦（遠征疲労リスク考慮）")
-    }
-    const nextRotation =
-      extraNotes.length > 0
-        ? { ...legacy.rotation, note: `${legacy.rotation.note}${extraNotes.join("")}` }
-        : legacy.rotation
     const rideNote = rideAdjustmentNote(rideAdj)
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
 
@@ -1104,9 +1232,9 @@ export function evaluateRace(
         score,
         rank,
         badge,
-        tags: mergedTags,
+        jockeyGateDanger,
+        scoreBreakdown,
         jockey: nextJockey,
-        rotation: nextRotation,
       },
     }
   })

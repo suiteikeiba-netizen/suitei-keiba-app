@@ -102,6 +102,7 @@ export function buildRaceLockStatus(args: {
   const nowMs = args.nowMs ?? Date.now()
   const cutoff = lockCutoffMs(args.meetingDate, args.postTime)
   const lockCutoffAt = cutoff !== null ? formatJstIso(cutoff) : null
+  const cutoffLabel = formatJstTimeHHMM(lockCutoffAt)
   const pastCutoff = isPastLockCutoff(
     args.meetingDate,
     args.postTime,
@@ -109,30 +110,26 @@ export function buildRaceLockStatus(args: {
     Boolean(args.hasConfirmedResult)
   )
   const hasVerifiedSnapshot = Boolean(args.hasVerifiedSnapshot)
-  const locked = hasVerifiedSnapshot && (Boolean(args.lockedFromDb) || pastCutoff)
+  // 厳密に発走10分前（JST基準）を過ぎた場合のみロック確定扱いとする（早期ロック防止）
+  const locked = hasVerifiedSnapshot && pastCutoff
 
   if (locked) {
-    let chosenMs: number | null = null
-    for (const candidate of [args.lockedAt, args.updatedAt]) {
-      if (!candidate) continue
-      const parsed = Date.parse(candidate)
-      if (!Number.isFinite(parsed)) continue
-      if (cutoff !== null && parsed > cutoff) continue
-      chosenMs = parsed
-      break
-    }
-    if (chosenMs === null && cutoff !== null) {
-      chosenMs = cutoff
-    }
-    if (chosenMs === null && args.lockedAt) {
-      const parsed = Date.parse(args.lockedAt)
-      if (Number.isFinite(parsed)) chosenMs = parsed
+    // 発走時刻が分かる場合は厳密な発走10分前（cutoff）を確定時刻とし、事前バッチ時刻（14:51等）の誤表示を防ぐ
+    let chosenMs: number | null = cutoff
+    if (chosenMs === null) {
+      for (const candidate of [args.lockedAt, args.updatedAt]) {
+        if (!candidate) continue
+        const parsed = Date.parse(candidate)
+        if (!Number.isFinite(parsed)) continue
+        chosenMs = parsed
+        break
+      }
     }
     const timestampAt = chosenMs !== null ? formatJstIso(chosenMs) : lockCutoffAt
     const timeLabel = formatJstTimeHHMM(timestampAt)
     const statusText = timeLabel
-      ? `最終確定 ${timeLabel}（発走10分前確定済・以降の変更なし）`
-      : "最終確定済（発走10分前確定済・以降の変更なし）"
+      ? `【最終確定ロック済】${timeLabel}確定（以降の印・買い目変更なし）`
+      : "【最終確定ロック済】確定済（以降の印・買い目変更なし）"
     return {
       locked: true,
       pastCutoff: true,
@@ -163,9 +160,9 @@ export function buildRaceLockStatus(args: {
     }
   }
 
-  const statusText = timeLabel
-    ? `最終更新 ${timeLabel}（発走10分前まで最新オッズ・馬体重で自動更新）`
-    : "最終更新 確認中（発走10分前まで最新オッズ・馬体重で自動更新）"
+  const statusText = cutoffLabel
+    ? `【仮オッズ連動中】発走10分前（${cutoffLabel}）に最終確定ロック（直前オッズ変動で買い目更新の可能性あり）`
+    : "【仮オッズ連動中】発走10分前に最終確定ロック（直前オッズ変動で買い目更新の可能性あり）"
 
   return {
     locked: false,
@@ -173,7 +170,7 @@ export function buildRaceLockStatus(args: {
     hasVerifiedSnapshot,
     lockCutoffAt,
     timestampAt,
-    timeLabel,
+    timeLabel: cutoffLabel || timeLabel,
     statusText,
   }
 }

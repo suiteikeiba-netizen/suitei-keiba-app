@@ -6,6 +6,7 @@ import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateRace } from "../src/lib/card"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
+import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
 import {
   isDangerPopularHorse,
@@ -705,7 +706,7 @@ async function main() {
     failures: c5Failures,
   })
 
-  // --- チェック⑥：(a) AIスコア・印算出＆コース基準点（基準点超え／基準点+3超）判定の正常性 ---
+  // --- チェック⑥：(a) 新AIスコア加減点・内訳・危険人気馬減点＆◎〜▲除外・コース基準指数判定 ---
   const c6Failures: string[] = []
   const c6Details: string[] = []
   {
@@ -728,11 +729,81 @@ async function main() {
         odds: h.winOdds,
       }))
     )
-    const evaluated = evaluateRace(race, [], ai)
+    const statBadgesByKey = {
+      "1": [{ label: "騎手枠脚質危険" }],
+      "2": [{ label: "基準点+3超" }, { label: "コース好相性騎手" }],
+      "3": [{ label: "基準点超え" }],
+    }
+    const evaluated = evaluateRace(race, [], ai, statBadgesByKey)
     const marks = selectMarks(evaluated, ai)
     if (evaluated.length !== horses.length || marks.length === 0 || marks[0]?.mark !== "◎") {
       c6Failures.push(`AIスコア・印算出が異常 (evaluated=${evaluated.length}, marks=${marks.length})`)
     }
+    const ev1 = evaluated.find((row) => row.horse.number === 1)?.evaluation
+    const ev2 = evaluated.find((row) => row.horse.number === 2)?.evaluation
+    if (!ev1?.scoreBreakdown || !ev2?.scoreBreakdown) {
+      c6Failures.push("scoreBreakdown（スコア算出内訳）が生成されていない")
+    } else {
+      const hasDangerMinus = ev1.scoreBreakdown.minusItems.some((item) => item.label.includes("騎手枠脚質危険") && item.points === -10)
+      if (!hasDangerMinus) {
+        c6Failures.push("騎手枠脚質危険（単独）に対する -10点減点が scoreBreakdown に反映されていない")
+      }
+      const hasPlus3 = ev2.scoreBreakdown.plusItems.some((item) => item.label === "基準点+3超" && item.points === 6)
+      const hasJockeyFit = ev2.scoreBreakdown.plusItems.some((item) => item.label === "コース好相性騎手" && item.points === 4)
+      if (!hasPlus3 || !hasJockeyFit) {
+        c6Failures.push("実測根拠バッジ加点（基準点+3超 +6点・コース好相性騎手 +4点）が scoreBreakdown に反映されていない")
+      }
+    }
+    const topThreeNums = marks.filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲").map((m) => m.number)
+    if (topThreeNums.includes(1)) {
+      c6Failures.push(`騎手枠脚質危険の1番が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
+    }
+
+    // 低回収4/14以上でも -12点減点＆◎〜▲除外されることを検証
+    const evaluatedWith4Low = evaluated.map((row) =>
+      row.horse.number === 2
+        ? {
+            ...row,
+            evaluation: {
+              ...row.evaluation,
+              lowRoi: true,
+              lowRoiCount: 4,
+            },
+          }
+        : row
+    )
+    const marksWith4Low = selectMarks(evaluatedWith4Low, ai)
+    const topThree4Low = marksWith4Low.filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲").map((m) => m.number)
+    if (topThree4Low.includes(2)) {
+      c6Failures.push("低回収4/14該当馬が ◎・○・▲ に混入")
+    }
+
+    // 厳密なJST発走10分前ロック検証（15:10発走 → 14:51/14:59は未ロック、15:00で確定ロック）
+    const lockBeforeEarly = buildRaceLockStatus({
+      meetingDate: "2026-12-19",
+      postTime: "15:10",
+      hasVerifiedSnapshot: true,
+      lockedFromDb: true,
+      lockedAt: "2026-12-19T14:51:00+09:00",
+      updatedAt: "2026-12-19T14:51:00+09:00",
+      nowMs: Date.parse("2026-12-19T14:59:59+09:00"),
+    })
+    const lockAtExact10Min = buildRaceLockStatus({
+      meetingDate: "2026-12-19",
+      postTime: "15:10",
+      hasVerifiedSnapshot: true,
+      lockedFromDb: false,
+      lockedAt: "2026-12-19T14:51:00+09:00",
+      updatedAt: "2026-12-19T14:51:00+09:00",
+      nowMs: Date.parse("2026-12-19T15:00:00+09:00"),
+    })
+    if (LOCK_MINUTES_BEFORE_POST !== 10 || lockBeforeEarly.locked || !lockBeforeEarly.statusText.includes("【仮オッズ連動中】発走10分前（15:00）")) {
+      c6Failures.push(`発走10分前より前に早期ロックまたは文言不一致 (${JSON.stringify(lockBeforeEarly)})`)
+    }
+    if (!lockAtExact10Min.locked || lockAtExact10Min.timeLabel !== "15:00" || !lockAtExact10Min.statusText.includes("【最終確定ロック済】15:00確定")) {
+      c6Failures.push(`発走10分前（15:00）の厳密ロック時刻・文言が不一致 (${JSON.stringify(lockAtExact10Min)})`)
+    }
+
     const materials: StatMaterials = {
       ...emptyMaterials(),
       startsLoaded: true,
@@ -748,7 +819,7 @@ async function main() {
     const h2 = board.horses.find((h) => h.number === 2)?.badges.map((b) => b.label) ?? []
     const h3 = board.horses.find((h) => h.number === 3)?.badges.map((b) => b.label) ?? []
     if (board.baseline.value !== 70) {
-      c6Failures.push(`コース基準点が70ではない (${board.baseline.value})`)
+      c6Failures.push(`コース基準指数が70ではない (${board.baseline.value})`)
     }
     if (!h1.includes("基準点+3超")) c6Failures.push(`指数73の馬に「基準点+3超」が付与されていない (${h1.join(",")})`)
     if (!h2.includes("基準点超え")) c6Failures.push(`指数70の馬に「基準点超え」が付与されていない (${h2.join(",")})`)
@@ -756,10 +827,10 @@ async function main() {
       c6Failures.push(`指数65の馬に基準点バッジが誤付与 (${h3.join(",")})`)
     }
   }
-  c6Details.push("evaluateRace・selectMarks正常 ／ コース基準点70に対し 73→基準点+3超・70→基準点超え・65→未付与OK")
+  c6Details.push("新AIスコア加減点・scoreBreakdown・危険人気馬◎〜▲除外・厳密10分前JSTロック(15:00)・基準指数判定OK")
   results.push({
     id: "6",
-    title: "AIスコア・印算出ロジックおよびコース基準点判定の正常性",
+    title: "新AIスコア加減点・危険人気馬除外・厳密10分前JSTロックおよび基準指数判定",
     passed: c6Failures.length === 0,
     details: c6Details,
     failures: c6Failures,
