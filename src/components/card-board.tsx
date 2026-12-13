@@ -17,7 +17,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { evaluateRace, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
-import type { PlanRoiRace, StatBoard } from "@/lib/stat-plan"
+import { resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
@@ -1732,7 +1732,10 @@ function pushRaceHistory(id: string) {
                     基準点：{statBoard.baseline.value}
                   </span>
                 ) : null}
-                {statBoard?.upset.on ? (
+                {statBoard && (() => {
+                  const sel = resolveStatPlanSelection(statBoard)
+                  return sel.mode === "kenkon" || sel.mode === "kenkon-pass"
+                })() ? (
                   <span className="rounded border border-[#B7791F]/50 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
                     乾坤一擲チャンス
                   </span>

@@ -3,7 +3,7 @@ import "server-only"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
 import { loadStatBoardForRace } from "@/lib/stat-context"
-import { isGradedCard, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
+import { resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
@@ -70,28 +70,19 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       const snapshot = frozen.get(race.id)
       const evaluated = snapshot?.analysis?.evaluated ?? []
       const ai = snapshot?.analysis?.aiPrediction ?? null
-      const locked = snapshot?.analysis?.oddsByNumber ?? null
+      const locked = snapshot?.locked ? (snapshot.analysis?.oddsByNumber ?? null) : null
       const marks = snapshot?.analysis?.forecast?.marks ?? snapshot?.marks ?? []
       const board = await loadStatBoardForRace(race, evaluated, ai, locked, marks).catch(() => null)
       if (!board) continue
-      const kenkon = settleStatPlan(board.kenkon, race.payouts)
-      if (kenkon) settled.push({ date: race.meetingDate, category: "kenkon", byKind: kenkon })
-      const aiKind = settleStatPlan(board.aiPlan, race.payouts)
-      if (aiKind) {
-        const graded = isGradedCard(race)
-        if (graded) {
-          settled.push({
-            date: race.meetingDate,
-            category: "graded",
-            byKind: aiKind,
-          })
-        } else if (!board.upset.on) {
-          settled.push({
-            date: race.meetingDate,
-            category: "ai-normal",
-            byKind: aiKind,
-          })
-        }
+      const selected = resolveStatPlanSelection(board)
+      if (!selected.roiCategory) continue
+      const settledPlan = settleStatPlan(selected.plan, race.payouts)
+      if (settledPlan) {
+        settled.push({
+          date: race.meetingDate,
+          category: selected.roiCategory,
+          byKind: settledPlan,
+        })
       }
     }
   }

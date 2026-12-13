@@ -38,7 +38,7 @@ import {
   loadUpcomingVenueRacesRaw,
 } from "@/lib/upcoming-load"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingRace } from "@/lib/upcoming"
+import { horseIdentityKey, type UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
 // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
@@ -649,11 +649,22 @@ function finishDisplayedRace(payload: RacePayload): RacePayload {
   return withLiveMarks(payload)
 }
 
-const statBoardCache = new Map<string, { at: number; hadOdds: boolean; board: StatBoard }>()
+const statBoardCache = new Map<string, { at: number; signature: string; board: StatBoard }>()
 const statBoardInflight = new Map<string, Promise<StatBoard>>()
 
-function raceHasWinOdds(race: RacePayload["race"]) {
-  return race.horses.some((horse) => !horse.scratched && horse.winOdds > 0)
+function statBoardOddsSignature(
+  race: RacePayload["race"],
+  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
+) {
+  const parts = race.horses
+    .filter((horse) => !horse.scratched)
+    .map((horse) => {
+      const lk = locked?.[horseIdentityKey(horse)]
+      const winOdds = lk && lk.winOdds > 0 ? lk.winOdds : horse.winOdds
+      const popularity = lk && lk.popularity > 0 ? lk.popularity : horse.popularity
+      return `${horse.number}:${popularity}:${winOdds}`
+    })
+  return `${locked ? "L" : "U"}|${parts.join(",")}`
 }
 
 function loadCachedStatBoard(
@@ -663,24 +674,23 @@ function loadCachedStatBoard(
   locked: RacePayload["analysis"]["lockedOddsByNumber"] | null,
   marks: RacePayload["analysis"]["forecast"]["marks"]
 ) {
-  const hadOdds = raceHasWinOdds(race)
+  const signature = statBoardOddsSignature(race, locked)
   const hit = statBoardCache.get(race.id)
-  const oddsArrived = Boolean(hit && !hit.hadOdds && hadOdds)
-  if (hit && !oddsArrived && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) return Promise.resolve(hit.board)
-  const pending = statBoardInflight.get(race.id)
-  if (pending && !oddsArrived) return pending
+  if (hit && hit.signature === signature && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) {
+    return Promise.resolve(hit.board)
+  }
+  const inflightKey = `${race.id}|${signature}`
+  const pending = statBoardInflight.get(inflightKey)
+  if (pending) return pending
   const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
     .then((board) => {
-      const current = statBoardCache.get(race.id)
-      if (!(current && current.hadOdds && !hadOdds)) {
-        statBoardCache.set(race.id, { at: Date.now(), hadOdds, board })
-      }
+      statBoardCache.set(race.id, { at: Date.now(), signature, board })
       return board
     })
     .finally(() => {
-      if (statBoardInflight.get(race.id) === task) statBoardInflight.delete(race.id)
+      if (statBoardInflight.get(inflightKey) === task) statBoardInflight.delete(inflightKey)
     })
-  statBoardInflight.set(race.id, task)
+  statBoardInflight.set(inflightKey, task)
   return task
 }
 

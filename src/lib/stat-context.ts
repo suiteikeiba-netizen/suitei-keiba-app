@@ -420,8 +420,8 @@ function oddsRace(race: UpcomingRace, locked: Record<string, { winOdds: number; 
   const horses = race.horses.map((horse) => {
     const odds = locked[horseIdentityKey(horse)]
     if (!odds) return horse
-    const winOdds = horse.winOdds > 0 ? horse.winOdds : odds.winOdds > 0 ? odds.winOdds : horse.winOdds
-    const popularity = horse.popularity > 0 ? horse.popularity : odds.popularity > 0 ? odds.popularity : horse.popularity
+    const winOdds = odds.winOdds > 0 ? odds.winOdds : horse.winOdds
+    const popularity = odds.popularity > 0 ? odds.popularity : horse.popularity
     if (winOdds === horse.winOdds && popularity === horse.popularity) return horse
     changed = true
     return { ...horse, winOdds, popularity }

@@ -404,8 +404,8 @@ function guardStatBoardOutput(
   const gradeInfo = resolveGraded(race)
   const expectedGraded = gradeInfo !== null
   const expectedTitle = gradeInfo
-    ? `【AI推奨・最適買い目プラン】${gradeInfo.label}`
-    : "【AI推奨・最適買い目プラン】通常レース"
+    ? `【重賞専用プラン】${gradeInfo.label}`
+    : "【AI推奨・最適買い目プラン】"
 
   let aiPlan = board.aiPlan
   let graded = board.graded
@@ -589,7 +589,7 @@ export function buildStatBoard(
 ): StatBoard {
   const gradeInfo = resolveGraded(race)
   const graded = gradeInfo !== null
-  const aiTitle = gradeInfo ? `【AI推奨・最適買い目プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】通常レース"
+  const aiTitle = gradeInfo ? `【重賞専用プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】"
   const classKey = raceClassKey(race)
   const band = distanceBand(race.distance)
   const exact = baselineFrom(materials.podiumExact)
@@ -881,6 +881,64 @@ export function buildStatBoard(
 }
 
 export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
+
+export type ResolvedStatPlanMode = "graded" | "kenkon" | "kenkon-pass" | "ai-normal"
+
+export type ResolvedStatPlan = {
+  mode: ResolvedStatPlanMode
+  roiCategory: PlanRoiCategory | null
+  title: string
+  plan: StatPlanView
+  upsetReasons: string[]
+}
+
+/**
+ * 出走表下部の最適1枠表示と3区分回収率統計の振り分けを完全一致させる唯一の判定関数。
+ * 1. 重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
+ * 2. 波乱スイッチONかつ穴馬条件合致 → 【乾坤一擲プラン】1枠のみ（区分: kenkon）
+ * 3. 波乱スイッチONだが穴馬条件なし → 【乾坤一擲・見送り】1枠のみ（統計見送り）
+ * 4. 上記以外の通常レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）
+ */
+export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
+  if (board.graded) {
+    return {
+      mode: "graded",
+      roiCategory: "graded",
+      title: board.aiPlan.title,
+      plan: board.aiPlan,
+      upsetReasons: [],
+    }
+  }
+  if (board.upset.on) {
+    if (board.kenkon.active) {
+      return {
+        mode: "kenkon",
+        roiCategory: "kenkon",
+        title: "【乾坤一擲プラン】",
+        plan: { ...board.kenkon, title: "【乾坤一擲プラン】" },
+        upsetReasons: board.upset.reasons,
+      }
+    }
+    return {
+      mode: "kenkon-pass",
+      roiCategory: null,
+      title: "【乾坤一擲・見送り】",
+      plan: {
+        ...board.kenkon,
+        title: "【乾坤一擲・見送り】",
+        summary: board.kenkon.summary || "条件を満たす穴馬がいないため見送り",
+      },
+      upsetReasons: board.upset.reasons,
+    }
+  }
+  return {
+    mode: "ai-normal",
+    roiCategory: "ai-normal",
+    title: "【AI推奨・最適買い目プラン】",
+    plan: { ...board.aiPlan, title: "【AI推奨・最適買い目プラン】" },
+    upsetReasons: [],
+  }
+}
 
 export type PlanRoiRace = {
   date: string
