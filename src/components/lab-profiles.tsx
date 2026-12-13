@@ -138,13 +138,13 @@ function RoiNum({
   return (
     <span
       className={cn(
-        "tabular-nums",
-        size === "hero" && "text-xl leading-none sm:text-2xl xl:text-[26px]",
-        size === "card" && "text-[13px] leading-none font-bold sm:text-sm",
+        "font-bold whitespace-nowrap tabular-nums",
+        size === "hero" && "text-lg leading-none sm:text-xl xl:text-2xl",
+        size === "card" && "text-[13px] leading-none sm:text-sm",
         size === "table" && "text-xs leading-none sm:text-sm",
         tone === "empty" && "text-[#718096]",
         tone === "flat" && "text-[#1A202C]",
-        tone === "cold" && "font-bold text-[#B45309]",
+        tone === "cold" && "text-[#B45309]",
         tone === "hot" && hot
       )}
       title={tone === "hot" ? "回収率100%以上" : tone === "cold" ? "回収率60%未満" : undefined}
@@ -165,7 +165,7 @@ function RateNum({
   className?: string
   zeroText?: string
 }) {
-  return <span className={cn("tabular-nums", className)}>{starts > 0 ? `${value.toFixed(1)}%` : zeroText}</span>
+  return <span className={cn("whitespace-nowrap tabular-nums", className)}>{starts > 0 ? `${value.toFixed(1)}%` : zeroText}</span>
 }
 
 const EMPTY_SUMMARY: Summary = {
@@ -321,11 +321,11 @@ function Hero({ summary }: { summary: Summary }) {
       {[
         {
           label: "勝率",
-          node: <RateNum value={summary.winRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#1A202C] sm:text-2xl xl:text-[26px]" />,
+          node: <RateNum value={summary.winRate} starts={summary.starts} className="text-lg leading-none font-bold whitespace-nowrap tabular-nums text-[#1A202C] sm:text-xl xl:text-2xl" />,
         },
         {
           label: "複勝率",
-          node: <RateNum value={summary.showRate} starts={summary.starts} className="text-xl leading-none font-bold text-[#1A202C] sm:text-2xl xl:text-[26px]" />,
+          node: <RateNum value={summary.showRate} starts={summary.starts} className="text-lg leading-none font-bold whitespace-nowrap tabular-nums text-[#1A202C] sm:text-xl xl:text-2xl" />,
         },
         {
           label: "単回収率",
@@ -336,8 +336,8 @@ function Hero({ summary }: { summary: Summary }) {
           node: <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="hero" />,
         },
       ].map((item) => (
-        <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-2.5 py-3 text-center">
-          <p className="text-xs font-semibold tracking-wide text-[#4A5568]">{item.label}</p>
+        <div key={item.label} className="flex flex-col items-center justify-center rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-2 py-3 text-center">
+          <p className="whitespace-nowrap text-[11px] leading-none font-semibold tracking-wide text-[#4A5568]">{item.label}</p>
           <p className="mt-2 leading-none">{item.node}</p>
         </div>
       ))}
@@ -488,30 +488,30 @@ function StatMetricsGrid({
         className
       )}
     >
-      <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
-        <span className="text-[11px] font-medium text-[#4A5568]">勝率</span>
+      <div className="flex items-center justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+        <span className="whitespace-nowrap text-[11px] leading-none font-medium text-[#4A5568]">勝率</span>
         <RateNum
           value={summary.winRate}
           starts={summary.starts}
           zeroText={zeroText}
-          className={cn("text-[13px] leading-none font-bold sm:text-sm", rateColor)}
+          className={cn("text-[13px] leading-none font-bold whitespace-nowrap tabular-nums sm:text-sm", rateColor)}
         />
       </div>
-      <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
-        <span className="text-[11px] font-medium text-[#4A5568]">複勝率</span>
+      <div className="flex items-center justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+        <span className="whitespace-nowrap text-[11px] leading-none font-medium text-[#4A5568]">複勝率</span>
         <RateNum
           value={summary.showRate}
           starts={summary.starts}
           zeroText={zeroText}
-          className={cn("text-[13px] leading-none font-bold sm:text-sm", rateColor)}
+          className={cn("text-[13px] leading-none font-bold whitespace-nowrap tabular-nums sm:text-sm", rateColor)}
         />
       </div>
-      <div className="flex items-baseline justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
-        <span className="text-[11px] font-medium text-[#4A5568]">単回収率</span>
+      <div className="flex items-center justify-between gap-1 pr-2 whitespace-nowrap sm:pr-2.5">
+        <span className="whitespace-nowrap text-[11px] leading-none font-medium text-[#4A5568]">単回収率</span>
         <RoiNum value={summary.winRoi} starts={summary.starts} kind="win" size="card" zeroText={zeroText} />
       </div>
-      <div className="flex items-baseline justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
-        <span className="text-[11px] font-medium text-[#4A5568]">複回収率</span>
+      <div className="flex items-center justify-between gap-1 border-l border-[#DCE4DE] pl-2 whitespace-nowrap sm:pl-2.5">
+        <span className="whitespace-nowrap text-[11px] leading-none font-medium text-[#4A5568]">複回収率</span>
         <RoiNum value={summary.placeRoi} starts={summary.starts} kind="place" size="card" zeroText={zeroText} />
       </div>
     </div>
@@ -1230,7 +1230,7 @@ function DashboardShell({
           </div>
         ) : null}
 
-        <nav aria-label="データ分析カテゴリ" className="flex-1 space-y-1 p-3">
+        <nav aria-label="データ分析カテゴリ" className="flex-1 space-y-1 p-2">
           <p className="mb-1.5 px-2 text-[11px] font-bold tracking-wider text-[#4A5568]">表示カテゴリ</p>
           {navItems.map((item) => {
             const active = section === item.id
@@ -1241,14 +1241,14 @@ function DashboardShell({
                 aria-current={active ? "page" : undefined}
                 onClick={() => pickSection(item.id)}
                 className={cn(
-                  "flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors",
+                  "flex w-full cursor-pointer items-center gap-1.5 rounded-xl px-2 py-2.5 text-left text-xs tracking-tight whitespace-nowrap transition-colors",
                   active
                     ? "bg-[#1B4332] font-bold text-white shadow-xs"
                     : "font-medium text-[#1A202C] hover:bg-[#E8F1EC] hover:text-[#1B4332]"
                 )}
               >
                 <NavIcon id={item.id} className="size-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="whitespace-nowrap">{item.label}</span>
               </button>
             )
           })}
@@ -1275,22 +1275,22 @@ function DashboardShell({
   return (
     <div
       ref={shellRef}
-      className="scroll-mt-12 rounded-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-[0_4px_20px_rgba(27,67,50,0.06)] lg:flex lg:items-stretch"
+      className="scroll-mt-12 rounded-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-[0_4px_20px_rgba(27,67,50,0.06)] md:flex md:items-stretch"
     >
-      {/* PC固定左サイドバー（1024px以上・詳細データ表示時のみ） */}
+      {/* PC固定左サイドバー（768px以上・詳細データ表示時のみ） */}
       {showAnalysisNav ? (
-        <aside className="hidden border-r border-[#E2E8E4] bg-[#F8F9F6] lg:block lg:w-[252px] lg:shrink-0 lg:rounded-l-2xl">
+        <aside className="hidden border-r border-[#E2E8E4] bg-[#F8F9F6] md:block md:w-60 md:shrink-0 md:rounded-l-2xl">
           <div className="sticky top-12 max-h-[calc(100vh-3.5rem)] overflow-y-auto">{renderNavContent()}</div>
         </aside>
       ) : null}
 
       {/* 右メインエリア */}
-      <div className={cn("flex min-w-0 flex-1 flex-col rounded-2xl bg-[#F8F9F6]/60", showAnalysisNav && "lg:rounded-l-none")}>
+      <div className={cn("flex min-w-0 flex-1 flex-col rounded-2xl bg-[#F8F9F6]/60", showAnalysisNav && "md:rounded-l-none")}>
         {/* 上部ヘッダーバー */}
         <header
           className={cn(
             "rounded-t-2xl border-b border-[#E2E8E4] bg-white px-3.5 py-3.5 sm:px-5 sm:py-4",
-            showAnalysisNav && "lg:rounded-tl-none"
+            showAnalysisNav && "md:rounded-tl-none"
           )}
         >
           <div className="flex items-center justify-between gap-2">
@@ -1364,9 +1364,9 @@ function DashboardShell({
           ) : null}
         </header>
 
-        {/* スマホ用追従ナビバー（ドロップダウン切替・1023px以下・詳細データ表示時のみ） */}
+        {/* スマホ用追従ナビバー（ドロップダウン切替・767px以下・詳細データ表示時のみ） */}
         {showAnalysisNav ? (
-          <div className="sticky top-11 z-30 border-b border-[#E2E8E4] bg-white/95 px-3 py-2 shadow-xs backdrop-blur-md lg:hidden">
+          <div className="sticky top-11 z-30 border-b border-[#E2E8E4] bg-white/95 px-3 py-2 shadow-xs backdrop-blur-md md:hidden">
             <div ref={mobileDropdownRef} className="relative">
               <button
                 type="button"

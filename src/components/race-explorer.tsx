@@ -1066,7 +1066,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           labelledBy="lab-search-modal-title"
           onClose={() => setLabSearchModal(null)}
           zClassName="z-[60]"
-          panelClassName="max-w-5xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
+          panelClassName="md:w-[95vw] md:max-w-6xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
         >
           <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
             <div className="min-w-0">

@@ -363,8 +363,8 @@ export function HorseDetailModal({
             {aiHorse && !horse.scratched ? (
               <div className="mt-2.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
-                  <p className="text-[11px] text-[#4A5568]">AI勝率（順位）</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-[#15803D]">
+                  <p className="whitespace-nowrap text-[11px] leading-none text-[#4A5568]">AI勝率（順位）</p>
+                  <p className="mt-1.5 text-sm leading-none font-bold whitespace-nowrap tabular-nums text-[#15803D]">
                     {(aiHorse.aiWinProb * 100).toFixed(1)}%
                     {aiHorse.aiWinRank ? <span className="ml-1 text-xs text-[#4A5568]">({aiHorse.aiWinRank}位)</span> : null}
                   </p>
@@ -375,10 +375,10 @@ export function HorseDetailModal({
                     expectedRoi !== null && expectedRoi >= 100 ? "border-[#B7791F] bg-[#ECFDF5]" : "border-[#E2E8E4]"
                   )}
                 >
-                  <p className="text-[11px] text-[#4A5568]">期待回収率</p>
+                  <p className="whitespace-nowrap text-[11px] leading-none text-[#4A5568]">期待回収率</p>
                   <p
                     className={cn(
-                      "mt-0.5 text-sm font-bold tabular-nums",
+                      "mt-1.5 text-sm leading-none font-bold whitespace-nowrap tabular-nums",
                       expectedRoi !== null && expectedRoi >= 100 ? "text-[#14532D]" : "text-[#1A202C]"
                     )}
                   >
@@ -386,14 +386,14 @@ export function HorseDetailModal({
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
-                  <p className="text-[11px] text-[#4A5568]">市場推定勝率</p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#1A202C]">
+                  <p className="whitespace-nowrap text-[11px] leading-none text-[#4A5568]">市場推定勝率</p>
+                  <p className="mt-1.5 text-sm leading-none font-bold whitespace-nowrap tabular-nums text-[#1A202C]">
                     {marketProb !== null ? `${(marketProb * 100).toFixed(1)}%` : "—"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
-                  <p className="text-[11px] text-[#4A5568]">総合能力スコア</p>
-                  <p className="mt-0.5 text-sm font-bold tabular-nums text-[#1A202C]">{evaluation.score}点</p>
+                  <p className="whitespace-nowrap text-[11px] leading-none text-[#4A5568]">総合能力スコア</p>
+                  <p className="mt-1.5 text-sm leading-none font-bold whitespace-nowrap tabular-nums text-[#1A202C]">{evaluation.score}点</p>
                 </div>
               </div>
             ) : (
@@ -520,7 +520,7 @@ export function HorseDetailModal({
         labelledBy="horse-jockey-modal-title"
         onClose={closeStackedJockey}
         zClassName="z-[60]"
-        panelClassName="max-w-5xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
+        panelClassName="md:w-[95vw] md:max-w-6xl border border-[#E2E8E4] bg-[#F8F9F6] text-[#1A202C] shadow-2xl"
       >
         <div className={cn(modalHeaderClass, "flex items-start justify-between gap-3 border-b border-[#E2E8E4] bg-white px-4 py-3 sm:px-5")}>
           <div className="min-w-0">
