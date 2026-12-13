@@ -14,7 +14,7 @@ import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
+import { evaluateRace, resolveCourseProfile, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
@@ -1847,6 +1847,9 @@ function pushRaceHistory(id: string) {
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
+            <p className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-snug font-bold text-[#744210]">
+              {resolveCourseProfile(race).label}
+            </p>
             <p className="max-w-full text-xs leading-relaxed whitespace-normal text-[#4A5568] md:whitespace-nowrap">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
@@ -2322,7 +2325,11 @@ function pushRaceHistory(id: string) {
                           const minusSum = bd ? bd.minusItems.reduce((s, item) => s + item.points, 0) : 0
                           const tip = bd
                             ? [
+                                ...(bd.courseProfileLabel ? [bd.courseProfileLabel] : []),
                                 `${bd.baseLabel}: ${bd.basePoints}点`,
+                                ...(bd.pillars
+                                  ? [bd.pillars.map((p) => `${p.label}${p.score}(${p.weightPct}%)`).join("・")]
+                                  : []),
                                 ...bd.plusItems.map((i) => `${i.label} +${i.points}点`),
                                 ...bd.minusItems.map((i) => `${i.label} ${i.points}点`),
                                 `→ 合計 ${bd.total}点`,

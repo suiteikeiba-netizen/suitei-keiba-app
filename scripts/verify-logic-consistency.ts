@@ -3,7 +3,8 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { evaluateRace } from "../src/lib/card"
+import { evaluateRace, resolveCourseProfile } from "../src/lib/card"
+import { topExpectancyByRace } from "../src/lib/expectancy"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
@@ -541,6 +542,9 @@ async function main() {
     if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 1) {
       c1Failures.push(`ケース1E失敗: 重賞の軸が◎(1番)と一致しない (axes=${axes.join(",")})`)
     }
+    if (board.aiPlan.pointCount > 6 || board.aiPlan.tickets.some((t) => t.kind === "3連複")) {
+      c1Failures.push(`ケース1E失敗: 重賞厳選6点構成ではない (points=${board.aiPlan.pointCount})`)
+    }
     if (all.includes(5)) {
       c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
     }
@@ -744,19 +748,46 @@ async function main() {
     if (!ev1?.scoreBreakdown || !ev2?.scoreBreakdown) {
       c6Failures.push("scoreBreakdown（スコア算出内訳）が生成されていない")
     } else {
+      const profile = resolveCourseProfile(race)
+      if (!ev2.scoreBreakdown.courseProfileLabel?.includes(profile.segmentName) || (ev2.scoreBreakdown.pillars?.length ?? 0) !== 5) {
+        c6Failures.push("コース特性別12セグメント5大柱の内訳(courseProfileLabel/pillars)が正しく生成されていない")
+      }
       const hasDangerMinus = ev1.scoreBreakdown.minusItems.some((item) => item.label.includes("騎手枠脚質危険") && item.points === -10)
       if (!hasDangerMinus) {
         c6Failures.push("騎手枠脚質危険（単独）に対する -10点減点が scoreBreakdown に反映されていない")
       }
-      const hasPlus3 = ev2.scoreBreakdown.plusItems.some((item) => item.label === "基準点+3超" && item.points === 6)
-      const hasJockeyFit = ev2.scoreBreakdown.plusItems.some((item) => item.label === "コース好相性騎手" && item.points === 4)
+      const hasPlus3 = ev2.scoreBreakdown.plusItems.some((item) => item.label === "基準指数+3超" && item.points === 5)
+      const hasJockeyFit = ev2.scoreBreakdown.plusItems.some((item) => item.label.includes("コース好相性騎手") && item.points === 5)
       if (!hasPlus3 || !hasJockeyFit) {
-        c6Failures.push("実測根拠バッジ加点（基準点+3超 +6点・コース好相性騎手 +4点）が scoreBreakdown に反映されていない")
+        c6Failures.push("実測根拠バッジ加点（基準指数+3超 +5点・コース好相性騎手×AI1〜3位 +5点）が scoreBreakdown に反映されていない")
       }
     }
     const topThreeNums = marks.filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲").map((m) => m.number)
     if (topThreeNums.includes(1)) {
       c6Failures.push(`騎手枠脚質危険の1番が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
+    }
+
+    // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]）検証
+    const hybHorses = [
+      makeHorse({ number: 1, name: "鉄板軸A", winOdds: 2.2, popularity: 1 }),
+      makeHorse({ number: 2, name: "妙味中穴B", winOdds: 14.0, popularity: 5 }),
+      makeHorse({ number: 3, name: "高オッズ除外C", winOdds: 35.0, popularity: 8 }),
+      makeHorse({ number: 4, name: "低勝率除外D", winOdds: 18.0, popularity: 6 }),
+    ]
+    const hybRace = makeRace(hybHorses, { id: "2026-12-19|中山|10", raceNo: 10 })
+    const hybAi = makeAiBundle(hybRace.id, [
+      { number: 1, name: "鉄板軸A", prob: 0.32, odds: 2.2 },
+      { number: 2, name: "妙味中穴B", prob: 0.10, odds: 14.0 },
+      { number: 3, name: "高オッズ除外C", prob: 0.08, odds: 35.0 },
+      { number: 4, name: "低勝率除外D", prob: 0.03, odds: 18.0 },
+    ])
+    const hybPicks = topExpectancyByRace([hybRace], new Map([[hybRace.id, []]]), new Map([[hybRace.id, hybAi]]))
+    const hasTeppan = hybPicks.some((p) => p.name === "鉄板軸A" && p.tier === "teppan")
+    const hasChuan = hybPicks.some((p) => p.name === "妙味中穴B" && p.tier === "chuan")
+    const leakedOver25 = hybPicks.some((p) => p.name === "高オッズ除外C")
+    const leakedLowProb = hybPicks.some((p) => p.name === "低勝率除外D")
+    if (!hasTeppan || !hasChuan || leakedOver25 || leakedLowProb) {
+      c6Failures.push(`ハイブリッド注目馬10選の抽出条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => `${p.name}:${p.tier}`))})`)
     }
 
     // 低回収4/14以上でも -12点減点＆◎〜▲除外されることを検証

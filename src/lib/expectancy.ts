@@ -4,6 +4,8 @@ import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 
+export type ExpectancyTier = "teppan" | "chuan"
+
 export type ExpectancyPick = {
   place: number
   venue: string
@@ -14,6 +16,8 @@ export type ExpectancyPick = {
   rank: CardRank
   score: number
   reasons: string
+  /** ハイブリッド注目馬10選区分：teppan=鉄板軸（前半5頭）、chuan=妙味中穴（後半5頭） */
+  tier?: ExpectancyTier
   /** 結果確定後の着順（未確定は null/undefined） */
   finish?: number | null
   /** 結果確定後の単勝払戻金（円・未的中は 0・未確定は null/undefined） */
@@ -26,14 +30,16 @@ export type ExpectancyPick = {
 
 const RANK_ORDER: Record<CardRank, number> = { S: 0, A: 1, B: 2, C: 3 }
 
-function reasonLine(tags: string[], rideStreak: string, winProb?: number | null) {
+function reasonLine(tags: string[], rideStreak: string, winProb?: number | null, ev?: number | null, tier?: ExpectancyTier) {
   const labels = tags.map((tag) => (tag === "継続好走" ? rideStreak : tag)).filter((tag) => tag !== "突出材料なし")
-  const head = typeof winProb === "number" && winProb > 0 ? [`AI勝率${(winProb * 100).toFixed(1)}%`] : []
+  const head: string[] = []
+  if (typeof winProb === "number" && winProb > 0) head.push(`AI勝率${(winProb * 100).toFixed(1)}%`)
+  if (tier === "chuan" && typeof ev === "number" && ev > 0) head.push(`期待値${Math.round(ev)}%`)
   const merged = [...head, ...labels]
   return (merged.length > 0 ? merged : ["新AI総合スコア上位"]).slice(0, 3).join("・")
 }
 
-/** 選択中の開催日の全場・全レースから、新AI総合スコア上位10頭を選ぶ。同名馬は高スコアの1頭だけ残す。 */
+/** 選択中の開催日の全場・全レースから、ハイブリッド注目馬10選（鉄板軸5頭＋妙味中穴5頭）を選ぶ。 */
 export function topExpectancy(
   races: UpcomingRace[],
   entries: RaceEntry[],
@@ -44,14 +50,28 @@ export function topExpectancy(
   return topExpectancyByRace(races, byRace, aiByRaceId)
 }
 
-/** レースごとの専用過去データマップと新AI予測を使い、重複走査を避けながら上位10頭を高速選出する。 */
+/**
+ * ハイブリッド注目馬10選（2026-12-19以降集計対象・同名馬重複除外・単勝50倍未満）：
+ * ・前半5頭 [鉄板軸]（最大5頭）：非危険人気馬 × 新スコア1〜3位 × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
+ * ・後半5頭 [妙味中穴]（最大5頭）：単勝6.0〜25.0倍 × 非危険人気馬 × 新スコア1〜3位 × AI勝率5%以上 × EV降順
+ */
 export function topExpectancyByRace(
   races: UpcomingRace[],
   entriesByRaceId: Map<string, RaceEntry[]>,
   aiByRaceId?: Map<string, RaceAiPredictionBundle>
 ): ExpectancyPick[] {
-  type RankedPick = ExpectancyPick & { winProb: number }
-  const seen = new Map<string, RankedPick>()
+  type Candidate = ExpectancyPick & {
+    winProb: number
+    ev: number
+    winOdds: number
+    hasBaselinePlus3: boolean
+    safeRank: number
+    isDanger: boolean
+  }
+
+  const allCandidates: Candidate[] = []
+  let hasAnyAi = false
+
   for (const race of races) {
     const entries = entriesByRaceId.get(race.id) ?? []
     const aiBundle = aiByRaceId?.get(race.id) ?? null
@@ -62,13 +82,35 @@ export function topExpectancyByRace(
       const name = horse.horse.trim()
       if (name) aiByName.set(name, horse)
     }
-    for (const row of evaluateRace(race, entries, aiBundle)) {
+
+    const evaluated = evaluateRace(race, entries, aiBundle)
+    const activeNonDanger = evaluated
+      .filter((row) => !row.horse.scratched && !row.evaluation.lowRoi && !row.evaluation.jockeyGateDanger && !(row.horse.winOdds >= 100))
+      .sort((a, b) => {
+        const diff = b.evaluation.score - a.evaluation.score
+        if (diff !== 0) return diff
+        const probA = (a.horse.number > 0 ? aiByNumber.get(a.horse.number) : aiByName.get(a.horse.name.trim()))?.aiWinProb ?? 0
+        const probB = (b.horse.number > 0 ? aiByNumber.get(b.horse.number) : aiByName.get(b.horse.name.trim()))?.aiWinProb ?? 0
+        return probB - probA || a.horse.number - b.horse.number
+      })
+    const safeRankByName = new Map<string, number>()
+    activeNonDanger.forEach((row, idx) => safeRankByName.set(row.horse.name, idx + 1))
+
+    for (const row of evaluated) {
       if (row.horse.scratched) continue
-      // 50倍以上の無理な大穴は注目馬10選から除外
       if (row.horse.winOdds >= MAX_HONMEI_ODDS) continue
       const named = aiByName.get(row.horse.name.trim())
       const aiHorse = row.horse.number > 0 ? (aiByNumber.get(row.horse.number) ?? named ?? null) : (named ?? null)
-      const candidate: RankedPick = {
+      const winProb = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
+      if (winProb > 0) hasAnyAi = true
+      const winOdds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
+      const ev = winProb > 0 && winOdds > 0 ? winProb * winOdds * 100 : 0
+      const isDanger = Boolean(row.evaluation.lowRoi || row.evaluation.jockeyGateDanger)
+      const hasBaselinePlus3 = Boolean(
+        row.evaluation.scoreBreakdown?.plusItems.some((item) => item.label === "基準指数+3超" || item.label === "基準点+3超")
+      )
+      const safeRank = safeRankByName.get(row.horse.name) ?? 99
+      allCandidates.push({
         place: 0,
         venue: race.venue,
         raceNo: race.raceNo,
@@ -77,26 +119,100 @@ export function topExpectancyByRace(
         name: row.horse.name,
         rank: row.evaluation.rank,
         score: row.evaluation.score,
-        reasons: reasonLine(row.evaluation.tags, row.horse.rideStreak, aiHorse?.aiWinProb ?? null),
-        winProb: aiHorse?.aiWinProb ?? 0,
-      }
-      const current = seen.get(candidate.name)
-      if (!current || candidate.score > current.score || (candidate.score === current.score && candidate.winProb > current.winProb)) {
-        seen.set(candidate.name, candidate)
-      }
+        reasons: reasonLine(row.evaluation.tags, row.horse.rideStreak, winProb > 0 ? winProb : null),
+        winProb,
+        ev,
+        winOdds,
+        hasBaselinePlus3,
+        safeRank,
+        isDanger,
+      })
     }
   }
-  return [...seen.values()]
+
+  const toPick = (cand: Candidate, tier: ExpectancyTier, place: number): ExpectancyPick => ({
+    place,
+    venue: cand.venue,
+    raceNo: cand.raceNo,
+    raceName: cand.raceName,
+    number: cand.number,
+    name: cand.name,
+    rank: cand.rank,
+    score: cand.score,
+    reasons: reasonLine(
+      cand.reasons.split("・").filter((part) => !part.startsWith("AI勝率") && !part.startsWith("期待値")),
+      "",
+      cand.winProb > 0 ? cand.winProb : null,
+      cand.ev > 0 ? cand.ev : null,
+      tier
+    ),
+    tier,
+  })
+
+  if (!hasAnyAi) {
+    const seen = new Map<string, Candidate>()
+    for (const cand of allCandidates) {
+      if (cand.isDanger) continue
+      const prev = seen.get(cand.name)
+      if (!prev || cand.score > prev.score) seen.set(cand.name, cand)
+    }
+    return [...seen.values()]
+      .sort((a, b) => b.score - a.score || RANK_ORDER[a.rank] - RANK_ORDER[b.rank] || a.raceNo - b.raceNo || a.number - b.number)
+      .slice(0, 10)
+      .map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
+  }
+
+  // 前半5頭 [鉄板軸]：非危険人気馬 × 新スコア1〜3位 × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
+  const teppanMap = new Map<string, Candidate>()
+  for (const cand of allCandidates) {
+    if (cand.isDanger || cand.safeRank > 3 || cand.winProb < 0.15) continue
+    const prev = teppanMap.get(cand.name)
+    if (!prev || cand.winProb > prev.winProb || (cand.winProb === prev.winProb && cand.score > prev.score)) {
+      teppanMap.set(cand.name, cand)
+    }
+  }
+  const teppan5 = [...teppanMap.values()]
     .sort(
       (a, b) =>
-        b.score - a.score ||
+        Number(b.hasBaselinePlus3) - Number(a.hasBaselinePlus3) ||
         b.winProb - a.winProb ||
+        b.score - a.score ||
         RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
         a.raceNo - b.raceNo ||
         a.number - b.number
     )
-    .slice(0, 10)
-    .map(({ winProb: _winProb, ...pick }, index) => ({ ...pick, place: index + 1 }))
+    .slice(0, 5)
+
+  const usedNames = new Set(teppan5.map((c) => c.name))
+
+  // 後半5頭 [妙味中穴]：単勝6.0〜25.0倍 × 非危険人気馬 × 新スコア1〜3位 × AI勝率5%以上 × EV降順
+  const chuanMap = new Map<string, Candidate>()
+  for (const cand of allCandidates) {
+    if (usedNames.has(cand.name)) continue
+    if (cand.isDanger || cand.safeRank > 3) continue
+    if (cand.winOdds < 6.0 || cand.winOdds > 25.0) continue
+    if (cand.winProb < 0.05) continue
+    const prev = chuanMap.get(cand.name)
+    if (!prev || cand.ev > prev.ev || (cand.ev === prev.ev && cand.score > prev.score)) {
+      chuanMap.set(cand.name, cand)
+    }
+  }
+  const chuan5 = [...chuanMap.values()]
+    .sort(
+      (a, b) =>
+        b.ev - a.ev ||
+        b.score - a.score ||
+        b.winProb - a.winProb ||
+        a.raceNo - b.raceNo ||
+        a.number - b.number
+    )
+    .slice(0, 5)
+
+  const combined: ExpectancyPick[] = [
+    ...teppan5.map((cand, idx) => toPick(cand, "teppan", idx + 1)),
+    ...chuan5.map((cand, idx) => toPick(cand, "chuan", teppan5.length + idx + 1)),
+  ]
+  return combined
 }
 
 export function expectancyCaption(_dateLabel: string, _picks: ExpectancyPick[]) {

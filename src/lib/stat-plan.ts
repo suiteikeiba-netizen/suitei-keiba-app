@@ -1,6 +1,6 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { rideFamiliarity } from "@/lib/card"
+import { isRideStreakGe4, rideFamiliarity } from "@/lib/card"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
@@ -97,10 +97,19 @@ export type PodiumSnap = {
   speed: number
 }
 
+export type TrainerRunSnap = {
+  name: string
+  distance: number
+  finish: number
+  winOdds: number
+  placeOdds: number
+}
+
 export type StatMaterials = {
   podiumExact: PodiumSnap[]
   podiumBand: PodiumSnap[]
   jockeyRuns: JockeyRunSnap[]
+  trainerRuns?: TrainerRunSnap[]
   sireRuns: PedigreeRunSnap[]
   broodmareRuns: PedigreeRunSnap[]
   courseRpci: number[]
@@ -363,16 +372,39 @@ function buildAiPlanFromAxis(
   signals: Signal[],
   aiTitle: string,
   aiTarget: number,
-  graded: boolean
+  graded: boolean,
+  pocketNote = ""
 ): StatPlanView {
   if (head === null) {
     return emptyPlan("ai", aiTitle, "軸にできる印馬がいないため見送り")
   }
   const partnerPool = selectAiPartners(head, signals)
+  if (graded) {
+    // 重賞厳選6点構成：◎軸の単勝1・複勝1・馬連流し2(○▲)・ワイド流し2(○▲)＝600円/R
+    const topTwoPartners = partnerPool.slice(0, 2)
+    const tickets = fitTickets([head], topTwoPartners, 6, false).filter((ticket) => ticket.horses.length > 0)
+    const lines = planLines(tickets)
+    if (tickets.length >= 2 && lines.length > 1) {
+      const evLabel =
+        head.ev !== null && head.ev >= 100
+          ? "【重賞EV100%超・単勝期待値特化軸】厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+          : "厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+      return {
+        id: "ai",
+        title: aiTitle,
+        active: true,
+        summary: evLabel,
+        lines,
+        tickets,
+        pointCount: tickets.length,
+      }
+    }
+    return emptyPlan("ai", aiTitle, "買い目を組めませんでした")
+  }
   const valueHolePartners = partnerPool.filter(
     (item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)
   )
-  const tickets = fitTickets([head], partnerPool, aiTarget, graded || valueHolePartners.length >= 2).filter(
+  const tickets = fitTickets([head], partnerPool, aiTarget, valueHolePartners.length >= 2).filter(
     (ticket) => ticket.horses.length > 0
   )
   const lines = planLines(tickets)
@@ -381,7 +413,7 @@ function buildAiPlanFromAxis(
       id: "ai",
       title: aiTitle,
       active: true,
-      summary: "",
+      summary: pocketNote,
       lines,
       tickets,
       pointCount: tickets.length,
@@ -572,9 +604,7 @@ function pointTarget(field: number, mode: "kenkon" | "normal" | "graded") {
     return 8
   }
   if (mode === "graded") {
-    if (field >= 16) return 18
-    if (field >= 13) return 15
-    return 12
+    return 6
   }
   if (field >= 16) return 10
   if (field >= 13) return 8
@@ -631,6 +661,7 @@ export function buildStatBoard(
   const jockeyKey = (name: string) => jockeyCanonicalKey(name)
   const sireKey = (name: string) => compactName(name)
   const courseJockey = materials.jockeyRuns.filter((run) => sameBand(run.distance, race.distance))
+  const courseTrainer = (materials.trainerRuns ?? []).filter((run) => sameBand(run.distance, race.distance))
   const courseSire = materials.sireRuns.filter((run) => sameBand(run.distance, race.distance))
   const courseBrood = materials.broodmareRuns.filter((run) => sameBand(run.distance, race.distance))
   const expectedBand = meanBand(materials.courseRpci)
@@ -681,6 +712,11 @@ export function buildStatBoard(
     const jockeyRuns = courseJockey.filter((run) => run.jockeyKey === jk)
     const jockeyRoi = pairRoi(jockeyRuns)
     const jockeyFit = jockeyRoi !== null && jockeyRoi.starts >= JOCKEY_COURSE_MIN && jockeyRoi.avg >= 100
+    const trName = sireKey(horse.trainer)
+    const trainerRuns = trName ? courseTrainer.filter((run) => sireKey(run.name) === trName) : []
+    const trainerRoi = pairRoi(trainerRuns)
+    const trainerFit = trainerRoi !== null && trainerRoi.starts >= JOCKEY_COURSE_MIN && trainerRoi.avg >= 100
+    const sireFit = sireRoi !== null && sireRoi.starts >= SIRE_COURSE_MIN && sireRoi.placeRoi >= 100
     const gate = gateGroup(horse.gate)
     const style = styleGroup(horse.runningStyle)
     const dangerRuns =
@@ -741,6 +777,22 @@ export function buildStatBoard(
         label: "母父コース得意",
         tone: "hot",
         detail: `母父×コース複勝回収${broodRoi.placeRoi.toFixed(0)}%（${broodRoi.starts}走）`,
+      })
+    }
+    if (sireFit && sireRoi) {
+      badges.push({
+        id: "sire-course",
+        label: "種牡馬コース得意",
+        tone: "hot",
+        detail: `種牡馬×コース複勝回収${sireRoi.placeRoi.toFixed(0)}%（${sireRoi.starts}走）`,
+      })
+    }
+    if (trainerFit && trainerRoi) {
+      badges.push({
+        id: "trainer-course",
+        label: "コース好相性調教師",
+        tone: "hot",
+        detail: `調教師×コース${trainerRoi.starts}走、単複平均${trainerRoi.avg.toFixed(0)}%`,
       })
     }
     if (jockeyFit && jockeyRoi) {
@@ -865,10 +917,51 @@ export function buildStatBoard(
     }
   }
 
+  // 単勝黄金ポケット判定（4戦以上連続騎乗×EV1位100%+×6〜50倍を最優先、次いで芝×AI1〜3位×EV1位100%+×6〜30倍）
+  let topEv = 0
+  for (const sig of signals) {
+    if (sig.ev !== null && sig.ev > topEv) topEv = sig.ev
+  }
+  const probSorted = [...signals].sort((a, b) => b.aiProb - a.aiProb)
+  const aiRankMap = new Map<string, number>()
+  probSorted.forEach((sig, idx) => aiRankMap.set(sig.key, idx + 1))
+
+  const pocketB =
+    topEv >= 100
+      ? signals.find(
+          (sig) =>
+            !sig.measuredDanger &&
+            sig.ev !== null &&
+            sig.ev >= 100 &&
+            Math.abs(sig.ev - topEv) < 1 &&
+            isRideStreakGe4(sig.horse) &&
+            sig.horse.winOdds >= 6 &&
+            sig.horse.winOdds <= 50
+        ) ?? null
+      : null
+  const pocketA =
+    !pocketB && topEv >= 100 && race.surface === "芝"
+      ? signals.find(
+          (sig) =>
+            !sig.measuredDanger &&
+            sig.ev !== null &&
+            sig.ev >= 100 &&
+            Math.abs(sig.ev - topEv) < 1 &&
+            (aiRankMap.get(sig.key) ?? 99) <= 3 &&
+            sig.horse.winOdds >= 6 &&
+            sig.horse.winOdds <= 30
+        ) ?? null
+      : null
+  const pocketNote = pocketB
+    ? `【単勝黄金ポケット発動】${pocketB.horse.number}番${pocketB.horse.name}（4戦以上連続騎乗×EV1位${pocketB.ev}%×単勝${pocketB.horse.winOdds.toFixed(1)}倍・OOS単回収157.7%実測根拠）`
+    : pocketA
+      ? `【単勝黄金ポケット発動】${pocketA.horse.number}番${pocketA.horse.name}（芝×AI1〜3位×EV1位${pocketA.ev}%×単勝${pocketA.horse.winOdds.toFixed(1)}倍）`
+      : ""
+
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  const aiPlan = buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded)
+  const aiPlan = buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote)
 
   const rawBoard: StatBoard = {
     baseline,
@@ -992,6 +1085,7 @@ export function emptyMaterials(): StatMaterials {
     podiumExact: [],
     podiumBand: [],
     jockeyRuns: [],
+    trainerRuns: [],
     sireRuns: [],
     broodmareRuns: [],
     courseRpci: [],

@@ -59,6 +59,14 @@ export type UpcomingHorse = {
   jockeyRideSample?: { starts: number; winRate: number }
   /** 前走騎手の通算騎乗数と勝率（%）。前走がない、または未集計は undefined。 */
   prevJockeyRideSample?: { starts: number; winRate: number }
+  /** 前走距離（m）。未取得は null/undefined。 */
+  prevDistance?: number | null
+  /** 前走トラック種別（芝・ダート・障害）。未取得は null/undefined。 */
+  prevSurface?: Surface | null
+  /** 同一騎手の連続騎乗回数（今走含む）。未取得は null/undefined。 */
+  rideStreakCount?: number | null
+  /** 海外帰り初戦フラグ。未取得は undefined。 */
+  isOverseasReturn?: boolean
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */

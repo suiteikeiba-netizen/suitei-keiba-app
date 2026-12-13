@@ -31,7 +31,18 @@ export type ScoreBreakdownItem = {
   note?: string
 }
 
+export type ScorePillarItem = {
+  key: "ai" | "gateStyle" | "speedTrain" | "jockey" | "blood"
+  label: string
+  score: number
+  weightPct: number
+  contribution: number
+}
+
 export type ScoreBreakdown = {
+  courseProfileId?: string
+  courseProfileLabel?: string
+  pillars?: ScorePillarItem[]
   baseLabel: string
   basePoints: number
   aiBasePoints?: number
@@ -39,6 +50,97 @@ export type ScoreBreakdown = {
   plusItems: ScoreBreakdownItem[]
   minusItems: ScoreBreakdownItem[]
   total: number
+}
+
+export type CourseProfile = {
+  id: string
+  segmentName: string
+  label: string
+  weights: {
+    ai: number
+    gateStyle: number
+    speedTrain: number
+    jockey: number
+    blood: number
+  }
+}
+
+const CENTRAL_FOUR_VENUES = new Set(["東京", "中山", "京都", "阪神"])
+
+/**
+ * 12セグメント（芝/ダート × 短距離/マイル/中長距離 × 中央4場/ローカル6場）の5大柱ウェイト定義。
+ */
+export function resolveCourseProfile(
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance">
+): CourseProfile {
+  const isTurf = race.surface !== "ダート"
+  const isCentral = CENTRAL_FOUR_VENUES.has(race.venue)
+  const venueGroup = isCentral ? "中央4場" : "ローカル"
+  const distGroup = race.distance <= 1400 ? "短距離" : race.distance <= 1800 ? "マイル" : "中長距離"
+  const surfaceLabel = isTurf ? "芝" : "ダート"
+  const segmentName = `${surfaceLabel}・${distGroup}・${venueGroup}`
+
+  let weights: CourseProfile["weights"]
+  if (isTurf) {
+    if (distGroup === "短距離") {
+      weights = { ai: 0.55, gateStyle: 0.15, speedTrain: 0.15, jockey: 0.10, blood: 0.05 }
+    } else if (distGroup === "マイル") {
+      weights = isCentral
+        ? { ai: 0.60, gateStyle: 0.15, speedTrain: 0.05, jockey: 0.10, blood: 0.10 }
+        : { ai: 0.60, gateStyle: 0.15, speedTrain: 0.15, jockey: 0.10, blood: 0.00 }
+    } else {
+      weights = isCentral
+        ? { ai: 0.70, gateStyle: 0.05, speedTrain: 0.05, jockey: 0.10, blood: 0.10 }
+        : { ai: 0.55, gateStyle: 0.15, speedTrain: 0.15, jockey: 0.10, blood: 0.05 }
+    }
+  } else {
+    if (distGroup === "短距離") {
+      weights = isCentral
+        ? { ai: 0.65, gateStyle: 0.05, speedTrain: 0.15, jockey: 0.10, blood: 0.05 }
+        : { ai: 0.55, gateStyle: 0.15, speedTrain: 0.15, jockey: 0.10, blood: 0.05 }
+    } else {
+      weights = { ai: 0.65, gateStyle: 0.05, speedTrain: 0.06, jockey: 0.12, blood: 0.12 }
+    }
+  }
+
+  const focusParts = [
+    { name: "枠順/脚質", pct: Math.round(weights.gateStyle * 100) },
+    { name: "指数/調教", pct: Math.round(weights.speedTrain * 100) },
+    { name: "騎手", pct: Math.round(weights.jockey * 100) },
+    { name: "血統", pct: Math.round(weights.blood * 100) },
+  ]
+    .filter((item) => item.pct >= 10)
+    .sort((a, b) => b.pct - a.pct)
+    .map((item) => `${item.name}${item.pct}%`)
+  const focusText = focusParts.length > 0 ? `${focusParts.join("・")}重視` : `AI勝率${Math.round(weights.ai * 100)}%重視`
+
+  return {
+    id: `${isTurf ? "turf" : "dirt"}-${distGroup === "短距離" ? "sprint" : distGroup === "マイル" ? "mile" : "long"}-${isCentral ? "central" : "local"}`,
+    segmentName,
+    label: `【${segmentName}モデル適用】${focusText}`,
+    weights,
+  }
+}
+
+/** 4戦以上連続騎乗（今走含む）の判定。 */
+export function isRideStreakGe4(
+  horse: Pick<UpcomingHorse, "jockey" | "priorJockeys" | "rideStreak" | "rideStreakCount" | "scratched">
+): boolean {
+  if (horse.scratched) return false
+  if (typeof horse.rideStreakCount === "number" && Number.isFinite(horse.rideStreakCount)) {
+    return horse.rideStreakCount >= 4
+  }
+  const current = jockeyCanonicalKey(horse.jockey)
+  if (horse.priorJockeys && horse.priorJockeys.length >= 3 && current) {
+    let same = 0
+    for (const name of horse.priorJockeys) {
+      const past = jockeyCanonicalKey(name)
+      if (!past || past !== current) break
+      same += 1
+    }
+    if (same + 1 >= 4) return true
+  }
+  return horse.rideStreak === "5戦目以上"
 }
 
 export type HorseEvaluation = {
@@ -62,6 +164,7 @@ export type HorseEvaluation = {
   jockey: FactorDetail
   course: FactorDetail
   rotation: FactorDetail
+  speedTrain?: FactorDetail
 }
 
 const MAX_ODDS_FOR_VALUE = 30.0
@@ -373,6 +476,12 @@ export function evaluateHorse(
   const hasPopularity = hasPopularityData(race.horses)
   const recovery = evaluateRecoveryProfile(entries, trackRows, horse, race)
 
+  const speedTrainScore = clamp(
+    Math.round(rotationScore * 0.55 + clamp(50 + (speed.points + clock.points - 4) * 3.5, 15, 95) * 0.45),
+    15,
+    95
+  )
+
   return {
     score,
     baseScore: Math.round(base * 10) / 10,
@@ -401,6 +510,11 @@ export function evaluateHorse(
       "ローテ点",
       rotationScore,
       `前走 ${Math.round(previous.score)}点（${previous.note}） / 間隔 ${horse.interval} ${Math.round(spacing.score)}点（${spacing.note}） / 距離変化 ${Math.round(route.score)}点。持ちタイム ${clock.note}（+${clock.points}） / スピード指数 ${speed.note}（+${speed.points}） / 前走着差 ${margin.note}（+${margin.points}） / PCI ${pace.note}（+${pace.points}）${weight.note}${impost.note}${layoff.note}${ground.note}`
+    ),
+    speedTrain: factor(
+      "指数・調教点",
+      speedTrainScore,
+      `スピード指数 ${speed.note} ／ 持ちタイム ${clock.note}`
     ),
   }
 }
@@ -975,6 +1089,7 @@ function previousScore(horse: UpcomingHorse, entries: RaceEntry[]) {
 }
 
 export const MAX_HONMEI_ODDS = 50.0
+export const MAX_TOP3_ODDS = 100.0
 const VALUE_SPECIAL_MIN_ODDS = 10.0
 
 function aiProbToScore(prob: number) {
@@ -1011,87 +1126,218 @@ function applyRideAdjustment(
   }
 }
 
+function resolveRaceAiContext(
+  race: UpcomingRace,
+  aiPrediction: RaceAiPredictionBundle | null | undefined
+) {
+  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
+  const aiByName = new Map<string, AiHorsePredictionRecord>()
+  for (const item of aiPrediction?.horses ?? []) {
+    if (item.horseNumber > 0) aiByNumber.set(item.horseNumber, item)
+    if (item.horse) aiByName.set(item.horse.trim(), item)
+  }
+  const aiFor = (horse: Pick<UpcomingHorse, "number" | "name">) =>
+    (horse.number > 0 ? aiByNumber.get(horse.number) : undefined) ?? aiByName.get(horse.name.trim()) ?? null
+
+  const active = race.horses.filter((h) => !h.scratched)
+  const probs = active
+    .map((h) => ({ key: horseIdentityKey(h), prob: aiFor(h)?.aiWinProb ?? 0 }))
+    .filter((item) => Number.isFinite(item.prob) && item.prob > 0)
+    .sort((a, b) => b.prob - a.prob)
+  const aiRankByKey = new Map<string, number>()
+  let lastProb = -1
+  let curRank = 0
+  probs.forEach((item, idx) => {
+    if (item.prob !== lastProb) curRank = idx + 1
+    lastProb = item.prob
+    aiRankByKey.set(item.key, curRank)
+  })
+
+  let topEv = 0
+  const evByKey = new Map<string, number>()
+  for (const h of active) {
+    const ai = aiFor(h)
+    if (!ai || !Number.isFinite(ai.aiWinProb) || ai.aiWinProb <= 0) continue
+    if (!Number.isFinite(h.winOdds) || h.winOdds <= 0) continue
+    const ev = ai.aiWinProb * h.winOdds * 100
+    evByKey.set(horseIdentityKey(h), ev)
+    if (ev > topEv) topEv = ev
+  }
+  const topEvKeys = new Set<string>()
+  if (topEv >= 100) {
+    for (const [key, ev] of evByKey) {
+      if (Math.abs(ev - topEv) < 0.05) topEvKeys.add(key)
+    }
+  }
+
+  return { aiFor, aiRankByKey, evByKey, topEvKeys }
+}
+
 function buildTransparentScore(args: {
+  race: UpcomingRace
   legacy: HorseEvaluation
   horse: UpcomingHorse
   ai: AiHorsePredictionRecord | null
-  rideAdj: number
+  aiRank: number | null
+  isTopEv: boolean
   statBadges: readonly StatBadgeLike[]
 }): {
   score: number
   jockeyGateDanger: boolean
   scoreBreakdown: ScoreBreakdown
 } {
-  const { legacy, horse, ai, rideAdj, statBadges } = args
+  const { race, legacy, horse, ai, aiRank, isTopEv, statBadges } = args
+  const profile = resolveCourseProfile(race)
   const hasAiProb = Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
-  const aiBasePoints = hasAiProb && ai ? Math.round(aiProbToScore(ai.aiWinProb) * 0.7) : 0
-  const aptitudeBasePoints = hasAiProb
-    ? Math.round(clamp(legacy.baseScore, 0, 100) * 0.3)
-    : Math.round(clamp(legacy.score, 0, 100))
-  const basePoints = aiBasePoints + aptitudeBasePoints
-  const baseLabel = hasAiProb
-    ? `基礎点（AI勝率70%: ${aiBasePoints}点 ＋ コース基礎適性30%: ${aptitudeBasePoints}点）`
-    : `基礎点（コース基礎適性・条件スコア）`
+  const aiPillarScore = hasAiProb && ai ? Math.round(aiProbToScore(ai.aiWinProb)) : Math.round(clamp(legacy.baseScore, 0, 100))
+  const gateStyleScore = Math.round(clamp(legacy.course.score, 0, 100))
+  const speedTrainScore = Math.round(clamp(legacy.speedTrain?.score ?? legacy.rotation.score, 0, 100))
+  const jockeyScore = Math.round(clamp(legacy.jockey.score, 0, 100))
+  const bloodScore = Math.round(clamp(legacy.blood.score, 0, 100))
+
+  const w = profile.weights
+  const pillars: ScorePillarItem[] = [
+    {
+      key: "ai",
+      label: "AI実力点",
+      score: aiPillarScore,
+      weightPct: Math.round(w.ai * 100),
+      contribution: Math.round(aiPillarScore * w.ai * 10) / 10,
+    },
+    {
+      key: "gateStyle",
+      label: "枠順・脚質点",
+      score: gateStyleScore,
+      weightPct: Math.round(w.gateStyle * 100),
+      contribution: Math.round(gateStyleScore * w.gateStyle * 10) / 10,
+    },
+    {
+      key: "speedTrain",
+      label: "指数・調教点",
+      score: speedTrainScore,
+      weightPct: Math.round(w.speedTrain * 100),
+      contribution: Math.round(speedTrainScore * w.speedTrain * 10) / 10,
+    },
+    {
+      key: "jockey",
+      label: "騎手点",
+      score: jockeyScore,
+      weightPct: Math.round(w.jockey * 100),
+      contribution: Math.round(jockeyScore * w.jockey * 10) / 10,
+    },
+    {
+      key: "blood",
+      label: "血統点",
+      score: bloodScore,
+      weightPct: Math.round(w.blood * 100),
+      contribution: Math.round(bloodScore * w.blood * 10) / 10,
+    },
+  ]
+
+  const aiBasePoints = Math.round(aiPillarScore * w.ai)
+  const basePoints = Math.round(
+    aiPillarScore * w.ai +
+      gateStyleScore * w.gateStyle +
+      speedTrainScore * w.speedTrain +
+      jockeyScore * w.jockey +
+      bloodScore * w.blood
+  )
+  const aptitudeBasePoints = Math.max(0, basePoints - aiBasePoints)
+  const baseLabel = `基礎点（${profile.segmentName} 5大柱加重平均）`
 
   const plusItems: ScoreBreakdownItem[] = []
   const minusItems: ScoreBreakdownItem[] = []
 
   const badgeLabels = new Set(statBadges.map((item) => item.label))
-  let hasBaselinePlus3 = false
-  for (const rule of STAT_BADGE_PLUS_POINTS) {
-    if (!badgeLabels.has(rule.label)) continue
-    if (rule.label === "基準点+3超") hasBaselinePlus3 = true
-    if (rule.label === "基準点超え" && hasBaselinePlus3) continue
-    plusItems.push({ label: rule.label, points: rule.points, kind: "plus" })
-  }
+  const effectiveAiRank = aiRank ?? (ai?.aiWinRank ?? null)
+  const isAiTop3 = !hasAiProb || (effectiveAiRank !== null && effectiveAiRank <= 3)
+  const winOdds = Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0
+  const ev = hasAiProb && ai && winOdds > 0 ? ai.aiWinProb * winOdds * 100 : null
 
-  // 期待回収率（AI勝率 × 単勝オッズ × 100）による実測加点
-  if (hasAiProb && ai && Number.isFinite(horse.winOdds) && horse.winOdds > 0) {
-    const ev = ai.aiWinProb * horse.winOdds * 100
-    if (ev >= 120) {
-      plusItems.push({
-        label: `期待値120%以上（${Math.round(ev)}%）`,
-        points: 5,
-        kind: "plus",
-      })
-    } else if (ev >= 100) {
-      plusItems.push({
-        label: `期待値100%以上（${Math.round(ev)}%）`,
-        points: 3,
-        kind: "plus",
-      })
-    }
+  // --- 実測プラス加点（最終チューニング確定値） ---
+  if (badgeLabels.has("コース好相性騎手") && isAiTop3) {
+    plusItems.push({ label: "コース好相性騎手×AI1〜3位", points: 5, kind: "plus" })
   }
-
-  // 乗り替わり・鞍上差補正
-  if (rideAdj > 0) {
-    plusItems.push({ label: "鞍上強化補正", points: rideAdj, kind: "plus" })
-  } else if (rideAdj < 0) {
-    minusItems.push({
-      label: rideAdj === -2 ? "完全初騎乗（テン乗り）" : "初騎乗・鞍上弱化",
-      points: rideAdj,
-      kind: "minus",
+  if (badgeLabels.has("コース好相性調教師") && isAiTop3) {
+    plusItems.push({ label: "コース好相性調教師×AI1〜3位", points: 4, kind: "plus" })
+  }
+  if (badgeLabels.has("種牡馬コース得意") && isAiTop3) {
+    plusItems.push({ label: "種牡馬コース得意×AI1〜3位", points: 4, kind: "plus" })
+  }
+  if (badgeLabels.has("母父コース得意") && isAiTop3) {
+    plusItems.push({ label: "母父コース得意×AI1〜3位", points: 3, kind: "plus" })
+  }
+  if (badgeLabels.has("基準点+3超") || badgeLabels.has("基準指数+3超")) {
+    plusItems.push({ label: "基準指数+3超", points: 5, kind: "plus" })
+  } else if (badgeLabels.has("基準点超え") || badgeLabels.has("基準指数超え")) {
+    plusItems.push({ label: "基準指数超え", points: 3, kind: "plus" })
+  }
+  if (isRideStreakGe4(horse) && isTopEv && ev !== null && ev >= 100 && winOdds >= 6 && winOdds <= 50) {
+    plusItems.push({ label: "4戦以上連続騎乗×EV1位(100%+)×6〜50倍", points: 5, kind: "plus" })
+  }
+  if (race.surface === "芝" && horse.gate >= 7 && horse.gate <= 8 && horse.runningStyle === "追込" && horse.popularity >= 9) {
+    plusItems.push({ label: "芝×外枠(7-8枠)×追込×9番人気以下", points: 2, kind: "plus" })
+  }
+  const distDiff =
+    typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) && horse.prevDistance > 0
+      ? race.distance - horse.prevDistance
+      : null
+  if (distDiff !== null && distDiff >= 400 && horse.popularity >= 1 && horse.popularity <= 3) {
+    plusItems.push({ label: "距離延長(+400m以上)×1〜3番人気", points: 3, kind: "plus" })
+  }
+  if (hasAiProb && ai && ai.aiWinProb >= 0.06 && winOdds > 0 && winOdds <= 25 && ev !== null && ev >= 100) {
+    plusItems.push({
+      label: `期待値妙味加点（勝率${(ai.aiWinProb * 100).toFixed(1)}%・EV${Math.round(ev)}%）`,
+      points: 3,
+      kind: "plus",
     })
   }
 
-  // 危険人気馬・低回収条件の大幅減点（3/14以上一律 -12点、騎手枠脚質危険 単独 -10点・重複 -4点）
+  // --- 実測地雷減点（5年・OOS赤字確定項目＋危険人気馬） ---
   const lowCount = legacy.lowRoiCount ?? 0
-  const hasLowRoiDanger = lowCount >= LOW_ROI_PENALTY_HITS
+  const hasDangerPop = lowCount >= LOW_ROI_PENALTY_HITS && (winOdds === 0 || (winOdds >= 1.5 && winOdds <= 9.9))
   const jockeyGateDanger = badgeLabels.has("騎手枠脚質危険")
-  if (hasLowRoiDanger) {
+  if (hasDangerPop) {
     minusItems.push({
-      label: `低回収条件該当（${lowCount}/14項目）`,
+      label: `危険人気馬（低回収${lowCount}/14項目）`,
       points: -LOW_ROI_DANGER_PENALTY,
       kind: "minus",
     })
   }
   if (jockeyGateDanger) {
-    const pts = hasLowRoiDanger ? -JOCKEY_GATE_DANGER_EXTRA_PENALTY : -JOCKEY_GATE_DANGER_PENALTY
+    const pts = hasDangerPop ? -JOCKEY_GATE_DANGER_EXTRA_PENALTY : -JOCKEY_GATE_DANGER_PENALTY
     minusItems.push({
-      label: "騎手枠脚質危険（実測低回収）",
+      label: "騎手枠脚質危険（PIT単複50%以下）",
       points: pts,
       kind: "minus",
     })
+  }
+  if (distDiff !== null && distDiff >= 600) {
+    minusItems.push({ label: `大幅距離延長（+${distDiff}m）`, points: -6, kind: "minus" })
+  }
+  if (race.surface === "ダート" && horse.prevSurface === "芝" && isAiTop3 && ev !== null && ev >= 100) {
+    minusItems.push({ label: "ダート替わり（芝→ダ）×AI1〜3位×EV100%+", points: -6, kind: "minus" })
+  }
+  if (horse.isOverseasReturn) {
+    minusItems.push({ label: "海外帰り初戦", points: -6, kind: "minus" })
+  }
+  if (Number.isFinite(horse.age) && horse.age >= 8) {
+    minusItems.push({ label: `8歳以上（高齢馬・${horse.age}歳）`, points: -6, kind: "minus" })
+  }
+  const wtBig = horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16
+  const impBig =
+    horse.prevImpost !== null &&
+    Number.isFinite(horse.impost) &&
+    Math.round((horse.impost - horse.prevImpost) * 10) / 10 >= 3
+  if (wtBig || impBig) {
+    const reason = wtBig && impBig ? "馬体重±16kg以上・斤量+3kg以上" : wtBig ? "馬体重±16kg以上" : "斤量+3kg以上"
+    minusItems.push({ label: reason, points: -5, kind: "minus" })
+  }
+  if (hasAiProb && horse.popularity >= 1 && horse.popularity <= 2 && effectiveAiRank !== null && effectiveAiRank >= 7) {
+    minusItems.push({ label: `過剰人気（${horse.popularity}人気×AI${effectiveAiRank}位）`, points: -6, kind: "minus" })
+  }
+  if (winOdds >= MAX_TOP3_ODDS) {
+    minusItems.push({ label: "単勝100倍以上（◎〜▲除外）", points: -5, kind: "minus" })
   }
 
   const plusTotal = plusItems.reduce((sum, item) => sum + item.points, 0)
@@ -1102,6 +1348,9 @@ function buildTransparentScore(args: {
     score,
     jockeyGateDanger,
     scoreBreakdown: {
+      courseProfileId: profile.id,
+      courseProfileLabel: profile.label,
+      pillars,
       baseLabel,
       basePoints,
       aiBasePoints: hasAiProb ? aiBasePoints : undefined,
@@ -1114,8 +1363,8 @@ function buildTransparentScore(args: {
 }
 
 /**
- * 既存の評価結果（fast表示やキャッシュ済み評価）に、21.9万走実測統計バッジ（statBoard）を反映し、
- * スコア・内訳・危険フラグを100%最新仕様へ再計算する軽量ヘルパー（DBクエリ0件）。
+ * 既存の評価結果（fast表示やキャッシュ済み評価）に、実測統計バッジ（statBoard）を反映し、
+ * コース特性別12セグメント5大柱スコア・内訳・危険フラグを100%最新仕様へ再計算する軽量ヘルパー（DBクエリ0件）。
  */
 export function applyStatBadgesToEvaluated(
   race: UpcomingRace,
@@ -1123,12 +1372,7 @@ export function applyStatBadgesToEvaluated(
   aiPrediction: RaceAiPredictionBundle | null | undefined,
   statBadgesByKey: Record<string, readonly StatBadgeLike[]>
 ): Array<{ horseNumber: number; horseName?: string; evaluation: HorseEvaluation }> {
-  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
-  const aiByName = new Map<string, AiHorsePredictionRecord>()
-  for (const item of aiPrediction?.horses ?? []) {
-    if (item.horseNumber > 0) aiByNumber.set(item.horseNumber, item)
-    if (item.horse) aiByName.set(item.horse.trim(), item)
-  }
+  const { aiFor, aiRankByKey, topEvKeys } = resolveRaceAiContext(race, aiPrediction)
   const hasPopularity = hasPopularityData(race.horses)
   const horseByNumber = new Map<number, UpcomingHorse>()
   const horseByName = new Map<string, UpcomingHorse>()
@@ -1143,25 +1387,18 @@ export function applyStatBadgesToEvaluated(
       (entry.horseName ? horseByName.get(entry.horseName.trim()) : undefined)
     if (!horse || horse.scratched) return entry
 
-    const ai =
-      (horse.number > 0 ? aiByNumber.get(horse.number) : undefined) ??
-      aiByName.get(horse.name.trim()) ??
-      null
+    const ai = aiFor(horse)
+    const validAi = ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 ? ai : null
     const key = horseIdentityKey(horse)
     const statBadges = statBadgesByKey[key] ?? statBadgesByKey[String(horse.number)] ?? []
 
-    // 既存 scoreBreakdown から乗り替わり補正だけを引き継ぐ
-    const prevRideItem = [
-      ...(entry.evaluation.scoreBreakdown?.plusItems ?? []),
-      ...(entry.evaluation.scoreBreakdown?.minusItems ?? []),
-    ].find((item) => item.label === "鞍上強化補正" || item.label.includes("初騎乗"))
-    const rideAdj = prevRideItem?.points ?? 0
-
     const next = buildTransparentScore({
+      race,
       legacy: entry.evaluation,
       horse,
-      ai,
-      rideAdj,
+      ai: validAi,
+      aiRank: aiRankByKey.get(key) ?? null,
+      isTopEv: topEvKeys.has(key),
       statBadges,
     })
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
@@ -1185,14 +1422,7 @@ export function evaluateRace(
   aiPrediction?: RaceAiPredictionBundle | null,
   statBadgesByKey?: Record<string, readonly StatBadgeLike[]>
 ) {
-  const aiByNumber = new Map<number, AiHorsePredictionRecord>()
-  const aiByName = new Map<string, AiHorsePredictionRecord>()
-  for (const item of aiPrediction?.horses ?? []) {
-    if (item.horseNumber > 0) aiByNumber.set(item.horseNumber, item)
-    if (item.horse) aiByName.set(item.horse.trim(), item)
-  }
-  const aiFor = (horse: Pick<UpcomingHorse, "number" | "name">) =>
-    horse.number > 0 ? aiByNumber.get(horse.number) : aiByName.get(horse.name.trim())
+  const { aiFor, aiRankByKey, topEvKeys } = resolveRaceAiContext(race, aiPrediction)
 
   const hasAi = race.horses.some((horse) => {
     if (horse.scratched) return false
@@ -1206,17 +1436,19 @@ export function evaluateRace(
     if (horse.scratched) {
       return { horse, evaluation: legacy }
     }
-    const ai = hasAi ? (aiFor(horse) ?? null) : null
+    const ai = hasAi ? aiFor(horse) : null
     const validAi = ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 ? ai : null
     const key = horseIdentityKey(horse)
     const statBadges = statBadgesByKey?.[key] ?? statBadgesByKey?.[String(horse.number)] ?? []
     const rideAdj = jockeyRideAdjustment(horse, entries)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
+      race,
       legacy,
       horse,
       ai: validAi,
-      rideAdj,
+      aiRank: aiRankByKey.get(key) ?? null,
+      isTopEv: topEvKeys.has(key),
       statBadges,
     })
     const rank = rankOf(score)

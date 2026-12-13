@@ -94,19 +94,22 @@ export function intervalFromDays(days: number | null): Interval {
   return "中3週"
 }
 
-export function rideStreakFromHistory(jockey: string, pastJockeysNewestFirst: string[]): RideStreak {
-  if (pastJockeysNewestFirst.length === 0) return "テン乗り"
-  // 空白・全角半角・イニシャル表記を揃えたうえで比較する。空の騎手名は同一騎手とみなさない。
+export function rideStreakCountFromHistory(jockey: string, pastJockeysNewestFirst: string[]): number {
+  if (pastJockeysNewestFirst.length === 0) return 1
   const current = jockeyCanonicalKey(jockey)
-  if (!current) return "テン乗り"
+  if (!current) return 1
   let same = 0
   for (const name of pastJockeysNewestFirst) {
     const past = jockeyCanonicalKey(name)
     if (!past || past !== current) break
     same += 1
   }
-  if (same === 0) return "テン乗り"
-  const total = same + 1
+  return same + 1
+}
+
+export function rideStreakFromHistory(jockey: string, pastJockeysNewestFirst: string[]): RideStreak {
+  const total = rideStreakCountFromHistory(jockey, pastJockeysNewestFirst)
+  if (total <= 1) return "テン乗り"
   if (total === 2) return "継続2戦目"
   if (total <= 4) return "3〜4戦目"
   return "5戦目以上"
@@ -193,11 +196,20 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
     return picked
   }, null)
   const layoff = history.filter((start) => start.interval === "休み明け")
+  const pastJockeys = history.map((start) => start.jockey)
+  const streakCount = rideStreakCountFromHistory(horse.jockey, pastJockeys)
+  const JRA_VENUES = new Set(["東京", "中山", "京都", "阪神", "札幌", "函館", "福島", "新潟", "中京", "小倉"])
+  const prevVenue = latest.venue.trim()
+  const isOverseasReturn = Boolean(prevVenue && !JRA_VENUES.has(prevVenue))
   return {
     ...horse,
     interval,
-    rideStreak: rideStreakFromHistory(horse.jockey, history.map((start) => start.jockey)),
+    rideStreak: rideStreakFromHistory(horse.jockey, pastJockeys),
+    rideStreakCount: streakCount,
     prevFinish: latest.finish,
+    prevDistance: latest.distance > 0 ? latest.distance : (horse.prevDistance ?? null),
+    prevSurface: asSurface(latest.surface) ?? horse.prevSurface ?? null,
+    isOverseasReturn: horse.isOverseasReturn ?? isOverseasReturn,
     distanceChange: distanceChangeOf(latest.distance, race.distance),
     runningStyle: style ?? horse.runningStyle,
     prevSpeedIndex: speed ?? horse.prevSpeedIndex,

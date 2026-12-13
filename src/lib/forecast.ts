@@ -1,6 +1,6 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { MAX_HONMEI_ODDS, MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import {
   isRecoveryHonmeiBlock,
   isRecoveryMarkExclude,
@@ -185,11 +185,14 @@ function excludedByDanger(row: ScoredHorse) {
   return isRecoveryMarkExclude(recoveryHitCount(row.evaluation))
 }
 
-/** 危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）は ◎・○・▲ から完全除外する。 */
+/** 危険人気馬・実測危険（低回収3/14以上または騎手枠脚質危険）および単勝100倍以上は ◎・○・▲ から完全除外する。 */
 function excludedFromTopThree(row: ScoredHorse) {
-  return isRecoveryOrMeasuredDanger(
-    recoveryHitCount(row.evaluation),
-    Boolean(row.evaluation.jockeyGateDanger)
+  return (
+    isRecoveryOrMeasuredDanger(
+      recoveryHitCount(row.evaluation),
+      Boolean(row.evaluation.jockeyGateDanger)
+    ) ||
+    (Number.isFinite(row.horse.winOdds) && row.horse.winOdds >= MAX_TOP3_ODDS)
   )
 }
 
@@ -228,7 +231,7 @@ export function selectMarks(
   const honmeiEligible = (row: ScoredHorse) =>
     !excludedFromTopThree(row) &&
     !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation)) &&
-    !(row.horse.winOdds >= MAX_HONMEI_ODDS)
+    !(row.horse.winOdds >= MAX_TOP3_ODDS)
   const chosen: ScoredHorse[] = []
 
   if (hasAi) {

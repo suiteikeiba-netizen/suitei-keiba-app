@@ -404,25 +404,49 @@ export function HorseDetailModal({
             )}
           </div>
 
-          {/* AI予測スコア算出内訳（100%実測根拠の透明公開） */}
+          {/* AI予測スコア算出内訳（コース特性別12セグメント5大柱＋実測加減点の透明公開） */}
           {evaluation.scoreBreakdown && !horse.scratched ? (
             <div className="rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI予測スコア算出内訳</p>
+                <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI予測スコア算出内訳（コース特性別5大柱＋実測加減点）</p>
                 <span className="text-xs font-bold tabular-nums text-[#1B4332]">
-                  合計 {evaluation.scoreBreakdown.total}点
+                  最終スコア {evaluation.scoreBreakdown.total}点
                 </span>
               </div>
+              {evaluation.scoreBreakdown.courseProfileLabel ? (
+                <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1.5 text-[11px] font-bold text-[#744210]">
+                  {evaluation.scoreBreakdown.courseProfileLabel}
+                </div>
+              ) : null}
               <div className="mt-2 space-y-1.5 text-xs">
                 <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1.5">
-                  <span className="text-[#1A202C]">{evaluation.scoreBreakdown.baseLabel}</span>
+                  <span className="font-medium text-[#1A202C]">{evaluation.scoreBreakdown.baseLabel}</span>
                   <span className="shrink-0 font-bold tabular-nums text-[#1A202C]">
                     {evaluation.scoreBreakdown.basePoints}点
                   </span>
                 </div>
+                {evaluation.scoreBreakdown.pillars && evaluation.scoreBreakdown.pillars.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    {evaluation.scoreBreakdown.pillars.map((pillar) => (
+                      <div key={pillar.key} className="rounded-lg border border-[#E2E8E4] bg-white px-2 py-1.5">
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-[#4A5568]">
+                          <span className="truncate font-medium">{pillar.label}</span>
+                          <span className="shrink-0 tabular-nums text-[#975A16]">{pillar.weightPct}%</span>
+                        </div>
+                        <p className="mt-0.5 text-xs font-bold tabular-nums text-[#1B4332]">{pillar.score}点</p>
+                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                            style={{ width: `${Math.max(0, Math.min(100, pillar.score))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {evaluation.scoreBreakdown.plusItems.length > 0 ? (
                   <div className="rounded-lg border border-[#BBF7D0] bg-[#ECFDF5]/70 px-2.5 py-1.5">
-                    <p className="text-[11px] font-bold text-[#14532D]">実測根拠・期待値 加点</p>
+                    <p className="text-[11px] font-bold text-[#14532D]">実測プラス加点</p>
                     <ul className="mt-1 space-y-0.5">
                       {evaluation.scoreBreakdown.plusItems.map((item, idx) => (
                         <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#14532D]">
@@ -434,13 +458,13 @@ export function HorseDetailModal({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
-                    <span>実測根拠・期待値 加点</span>
+                    <span>実測プラス加点</span>
                     <span className="tabular-nums">該当なし（0点）</span>
                   </div>
                 )}
                 {evaluation.scoreBreakdown.minusItems.length > 0 ? (
                   <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2]/80 px-2.5 py-1.5">
-                    <p className="text-[11px] font-bold text-[#991B1B]">危険人気馬・低回収 減点</p>
+                    <p className="text-[11px] font-bold text-[#991B1B]">実測地雷・危険人気馬 減点</p>
                     <ul className="mt-1 space-y-0.5">
                       {evaluation.scoreBreakdown.minusItems.map((item, idx) => (
                         <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#991B1B]">
@@ -452,7 +476,7 @@ export function HorseDetailModal({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
-                    <span>危険人気馬・低回収 減点</span>
+                    <span>実測地雷・危険人気馬 減点</span>
                     <span className="tabular-nums">該当なし（0点）</span>
                   </div>
                 )}
