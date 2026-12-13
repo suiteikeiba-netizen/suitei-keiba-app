@@ -1,7 +1,8 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { rideFamiliarity } from "@/lib/card"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
-import { isGradedRace } from "@/lib/stakes"
+import { resolveGraded } from "@/lib/race-grade"
+import { formatStatTicketLines } from "@/lib/ticket-lines"
 import { pciBand } from "@/lib/time"
 import { distanceBand, type PciBand } from "@/lib/types"
 import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
@@ -135,9 +136,7 @@ function compactName(value: string) {
 }
 
 export function raceClassKey(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
-  const grade = (race.gradeCode ?? "").trim().toUpperCase()
-  if (grade.length === 1 && "ABCFGH".includes(grade)) return "重賞"
-  if (isGradedRace(race.raceName)) return "重賞"
+  if (resolveGraded(race)) return "重賞"
   const text = `${race.raceCondition ?? ""} ${race.raceName}`
   if (text.includes("新馬")) return "新馬"
   if (text.includes("未勝利") || text.includes("未出走")) return "未勝利"
@@ -156,17 +155,14 @@ export function isTwoYearOldRace(race: Pick<UpcomingRace, "raceName" | "raceCond
 }
 
 export function isOpenRace(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  if (resolveGraded(race)) return false
   const grade = (race.gradeCode ?? "").trim().toUpperCase()
   if (grade === "L") return true
-  if (grade.length === 1 && "ABCFGH".includes(grade)) return false
-  if (isGradedRace(race.raceName)) return false
   return raceClassKey(race) === "OP"
 }
 
-export function isGradedCard(race: Pick<UpcomingRace, "raceName" | "gradeCode">) {
-  const grade = (race.gradeCode ?? "").trim().toUpperCase()
-  if (grade.length === 1 && "ABCFGH".includes(grade)) return true
-  return isGradedRace(race.raceName)
+export function isGradedCard(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  return resolveGraded(race) !== null
 }
 
 function inHoleOdds(odds: number) {
@@ -312,15 +308,6 @@ function horseLabel(horse: Pick<UpcomingHorse, "number" | "name">) {
   return horse.number > 0 ? String(horse.number) : horse.name
 }
 
-function axisCaption(item: Signal) {
-  const who = item.horse.number > 0 ? `${item.horse.number}番 ${item.horse.name}` : item.horse.name
-  const tags = item.badges
-    .map((badge) => badge.label)
-    .filter((label) => label !== "騎手枠脚質危険" && label !== "コース好相性騎手")
-  const reason = tags.slice(0, 3).join("・") || (item.affinity >= 4 ? "好相性" : "穴条件")
-  return `${who}（${reason}）`
-}
-
 function buildTickets(axes: Signal[], partners: Signal[], trio: boolean): StatTicket[] {
   const tickets: StatTicket[] = []
   for (const axis of axes) {
@@ -390,15 +377,7 @@ function fitTickets(axes: Signal[], pool: Signal[], target: number, allowTrio: b
 }
 
 function planLines(tickets: StatTicket[]) {
-  const order: StatTicketKind[] = ["単勝", "複勝", "ワイド", "馬連", "3連複"]
-  const lines: string[] = []
-  for (const kind of order) {
-    const rows = tickets.filter((ticket) => ticket.kind === kind)
-    if (rows.length === 0) continue
-    const body = rows.map((ticket) => ticket.text.slice(kind.length).trim()).join(" / ")
-    lines.push(`${kind} ${body}（${rows.length}点）`)
-  }
-  return lines
+  return formatStatTicketLines(tickets)
 }
 
 function pointTarget(field: number, mode: "kenkon" | "normal" | "graded") {
@@ -423,7 +402,9 @@ export function buildStatBoard(
   ai: RaceAiPredictionBundle | null,
   materials: StatMaterials
 ): StatBoard {
-  const graded = isGradedCard(race)
+  const gradeInfo = resolveGraded(race)
+  const graded = gradeInfo !== null
+  const aiTitle = gradeInfo ? `【AI推奨・最適買い目プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】通常レース"
   const classKey = raceClassKey(race)
   const band = distanceBand(race.distance)
   const exact = baselineFrom(materials.podiumExact)
@@ -672,15 +653,15 @@ export function buildStatBoard(
       .filter((item) => !axisKeys.has(item.key) && usable(item) && item.horse.winOdds >= 5 && !(item.horse.popularity === 1 && item.horse.winOdds < 3.5))
       .sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
     const partnerPool = [...kenkonPool.filter((item) => !axisKeys.has(item.key)), ...fillers.filter((item) => !kenkonPool.some((hole) => hole.key === item.key))]
-    const tickets = fitTickets(axes, partnerPool, kenkonTarget, false)
-    if (tickets.length >= 2) {
-      const axisText = axes.map((item) => axisCaption(item)).join(" ／ ")
+    const tickets = fitTickets(axes, partnerPool, kenkonTarget, false).filter((ticket) => ticket.horses.length > 0)
+    const lines = planLines(tickets)
+    if (tickets.length >= 2 && lines.length > 1) {
       kenkon = {
         id: "kenkon",
         title: "【乾坤一擲プラン】",
         active: true,
-        summary: `メンバー${field}頭に合わせ${tickets.length}点。軸 ${axisText}。単勝100倍以上は除外、基準点未満は除外。`,
-        lines: planLines(tickets),
+        summary: "",
+        lines,
         tickets,
         pointCount: tickets.length,
       }
@@ -693,7 +674,7 @@ export function buildStatBoard(
   const aiTarget = pointTarget(field, aiMode)
   let aiPlan = emptyPlan(
     "ai",
-    graded ? "【AI推奨・最適買い目プラン】重賞" : "【AI推奨・最適買い目プラン】通常",
+    aiTitle,
     aiCandidates.length === 0 ? "AI勝率とオッズが揃った候補がいないため見送り" : "買い目を組めませんでした"
   )
   if (aiCandidates.length > 0) {
@@ -710,14 +691,15 @@ export function buildStatBoard(
     )
     const rest = aiCandidates.filter((item) => item.key !== head.key && !holes.some((hole) => hole.key === item.key))
     const partnerPool = holes.length >= 2 ? [...holes, ...rest] : [...rest, ...holes]
-    const tickets = fitTickets([head], partnerPool, aiTarget, graded || holes.length >= 2)
-    if (tickets.length >= 2) {
+    const tickets = fitTickets([head], partnerPool, aiTarget, graded || holes.length >= 2).filter((ticket) => ticket.horses.length > 0)
+    const lines = planLines(tickets)
+    if (tickets.length >= 2 && lines.length > 1) {
       aiPlan = {
         id: "ai",
-        title: graded ? "【AI推奨・最適買い目プラン】重賞" : "【AI推奨・最適買い目プラン】通常",
+        title: aiTitle,
         active: true,
-        summary: `メンバー${field}頭に合わせ${tickets.length}点。軸 ${head.label}番 ${head.horse.name}。期待値100%超の穴馬は2頭目以降へ広げ、単勝100倍以上と基準点未満は除外。`,
-        lines: planLines(tickets),
+        summary: "",
+        lines,
         tickets,
         pointCount: tickets.length,
       }

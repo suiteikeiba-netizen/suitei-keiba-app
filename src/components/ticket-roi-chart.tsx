@@ -268,7 +268,7 @@ export function TicketRoiChart({
           {rulesOpen && !fixedMode ? (
             <div className="mt-2 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
               <p>AI推奨（通常）は重賞以外、重賞専用は重賞だけ、乾坤一擲（穴馬）は波乱スイッチがオンで穴条件を満たしたレースだけを数えます。</p>
-              <p>点数はメンバー頭数で増減し、的中はJRA確定払戻で判定します。基本の固定買い目とは別枠です。</p>
+              <p>出走表に出した買い目の行と点数を、そのまま1点100円で数えます。的中はJRA確定払戻で判定します。</p>
             </div>
           ) : null}
           {rulesOpen && fixedMode ? (

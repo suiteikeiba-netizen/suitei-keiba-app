@@ -2,7 +2,9 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { LOW_ROI_EXCLUDE_HITS, MAX_HONMEI_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
+import { resolveGraded } from "@/lib/race-grade"
 import type { RaceEntry } from "@/lib/types"
+import { formatFixedPlan } from "@/lib/ticket-lines"
 import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
@@ -449,11 +451,14 @@ export function evaluateRaceStrategy(
       ? `低波乱寄りのため、◎${honmei ? (honmei.number > 0 ? `${honmei.number}番` : honmei.name) : ""}を中心に単勝・馬連・3連複で手堅く狙えます。${valueSecondNote}`
       : `${upsetTier}のため頭固定（馬単・3連単）は控え、複勝・馬連・3連複流しで相手へ広げる買い方が無難です。${valueSecondNote}`
 
+  const graded = resolveGraded(race)
   return {
     kind: "standard",
-    label: "通常レース",
-    shortLabel: "通常",
-    summary: `${upsetTier}の標準的なレース条件です。波乱度に合わせて券種を選ぶのがポイントです。`,
+    label: graded ? graded.label : "通常レース",
+    shortLabel: graded ? graded.tier : "通常",
+    summary: graded
+      ? `${upsetTier}の${graded.label}です。波乱度に合わせて券種を選ぶのがポイントです。`
+      : `${upsetTier}の標準的なレース条件です。波乱度に合わせて券種を選ぶのがポイントです。`,
     advice,
   }
 }
@@ -718,71 +723,17 @@ function ticketRois(
   return { tickets, best, basis }
 }
 
-function joinNumbers(values: Array<number | undefined>) {
-  return values.filter((value): value is number => typeof value === "number").join("・")
-}
-
 function planOf(
-  best: TicketName,
+  _best: TicketName,
   marks: MarkPick[],
   strategy: RaceStrategy,
-  upsetTier: "低波乱" | "中波乱" | "高波乱",
+  _upsetTier: "低波乱" | "中波乱" | "高波乱",
   preDraw = false
 ) {
   if (preDraw || marks.some((item) => item.number <= 0)) {
-    const topNames = marks
-      .slice(0, 3)
-      .map((item) => `${item.mark}${item.name}`)
-      .join("・")
-    if (!topNames) return "出走馬がいないため、暫定評価は作れません。"
-    return `枠順確定前（AI暫定評価）のため買い目番号は未確定です。現時点の上位候補は ${topNames}（中心券種目安：${best}）。金曜の枠順確定後に最終評価と買い目プランへ自動更新されます。`
+    return "馬番が6頭揃わないため、基本の固定買い目には入れません。"
   }
-  const numbers = marks.map((item) => item.number)
-  const [a, b, c, d, e, f] = numbers
-  if (!a) return "出走馬がいないため、買い目は作れません。"
-  const pairs = [
-    b ? `${a}-${b}` : "",
-    c ? `${a}-${c}` : "",
-    b && c ? `${b}-${c}` : "",
-  ].filter(Boolean)
-  const opponents = joinNumbers([b, c, d, e, f]) || "上位印"
-
-  if (strategy.kind === "strike") {
-    if (upsetTier !== "低波乱") {
-      return `単勝 ◎${a}（妙味特注）を本線に一撃狙い。${upsetTier}のため頭固定（馬単・3連単）は控え、相手は馬連・3連複流し（軸${a}・相手${opponents}）で広げる組み立てが有効です。`
-    }
-    return `単勝 ◎${a}（妙味特注）を本線に一撃狙い。押さえで馬連・馬単（軸${a}・相手${opponents}）を組み合わせるのが有効です。`
-  }
-
-  if (strategy.kind === "pass") {
-    return `見送り推奨（ケン目安）のレースです。購入する場合も頭固定は避け、複勝 ${joinNumbers([a, b])} やワイド ${pairs.slice(0, 2).join("、") || a} など少額に抑えるのが無難です。`
-  }
-
-  if (best === "単勝") {
-    return b
-      ? `単勝は◎${a}を本線にし、抑えに○${b}を少額。このレースで期待回収が最も高い券種です。`
-      : `単勝 ${a} の1点。◎を本線にします。`
-  }
-  if (best === "複勝") {
-    return `複勝 ${joinNumbers([a, b, c])}。◎${a}を厚めにして、○▲まで広げます。`
-  }
-  if (best === "ワイド") {
-    return `ワイド ${pairs.join("、") || a}。◎${a}から相手を広げる買い目です。`
-  }
-  if (best === "馬連") {
-    return `馬連 ${pairs.slice(0, 2).join("、") || a}。◎${a}を軸に、相手は${opponents}です。${upsetTier !== "低波乱" ? "（波乱含みのため頭固定は控え、流し中心）" : ""}`
-  }
-  if (best === "3連複") {
-    const box = [a, b, c].filter((value): value is number => typeof value === "number")
-    return box.length >= 3
-      ? `3連複は ${box.join("-")} を中心に、軸${a}・相手${opponents}。${upsetTier !== "低波乱" ? "（波乱含みのため頭固定を避けて流し中心）" : ""}`
-      : `3連複は ${a} を軸に、印の馬で組み立てます。`
-  }
-  const second = joinNumbers([b, c])
-  const third = joinNumbers([b, c, d, e, f])
-  return second
-    ? `3連単は1着${a}、2着${second}、3着${third}のフォーメーション。低波乱かつ軸の信頼度が高いため◎${a}を頭固定にします。`
-    : `3連単は ${a} を1着に固定します。`
+  return formatFixedPlan(marks.map((item) => item.number), strategy.kind).join("\n")
 }
 
 export function buildForecast(

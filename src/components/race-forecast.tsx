@@ -4,6 +4,7 @@ import { useMemo, useState } from "react"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
+import { formatFixedPlan } from "@/lib/ticket-lines"
 import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { RaceLockStatus } from "@/lib/race-lock"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -30,17 +31,24 @@ export function RaceForecastPanel({
   lockStatus,
   snsSource,
   preDraw = false,
+  gradeLabel = null,
 }: {
   forecast: RaceForecast
   card?: ForecastCardInput | null
   lockStatus?: RaceLockStatus | null
   snsSource?: GradedSnsSourceInput | null
   preDraw?: boolean
+  gradeLabel?: string | null
 }) {
   const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
   const strategy = forecast.strategy
+  const strategyLabel = strategy && strategy.kind === "standard" && gradeLabel ? gradeLabel : strategy?.label
+  const fixedLines = formatFixedPlan(
+    forecast.marks.map((item) => item.number),
+    strategy?.kind
+  )
   const showResultImages = Boolean(
     snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
   )
@@ -144,7 +152,7 @@ export function RaceForecastPanel({
                     STRATEGY_BADGE_CLASS[strategy.kind]
                   )}
                 >
-                  {strategy.label}
+                  {strategyLabel}
                 </span>
               </div>
               <p className="mt-1.5 text-xs font-medium leading-5 text-[#1A202C]">{strategy.summary}</p>
@@ -239,9 +247,7 @@ export function RaceForecastPanel({
               おすすめ買い目プラン
             </h3>
             <div className="flex flex-wrap items-center gap-2">
-              <p className="text-xs font-bold text-[#1A202C]">
-                {strategy?.kind === "pass" ? "見送り目安（買うなら少額で" + forecast.best + "）" : `中心は${forecast.best}`}
-              </p>
+              <p className="text-xs font-bold text-[#1A202C]">基本の固定買い目</p>
               {strategy ? (
                 <span
                   className={cn(
@@ -249,11 +255,17 @@ export function RaceForecastPanel({
                     STRATEGY_BADGE_CLASS[strategy.kind]
                   )}
                 >
-                  {strategy.label}
+                  {strategyLabel}
                 </span>
               ) : null}
             </div>
-            <p className="mt-1 text-sm leading-7 text-foreground">{forecast.plan}</p>
+            <ul className="mt-2 space-y-1">
+              {fixedLines.map((line) => (
+                <li key={line} className="text-sm leading-6 font-semibold text-[#1A202C]">
+                  {line}
+                </li>
+              ))}
+            </ul>
           </section>
       </div>
       {snsModalOpen && snsSource ? (

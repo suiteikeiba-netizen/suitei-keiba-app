@@ -182,14 +182,19 @@ export function drawForecastCard(canvas: HTMLCanvasElement, input: ForecastCardI
   ctx.fillStyle = "#14382f"
   ctx.fillText(planLabel, 98, y + 6)
   ctx.fillStyle = GOLD
-  ctx.font = `600 22px ${FONT}`
-  ctx.fillText(`中心は${input.forecast.best}`, 88, y + 58)
+  ctx.font = `600 20px ${FONT}`
+  ctx.fillText("基本の固定買い目", 88, y + 52)
   ctx.fillStyle = WHITE
-  ctx.font = `500 22px ${FONT}`
-  let planY = y + 90
-  for (const line of wrap(ctx, input.forecast.plan, WIDTH - 176, 2)) {
-    ctx.fillText(line, 88, planY)
-    planY += 30
+  ctx.font = `500 18px ${FONT}`
+  const planLines = input.forecast.plan
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 5)
+  let planY = y + 78
+  for (const line of planLines) {
+    ctx.fillText(wrap(ctx, line, WIDTH - 176, 1)[0] ?? "", 88, planY)
+    planY += 20
   }
 
   ctx.fillStyle = "rgba(228,197,106,0.45)"

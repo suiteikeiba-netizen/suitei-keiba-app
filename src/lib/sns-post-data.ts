@@ -7,7 +7,9 @@ import { sameJockeyName } from "@/lib/jockey-name"
 import type { BiasItem, CourseReport, StatLine } from "@/lib/profile-agg"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { SITE_URL } from "@/lib/share"
+import { resolveGraded } from "@/lib/race-grade"
 import { raceGradeLabel } from "@/lib/stakes"
+import { formatFixedPlan } from "@/lib/ticket-lines"
 import { formatTrack, hasPopularityData, horseIdentityKey, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
 
@@ -166,14 +168,9 @@ function lookupCourseChaos(race: UpcomingRace, fieldSize: number): CourseStatBuc
   return entry.overall ?? null
 }
 
-function resolveGradeBadge(race: Pick<UpcomingRace, "raceName" | "gradeCode">): string {
-  const code = (race.gradeCode ?? "").trim().toUpperCase()
-  if (code === "A") return "GⅠ"
-  if (code === "B") return "GⅡ"
-  if (code === "C") return "GⅢ"
-  if (code === "F") return "J･GⅠ"
-  if (code === "G") return "J･GⅡ"
-  if (code === "H") return "J･GⅢ"
+function resolveGradeBadge(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">): string {
+  const graded = resolveGraded(race)
+  if (graded) return graded.tier
   const label = raceGradeLabel(race.raceName)
   return label ? label.replace(/[()]/g, "") : "重賞"
 }
@@ -690,12 +687,20 @@ export function buildGradedSnsBundle(
     .filter((h) => h.isPopularDanger)
     .map((h) => (drawnHorseNumber(h.number) ? `${h.number}番${h.name}` : `未定${h.name}`))
 
+  const gradeInfo = resolveGraded(race)
+  const shownLabel = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.label : forecast.strategy.label
+  const shownShort = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.tier : forecast.strategy.shortLabel
+  const shownPlan = formatFixedPlan(
+    forecast.marks.map((item) => item.number),
+    forecast.strategy.kind
+  ).join("\n")
+
   const xPostText = buildXPostText({
     raceName: race.raceName,
     gradeBadge,
     courseSummary,
     chaosLevel: diagnosis.level,
-    strategyShort: forecast.strategy.shortLabel,
+    strategyShort: shownShort,
     marks,
     dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
     popularDangerNames,
@@ -707,7 +712,7 @@ export function buildGradedSnsBundle(
     dateLabel,
     courseSummary,
     chaosLevel: diagnosis.level,
-    strategyLabel: forecast.strategy.label,
+    strategyLabel: shownLabel,
     marks,
     dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
     bestTicket: forecast.best,
@@ -744,6 +749,8 @@ export function buildGradedSnsBundle(
     },
     strategy: {
       ...forecast.strategy,
+      label: shownLabel,
+      shortLabel: shownShort,
       summary: scrubUnsetHorseNumber(forecast.strategy.summary),
       advice: scrubUnsetHorseNumber(forecast.strategy.advice),
     },
@@ -764,7 +771,7 @@ export function buildGradedSnsBundle(
     honmei,
     tickets: forecast.tickets,
     bestTicket: forecast.best,
-    plan: scrubUnsetHorseNumber(forecast.plan),
+    plan: scrubUnsetHorseNumber(shownPlan),
     commentary: scrubUnsetHorseNumber(forecast.commentary),
     xPostText,
     igCaptionText,

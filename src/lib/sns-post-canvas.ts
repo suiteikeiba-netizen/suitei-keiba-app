@@ -1599,12 +1599,17 @@ function drawIgSlide6HonmeiPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundl
   ctx.textBaseline = "top"
   ctx.fillStyle = C.goldDark
   ctx.font = `700 21px ${FONT_SANS}`
-  ctx.fillText(`中心券種：${b.bestTicket}`, padX + 44, planY + 16)
+  ctx.fillText("基本の固定買い目", padX + 44, planY + 16)
   ctx.fillStyle = C.ink
-  ctx.font = `600 20px ${FONT_SANS}`
-  const planLines = wrapLines(ctx, scrubUnsetHorseNumber(b.plan), IG_WIDTH - padX * 2 - 88, 3)
-  planLines.forEach((line, i) => {
-    ctx.fillText(line, padX + 44, planY + 48 + i * 28)
+  ctx.font = `600 18px ${FONT_SANS}`
+  const planWidth = IG_WIDTH - padX * 2 - 88
+  const planLines = scrubUnsetHorseNumber(b.plan)
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+  const maxPlanLines = Math.max(1, Math.floor((planH - 52) / 22))
+  planLines.slice(0, maxPlanLines).forEach((line, i) => {
+    ctx.fillText(wrapLines(ctx, line, planWidth, 1)[0] ?? "", padX + 44, planY + 46 + i * 22)
   })
 
   drawLightFooter(ctx, IG_WIDTH, IG_HEIGHT, b, 6, 7)
@@ -1868,18 +1873,23 @@ function drawXPlanBlock(
   ctx.textAlign = "left"
   ctx.textBaseline = "top"
   ctx.fillStyle = X_GOLD
-  ctx.font = `700 24px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, `中心は${bundle.bestTicket}`, w), x, textY)
-  textY += 34
+  ctx.font = `700 22px ${FONT_SANS}`
+  ctx.fillText(truncateText(ctx, "基本の固定買い目", w), x, textY)
+  textY += 28
 
   ctx.fillStyle = X_WHITE
-  ctx.font = `500 22px ${FONT_SANS}`
+  ctx.font = `500 18px ${FONT_SANS}`
   const plan = scrubUnsetHorseNumber((bundle.plan || bundle.strategy.advice || "").trim())
-  const lines = wrapLines(ctx, plan, w, 2)
+  const lines = plan
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 4)
+    .map((line) => wrapLines(ctx, line, w, 1)[0] ?? "")
   lines.forEach((line, index) => {
-    ctx.fillText(line, x, textY + index * 30)
+    ctx.fillText(line, x, textY + index * 22)
   })
-  return textY + Math.max(1, lines.length) * 30
+  return textY + Math.max(1, lines.length) * 22
 }
 
 /** X向け 3:4 1枚。白カードは使わず、深いグリーン地にゴールドと白文字を直接置く。 */

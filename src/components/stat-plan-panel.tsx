@@ -32,7 +32,7 @@ function PlanBlock({ plan }: { plan: StatBoard["kenkon"] }) {
   return (
     <div className="rounded-xl border border-[#B7791F]/30 bg-[#F8F9F6] px-3.5 py-3">
       <p className="text-xs font-bold tracking-[0.04em] text-[#975A16]">{plan.title}</p>
-      <p className="mt-1 text-sm leading-6 text-[#1A202C]">{plan.summary}</p>
+      {plan.summary ? <p className="mt-1 text-sm leading-6 text-[#1A202C]">{plan.summary}</p> : null}
       {plan.active ? (
         <ul className="mt-2 space-y-1">
           {plan.lines.map((line) => (

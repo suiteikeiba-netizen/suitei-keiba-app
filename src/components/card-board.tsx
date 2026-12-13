@@ -22,7 +22,7 @@ import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } 
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
-import { isGradedRace, raceGradeLabel } from "@/lib/stakes"
+import { resolveGraded } from "@/lib/race-grade"
 import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
@@ -288,19 +288,10 @@ function scrollToBoardForm() {
 
 /** 出走表ヘッダー用。重賞・リステッド・特別戦・新馬のクラス表記をわかりやすく返す（見出し名と重複する一般戦クラス名は省く）。 */
 function headerClassLabel(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
+  const graded = resolveGraded(race)
+  if (graded) return `(${graded.tier})`
   const gradeCode = (race.gradeCode ?? "").trim().toUpperCase()
-  if (gradeCode === "A") return "(G1)"
-  if (gradeCode === "B") return "(G2)"
-  if (gradeCode === "C") return "(G3)"
-  if (gradeCode === "F") return "(J・G1)"
-  if (gradeCode === "G") return "(J・G2)"
-  if (gradeCode === "H") return "(J・G3)"
   if (gradeCode === "L") return "(L)"
-
-  const grade = raceGradeLabel(race.raceName)
-  if (grade) {
-    return grade.replace("GⅠ", "G1").replace("GⅡ", "G2").replace("GⅢ", "G3")
-  }
 
   const name = race.raceName.normalize("NFKC").replace(/\s+/g, "")
   const cond = (race.raceCondition ?? "").normalize("NFKC").replace(/\s+/g, "")
@@ -396,7 +387,8 @@ const STRATEGY_CLASS: Record<RaceStrategyKind, string> = {
   standard: "border-[#DCE4DE] bg-[#F4F6F3] text-[#1A202C]",
 }
 
-function StrategyBadge({ strategy }: { strategy: RaceStrategy }) {
+function StrategyBadge({ strategy, gradeLabel }: { strategy: RaceStrategy; gradeLabel?: string | null }) {
+  const label = strategy.kind === "standard" && gradeLabel ? gradeLabel : strategy.label
   return (
     <span
       className={cn(
@@ -404,7 +396,7 @@ function StrategyBadge({ strategy }: { strategy: RaceStrategy }) {
         STRATEGY_CLASS[strategy.kind]
       )}
     >
-      {strategy.label}
+      {label}
     </span>
   )
 }
@@ -502,7 +494,7 @@ function openingRace(races: UpcomingRace[], meetings: MeetingGroup[], boardFocus
   if (boardFocus !== null) {
     const target = boardFocus
       ? races.find((item) => item.id === boardFocus)
-      : races.find((item) => isGradedRace(item.raceName))
+      : races.find((item) => resolveGraded(item) !== null)
     if (target) return target
   }
   return meetings[0]?.races[0] ?? null
@@ -1087,7 +1079,8 @@ export function CardBoard({
     })
   }, [currentAiBundle, currentAnalysis, preDraw, race])
   const referenceCount = currentAnalysis?.referenceCount ?? recent.length
-  const graded = race ? isGradedRace(race.raceName) : false
+  const gradeInfo = race ? resolveGraded(race) : null
+  const graded = gradeInfo !== null
   useEffect(() => {
     if (!race) return
     const params = new URLSearchParams({
@@ -1550,7 +1543,7 @@ export function CardBoard({
               <div className="w-24 shrink-0">
                 <ChaosBadge level={diagnosis.level} />
               </div>
-              {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} /> : null}
+              {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} gradeLabel={gradeInfo?.label} /> : null}
             </div>
             {forecast?.strategy ? (
               <p className="mt-2 text-xs leading-5 font-semibold text-[#1B4332]">{forecast.strategy.summary}</p>
@@ -2187,6 +2180,7 @@ export function CardBoard({
           forecast={forecast}
           lockStatus={lockStatus}
           preDraw={preDraw}
+          gradeLabel={gradeInfo?.label ?? null}
           snsSource={
             diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
               ? ({
