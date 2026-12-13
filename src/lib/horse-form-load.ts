@@ -10,7 +10,7 @@ import {
   type PriorStart,
 } from "@/lib/horse-form"
 import { addIsoDays } from "@/lib/window"
-import type { UpcomingRace } from "@/lib/upcoming"
+import type { HorseCareerHistory, UpcomingRace } from "@/lib/upcoming"
 
 const CACHE_MS = 15 * 60 * 1000
 const LOOKBACK_DAYS = 380
@@ -31,10 +31,16 @@ const COLUMNS = [
 ].join(",")
 
 const FORM_REVALIDATE_SECONDS = 6 * 60 * 60
-const cache = new Map<string, { at: number; starts: PriorStart[]; known: boolean; priorJockeys?: string[] }>()
+const cache = new Map<
+  string,
+  { at: number; starts: PriorStart[]; known: boolean; priorJockeys?: string[]; careerHistory?: HorseCareerHistory }
+>()
 const dateFormInflight = new Map<string, Promise<void>>()
 
-type FormBundle = Record<string, { starts: PriorStart[]; known: boolean; priorJockeys: string[] | null }>
+type FormBundle = Record<
+  string,
+  { starts: PriorStart[]; known: boolean; priorJockeys: string[] | null; careerHistory: HorseCareerHistory | null }
+>
 
 async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promise<R>) {
   const results: R[] = new Array(items.length)
@@ -85,7 +91,7 @@ async function fetchJockeyHistoryPage(date: string, from: string, chunk: string[
   const supabase = createSupabase()
   const { data, error } = await supabase
     .from("race_entries")
-    .select("date,horse,jockey")
+    .select("date,horse,jockey,venue,distance,surface,direction")
     .in("horse", chunk)
     .gte("date", from)
     .lt("date", date)
@@ -99,10 +105,25 @@ async function fetchJockeyHistoryPage(date: string, from: string, chunk: string[
   return data as Record<string, unknown>[]
 }
 
-/** 直近5年の騎乗歴。新しい順。フォーム用の直近8走とは別に、リターンと完全初騎乗を分ける。 */
-async function fetchPriorJockeyNames(date: string, names: string[], throwOnError = false): Promise<Map<string, string[]>> {
-  const found = new Map<string, string[]>()
-  if (names.length === 0) return found
+/** 直近5年のキャリア履歴（騎乗歴・開催場・回り・平地距離・前走条件）。追加クエリなしで一括構築する。 */
+async function fetchPriorCareerHistory(
+  date: string,
+  names: string[],
+  throwOnError = false
+): Promise<{ jockeys: Map<string, string[]>; careers: Map<string, HorseCareerHistory> }> {
+  const foundJockeys = new Map<string, string[]>()
+  const accum = new Map<
+    string,
+    {
+      venues: Set<string>
+      directions: Set<string>
+      flatDistances: Set<number>
+      jockeys: string[]
+      prev: HorseCareerHistory["prev"]
+      prevDate: string
+    }
+  >()
+  if (names.length === 0) return { jockeys: foundJockeys, careers: new Map() }
   const from = addIsoDays(date, -1825)
   const chunks: string[][] = []
   for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40))
@@ -131,16 +152,62 @@ async function fetchPriorJockeyNames(date: string, names: string[], throwOnError
     for (const data of pages) {
       for (const row of data) {
         const horse = String(row.horse ?? "").trim()
-        const jockey = String(row.jockey ?? "").trim()
-        if (!horse || !jockey) continue
+        if (!horse) continue
         const norm = normalizeHorseName(horse)
-        const list = found.get(norm) ?? []
-        list.push(jockey)
-        found.set(norm, list)
+        const jockey = String(row.jockey ?? "").trim()
+        const venue = String(row.venue ?? "").trim()
+        const surface = String(row.surface ?? "").trim()
+        const direction = String(row.direction ?? "").trim()
+        const distance = Number(row.distance ?? 0)
+        const rowDate = String(row.date ?? "").slice(0, 10)
+
+        if (jockey) {
+          const jList = foundJockeys.get(norm) ?? []
+          jList.push(jockey)
+          foundJockeys.set(norm, jList)
+        }
+
+        let item = accum.get(norm)
+        if (!item) {
+          item = {
+            venues: new Set<string>(),
+            directions: new Set<string>(),
+            flatDistances: new Set<number>(),
+            jockeys: [],
+            prev: null,
+            prevDate: "",
+          }
+          accum.set(norm, item)
+        }
+        if (venue) item.venues.add(venue)
+        if (jockey) item.jockeys.push(jockey)
+        if (surface !== "障害") {
+          if (direction === "右" || direction === "左") item.directions.add(direction)
+          if (Number.isFinite(distance) && distance > 0) item.flatDistances.add(distance)
+        }
+        if (rowDate && (!item.prev || rowDate > item.prevDate)) {
+          item.prevDate = rowDate
+          item.prev = {
+            venue,
+            surface,
+            distance: Number.isFinite(distance) ? distance : 0,
+            jockey,
+          }
+        }
       }
     }
   })
-  return found
+  const careers = new Map<string, HorseCareerHistory>()
+  for (const [norm, item] of accum.entries()) {
+    careers.set(norm, {
+      venues: [...item.venues],
+      directions: [...item.directions],
+      flatDistances: [...item.flatDistances],
+      jockeys: item.jockeys,
+      prev: item.prev,
+    })
+  }
+  return { jockeys: foundJockeys, careers }
 }
 
 const readFormBundle = unstable_cache(
@@ -156,18 +223,19 @@ const readFormBundle = unstable_cache(
       list.push(start)
       priorsByHorse.set(norm, list)
     }
-    const history = await fetchPriorJockeyNames(date, names, true)
+    const { jockeys: history, careers } = await fetchPriorCareerHistory(date, names, true)
     const bundle: FormBundle = {}
     for (const name of names) {
       const norm = normalizeHorseName(name)
       const starts = dedupeStarts(priorsByHorse.get(norm) ?? [])
       const formJockeys = jockeysFromStarts(starts)
       const priorJockeys = history ? (history.get(norm) ?? formJockeys) : formJockeys.length > 0 ? formJockeys : null
-      bundle[norm] = { starts, known: starts.length > 0, priorJockeys }
+      const careerHistory = careers.get(norm) ?? null
+      bundle[norm] = { starts, known: starts.length > 0, priorJockeys, careerHistory }
     }
     return bundle
   },
-  ["horse-form-bundle-v1"],
+  ["horse-form-bundle-v2"],
   { revalidate: FORM_REVALIDATE_SECONDS }
 )
 
@@ -181,6 +249,7 @@ function rememberFormBundle(date: string, names: string[], bundle: FormBundle) {
       starts: row?.starts ?? [],
       known: row?.known ?? false,
       priorJockeys: row && row.priorJockeys !== null ? row.priorJockeys : undefined,
+      careerHistory: row && row.careerHistory !== null ? row.careerHistory : undefined,
     })
   }
 }
@@ -224,8 +293,13 @@ function formFromCache(races: UpcomingRace[], now: number) {
     ...race,
     horses: race.horses.map((horse) => {
       const hit = cache.get(formKey(race.meetingDate, horse.name))
-      if (!hit || now - hit.at >= CACHE_MS || hit.priorJockeys === undefined) return horse
-      return { ...horse, priorJockeys: hit.priorJockeys }
+      if (!hit || now - hit.at >= CACHE_MS) return horse
+      if (hit.priorJockeys === undefined && hit.careerHistory === undefined) return horse
+      return {
+        ...horse,
+        ...(hit.priorJockeys !== undefined ? { priorJockeys: hit.priorJockeys } : {}),
+        ...(hit.careerHistory !== undefined ? { careerHistory: hit.careerHistory } : {}),
+      }
     }),
   }))
 }

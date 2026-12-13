@@ -7,6 +7,7 @@ import { priorSpeed, type PriorStart } from "@/lib/horse-form"
 import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
+import type { FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
@@ -493,6 +494,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       modalHotCount?: number
       modalColdCount?: number
       pedigreeTurf?: PedigreeTurfSummary
+      firstTimeTreasure?: FirstTimeTreasureSummary
     }
   > = {}
   for (const row of rows) {
@@ -504,6 +506,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
       modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
       pedigreeTurf: row.evaluation.pedigreeTurf,
+      firstTimeTreasure: row.evaluation.firstTimeTreasure,
     }
     if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
     if (row.horseName) map[`name:${row.horseName}`] = snap

@@ -34,6 +34,7 @@ import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
+import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
 import {
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -2100,11 +2101,27 @@ function pushRaceHistory(id: string) {
                       {(() => {
                         const coldCnt = recoveryHitCount(evaluation)
                         const hotCnt = modalHotHitCount(evaluation)
-                        const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds)
+                        const isDangerPop = isDangerPopularHorse(displayPopularity, coldCnt, hasJockeyGateDanger, displayWinOdds)
                         const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                         const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+                        const systemMark = isDataPassRace ? "" : (aiMarkByNumber[hKey] ?? "")
+                        const firstTimeTreasure = evaluation.firstTimeTreasure
+                        const firstTimeBadgeText = formatFirstTimeTreasureBadge(
+                          firstTimeTreasure,
+                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
+                          systemMark,
+                          isDangerPop
+                        )
                         return (
                           <>
+                            {firstTimeBadgeText ? (
+                              <span
+                                title={firstTimeTreasure?.detailText ? `${firstTimeBadgeText}：${firstTimeTreasure.detailText}` : firstTimeBadgeText}
+                                className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#B7791F]"
+                              >
+                                {firstTimeBadgeText}
+                              </span>
+                            ) : null}
                             {isDangerPop ? (
                               <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
                                 {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
@@ -2439,6 +2456,7 @@ function pushRaceHistory(id: string) {
                             const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                             const pedTurf = evaluation.pedigreeTurf
                             const rowMark = raceMarks[hKey] ?? ""
+                            const systemMark = isDataPassRace ? "" : (aiMarkByNumber[hKey] ?? "")
                             const isPedSuperHole = isPedigreeTurfSuperHole(
                               pedTurf,
                               { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds },
@@ -2446,8 +2464,28 @@ function pushRaceHistory(id: string) {
                               rowMark === "▲" || rowMark === "☆"
                             )
                             const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
+                            const firstTimeTreasure = evaluation.firstTimeTreasure
+                            const firstTimeBadgeText = formatFirstTimeTreasureBadge(
+                              firstTimeTreasure,
+                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
+                              systemMark,
+                              isDangerPop
+                            )
                             return (
                               <>
+                                {firstTimeBadgeText ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      firstTimeTreasure?.detailText
+                                        ? `${firstTimeBadgeText}：${firstTimeTreasure.detailText}`
+                                        : firstTimeBadgeText
+                                    }
+                                    className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#B7791F]"
+                                  >
+                                    {firstTimeBadgeText}
+                                  </span>
+                                ) : null}
                                 {pedBadgeText ? (
                                   <span
                                     data-reason-tag
@@ -2718,6 +2756,7 @@ function pushRaceHistory(id: string) {
             hasPopularity={hasPopularity}
             fastestTime={fastestTime}
             mark={raceMarks[detailHorseKey] ?? ""}
+            systemMark={isDataPassRace ? "" : (aiMarkByNumber[detailHorseKey] ?? "")}
             onCycleMark={() => cycleHorseMark(detailHorseKey)}
             onClose={() => setDetailKey(null)}
             onOpenJockey={onOpenJockey}

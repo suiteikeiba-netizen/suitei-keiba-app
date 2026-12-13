@@ -14,6 +14,24 @@ import {
   type Venue,
 } from "@/lib/types"
 
+export type HorseCareerHistory = {
+  /** 過去に出走した開催場 */
+  venues: string[]
+  /** 過去に出走した回り（右 / 左） */
+  directions: string[]
+  /** 過去に出走した平地距離（m） */
+  flatDistances: number[]
+  /** 過去コンビ騎手（新しい順） */
+  jockeys: string[]
+  /** 前走の確定条件（同条件リピート判定用） */
+  prev: {
+    venue: string
+    surface: string
+    distance: number
+    jockey: string
+  } | null
+}
+
 export type UpcomingHorse = {
   gate: number
   number: number
@@ -67,6 +85,8 @@ export type UpcomingHorse = {
   rideStreakCount?: number | null
   /** 海外帰り初戦フラグ。未取得は undefined。 */
   isOverseasReturn?: boolean
+  /** 厳密PITで取得した過去キャリア履歴（初条件・同条件リピート判定用）。未取得は undefined。 */
+  careerHistory?: HorseCareerHistory
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */

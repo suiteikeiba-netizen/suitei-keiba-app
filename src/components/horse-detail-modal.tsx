@@ -12,6 +12,7 @@ import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge 
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
+import { FIRST_TIME_TREASURE_BADGE_LABEL, isFirstTimeTreasureHit } from "@/lib/first-time-treasure"
 import {
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -129,6 +130,7 @@ export function HorseDetailModal({
   hasPopularity,
   fastestTime,
   mark,
+  systemMark,
   onCycleMark,
   onClose,
   onOpenJockey,
@@ -143,6 +145,7 @@ export function HorseDetailModal({
   hasPopularity: boolean
   fastestTime: number | null
   mark: string
+  systemMark?: string
   onCycleMark: () => void
   onClose: () => void
   onOpenJockey?: (name: string) => void
@@ -482,6 +485,34 @@ export function HorseDetailModal({
                         該当軸なし（10〜15走以上の有効軸で100%以上・50%以下の該当なし）
                       </p>
                     )}
+                  </div>
+                )
+              })()}
+              {(() => {
+                const treasure = evaluation.firstTimeTreasure
+                const effectiveMark = systemMark !== undefined ? systemMark : mark
+                const coldCnt = recoveryHitCount(evaluation)
+                const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds)
+                if (!isFirstTimeTreasureHit(treasure, horse, effectiveMark, isDangerPop) || !treasure) return null
+                const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
+                return (
+                  <div className="mt-2 rounded-lg border border-[#B7791F] bg-[#FEF2F2] p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded-full bg-[#991B1B] px-2 py-0.5 text-[10px] font-bold text-[#FEF3C7] ring-1 ring-[#B7791F]">
+                          {FIRST_TIME_TREASURE_BADGE_LABEL}
+                        </span>
+                        <span className="font-bold text-[#7F1D1D]">
+                          厳密お宝穴条件合致（純粋15軸+{m15Pure}点・乾坤一擲最優先対象）
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-[#991B1B]">
+                        {horse.popularity}番人気 ／ 単勝{horse.winOdds.toFixed(1)}倍
+                      </span>
+                    </div>
+                    <p className="mt-1.5 text-[11px] font-bold text-[#7F1D1D]">
+                      一致内容：{treasure.detailText}
+                    </p>
                   </div>
                 )
               })()}

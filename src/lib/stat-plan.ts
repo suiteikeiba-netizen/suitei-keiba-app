@@ -2,6 +2,11 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { isRideStreakGe4, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
+import {
+  FIRST_TIME_TREASURE_KENKON_TAG,
+  isFirstTimeTreasureHit,
+  type FirstTimeTreasureSummary,
+} from "@/lib/first-time-treasure"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
@@ -130,6 +135,7 @@ type EvalSnap = {
   modalHotCount?: number
   modalColdCount?: number
   pedigreeTurf?: PedigreeTurfSummary
+  firstTimeTreasure?: FirstTimeTreasureSummary
 }
 
 type Signal = {
@@ -157,6 +163,8 @@ type Signal = {
   modalHotCount: number
   modalColdCount: number
   pedigreeTurf?: PedigreeTurfSummary
+  firstTimeTreasure?: FirstTimeTreasureSummary
+  isFirstTimeTreasure: boolean
 }
 
 function compactName(value: string) {
@@ -927,6 +935,10 @@ export function buildStatBoard(
       modalHotCount,
       modalColdCount,
       pedigreeTurf: modalEvalSnap?.pedigreeTurf,
+      firstTimeTreasure: modalEvalSnap?.firstTimeTreasure,
+      isFirstTimeTreasure:
+        !measuredDanger &&
+        isFirstTimeTreasureHit(modalEvalSnap?.firstTimeTreasure, horse, mark, dangerPopular),
     }
   })
 
@@ -970,14 +982,17 @@ export function buildStatBoard(
   const usable = (item: Signal) => !item.belowBaseline && item.horse.winOdds < HOLE_ODDS_MAX && item.horse.winOdds > 0
   const kenkonPool = signals.filter(
     (item) =>
-      usable(item) &&
-      item.familiar &&
-      item.ev !== null &&
-      item.ev >= 100 &&
-      inHoleOdds(item.horse.winOdds) &&
-      (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit)
+      (item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+      (usable(item) &&
+        item.familiar &&
+        item.ev !== null &&
+        item.ev >= 100 &&
+        inHoleOdds(item.horse.winOdds) &&
+        (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit))
   )
   kenkonPool.sort((a, b) => {
+    const treasureDiff = (a.isFirstTimeTreasure ? 0 : 1) - (b.isFirstTimeTreasure ? 0 : 1)
+    if (treasureDiff !== 0) return treasureDiff
     const score = (item: Signal) =>
       (item.rebound ? 4 : 0) +
       (item.plus3Rebound ? 4 : 0) +
@@ -986,7 +1001,7 @@ export function buildStatBoard(
       (item.broodmareFit ? 3 : 0) +
       (item.affinity >= 5 ? 2 : item.affinity >= 4 ? 1 : 0) +
       (item.ev ?? 0) / 100
-    return score(b) - score(a) || b.aiProb - a.aiProb || a.horse.number - b.horse.number
+    return score(b) - score(a) || b.pureModalScore - a.pureModalScore || b.aiProb - a.aiProb || a.horse.number - b.horse.number
   })
 
   const upsetOn = reasons.length > 0
@@ -1002,12 +1017,22 @@ export function buildStatBoard(
     const partnerPool = [...kenkonPool.filter((item) => !axisKeys.has(item.key)), ...fillers.filter((item) => !kenkonPool.some((hole) => hole.key === item.key))]
     const tickets = fitTickets(axes, partnerPool, kenkonTarget, false).filter((ticket) => ticket.horses.length > 0)
     const lines = planLines(tickets)
+    const treasureAxes = axes.filter((item) => item.isFirstTimeTreasure)
+    const kenkonSummary =
+      treasureAxes.length > 0
+        ? treasureAxes
+            .map((item) => {
+              const detail = item.firstTimeTreasure?.detailText || "初条件×騎手得意軸+3点 ／ 注意0軸"
+              return `${FIRST_TIME_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+            })
+            .join(" ／ ")
+        : ""
     if (tickets.length >= 2 && lines.length > 1) {
       kenkon = {
         id: "kenkon",
         title: "【乾坤一擲プラン】",
         active: true,
-        summary: "",
+        summary: kenkonSummary,
         lines,
         tickets,
         pointCount: tickets.length,
