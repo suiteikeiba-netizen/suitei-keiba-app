@@ -12,6 +12,7 @@ import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge 
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
+import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { FIRST_TIME_TREASURE_BADGE_LABEL, isFirstTimeTreasureHit } from "@/lib/first-time-treasure"
 import {
   formatModalDangerPopularBadge,
@@ -513,6 +514,54 @@ export function HorseDetailModal({
                     <p className="mt-1.5 text-[11px] font-bold text-[#7F1D1D]">
                       一致内容：{treasure.detailText}
                     </p>
+                  </div>
+                )
+              })()}
+              {(() => {
+                const cp = evaluation.cushionPedigree
+                if (!cp || !cp.eligible) return null
+                const cpBadge = formatCushionPedigreeBadge(cp)
+                if (!cpBadge && cp.items.length === 0) return null
+                return (
+                  <div
+                    className={cn(
+                      "mt-2 rounded-lg border p-2.5 text-xs",
+                      cp.isCushionMine
+                        ? "border-[#FCA5A5] bg-[#FEF2F2]"
+                        : cp.isStrongGood
+                          ? "border-[#B7791F]/60 bg-[#FDF6E7]"
+                          : "border-[#6EE7B7] bg-[#ECFDF5]"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#1B4332]">
+                          本州8場・絶対クッション値血統診断（独立フィルター）
+                        </span>
+                        {cpBadge ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                              cpBadge.tone === "mine"
+                                ? "bg-[#991B1B] text-white ring-[#991B1B]"
+                                : cpBadge.tone === "strong"
+                                  ? "bg-[#975A16] text-[#FEF3C7] ring-[#B7791F]"
+                                  : "bg-[#1B4332] text-white ring-[#1B4332]"
+                            )}
+                          >
+                            {cpBadge.label}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
+                        実測クッション値 {cp.cushionValue !== null ? cp.cushionValue.toFixed(1) : "-"}（{cp.bandLabel}）
+                      </span>
+                    </div>
+                    {cp.detailText ? (
+                      <p className={cn("mt-1.5 text-[11px] font-medium", cp.isCushionMine ? "text-[#991B1B]" : "text-[#1B4332]")}>
+                        根拠：{cp.detailText}
+                      </p>
+                    ) : null}
                   </div>
                 )
               })()}

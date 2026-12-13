@@ -2,6 +2,7 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
 import { evaluatePedigreeTurf6Axes, type PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
+import { evaluateCushionPedigreeFilter, type CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import { evaluateFirstTimeTreasure, type FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
@@ -202,6 +203,8 @@ export type HorseEvaluation = {
   modal15?: Modal15Summary
   /** 芝レース限定・厳選血統6軸（現行15軸とは完全独立のフィルター診断） */
   pedigreeTurf?: PedigreeTurfSummary
+  /** 本州8場・芝限定 絶対クッション値血統フィルター（独立フィルター診断） */
+  cushionPedigree?: CushionPedigreeSummary
   /** 厳密お宝条件（穴馬×注意0×騎手得意軸一致の初条件・独立診断） */
   firstTimeTreasure?: FirstTimeTreasureSummary
   tags: string[]
@@ -1829,6 +1832,7 @@ export function applyStatBadgesToEvaluated(
         scoreBreakdown: next.scoreBreakdown,
         modal15: m15,
         pedigreeTurf: entry.evaluation.pedigreeTurf,
+        cushionPedigree: entry.evaluation.cushionPedigree,
         firstTimeTreasure: entry.evaluation.firstTimeTreasure,
       },
     }
@@ -1862,6 +1866,9 @@ export function evaluateRace(
     const rideAdj = jockeyRideAdjustment(horse, entries)
     const modal15 = evaluateModal15Axes(entries, horse, race)
     const pedigreeTurf = evaluatePedigreeTurf6Axes(entries, horse, race, { modal15PureScore: modal15.pureScore })
+    const cushionPedigree = evaluateCushionPedigreeFilter(entries, horse, race, {
+      pedigreeTurfSpecial: pedigreeTurf.isSpecial,
+    })
     const firstTimeTreasure = evaluateFirstTimeTreasure(entries, horse, race, modal15)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
@@ -1900,6 +1907,7 @@ export function evaluateRace(
         scoreBreakdown,
         modal15,
         pedigreeTurf,
+        cushionPedigree,
         firstTimeTreasure,
         jockey: nextJockey,
       },

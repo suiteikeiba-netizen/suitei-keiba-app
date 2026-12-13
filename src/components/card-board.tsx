@@ -35,6 +35,7 @@ import { todayInTokyo } from "@/lib/window"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
+import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
 import {
   formatModalDangerPopularBadge,
@@ -2120,6 +2121,8 @@ function pushRaceHistory(id: string) {
                           systemMark,
                           isDangerPop
                         )
+                        const cushionPed = evaluation.cushionPedigree
+                        const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
                           <>
                             {firstTimeBadgeText ? (
@@ -2128,6 +2131,25 @@ function pushRaceHistory(id: string) {
                                 className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#B7791F]"
                               >
                                 {firstTimeBadgeText}
+                              </span>
+                            ) : null}
+                            {cushionBadge ? (
+                              <span
+                                title={
+                                  cushionPed?.detailText
+                                    ? `${cushionBadge.label}（クッション値${cushionPed.cushionValue?.toFixed(1) ?? "-"}）：${cushionPed.detailText}`
+                                    : cushionBadge.label
+                                }
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
+                                  cushionBadge.tone === "mine"
+                                    ? "bg-[#FEF2F2] text-[#991B1B] ring-[#FCA5A5]"
+                                    : cushionBadge.tone === "strong"
+                                      ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                      : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                                )}
+                              >
+                                {cushionBadge.label}
                               </span>
                             ) : null}
                             {isDangerPop ? (
@@ -2479,6 +2501,8 @@ function pushRaceHistory(id: string) {
                               systemMark,
                               isDangerPop
                             )
+                            const cushionPed = evaluation.cushionPedigree
+                            const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
                               <>
                                 {firstTimeBadgeText ? (
@@ -2492,6 +2516,26 @@ function pushRaceHistory(id: string) {
                                     className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#B7791F]"
                                   >
                                     {firstTimeBadgeText}
+                                  </span>
+                                ) : null}
+                                {cushionBadge ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      cushionPed?.detailText
+                                        ? `${cushionBadge.label}（クッション値${cushionPed.cushionValue?.toFixed(1) ?? "-"}）：${cushionPed.detailText}`
+                                        : cushionBadge.label
+                                    }
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      cushionBadge.tone === "mine"
+                                        ? "bg-[#FEF2F2] text-[#991B1B] ring-[#FCA5A5]"
+                                        : cushionBadge.tone === "strong"
+                                          ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                          : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                                    )}
+                                  >
+                                    {cushionBadge.label}
                                   </span>
                                 ) : null}
                                 {pedBadgeText ? (

@@ -201,7 +201,7 @@ function asEntry(row: Record<string, unknown>): RaceEntry {
     runningStyle: row.running_style,
     popularity: Number(row.popularity ?? 0),
     trackCondition: row.track_condition,
-    cushion: null,
+    cushion: row.cushion === null || row.cushion === undefined ? null : Number(row.cushion),
     first3f: Number(row.first_3f ?? 35),
     last3f: Number(row.last_3f ?? 35),
     lapType: row.lap_type || "ミドルペース",
@@ -225,7 +225,7 @@ async function loadEntries(before: string, races: UpcomingRace[]) {
     "course_code", "meeting_day", "race_class", "field_size", "sire", "sire_line", "broodmare_sire",
     "broodmare_sire_line", "farm", "sex", "age", "body_weight", "weight_diff", "prev_finish",
     "distance_change", "interval", "speed_index", "jockey", "jockey_change", "ride_streak", "trainer",
-    "center", "owner", "gate", "running_style", "popularity", "track_condition", "first_3f", "last_3f",
+    "center", "owner", "gate", "running_style", "popularity", "track_condition", "cushion", "first_3f", "last_3f",
     "lap_type", "pci", "pci3", "rpci", "finish", "win_odds", "place_odds", "win_payout", "place_payout",
   ].join(",")
   const rows: Record<string, unknown>[] = []

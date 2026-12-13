@@ -3,6 +3,11 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { isRideStreakGe4, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import {
+  CUSHION_KENKON_TAG,
+  isCushionKenkonPriorityHit,
+  type CushionPedigreeSummary,
+} from "@/lib/cushion-pedigree-filter"
+import {
   FIRST_TIME_TREASURE_KENKON_TAG,
   isFirstTimeTreasureHit,
   type FirstTimeTreasureSummary,
@@ -135,6 +140,7 @@ type EvalSnap = {
   modalHotCount?: number
   modalColdCount?: number
   pedigreeTurf?: PedigreeTurfSummary
+  cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
 }
 
@@ -163,8 +169,10 @@ type Signal = {
   modalHotCount: number
   modalColdCount: number
   pedigreeTurf?: PedigreeTurfSummary
+  cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
   isFirstTimeTreasure: boolean
+  isCushionKenkonPriority: boolean
 }
 
 function compactName(value: string) {
@@ -935,10 +943,14 @@ export function buildStatBoard(
       modalHotCount,
       modalColdCount,
       pedigreeTurf: modalEvalSnap?.pedigreeTurf,
+      cushionPedigree: modalEvalSnap?.cushionPedigree,
       firstTimeTreasure: modalEvalSnap?.firstTimeTreasure,
       isFirstTimeTreasure:
         !measuredDanger &&
         isFirstTimeTreasureHit(modalEvalSnap?.firstTimeTreasure, horse, mark, dangerPopular),
+      isCushionKenkonPriority:
+        !measuredDanger &&
+        isCushionKenkonPriorityHit(modalEvalSnap?.cushionPedigree, horse, dangerPopular),
     }
   })
 
@@ -982,17 +994,25 @@ export function buildStatBoard(
   const usable = (item: Signal) => !item.belowBaseline && item.horse.winOdds < HOLE_ODDS_MAX && item.horse.winOdds > 0
   const kenkonPool = signals.filter(
     (item) =>
-      (item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-      (usable(item) &&
-        item.familiar &&
-        item.ev !== null &&
-        item.ev >= 100 &&
-        inHoleOdds(item.horse.winOdds) &&
-        (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit))
+      !item.cushionPedigree?.isCushionMine &&
+      ((item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (usable(item) &&
+          item.familiar &&
+          item.ev !== null &&
+          item.ev >= 100 &&
+          inHoleOdds(item.horse.winOdds) &&
+          (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit)))
   )
   kenkonPool.sort((a, b) => {
-    const treasureDiff = (a.isFirstTimeTreasure ? 0 : 1) - (b.isFirstTimeTreasure ? 0 : 1)
-    if (treasureDiff !== 0) return treasureDiff
+    const priorityRank = (item: Signal) => {
+      if (item.isFirstTimeTreasure) return 0
+      if (item.isCushionKenkonPriority && item.cushionPedigree?.isStrongGood) return 1
+      if (item.isCushionKenkonPriority) return 2
+      return 3
+    }
+    const prioDiff = priorityRank(a) - priorityRank(b)
+    if (prioDiff !== 0) return prioDiff
     const score = (item: Signal) =>
       (item.rebound ? 4 : 0) +
       (item.plus3Rebound ? 4 : 0) +
@@ -1018,15 +1038,23 @@ export function buildStatBoard(
     const tickets = fitTickets(axes, partnerPool, kenkonTarget, false).filter((ticket) => ticket.horses.length > 0)
     const lines = planLines(tickets)
     const treasureAxes = axes.filter((item) => item.isFirstTimeTreasure)
-    const kenkonSummary =
-      treasureAxes.length > 0
-        ? treasureAxes
-            .map((item) => {
-              const detail = item.firstTimeTreasure?.detailText || "初条件×騎手得意軸+3点 ／ 注意0軸"
-              return `${FIRST_TIME_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-            })
-            .join(" ／ ")
-        : ""
+    const cushionAxes = axes.filter((item) => item.isCushionKenkonPriority)
+    const summaryParts: string[] = []
+    for (const item of treasureAxes) {
+      const detail = item.firstTimeTreasure?.detailText || "初条件×騎手得意軸+3点 ／ 注意0軸"
+      summaryParts.push(
+        `${FIRST_TIME_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    for (const item of cushionAxes) {
+      const cp = item.cushionPedigree
+      const cVal = cp?.cushionValue !== null && cp?.cushionValue !== undefined ? cp.cushionValue.toFixed(1) : "-"
+      const detail = cp?.detailText || `${cp?.bandLabel || "本州芝"}血統好相性`
+      summaryParts.push(
+        `${CUSHION_KENKON_TAG}${item.horse.number}番${item.horse.name}（クッション値${cVal}・${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    const kenkonSummary = summaryParts.join(" ／ ")
     if (tickets.length >= 2 && lines.length > 1) {
       kenkon = {
         id: "kenkon",

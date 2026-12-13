@@ -38,6 +38,11 @@ import {
 } from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
 import {
+  CUSHION_KENKON_TAG,
+  evaluateCushionPedigreeFilter,
+  EXCLUDED_WESTERN_TURF_VENUES,
+} from "../src/lib/cushion-pedigree-filter"
+import {
   PCI_LAST3F_MAX,
   PCI_LAST3F_MIN,
   PCI_VALUE_MAX,
@@ -1593,6 +1598,120 @@ async function main() {
     passed: c14Failures.length === 0,
     details: c14Details,
     failures: c14Failures,
+  })
+
+  // =========================================================================
+  // 15. クッション値DB保存・洋芝2場除外・本州8場絶対クッション値フィルターロック
+  // =========================================================================
+  const c15Details: string[] = []
+  const c15Failures: string[] = []
+  {
+    const importPySrc = readFileSync(resolve(root, "scripts/import_jravan.py"), "utf8")
+    const statPlanSrc = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+
+    // 15-1. import_jravan.py に "cushion": None のハードコードが残っていないこと
+    if (/["']cushion["']\s*:\s*None\b/.test(importPySrc)) {
+      c15Failures.push('scripts/import_jravan.py に "cushion": None のハードコードが残っています')
+    }
+    if (!importPySrc.includes("def enrich_entry_cushion(")) {
+      c15Failures.push("scripts/import_jravan.py に enrich_entry_cushion が存在しません")
+    }
+
+    // 15-2. 札幌・函館（洋芝2場）が絶対クッション値判定から明確に除外されていること
+    if (!EXCLUDED_WESTERN_TURF_VENUES.has("札幌") || !EXCLUDED_WESTERN_TURF_VENUES.has("函館")) {
+      c15Failures.push("EXCLUDED_WESTERN_TURF_VENUES に札幌・函館が含まれていません")
+    }
+    const testHorse = makeHorse({ number: 1, name: "テスト芝馬", sire: "テスト硬馬場種牡馬", jockey: "テスト騎手" })
+    const sapporoRace = makeRace([testHorse], { venue: "札幌", surface: "芝", cushionValue: 7.5 })
+    const hakodateRace = makeRace([testHorse], { venue: "函館", surface: "芝", cushionValue: 7.3 })
+    const resSapporo = evaluateCushionPedigreeFilter([], testHorse, sapporoRace)
+    const resHakodate = evaluateCushionPedigreeFilter([], testHorse, hakodateRace)
+    if (resSapporo.eligible || resHakodate.eligible) {
+      c15Failures.push(`札幌・函館（洋芝）がクッション判定対象に含まれています: 札幌=${resSapporo.eligible}, 函館=${resHakodate.eligible}`)
+    }
+
+    // 15-3. 本州8場（東京・硬め10.1）でのHot/Cold実行時判定チェック
+    const makePitEntry = (idx: number, winPayout: number, placePayout: number) =>
+      ({
+        id: `cush-pit-${idx}`,
+        date: "2026-11-01",
+        raceName: "テストレース",
+        horse: "別馬",
+        venue: "東京",
+        surface: "芝",
+        distance: 1600,
+        direction: "左",
+        loop: "",
+        courseCode: "A",
+        meetingDay: 1,
+        raceClass: "2勝",
+        fieldSize: 16,
+        sire: "テスト硬馬場種牡馬",
+        sireLine: "サンデー系",
+        broodmareSire: "テスト母父",
+        broodmareSireLine: "キングカメハメハ系",
+        farm: "その他",
+        sex: "牡",
+        age: 3,
+        bodyWeight: 480,
+        weightDiff: 0,
+        prevFinish: 3,
+        finishTimeSec: 93.5,
+        bestCourseTimeSec: null,
+        bestCourseGoing: null,
+        prevMarginSec: 0.2,
+        prevMarginLabel: null,
+        distanceChange: "同距離",
+        interval: "中3週",
+        speedIndex: 100,
+        jockey: "別騎手",
+        jockeyChange: "なし",
+        rideStreak: "テン乗り",
+        trainer: "調教師A",
+        center: "美浦",
+        owner: "個人",
+        gate: 3,
+        runningStyle: "先行",
+        popularity: 5,
+        trackCondition: "良",
+        cushion: 10.1,
+        first3f: 35.0,
+        last3f: 34.0,
+        lapType: "ミドルペース",
+        pci: 50,
+        pci3: 50,
+        rpci: 50,
+        finish: winPayout > 0 ? 1 : 5,
+        winOdds: 12.0,
+        placeOdds: 3.0,
+        winPayout,
+        placePayout,
+      }) as unknown as import("../src/lib/types").RaceEntry
+
+    const hotEntries = Array.from({ length: 12 }, (_, i) => makePitEntry(i, i < 2 ? 900 : 0, i < 4 ? 320 : 0))
+    const coldEntries = Array.from({ length: 12 }, (_, i) => makePitEntry(100 + i, 0, i === 0 ? 150 : 0))
+    const tokyoHardRace = makeRace([testHorse], { venue: "東京", surface: "芝", cushionValue: 10.1 })
+    const resHot = evaluateCushionPedigreeFilter(hotEntries, testHorse, tokyoHardRace)
+    const resCold = evaluateCushionPedigreeFilter(coldEntries, testHorse, tokyoHardRace)
+    if (!resHot.eligible || !resHot.isCushionPedigreeGood || resHot.isCushionMine) {
+      c15Failures.push(`本州8場Hot判定異常: eligible=${resHot.eligible}, good=${resHot.isCushionPedigreeGood}, mine=${resHot.isCushionMine}`)
+    }
+    if (!resCold.eligible || !resCold.isCushionMine || resCold.isCushionPedigreeGood) {
+      c15Failures.push(`本州8場Cold地雷判定異常: eligible=${resCold.eligible}, good=${resCold.isCushionPedigreeGood}, mine=${resCold.isCushionMine}`)
+    }
+    if (!statPlanSrc.includes("CUSHION_KENKON_TAG") || !statPlanSrc.includes("isCushionMine")) {
+      c15Failures.push(`src/lib/stat-plan.ts に ${CUSHION_KENKON_TAG} または isCushionMine 除外処理がありません`)
+    }
+
+    c15Details.push('import_jravan.py "cushion": None ハードコード廃止 ＆ enrich_entry_cushion 実装確認済み')
+    c15Details.push("札幌・函館（洋芝2場）除外確認済み ／ 東京硬め(10.1)での好相性Hot・不適注意Cold・乾坤一擲連動すべてOK")
+  }
+  results.push({
+    id: "15",
+    title: "クッション値DB自動保存・洋芝2場除外・本州8場絶対クッション値フィルターロック",
+    passed: c15Failures.length === 0,
+    details: c15Details,
+    failures: c15Failures,
   })
 
   // --- 結果出力 ---

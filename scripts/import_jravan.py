@@ -1287,7 +1287,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
             "running_style": runner["running_style"],
             "popularity": runner["popularity"],
             "track_condition": race["track_condition"],
-            "cushion": None,
+            "cushion": bundle.cushions.get(race["venue"]) if race["surface"] == "芝" else None,
             "first_3f": first_3f,
             "last_3f": last_3f,
             "lap_type": lap_type(race["first_3f"], last_3f),
@@ -3365,6 +3365,52 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             row["layoff_places"] = sum(1 for item in layoff if int(item.get("finish") or 99) <= 3)
 
 
+def enrich_entry_cushion(rows: list[dict], env: dict[str, str]) -> None:
+    """確定成績取り込み時に、芝レースで未設定の cushion を同日の upcoming_races.cushion_value から引き継ぐ。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        return
+    missing_dates = sorted(
+        {
+            str(row.get("date") or "")[:10]
+            for row in rows
+            if row.get("surface") == "芝" and row.get("cushion") is None and len(str(row.get("date") or "")) >= 10
+        }
+    )
+    if not missing_dates:
+        return
+    cushion_by_day_venue: dict[tuple[str, str], float] = {}
+    for day in missing_dates:
+        next_day_iso = _shift_day(day, 1)
+        path = (
+            f"upcoming_races?select=race_id,venue,surface,cushion_value"
+            f"&race_id=gte.{day}&race_id=lt.{next_day_iso}&surface=eq.{urllib.parse.quote('芝')}&limit=1000"
+        )
+        page = _form_page(url, key, path)
+        for item in page or []:
+            if not isinstance(item, dict):
+                continue
+            val = item.get("cushion_value")
+            venue = str(item.get("venue") or "").strip()
+            if venue and isinstance(val, (int, float)) and val > 0:
+                cushion_by_day_venue[(day, venue)] = float(val)
+    if not cushion_by_day_venue:
+        return
+    filled = 0
+    for row in rows:
+        if row.get("surface") != "芝" or row.get("cushion") is not None:
+            continue
+        day = str(row.get("date") or "")[:10]
+        venue = str(row.get("venue") or "").strip()
+        val = cushion_by_day_venue.get((day, venue))
+        if val is not None:
+            row["cushion"] = val
+            filled += 1
+    if filled:
+        print(f"確定成績へ当日クッション値を {filled} 頭補完しました。")
+
+
 def enrich_entry_prev_surface(rows: list[dict], env: dict[str, str]) -> None:
     """短期差分取り込み時に前走馬場種別（prev_surface）が欠けている出走をDBの直前走から補完する。"""
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
@@ -3528,6 +3574,10 @@ def main() -> int:
                 enrich_entry_prev_surface(rows, env)
             except Exception as error:
                 print(f"前走馬場種別の補完は飛ばしました（{error}）。")
+            try:
+                enrich_entry_cushion(rows, env)
+            except Exception as error:
+                print(f"確定成績クッション値の補完は飛ばしました（{error}）。")
         upsert(rows, env)
         print("Supabase への登録が完了しました。同じ id は上書きされます。")
     else:
