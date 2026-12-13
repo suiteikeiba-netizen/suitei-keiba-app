@@ -490,3 +490,322 @@ export function downloadChunichiResultX() {
   drawChunichiX(canvas)
   downloadCanvas(canvas, "chunichi-shimbun-hai-g3-result-x.png")
 }
+
+export type GradedResultCardInput = {
+  race: UpcomingRace
+  marks: Array<{ mark: string; number: number; name: string }>
+  gradeLabel?: string
+}
+
+const IG_SQUARE = 1080
+const RESULT_FOOTER = `全頭AIスコア・21.9万走実測データは「翠蹄」で無料公開中 ｜ ${SITE}`
+
+function formatDotDate(iso: string) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.slice(0, 10))
+  return m ? `${m[1]}.${m[2]}.${m[3]}` : iso.slice(0, 10)
+}
+
+function summarizeHitBadge(
+  race: UpcomingRace,
+  marks: Array<{ mark: string; number: number; name: string }>
+): string {
+  const top3 = (race.results ?? []).filter((r) => r.finish >= 1 && r.finish <= 3)
+  const first = top3.find((r) => r.finish === 1)
+  const second = top3.find((r) => r.finish === 2)
+  const honmei = marks.find((m) => m.mark === "◎")
+  const topMarks = new Set(marks.filter((m) => ["◎", "○", "▲", "☆"].includes(m.mark)).map((m) => m.number))
+
+  if (honmei && first && honmei.number === first.number) {
+    if (second && topMarks.has(second.number)) return "【◎単複W的中・馬連ワイド的中】"
+    return "【単勝・複勝 W的中】"
+  }
+  if (honmei && top3.some((r) => r.number === honmei.number)) {
+    return "【◎複勝的中】"
+  }
+  if (first && topMarks.has(first.number)) {
+    return "【上位印 1着的中】"
+  }
+  return "【確定結果レポート】"
+}
+
+function payoutLines(race: UpcomingRace): Array<{ kind: string; text: string }> {
+  const payouts = race.payouts ?? []
+  const kinds = ["単勝", "複勝", "馬連", "ワイド", "3連複"] as const
+  const out: Array<{ kind: string; text: string }> = []
+  for (const kind of kinds) {
+    const items = payouts.filter((p) => p.type === kind && Number.isFinite(p.payout) && p.payout > 0)
+    if (items.length === 0) continue
+    const joined = items
+      .slice(0, kind === "複勝" || kind === "ワイド" ? 3 : 1)
+      .map((p) => `${p.combo} ${Math.round(p.payout).toLocaleString("ja-JP")}円`)
+      .join(" ／ ")
+    out.push({ kind, text: joined })
+  }
+  return out
+}
+
+function drawGradedResultX(canvas: HTMLCanvasElement, input: GradedResultCardInput) {
+  const { race, marks, gradeLabel } = input
+  canvas.width = X_WIDTH
+  canvas.height = X_HEIGHT
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+
+  paintBackdrop(ctx, X_WIDTH, X_HEIGHT)
+  ctx.textBaseline = "top"
+
+  // ヘッダー
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 18px ${FONT}`
+  ctx.fillText(`SUITEI TURF LAB ｜ 重賞レース確定結果レポート（${formatDotDate(race.meetingDate)}）`, 56, 44)
+
+  const badgeText = summarizeHitBadge(race, marks)
+  ctx.font = `800 18px ${FONT}`
+  const badgeW = Math.min(420, ctx.measureText(badgeText).width + 32)
+  ctx.fillStyle = GOLD_BRIGHT
+  roundRect(ctx, X_WIDTH - 56 - badgeW, 38, badgeW, 36, 18)
+  ctx.fill()
+  ctx.fillStyle = GREEN_DEEP
+  ctx.textAlign = "center"
+  ctx.fillText(badgeText, X_WIDTH - 56 - badgeW / 2, 46)
+  ctx.textAlign = "left"
+
+  // レース名
+  ctx.fillStyle = IVORY
+  ctx.font = `800 38px ${FONT}`
+  const raceTitle = `${race.venue}${race.raceNo}R ${race.raceName}${gradeLabel ? `（${gradeLabel}）` : ""}`
+  ctx.fillText(cut(ctx, raceTitle, X_WIDTH - 112), 56, 82)
+  ctx.fillStyle = MUTED
+  ctx.font = `600 18px ${FONT}`
+  ctx.fillText(`${race.surface}${race.distance}m ／ 馬場：${race.trackCondition}`, 56, 130)
+
+  const markByNum = new Map(marks.map((m) => [m.number, m.mark]))
+  const top3 = (race.results ?? [])
+    .filter((r) => r.finish >= 1 && r.finish <= 3)
+    .sort((a, b) => a.finish - b.finish)
+
+  // 左パネル：確定着順（1〜3着）
+  const leftX = 56
+  const topY = 172
+  const leftW = 528
+  const panelH = 414
+  ctx.fillStyle = PANEL
+  roundRect(ctx, leftX, topY, leftW, panelH, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText("確定着順（1着〜3着）", leftX + 24, topY + 20)
+
+  top3.forEach((row, idx) => {
+    const y = topY + 64 + idx * 108
+    ctx.fillStyle = GREEN_DEEP
+    roundRect(ctx, leftX + 20, y, leftW - 40, 92, 12)
+    ctx.fill()
+    ctx.strokeStyle = idx === 0 ? GOLD_BRIGHT : LINE
+    ctx.lineWidth = idx === 0 ? 2 : 1
+    ctx.stroke()
+    ctx.lineWidth = 2
+
+    const mk = markByNum.get(row.number)
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `800 22px ${FONT}`
+    ctx.fillText(`${row.finish}着`, leftX + 36, y + 14)
+    if (mk) {
+      ctx.fillStyle = "#86EFAC"
+      ctx.font = `800 22px ${FONT}`
+      ctx.fillText(mk, leftX + 94, y + 14)
+    }
+
+    ctx.fillStyle = IVORY
+    ctx.font = `800 26px ${FONT}`
+    ctx.fillText(cut(ctx, `${row.number}番 ${row.name}`, leftW - 180), leftX + 132, y + 12)
+
+    ctx.fillStyle = MUTED
+    ctx.font = `600 17px ${FONT}`
+    const popStr = row.popularity ? `${row.popularity}番人気` : "人気－"
+    const oddsStr = row.winOdds ? `単勝${row.winOdds.toFixed(1)}倍` : ""
+    ctx.fillText(`${popStr}${oddsStr ? ` ／ ${oddsStr}` : ""}`, leftX + 132, y + 52)
+  })
+
+  // 右パネル：確定払戻金
+  const rightX = leftX + leftW + 32
+  const rightW = X_WIDTH - rightX - 56
+  ctx.fillStyle = PANEL
+  roundRect(ctx, rightX, topY, rightW, panelH, 16)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText("確定払戻金（100円あたり）", rightX + 24, topY + 20)
+
+  const lines = payoutLines(race)
+  lines.forEach((item, idx) => {
+    const y = topY + 66 + idx * 66
+    ctx.fillStyle = GREEN_DEEP
+    roundRect(ctx, rightX + 20, y, rightW - 40, 54, 10)
+    ctx.fill()
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `700 18px ${FONT}`
+    ctx.fillText(item.kind, rightX + 34, y + 16)
+    ctx.fillStyle = IVORY
+    ctx.font = `700 18px ${FONT}`
+    ctx.fillText(cut(ctx, item.text, rightW - 148), rightX + 108, y + 16)
+  })
+
+  // フッター
+  ctx.fillStyle = GOLD
+  ctx.font = `600 16px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(RESULT_FOOTER, X_WIDTH / 2, X_HEIGHT - 54)
+  ctx.textAlign = "left"
+}
+
+function drawGradedResultInstagram(
+  canvas: HTMLCanvasElement,
+  input: GradedResultCardInput,
+  variant: "portrait" | "square"
+) {
+  const { race, marks, gradeLabel } = input
+  const W = IG_WIDTH
+  const H = variant === "square" ? IG_SQUARE : IG_HEIGHT
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+
+  paintBackdrop(ctx, W, H)
+  ctx.textBaseline = "top"
+
+  // ヘッダー
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText(`SUITEI TURF LAB ｜ 重賞レース確定結果レポート（${formatDotDate(race.meetingDate)}）`, 60, 52)
+
+  ctx.fillStyle = IVORY
+  ctx.font = `800 44px ${FONT}`
+  const raceTitle = `${race.venue}${race.raceNo}R ${race.raceName}${gradeLabel ? `（${gradeLabel}）` : ""}`
+  ctx.fillText(cut(ctx, raceTitle, W - 120), 60, 96)
+
+  ctx.fillStyle = MUTED
+  ctx.font = `600 22px ${FONT}`
+  ctx.fillText(`${race.surface}${race.distance}m ／ 馬場：${race.trackCondition}`, 60, 156)
+
+  // 的中バッジ
+  const badgeText = summarizeHitBadge(race, marks)
+  ctx.fillStyle = GOLD_BRIGHT
+  roundRect(ctx, 60, 198, W - 120, 52, 26)
+  ctx.fill()
+  ctx.fillStyle = GREEN_DEEP
+  ctx.font = `800 26px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(badgeText, W / 2, 211)
+  ctx.textAlign = "left"
+
+  const markByNum = new Map(marks.map((m) => [m.number, m.mark]))
+  const top3 = (race.results ?? [])
+    .filter((r) => r.finish >= 1 && r.finish <= 3)
+    .sort((a, b) => a.finish - b.finish)
+
+  // 確定着順パネル
+  const orderY = 276
+  const rowStep = variant === "square" ? 86 : 112
+  const rowH = variant === "square" ? 74 : 96
+  const orderH = 66 + top3.length * rowStep
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 60, orderY, W - 120, orderH, 18)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 22px ${FONT}`
+  ctx.fillText("確定着順（1着〜3着）", 88, orderY + 20)
+
+  top3.forEach((row, idx) => {
+    const y = orderY + 58 + idx * rowStep
+    ctx.fillStyle = GREEN_DEEP
+    roundRect(ctx, 84, y, W - 168, rowH, 12)
+    ctx.fill()
+    ctx.strokeStyle = idx === 0 ? GOLD_BRIGHT : LINE
+    ctx.stroke()
+
+    const mk = markByNum.get(row.number)
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `800 26px ${FONT}`
+    ctx.fillText(`${row.finish}着`, 108, y + (variant === "square" ? 22 : 30))
+    if (mk) {
+      ctx.fillStyle = "#86EFAC"
+      ctx.font = `800 26px ${FONT}`
+      ctx.fillText(mk, 180, y + (variant === "square" ? 22 : 30))
+    }
+    ctx.fillStyle = IVORY
+    ctx.font = `800 30px ${FONT}`
+    ctx.fillText(cut(ctx, `${row.number}番  ${row.name}`, 480), 226, y + (variant === "square" ? 20 : 28))
+
+    ctx.fillStyle = MUTED
+    ctx.font = `600 20px ${FONT}`
+    const popStr = row.popularity ? `${row.popularity}人気` : ""
+    const oddsStr = row.winOdds ? `${row.winOdds.toFixed(1)}倍` : ""
+    const info = [popStr, oddsStr].filter(Boolean).join(" ／ ")
+    ctx.textAlign = "right"
+    ctx.fillText(info, W - 108, y + (variant === "square" ? 25 : 33))
+    ctx.textAlign = "left"
+  })
+
+  // 確定払戻金パネル
+  const payY = orderY + orderH + 24
+  const payH = H - payY - 88
+  ctx.fillStyle = PANEL
+  roundRect(ctx, 60, payY, W - 120, payH, 18)
+  ctx.fill()
+  ctx.strokeStyle = LINE
+  ctx.stroke()
+
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 22px ${FONT}`
+  ctx.fillText("確定払戻金（100円あたり）", 88, payY + 20)
+
+  const lines = payoutLines(race)
+  const pStep = Math.min(68, Math.floor((payH - 72) / Math.max(1, lines.length)))
+  lines.forEach((item, idx) => {
+    const y = payY + 62 + idx * pStep
+    ctx.fillStyle = GREEN_DEEP
+    roundRect(ctx, 84, y, W - 168, Math.max(46, pStep - 10), 10)
+    ctx.fill()
+    ctx.fillStyle = GOLD_BRIGHT
+    ctx.font = `700 20px ${FONT}`
+    ctx.fillText(item.kind, 108, y + 13)
+    ctx.fillStyle = IVORY
+    ctx.font = `700 21px ${FONT}`
+    ctx.fillText(cut(ctx, item.text, W - 310), 200, y + 12)
+  })
+
+  // フッター
+  ctx.fillStyle = GOLD
+  ctx.font = `600 18px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(RESULT_FOOTER, W / 2, H - 56)
+  ctx.textAlign = "left"
+}
+
+export function downloadGradedResultX(input: GradedResultCardInput) {
+  const canvas = document.createElement("canvas")
+  drawGradedResultX(canvas, input)
+  const slug = input.race.meetingDate || "graded"
+  downloadCanvas(canvas, `graded-result-${slug}-${input.race.raceNo}r-x.png`)
+}
+
+export function downloadGradedResultInstagram(
+  input: GradedResultCardInput,
+  variant: "portrait" | "square" = "portrait"
+) {
+  const canvas = document.createElement("canvas")
+  drawGradedResultInstagram(canvas, input, variant)
+  const slug = input.race.meetingDate || "graded"
+  downloadCanvas(canvas, `graded-result-${slug}-${input.race.raceNo}r-ig-${variant}.png`)
+}
