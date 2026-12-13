@@ -10,10 +10,19 @@ import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/foreca
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
 import {
+  formatModalDangerPopularBadge,
+  formatModalHotClusterBadge,
+  formatModalMinefieldBadge,
   isDangerPopularHorse,
+  isModalHotCluster,
+  isModalMinefield,
   isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
+  MODAL15_DANGER_POP_COLD_HITS,
+  MODAL15_HOT_BADGE_HITS,
+  MODAL15_MINEFIELD_COLD_HITS,
+  MODAL15_TOTAL_AXES,
   RECOVERY_BADGE_HITS,
   RECOVERY_EXCLUDE_HITS,
   RECOVERY_ITEM_TOTAL,
@@ -303,7 +312,7 @@ async function fetchRecentRealRaces(): Promise<{
           const key = horse ? horseIdentityKey(horse) : String(num)
           const lowRoi = evalByKey[key]?.lowRoiCount ?? evalByKey[String(num)]?.lowRoiCount ?? 0
           const jDanger = dangerBadgeNumbers.has(num)
-          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger)) {
+          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger, horse?.winOdds)) {
             dangerHitCount += 1
             failures.push(`実データ ${raceId}: 危険条件該当馬 ${num}番 が買い目に混入`)
           }
@@ -624,7 +633,15 @@ async function main() {
   // --- チェック④：旧7項目判定や旧仮タグ（得意PCI・騎手好相性）の混入が0件 ---
   const c4Failures: string[] = []
   const c4Details: string[] = []
-  if (RECOVERY_ITEM_TOTAL !== 14 || RECOVERY_BADGE_HITS !== 3 || RECOVERY_EXCLUDE_HITS !== 4) {
+  if (
+    RECOVERY_ITEM_TOTAL !== 15 ||
+    MODAL15_TOTAL_AXES !== 15 ||
+    RECOVERY_BADGE_HITS !== 2 ||
+    MODAL15_DANGER_POP_COLD_HITS !== 2 ||
+    RECOVERY_EXCLUDE_HITS !== 3 ||
+    MODAL15_MINEFIELD_COLD_HITS !== 3 ||
+    MODAL15_HOT_BADGE_HITS !== 3
+  ) {
     c4Failures.push(
       `recovery-judgment 定数が不正 (total=${RECOVERY_ITEM_TOTAL}, badge=${RECOVERY_BADGE_HITS}, exclude=${RECOVERY_EXCLUDE_HITS})`
     )
@@ -797,7 +814,7 @@ async function main() {
       c6Failures.push(`ハイブリッド注目馬10選の抽出条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => `${p.name}:${p.tier}`))})`)
     }
 
-    // 低回収4/14以上でも -12点減点＆◎〜▲除外されることを検証
+    // モーダル15軸の注意3軸以上（地雷帯）が ◎〜▲ 除外されることを検証
     const evaluatedWith4Low = evaluated.map((row) =>
       row.horse.number === 2
         ? {
@@ -805,7 +822,15 @@ async function main() {
             evaluation: {
               ...row.evaluation,
               lowRoi: true,
-              lowRoiCount: 4,
+              lowRoiCount: 3,
+              modal15: {
+                pureScore: -12,
+                hotCount: 0,
+                coldCount: 3,
+                validAxesCount: 3,
+                avgRoi: 40,
+                items: [],
+              },
             },
           }
         : row
@@ -874,20 +899,46 @@ async function main() {
     failures: c6Failures,
   })
 
-  // --- チェック⑦：(b) 危険人気馬判定＆実測根拠バッジ6種の維持 ---
+  // --- チェック⑦：モーダル15軸への危険人気馬・地雷帯・狙い目バッジ一本化＆実測根拠バッジ6種の維持 ---
   const c7Failures: string[] = []
   const c7Details: string[] = []
   if (
-    isRecoveryOrMeasuredDanger(2, false) ||
-    !isRecoveryOrMeasuredDanger(3, false) ||
-    !isRecoveryOrMeasuredDanger(0, true) ||
-    isRecoveryMarkExclude(3) ||
-    !isRecoveryMarkExclude(4) ||
-    !isDangerPopularHorse(1, 3, false) ||
-    !isDangerPopularHorse(3, 0, true) ||
-    isDangerPopularHorse(4, 4, true)
+    isRecoveryOrMeasuredDanger(1, false, 3.0) ||
+    !isRecoveryOrMeasuredDanger(2, false, 3.0) ||
+    isRecoveryOrMeasuredDanger(2, false, 15.0) ||
+    !isRecoveryOrMeasuredDanger(3, false, 15.0) ||
+    !isRecoveryOrMeasuredDanger(0, true, 3.0) ||
+    isRecoveryMarkExclude(2) ||
+    !isRecoveryMarkExclude(3) ||
+    !isDangerPopularHorse(1, 2, false, 2.5) ||
+    !isDangerPopularHorse(3, 0, true, 6.0) ||
+    isDangerPopularHorse(5, 2, false, 12.0) ||
+    !isModalMinefield(3) ||
+    isModalMinefield(2) ||
+    !isModalHotCluster(3, 1) ||
+    isModalHotCluster(3, 2) ||
+    formatModalDangerPopularBadge(2, false) !== "危険人気馬（注意2軸）" ||
+    formatModalMinefieldBadge(3) !== "注意3軸（地雷帯）" ||
+    formatModalHotClusterBadge(5) !== "狙い目5軸合致"
   ) {
-    c7Failures.push("recovery-judgment.ts の危険人気馬判定しきい値が仕様（3/14・4/14・騎手枠脚質危険・1〜3番人気）と不一致")
+    c7Failures.push("recovery-judgment.ts のモーダル15軸一本化判定（危険人気馬2軸・地雷帯3軸・狙い目3軸合致）が仕様と不一致")
+  }
+  const cbBadgeSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+  const mdBadgeSrc = readFileSync(resolve(root, "src/components/horse-detail-modal.tsx"), "utf8")
+  if (
+    !cbBadgeSrc.includes("formatModalDangerPopularBadge") ||
+    !cbBadgeSrc.includes("formatModalMinefieldBadge") ||
+    !cbBadgeSrc.includes("formatModalHotClusterBadge") ||
+    cbBadgeSrc.includes("低回収{recoveryHitCount")
+  ) {
+    c7Failures.push("card-board.tsx のバッジがモーダル15軸（危険人気馬・地雷帯・狙い目合致）に完全一本化されていない")
+  }
+  if (
+    !mdBadgeSrc.includes("formatModalDangerPopularBadge") ||
+    !mdBadgeSrc.includes("formatModalMinefieldBadge") ||
+    !mdBadgeSrc.includes("formatModalHotClusterBadge")
+  ) {
+    c7Failures.push("horse-detail-modal.tsx のバッジがモーダル15軸（危険人気馬・地雷帯・狙い目合致）に完全一本化されていない")
   }
   const statPlanSrc = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
   const requiredBadges = [
@@ -903,7 +954,7 @@ async function main() {
       c7Failures.push(`src/lib/stat-plan.ts から実測根拠バッジ「${badge}」が欠落`)
     }
   }
-  c7Details.push(`危険人気馬判定境界値OK ／ 実測根拠バッジ6種（${requiredBadges.join("・")}）すべて維持`)
+  c7Details.push(`モーダル15軸一本化（危険人気馬2軸・地雷帯3軸・狙い目3軸合致）OK ／ 実測根拠バッジ6種（${requiredBadges.join("・")}）すべて維持`)
   results.push({
     id: "7",
     title: "危険人気馬判定および実測根拠バッジ6種の維持",

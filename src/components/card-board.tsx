@@ -35,9 +35,15 @@ import { formatBestTime, isCloseLoss } from "@/lib/time"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { overpopularNotice } from "@/lib/overpopular"
 import {
+  formatModalDangerPopularBadge,
+  formatModalHotClusterBadge,
+  formatModalMinefieldBadge,
+  isDangerPopularHorse,
+  isModalHotCluster,
+  isModalMinefield,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
-  RECOVERY_ITEM_TOTAL,
+  modalHotHitCount,
   recoveryHitCount,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
@@ -1953,7 +1959,7 @@ function pushRaceHistory(id: string) {
               popularity: displayPopularity,
               hasPopularity,
               expectedRoi: displayedRoi,
-              lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger),
+              lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger, horse.winOdds),
             })
             return (
               <div
@@ -2107,11 +2113,32 @@ function pushRaceHistory(id: string) {
                         </button>
                       ))}
                       {overpopular ? <OverpopularBadge detail={overpopular.detail} /> : null}
-                      {evaluation.lowRoi ? (
-                        <span className="rounded-full bg-rose-50 px-1.5 py-0.5 text-[10px] leading-tight font-bold text-rose-700 ring-1 ring-rose-200">
-                          低回収{recoveryHitCount(evaluation)}/{RECOVERY_ITEM_TOTAL}
-                        </span>
-                      ) : null}
+                      {(() => {
+                        const coldCnt = recoveryHitCount(evaluation)
+                        const hotCnt = modalHotHitCount(evaluation)
+                        const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds)
+                        const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
+                        const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+                        return (
+                          <>
+                            {isDangerPop ? (
+                              <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
+                              </span>
+                            ) : null}
+                            {isMinefield ? (
+                              <span className="rounded-full bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#9A3412] ring-1 ring-[#FDBA74]">
+                                {formatModalMinefieldBadge(coldCnt)}
+                              </span>
+                            ) : null}
+                            {isHotCluster ? (
+                              <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#0369A1] ring-1 ring-[#7DD3FC]">
+                                {formatModalHotClusterBadge(hotCnt)}
+                              </span>
+                            ) : null}
+                          </>
+                        )
+                      })()}
                     </div>
                     <span className="shrink-0 text-[11px] font-semibold text-[#1B4332]">詳細 ›</span>
                   </div>
@@ -2164,7 +2191,7 @@ function pushRaceHistory(id: string) {
                   popularity: rowOdds.popularity,
                   hasPopularity,
                   expectedRoi: rowRoi,
-                  lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), rowHasJockeyGateDanger),
+                  lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), rowHasJockeyGateDanger, horse.winOdds),
                 })
                 return (
                   <Fragment key={hKey}>
@@ -2418,11 +2445,32 @@ function pushRaceHistory(id: string) {
                         <div className="flex flex-col items-start gap-0.5">
                           <ExpectedRoiBadge roi={rowRoi} />
                           {rowOverpopular ? <OverpopularBadge detail={rowOverpopular.detail} compact /> : null}
-                          {evaluation.lowRoi ? (
-                            <span data-reason-tag className="rounded-full bg-rose-50 px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-rose-700 ring-1 ring-rose-200">
-                              低回収{recoveryHitCount(evaluation)}/{RECOVERY_ITEM_TOTAL}
-                            </span>
-                          ) : null}
+                          {(() => {
+                            const coldCnt = recoveryHitCount(evaluation)
+                            const hotCnt = modalHotHitCount(evaluation)
+                            const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, rowHasJockeyGateDanger, horse.winOdds)
+                            const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
+                            const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+                            return (
+                              <>
+                                {isDangerPop ? (
+                                  <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                    {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
+                                  </span>
+                                ) : null}
+                                {isMinefield ? (
+                                  <span data-reason-tag className="rounded-full bg-[#FFF7ED] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#9A3412] ring-1 ring-[#FDBA74]">
+                                    {formatModalMinefieldBadge(coldCnt)}
+                                  </span>
+                                ) : null}
+                                {isHotCluster ? (
+                                  <span data-reason-tag className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#0369A1] ring-1 ring-[#7DD3FC]">
+                                    {formatModalHotClusterBadge(hotCnt)}
+                                  </span>
+                                ) : null}
+                              </>
+                            )
+                          })()}
                         </div>
                       </td>
                       <td className={cn(bodyCell, "w-11 text-center whitespace-nowrap")}>

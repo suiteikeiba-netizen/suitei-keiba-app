@@ -7,7 +7,14 @@ import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand 
 import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { isValueExcludedHorse } from "@/lib/value-alerts"
-import { isRecoveryBadge, RECOVERY_BADGE_HITS, RECOVERY_EXCLUDE_HITS } from "@/lib/recovery-judgment"
+import {
+  isDangerPopularHorse,
+  isModalMinefield,
+  isRecoveryBadge,
+  MODAL15_DANGER_POP_COLD_HITS,
+  RECOVERY_BADGE_HITS,
+  RECOVERY_EXCLUDE_HITS,
+} from "@/lib/recovery-judgment"
 
 export type CardRank = "S" | "A" | "B" | "C"
 export type ValueBadge =
@@ -1682,13 +1689,13 @@ function buildTransparentScore(args: {
     })
   }
 
-  // --- 実測地雷減点（5年・OOS赤字確定項目＋危険人気馬） ---
-  const lowCount = legacy.lowRoiCount ?? 0
-  const hasDangerPop = lowCount >= LOW_ROI_PENALTY_HITS && (winOdds === 0 || (winOdds >= 1.5 && winOdds <= 9.9))
+  // --- 実測地雷減点（モーダル15軸注意2軸以上の危険人気馬・騎手枠脚質危険・5年OOS赤字確定項目） ---
+  const coldCount = modal15 ? modal15.coldCount : (legacy.lowRoiCount ?? 0)
+  const hasDangerPop = coldCount >= MODAL15_DANGER_POP_COLD_HITS && (winOdds === 0 || (winOdds >= 1.5 && winOdds <= 9.9))
   const jockeyGateDanger = badgeLabels.has("騎手枠脚質危険")
   if (hasDangerPop) {
     minusItems.push({
-      label: `危険人気馬（低回収${lowCount}/14項目）`,
+      label: `危険人気馬（注意${coldCount}軸）`,
       points: -LOW_ROI_DANGER_PENALTY,
       kind: "minus",
     })
@@ -1794,6 +1801,11 @@ export function applyStatBadgesToEvaluated(
       modal15: entry.evaluation.modal15,
     })
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
+    const m15 = entry.evaluation.modal15
+    const unifiedColdCount = m15 ? m15.coldCount : (entry.evaluation.lowRoiCount ?? 0)
+    const unifiedLowRoi =
+      isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds) ||
+      isModalMinefield(unifiedColdCount)
     return {
       ...entry,
       evaluation: {
@@ -1801,9 +1813,15 @@ export function applyStatBadgesToEvaluated(
         score: next.score,
         rank: rankOf(next.score),
         badge: badgeOf(next.score, horse, placeLean, hasPopularity),
+        lowRoi: unifiedLowRoi,
+        lowRoiCount: unifiedColdCount,
+        lowRoiReasons: m15
+          ? m15.items.filter((i) => i.kind === "cold").map((i) => i.label)
+          : entry.evaluation.lowRoiReasons,
+        highRoiCount: m15 ? m15.hotCount : entry.evaluation.highRoiCount,
         jockeyGateDanger: next.jockeyGateDanger,
         scoreBreakdown: next.scoreBreakdown,
-        modal15: entry.evaluation.modal15,
+        modal15: m15,
       },
     }
   })
@@ -1852,6 +1870,11 @@ export function evaluateRace(
     const rideNote = rideAdjustmentNote(rideAdj)
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
 
+    const unifiedColdReasons = modal15.items.filter((i) => i.kind === "cold").map((i) => i.label)
+    const unifiedLowRoi =
+      isDangerPopularHorse(horse.popularity, modal15.coldCount, jockeyGateDanger, horse.winOdds) ||
+      isModalMinefield(modal15.coldCount)
+
     return {
       horse,
       evaluation: {
@@ -1859,6 +1882,10 @@ export function evaluateRace(
         score,
         rank,
         badge,
+        lowRoi: unifiedLowRoi,
+        lowRoiCount: modal15.coldCount,
+        lowRoiReasons: unifiedColdReasons,
+        highRoiCount: modal15.hotCount,
         jockeyGateDanger,
         scoreBreakdown,
         modal15,

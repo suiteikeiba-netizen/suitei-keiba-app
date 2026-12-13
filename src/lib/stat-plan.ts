@@ -810,8 +810,9 @@ export function buildStatBoard(
     const familiarKind = rideFamiliarity(horse)
     const familiar = familiarKind === "continue" || familiarKind === "return"
     const mark = findMark(horse)
-    const measuredDanger = isRecoveryOrMeasuredDanger(evalSnap.lowRoiCount, jockeyDanger)
-    const dangerPopular = isDangerPopularHorse(horse.popularity, evalSnap.lowRoiCount, jockeyDanger)
+    const unifiedCold = evalSnap.modalColdCount ?? evalSnap.lowRoiCount
+    const measuredDanger = isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds)
+    const dangerPopular = isDangerPopularHorse(horse.popularity, unifiedCold, jockeyDanger, horse.winOdds)
     const badges: StatBadge[] = []
     if (plus3) {
       badges.push({
@@ -949,7 +950,11 @@ export function buildStatBoard(
         (item) =>
           item.horse.popularity >= 1 &&
           item.horse.popularity <= 2 &&
-          isRecoveryOrMeasuredDanger(evalByKey[item.key]?.lowRoiCount ?? 0, item.jockeyDanger)
+          isRecoveryOrMeasuredDanger(
+            evalByKey[item.key]?.modalColdCount ?? evalByKey[item.key]?.lowRoiCount ?? 0,
+            item.jockeyDanger,
+            item.horse.winOdds
+          )
       )
       const valueHoles = signals.filter((item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
       if (dangerTop && valueHoles >= 2) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の継続・リターン穴馬が2頭以上")

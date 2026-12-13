@@ -12,9 +12,16 @@ import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge 
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
 import {
+  formatModalDangerPopularBadge,
+  formatModalHotClusterBadge,
+  formatModalMinefieldBadge,
   formatRecoveryCondition,
+  isDangerPopularHorse,
+  isModalHotCluster,
+  isModalMinefield,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
+  modalHotHitCount,
   recoveryHitCount,
 } from "@/lib/recovery-judgment"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
@@ -178,8 +185,13 @@ export function HorseDetailModal({
     popularity: horse.popularity,
     hasPopularity,
     expectedRoi,
-    lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger),
+    lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger, horse.winOdds),
   })
+  const modalCold = recoveryHitCount(evaluation)
+  const modalHot = modalHotHitCount(evaluation)
+  const modalDangerPop = !horse.scratched && isDangerPopularHorse(horse.popularity, modalCold, hasJockeyGateDanger, horse.winOdds)
+  const modalMinefield = !horse.scratched && !modalDangerPop && isModalMinefield(modalCold)
+  const modalHotCluster = !horse.scratched && isModalHotCluster(modalHot, modalCold)
 
   const watchlist = useWatchlist()
   const watched = watchlist.get(horse.name)
@@ -421,9 +433,26 @@ export function HorseDetailModal({
                 return (
                   <div className="mt-2 rounded-lg border border-[#1B4332]/25 bg-white p-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-bold text-[#1B4332]">
-                        純粋モーダル15軸合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#1B4332]">
+                          純粋モーダル15軸合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
+                        </span>
+                        {modalDangerPop ? (
+                          <span className="rounded-full bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                            {formatModalDangerPopularBadge(modalCold, hasJockeyGateDanger)}
+                          </span>
+                        ) : null}
+                        {modalMinefield ? (
+                          <span className="rounded-full bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-bold text-[#9A3412] ring-1 ring-[#FDBA74]">
+                            {formatModalMinefieldBadge(modalCold)}
+                          </span>
+                        ) : null}
+                        {modalHotCluster ? (
+                          <span className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#0369A1] ring-1 ring-[#7DD3FC]">
+                            {formatModalHotClusterBadge(modalHot)}
+                          </span>
+                        ) : null}
+                      </div>
                       <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
                         狙い目100%+該当数 {hotCount}件 ／ 注意50%-該当数 {coldCount}件
                       </span>
