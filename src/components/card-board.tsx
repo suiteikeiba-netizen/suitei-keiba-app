@@ -19,7 +19,7 @@ import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
 import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
-import { buildRaceLockStatus, type RaceLockStatus } from "@/lib/race-lock"
+import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { cachedJson, peekCachedJson } from "@/lib/client-cache"
@@ -1542,20 +1542,24 @@ function pushRaceHistory(id: string) {
                 <p className="mt-1.5 inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
                   枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
                 </p>
-              ) : lockStatus ? (
-                <p
-                  className={cn(
-                    "mt-1.5 inline-flex max-w-full items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
-                    lockStatus.locked
-                      ? "border-[#B7791F]/40 bg-[#FDF6E7] text-[#975A16]"
-                      : lockStatus.pastCutoff
-                        ? "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]"
-                        : "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]"
-                  )}
-                >
-                  {lockStatus.statusText}
-                </p>
-              ) : null}
+              ) : lockStatus ? (() => {
+                const lockedTime = lockStatus.timeLabel || formatJstTimeHHMM(lockStatus.lockCutoffAt) || formatJstTimeHHMM(lockStatus.timestampAt)
+                const cutoffTime = formatJstTimeHHMM(lockStatus.lockCutoffAt) || "発走10分前"
+                return (
+                  <p
+                    className={cn(
+                      "mt-2 inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border px-3 py-1.5 text-xs leading-5 font-bold tabular-nums shadow-xs",
+                      lockStatus.locked
+                        ? "border-[#B7791F] bg-gradient-to-r from-[#ECFDF5] to-[#FDF6E7] text-[#14532D]"
+                        : "border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]"
+                    )}
+                  >
+                    {lockStatus.locked
+                      ? `【最終確定ロック済】${lockedTime ? `${lockedTime}確定` : "確定"}（以降のオッズ・印・買い目変更なし）`
+                      : `【仮オッズ連動中】発走10分前（${cutoffTime}）に最終ロック`}
+                  </p>
+                )
+              })() : null}
               {graded && shareHref ? (
                 <div className="mt-3 grid w-full grid-cols-1 gap-1.5">
                   <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
@@ -1832,6 +1836,17 @@ function pushRaceHistory(id: string) {
                   {preDraw ? (
                     <span className="shrink-0 rounded-md border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
                       枠順前
+                    </span>
+                  ) : lockStatus ? (
+                    <span
+                      className={cn(
+                        "shrink-0 rounded-md border px-2 py-0.5 text-[10px] leading-none font-bold tabular-nums",
+                        lockStatus.locked
+                          ? "border-[#B7791F] bg-[#ECFDF5] text-[#14532D]"
+                          : "border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]"
+                      )}
+                    >
+                      {lockStatus.locked ? "確定ロックオッズ" : "ライブオッズ"}
                     </span>
                   ) : null}
                 </p>
@@ -2133,7 +2148,9 @@ function pushRaceHistory(id: string) {
                 <th className={cn(headCell, "max-w-[92px]")}>父馬</th>
                 <th className={cn(headCell)}>前走／指数</th>
                 <th className={cn(headCell)}>持ちタイム</th>
-                <th className={cn(headCell, "text-right")}>人気／単勝</th>
+                <th className={cn(headCell, "text-right")}>
+                  {lockStatus?.locked ? "人気／確定ロックオッズ" : "人気／ライブオッズ"}
+                </th>
                 <th className={cn(headCell, "text-right")}>勝率</th>
                 <th className={cn(headCell, "text-center")}>スコア／評価</th>
                 <th className={cn(headCell)}>期待値／危険</th>
@@ -2581,7 +2598,14 @@ function pushRaceHistory(id: string) {
       </div>
       ) : null}
 
-      {race ? <StatPlanPanel board={statBoard} loading={!statBoard} gradeLabel={gradeInfo?.label ?? null} /> : null}
+      {race ? (
+        <StatPlanPanel
+          board={statBoard}
+          loading={!statBoard}
+          gradeLabel={gradeInfo?.label ?? null}
+          lockStatus={lockStatus}
+        />
+      ) : null}
 
       {race && forecast ? (
         <RaceForecastPanel
