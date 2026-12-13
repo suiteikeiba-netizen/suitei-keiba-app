@@ -6,7 +6,7 @@ import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { HorseDetailModal, formatMobileBodyWeight } from "@/components/horse-detail-modal"
+import { HorseDetailModal, displayedExpectedRoi, formatMobileBodyWeight } from "@/components/horse-detail-modal"
 import { WatchlistModal } from "@/components/watchlist-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceBoard, type RaceComment } from "@/components/race-board"
@@ -345,6 +345,20 @@ function formatWeatherAndTrack(
   return race.weather ? `天候:${race.weather} / ${trackLabel}` : trackLabel
 }
 
+function ExpectedRoiBadge({ roi }: { roi: number | null }) {
+  const hot = roi !== null && roi >= 100
+  return (
+    <span
+      className={cn(
+        "rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ring-1",
+        hot ? "bg-[#ECFDF5] text-[#14532D] ring-[#B7791F]" : "bg-[#F4F6F3] text-[#4A5568] ring-[#DCE4DE]"
+      )}
+    >
+      {roi !== null ? `期待${roi}%` : "期待—"}
+    </span>
+  )
+}
+
 function FinishBadge({ finish }: { finish: number }) {
   return (
     <span
@@ -653,10 +667,12 @@ export function CardBoard({
   }, [currentAiBundle])
   const hasPopularity = useMemo(() => {
     if (!race) return false
+    if (hasPopularityData(race.horses)) return true
+    if (race.horses.some((horse) => !horse.scratched && horse.winOdds > 0)) return true
     if (lockedOddsByNumber) {
-      return Object.values(lockedOddsByNumber).some((o) => o.winOdds > 0)
+      return Object.values(lockedOddsByNumber).some((o) => o.winOdds > 0 || o.popularity > 0)
     }
-    return hasPopularityData(race.horses)
+    return false
   }, [lockedOddsByNumber, race])
   const finishByNumber = useMemo(() => {
     const map = new Map<number, number>()
@@ -1151,23 +1167,15 @@ export function CardBoard({
   }
 
   function resolveDisplayOdds(horse: UpcomingRace["horses"][number], aiHorse: AiHorsePredictionRecord | null) {
-    const hKey = horseIdentityKey(horse)
-    const lockedOdds = lockedOddsByNumber?.[hKey] ?? null
-    if (lockedOdds && lockedOdds.winOdds > 0) {
-      return {
-        winOdds: lockedOdds.winOdds,
-        popularity: lockedOdds.popularity > 0 ? lockedOdds.popularity : horse.popularity,
-      }
-    }
-    if (lockStatus?.locked && aiHorse?.winOdds && aiHorse.winOdds > 0) {
-      return {
-        winOdds: aiHorse.winOdds,
-        popularity: horse.popularity,
-      }
-    }
+    const lockedOdds = lockedOddsByNumber?.[horseIdentityKey(horse)] ?? null
+    const liveOdds = Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0
+    const lockedWin = lockedOdds && lockedOdds.winOdds > 0 ? lockedOdds.winOdds : 0
+    const aiWin = aiHorse?.winOdds && aiHorse.winOdds > 0 ? aiHorse.winOdds : 0
+    const livePop = Number.isFinite(horse.popularity) && horse.popularity > 0 ? horse.popularity : 0
+    const lockedPop = lockedOdds && lockedOdds.popularity > 0 ? lockedOdds.popularity : 0
     return {
-      winOdds: horse.winOdds,
-      popularity: horse.popularity,
+      winOdds: liveOdds > 0 ? liveOdds : lockedWin > 0 ? lockedWin : aiWin,
+      popularity: livePop > 0 ? livePop : lockedPop,
     }
   }
 
@@ -1656,8 +1664,7 @@ export function CardBoard({
             const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
-            const displayedRoi =
-              aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? aiHorse.expectedRoi : null
+            const displayedRoi = displayedExpectedRoi(aiHorse?.aiWinProb, displayWinOdds)
             const overpopular = overpopularNotice({
               scratched: horse.scratched,
               popularity: displayPopularity,
@@ -1751,22 +1758,10 @@ export function CardBoard({
                             勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
                           </span>
                         ) : null}
-                        {aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? (
-                          <span
-                            className={cn(
-                              "rounded px-1.5 py-0.5 text-[10px] font-bold tabular-nums ring-1",
-                              aiHorse.expectedRoi >= 100
-                                ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]/45"
-                                : "bg-[#F4F6F3] text-[#4A5568] ring-[#DCE4DE]"
-                            )}
-                          >
-                            期待{aiHorse.expectedRoi.toFixed(0)}%
-                          </span>
-                        ) : (
-                          <Badge className={cn("h-4 px-1.5 text-[10px]", RANK_CLASS[evaluation.rank])}>
-                            {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
-                          </Badge>
-                        )}
+                        <ExpectedRoiBadge roi={displayedRoi} />
+                        <Badge className={cn("h-4 px-1.5 text-[10px]", RANK_CLASS[evaluation.rank])}>
+                          {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
+                        </Badge>
                       </div>
                     </div>
                   </div>
@@ -1895,7 +1890,7 @@ export function CardBoard({
                 const confirmedFinish = horse.number > 0 ? (finishByNumber.get(horse.number) ?? null) : null
                 const rowAi = aiLookup(horse)
                 const rowOdds = resolveDisplayOdds(horse, rowAi)
-                const rowRoi = rowAi && rowAi.evComputable && rowAi.expectedRoi !== null ? rowAi.expectedRoi : null
+                const rowRoi = displayedExpectedRoi(rowAi?.aiWinProb, rowOdds.winOdds)
                 const rowOverpopular = overpopularNotice({
                   scratched: horse.scratched,
                   popularity: rowOdds.popularity,
@@ -2040,7 +2035,12 @@ export function CardBoard({
                         </span>
                       </td>
                       <td className={cn(bodyCell, "tabular-nums")}>{horse.prevSpeedIndex ?? "—"}</td>
-                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>{horse.scratched ? "取消" : evaluation.score}</td>
+                      <td className={cn(bodyCell, "font-semibold tabular-nums")}>
+                        <div className="flex flex-col items-start gap-1">
+                          <span>{horse.scratched ? "取消" : evaluation.score}</span>
+                          <ExpectedRoiBadge roi={rowRoi} />
+                        </div>
+                      </td>
                       <td className={bodyCell}>
                         <Badge className={cn("px-1.5", RANK_CLASS[evaluation.rank])}>{evaluation.rank}</Badge>
                       </td>
@@ -2114,6 +2114,7 @@ export function CardBoard({
                             </span>
                             <span className="inline-flex items-center gap-2 rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               期待値
+                              <ExpectedRoiBadge roi={rowRoi} />
                               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
                             </span>
                           </div>
@@ -2210,15 +2211,16 @@ export function CardBoard({
       {race && detailRow ? (() => {
         const detailHorseKey = horseIdentityKey(detailRow.horse)
         const detailAiHorse = aiLookup(detailRow.horse)
-        const detailOdds = resolveDisplayOdds(detailRow.horse, detailAiHorse)
-        const displayDetailHorse = {
-          ...detailRow.horse,
-          winOdds: detailOdds.winOdds,
-          popularity: detailOdds.popularity,
-        }
+        const displayHorses = race.horses.map((horse) => {
+          const odds = resolveDisplayOdds(horse, aiLookup(horse))
+          if (odds.winOdds === horse.winOdds && odds.popularity === horse.popularity) return horse
+          return { ...horse, winOdds: odds.winOdds, popularity: odds.popularity }
+        })
+        const displayDetailHorse = displayHorses.find((horse) => horseIdentityKey(horse) === detailHorseKey) ?? detailRow.horse
+        const displayRace = { ...race, horses: displayHorses }
         return (
           <HorseDetailModal
-            race={race}
+            race={displayRace}
             horse={displayDetailHorse}
             evaluation={detailRow.evaluation}
             aiHorse={detailAiHorse}

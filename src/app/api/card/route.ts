@@ -621,8 +621,12 @@ function finishDisplayedRace(payload: RacePayload): RacePayload {
   return withLiveMarks(payload)
 }
 
-const statBoardCache = new Map<string, { at: number; board: StatBoard }>()
+const statBoardCache = new Map<string, { at: number; hadOdds: boolean; board: StatBoard }>()
 const statBoardInflight = new Map<string, Promise<StatBoard>>()
+
+function raceHasWinOdds(race: RacePayload["race"]) {
+  return race.horses.some((horse) => !horse.scratched && horse.winOdds > 0)
+}
 
 function loadCachedStatBoard(
   race: RacePayload["race"],
@@ -630,13 +634,18 @@ function loadCachedStatBoard(
   ai: RaceAiPredictionBundle | null,
   locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
 ) {
+  const hadOdds = raceHasWinOdds(race)
   const hit = statBoardCache.get(race.id)
-  if (hit && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) return Promise.resolve(hit.board)
+  const oddsArrived = Boolean(hit && !hit.hadOdds && hadOdds)
+  if (hit && !oddsArrived && Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000) return Promise.resolve(hit.board)
   const pending = statBoardInflight.get(race.id)
-  if (pending) return pending
+  if (pending && !oddsArrived) return pending
   const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null)
     .then((board) => {
-      statBoardCache.set(race.id, { at: Date.now(), board })
+      const current = statBoardCache.get(race.id)
+      if (!(current && current.hadOdds && !hadOdds)) {
+        statBoardCache.set(race.id, { at: Date.now(), hadOdds, board })
+      }
       return board
     })
     .finally(() => {

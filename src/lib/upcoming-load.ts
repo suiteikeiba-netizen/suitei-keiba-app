@@ -864,7 +864,11 @@ async function fetchLiveRows(ids: string[]): Promise<{ rows: Record<string, unkn
   return { rows: [], columns: [] }
 }
 
-/** キャッシュ済み評価は残し、馬体重・オッズ・人気・払戻・着順だけを最新行で差し替える。 */
+/**
+ * キャッシュ済み評価は残し、馬体重・オッズ・人気・払戻・着順だけを最新行で差し替える。
+ * ロック後に入った単勝オッズ・人気だけを載せる。0 は未取得なので、既にある正の値は消さない。
+ * 印・AI勝率・14項目はここへ書かない。
+ */
 export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | undefined): UpcomingRace {
   if (!patch) return race
   const byNumber = new Map(patch.horses.map((horse) => [horse.number, horse]))
@@ -880,10 +884,12 @@ export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | un
     horses: race.horses.map((horse) => {
       const live = byNumber.get(horse.number)
       if (!live) return horse
+      const winOdds = live.winOdds > 0 ? live.winOdds : horse.winOdds
+      const popularity = live.popularity > 0 ? live.popularity : horse.popularity
       return {
         ...horse,
-        winOdds: live.winOdds,
-        popularity: live.popularity,
+        winOdds,
+        popularity,
         ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
         ...(patch.hasScratched ? { scratched: live.scratched } : {}),
       }

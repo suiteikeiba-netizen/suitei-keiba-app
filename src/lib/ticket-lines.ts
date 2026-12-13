@@ -86,19 +86,33 @@ function kindLine(kind: string, combos: number[][]) {
   return `【${kind}】${body}（${combos.length}点）`
 }
 
+/**
+ * 固定の3連は中身の組み合わせを変えず、1列目・2列目・3列目のフォーメーションで書く。
+ * 3連複は ◎ － ○▲ － ○▲☆△×、3連単は ◎ → ○▲ → ○▲☆△×。点数は従来の枠のまま。
+ */
+function formationFixedLine(title: string, numbers: number[], points: number, ordered: boolean) {
+  const sep = ordered ? " → " : " － "
+  const first = numbers[0]
+  const second = `${numbers[1]}, ${numbers[2]}`
+  const third = numbers.slice(1).join(", ")
+  return `【${title}】${first}${sep}${second}${sep}${third}（フォーメーション${points}点）`
+}
+
 /** 印6頭の並びから、固定買い目の集計と同じ券面を返す。見送りと馬番不足は0点。 */
 export function formatFixedPlan(numbers: number[], strategyKind: string | null | undefined): string[] {
   if (strategyKind === "pass") return ["見送り推奨のため、基本の固定買い目には入れません。"]
   if (numbers.length < 6 || numbers.some((num) => !Number.isInteger(num) || num <= 0)) {
     return ["馬番が6頭揃わないため、基本の固定買い目には入れません。"]
   }
+  const trio = pick(numbers, TRIO)
+  const trifecta = pick(numbers, TRIFECTA)
   const lines = [
     `【単勝】${numbers[0]}（1点）`,
     `【複勝】${numbers[0]}（1点）`,
     wheelLine("馬連", pick(numbers, QUINELLA), false),
     orderedGroups("馬単", pick(numbers, EXACTA)),
-    kindLine("3連複", pick(numbers, TRIO)),
-    orderedGroups("3連単", pick(numbers, TRIFECTA)),
+    formationFixedLine("3連複", numbers, trio.length, false),
+    formationFixedLine("3連単", numbers, trifecta.length, true),
     "合計：21点",
   ]
   return lines

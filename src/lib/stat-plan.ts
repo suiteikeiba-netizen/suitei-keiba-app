@@ -291,7 +291,7 @@ function aiLookup(bundle: RaceAiPredictionBundle | null) {
 
 function expectedRoi(prob: number, odds: number) {
   if (!Number.isFinite(prob) || prob <= 0 || !Number.isFinite(odds) || odds <= 0) return null
-  return prob * odds * 100
+  return Math.round(prob * 100 * odds)
 }
 
 function emptyPlan(id: "kenkon" | "ai", title: string, summary: string): StatPlanView {

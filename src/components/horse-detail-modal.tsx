@@ -60,13 +60,19 @@ const MARK_TONE: Record<string, string> = {
 }
 
 /**
- * 画面右上に出している単勝オッズから期待回収率と市場推定勝率を出す。
- * 期待回収率 = AI勝率 × 単勝オッズ × 100。
+ * 画面に出している単勝オッズから期待回収率と市場推定勝率を出す。
+ * 期待回収率 = round(AI勝率(%) × 単勝オッズ)。
  * 市場推定勝率は 1/オッズ。出走馬のオッズが揃い控除率込みの合計が 1 以上のときだけ正規化する。
  * AIスコア・ロック済み予測そのものは書き換えない。
  */
+export function displayedExpectedRoi(aiWinProb: number | null | undefined, winOdds: number | null | undefined) {
+  if (typeof aiWinProb !== "number" || !Number.isFinite(aiWinProb) || aiWinProb < 0) return null
+  if (typeof winOdds !== "number" || !Number.isFinite(winOdds) || winOdds <= 0) return null
+  return Math.round(aiWinProb * 100 * winOdds)
+}
+
 export function metricsFromDisplayedOdds(aiWinProb: number, winOdds: number, fieldOdds: readonly number[]) {
-  const expectedRoi = aiWinProb * winOdds * 100
+  const expectedRoi = displayedExpectedRoi(aiWinProb, winOdds) ?? 0
   const raw = 1 / winOdds
   let overround = 0
   let contributors = 0
@@ -146,14 +152,15 @@ export function HorseDetailModal({
   }, [onClose, stackedJockey])
 
   const horsePreDraw = isPreDrawHorse(horse)
-  const hasValidOdds = hasPopularity && horse.winOdds > 0
+  const hasValidOdds = !horse.scratched && Number.isFinite(horse.winOdds) && horse.winOdds > 0
   const liveMetrics =
-    aiHorse && hasValidOdds && !horse.scratched && Number.isFinite(aiHorse.aiWinProb) && aiHorse.aiWinProb >= 0
+    aiHorse && hasValidOdds && Number.isFinite(aiHorse.aiWinProb) && aiHorse.aiWinProb >= 0
       ? metricsFromDisplayedOdds(aiHorse.aiWinProb, horse.winOdds, fieldOddsForDisplay(race, horse, horse.winOdds))
       : null
   const expectedRoi =
     liveMetrics?.expectedRoi ??
-    (aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? aiHorse.expectedRoi : null)
+    (hasValidOdds ? displayedExpectedRoi(aiHorse?.aiWinProb, horse.winOdds) : null) ??
+    (aiHorse && aiHorse.evComputable && aiHorse.expectedRoi !== null ? Math.round(aiHorse.expectedRoi) : null)
   const marketProb =
     liveMetrics?.marketProb ?? (aiHorse && aiHorse.marketImpliedProbNorm !== null ? aiHorse.marketImpliedProbNorm : null)
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
@@ -355,15 +362,20 @@ export function HorseDetailModal({
                     {aiHorse.aiWinRank ? <span className="ml-1 text-xs text-[#4A5568]">({aiHorse.aiWinRank}位)</span> : null}
                   </p>
                 </div>
-                <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">
+                <div
+                  className={cn(
+                    "rounded-lg border bg-white px-2.5 py-2",
+                    expectedRoi !== null && expectedRoi >= 100 ? "border-[#B7791F] bg-[#ECFDF5]" : "border-[#E2E8E4]"
+                  )}
+                >
                   <p className="text-[11px] text-[#4A5568]">期待回収率</p>
                   <p
                     className={cn(
                       "mt-0.5 text-sm font-bold tabular-nums",
-                      expectedRoi !== null && expectedRoi >= 100 ? "text-[#B7791F]" : "text-[#1A202C]"
+                      expectedRoi !== null && expectedRoi >= 100 ? "text-[#14532D]" : "text-[#1A202C]"
                     )}
                   >
-                    {expectedRoi !== null ? `${expectedRoi.toFixed(0)}%` : "オッズ待ち"}
+                    {expectedRoi !== null ? `${expectedRoi}%` : "オッズ待ち"}
                   </p>
                 </div>
                 <div className="rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-2">

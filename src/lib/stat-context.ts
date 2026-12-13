@@ -17,7 +17,7 @@ import {
   type StatBoard,
   type StatMaterials,
 } from "@/lib/stat-plan"
-import { horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { horseIdentityKey, type UpcomingRace } from "@/lib/upcoming"
 import { yearsAgo } from "@/lib/window"
 
 const LONG_MS = 6 * 60 * 60 * 1000
@@ -409,17 +409,17 @@ async function loadStarts(day: string, names: string[]) {
 
 function oddsRace(race: UpcomingRace, locked: Record<string, { winOdds: number; popularity: number }> | null) {
   if (!locked) return race
-  return {
-    ...race,
-    horses: race.horses.map((horse) => {
-      const odds = locked[horseIdentityKey(horse)]
-      if (!odds) return horse
-      const next: UpcomingHorse = { ...horse }
-      if (odds.winOdds > 0) next.winOdds = odds.winOdds
-      if (odds.popularity > 0) next.popularity = odds.popularity
-      return next
-    }),
-  }
+  let changed = false
+  const horses = race.horses.map((horse) => {
+    const odds = locked[horseIdentityKey(horse)]
+    if (!odds) return horse
+    const winOdds = horse.winOdds > 0 ? horse.winOdds : odds.winOdds > 0 ? odds.winOdds : horse.winOdds
+    const popularity = horse.popularity > 0 ? horse.popularity : odds.popularity > 0 ? odds.popularity : horse.popularity
+    if (winOdds === horse.winOdds && popularity === horse.popularity) return horse
+    changed = true
+    return { ...horse, winOdds, popularity }
+  })
+  return changed ? { ...race, horses } : race
 }
 
 function evalMap(rows: EvaluatedHorseEntry[]) {
