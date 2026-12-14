@@ -1558,12 +1558,12 @@ function pushRaceHistory(id: string) {
                     className={cn(
                       "mt-2 inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border px-3 py-1.5 text-xs leading-5 font-bold tabular-nums shadow-xs",
                       lockStatus.locked
-                        ? "border-[#B7791F] bg-gradient-to-r from-[#ECFDF5] to-[#FDF6E7] text-[#14532D]"
-                        : "border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]"
+                        ? "border-red-300 bg-red-50 text-red-700 font-bold"
+                        : "border-amber-300 bg-amber-50 text-amber-800"
                     )}
                   >
                     {lockStatus.locked
-                      ? `【最終確定ロック済】${lockedTime ? `${lockedTime}確定` : "確定"}（以降のオッズ・印・買い目変更なし）`
+                      ? `【印・買い目固定済】${lockedTime ? `${lockedTime}確定` : "確定"}（発走10分前オッズ基準・以降変更なし）`
                       : `【仮オッズ連動中】発走10分前（${cutoffTime}）に最終ロック`}
                   </p>
                 )
@@ -1850,11 +1850,11 @@ function pushRaceHistory(id: string) {
                       className={cn(
                         "shrink-0 rounded-md border px-2 py-0.5 text-[10px] leading-none font-bold tabular-nums",
                         lockStatus.locked
-                          ? "border-[#B7791F] bg-[#ECFDF5] text-[#14532D]"
-                          : "border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]"
+                          ? "border-red-300 bg-red-50 text-red-700 font-bold"
+                          : "border-amber-300 bg-amber-50 text-amber-800"
                       )}
                     >
-                      {lockStatus.locked ? "確定ロックオッズ" : "ライブオッズ"}
+                      {lockStatus.locked ? "10分前基準オッズ（印・買い目固定）" : "ライブオッズ"}
                     </span>
                   ) : null}
                 </p>
@@ -2188,7 +2188,7 @@ function pushRaceHistory(id: string) {
                 <th className={cn(headCell)}>前走／指数</th>
                 <th className={cn(headCell)}>持ちタイム</th>
                 <th className={cn(headCell, "text-right")}>
-                  {lockStatus?.locked ? "人気／確定ロックオッズ" : "人気／ライブオッズ"}
+                  {lockStatus?.locked ? "人気／10分前オッズ（印固定）" : "人気／ライブオッズ"}
                 </th>
                 <th className={cn(headCell, "text-right")}>勝率</th>
                 <th className={cn(headCell, "text-center")}>スコア／評価</th>

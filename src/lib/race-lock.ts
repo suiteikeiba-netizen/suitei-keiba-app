@@ -128,8 +128,8 @@ export function buildRaceLockStatus(args: {
     const timestampAt = chosenMs !== null ? formatJstIso(chosenMs) : lockCutoffAt
     const timeLabel = formatJstTimeHHMM(timestampAt)
     const statusText = timeLabel
-      ? `【最終確定ロック済】${timeLabel}確定（以降の印・買い目変更なし）`
-      : "【最終確定ロック済】確定済（以降の印・買い目変更なし）"
+      ? `【印・買い目固定済】${timeLabel}確定（発走10分前オッズ基準・以降変更なし）`
+      : "【印・買い目固定済】確定済（発走10分前オッズ基準・以降変更なし）"
     return {
       locked: true,
       pastCutoff: true,

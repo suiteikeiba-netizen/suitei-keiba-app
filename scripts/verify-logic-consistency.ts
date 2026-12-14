@@ -881,7 +881,7 @@ async function main() {
     if (LOCK_MINUTES_BEFORE_POST !== 10 || lockBeforeEarly.locked || !lockBeforeEarly.statusText.includes("【仮オッズ連動中】発走10分前（15:00）")) {
       c6Failures.push(`発走10分前より前に早期ロックまたは文言不一致 (${JSON.stringify(lockBeforeEarly)})`)
     }
-    if (!lockAtExact10Min.locked || lockAtExact10Min.timeLabel !== "15:00" || !lockAtExact10Min.statusText.includes("【最終確定ロック済】15:00確定")) {
+    if (!lockAtExact10Min.locked || lockAtExact10Min.timeLabel !== "15:00" || !lockAtExact10Min.statusText.includes("【印・買い目固定済】15:00確定")) {
       c6Failures.push(`発走10分前（15:00）の厳密ロック時刻・文言が不一致 (${JSON.stringify(lockAtExact10Min)})`)
     }
 

@@ -175,12 +175,10 @@ export function RaceForecastPanel({
               ) : lockStatus ? (
                 <p
                   className={cn(
-                    "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-medium tabular-nums",
+                    "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 tabular-nums",
                     lockStatus.locked
-                      ? "border-[#B7791F]/45 bg-[#FDF6E7] text-[#975A16]"
-                      : lockStatus.pastCutoff
-                        ? "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]"
-                        : "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]"
+                      ? "border-red-300 bg-red-50 text-red-700 font-bold"
+                      : "border-amber-300 bg-amber-50 text-amber-800 font-semibold"
                   )}
                 >
                   {lockStatus.statusText}

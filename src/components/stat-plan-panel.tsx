@@ -106,12 +106,12 @@ export function StatPlanPanel({
                 className={cn(
                   "mb-2 inline-flex max-w-full flex-wrap items-center rounded-lg border px-2.5 py-1 text-xs leading-5 font-bold tabular-nums",
                   lockStatus.locked
-                    ? "border-[#B7791F] bg-gradient-to-r from-[#ECFDF5] to-[#FDF6E7] text-[#14532D]"
-                    : "border-[#F59E0B] bg-[#FFFBEB] text-[#92400E]"
+                    ? "border-red-300 bg-red-50 text-red-700 font-bold"
+                    : "border-amber-300 bg-amber-50 text-amber-800"
                 )}
               >
                 {lockStatus.locked
-                  ? `【最終確定ロック済】${lockedTime ? `${lockedTime}確定` : "確定"}（以降のオッズ・印・買い目変更なし）`
+                  ? `【印・買い目固定済】${lockedTime ? `${lockedTime}確定` : "確定"}（発走10分前オッズ基準・以降変更なし）`
                   : `【仮オッズ連動中】発走10分前（${cutoffTime}）に最終ロック`}
               </p>
             )
