@@ -514,9 +514,31 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
       if (error || !data) return empty
       let rows = data as unknown as Record<string, unknown>[]
       let usedFullPages = false
-      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を全ページ読み込んで自動フォールバックする
+      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を直接1クエリで特定して自動フォールバックする
       if (rows.length === 0) {
-        const fallbackWindow = await resolveMeetingWindow()
+        let fallbackWindow: MeetingWindow | null =
+          windowCache && Date.now() - windowCache.at < SERVER_CACHE_MS && windowCache.window.isFallbackPast
+            ? windowCache.window
+            : null
+        if (!fallbackWindow) {
+          const latestPast = await supabase
+            .from("upcoming_races")
+            .select("race_id")
+            .lt("race_id", fromDate)
+            .order("race_id", { ascending: false })
+            .limit(1)
+            .maybeSingle()
+          const latestDate =
+            !latestPast.error && latestPast.data?.race_id ? meetingDateOf(String(latestPast.data.race_id)) : ""
+          if (latestDate) {
+            fallbackWindow = {
+              meetingDate: addIsoDays(latestDate, -3),
+              weekEnd: addIsoDays(latestDate, 1),
+              isFallbackPast: true,
+            }
+            windowCache = { at: Date.now(), window: fallbackWindow }
+          }
+        }
         if (fallbackWindow) {
           const pastRows = await readPages(async (page) => {
             const from = page * PAGE_SIZE

@@ -212,7 +212,10 @@ async function fetchPriorCareerHistory(
 const readFormBundle = unstable_cache(
   async (date: string, namesKey: string): Promise<FormBundle> => {
     const names = namesKey.split("\n").filter(Boolean)
-    const rows = await fetchDirectPriors(date, names, true)
+    const [rows, { jockeys: history, careers }] = await Promise.all([
+      fetchDirectPriors(date, names, true),
+      fetchPriorCareerHistory(date, names, true),
+    ])
     const priorsByHorse = new Map<string, PriorStart[]>()
     for (const row of rows) {
       const start = priorFromRow(row)
@@ -222,7 +225,6 @@ const readFormBundle = unstable_cache(
       list.push(start)
       priorsByHorse.set(norm, list)
     }
-    const { jockeys: history, careers } = await fetchPriorCareerHistory(date, names, true)
     const bundle: FormBundle = {}
     for (const name of names) {
       const norm = normalizeHorseName(name)

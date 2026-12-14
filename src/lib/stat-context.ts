@@ -1,6 +1,7 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import "server-only"
 
+import { unstable_cache } from "next/cache"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { MarkPick } from "@/lib/forecast"
 import { priorSpeed, type PriorStart } from "@/lib/horse-form"
@@ -559,6 +560,443 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
   return map
 }
 
+const BATCH_ROW_CAP = 1000
+
+function sortByDateDesc(rows: Row[]): Row[] {
+  return [...rows].sort((a, b) => text(b, "date").localeCompare(text(a, "date")))
+}
+
+async function loadJockeysBatch(
+  day: string,
+  from: string,
+  venue: string,
+  surface: string,
+  distance: number,
+  names: string[]
+): Promise<JockeyRunSnap[]> {
+  const [lo, hi] = bandRange(distance)
+  const out: JockeyRunSnap[] = []
+  const missing: { name: string; canon: string; variants: string[]; key: string }[] = []
+  const seenCanon = new Set<string>()
+  const now = Date.now()
+
+  for (const name of names) {
+    const canon = jockeyCanonicalKey(name)
+    const variants = jockeyQueryVariants(name)
+    if (!canon || variants.length === 0 || seenCanon.has(canon)) continue
+    seenCanon.add(canon)
+    const key = `jockey|${day}|${from}|${venue}|${surface}|${lo}|${hi}|${canon}`
+    const hit = cache.get(key) as CacheHit<JockeyRunSnap[]> | undefined
+    if (hit && now - hit.at < hit.ttl) {
+      out.push(...hit.value)
+    } else {
+      missing.push({ name, canon, variants, key })
+    }
+  }
+  if (missing.length === 0) return out
+
+  const spanYears = Math.max(1, Number(day.slice(0, 4)) - Number(from.slice(0, 4)))
+  const chunkSize = spanYears >= 8 ? 2 : 4
+  const chunks: typeof missing[] = []
+  for (let i = 0; i < missing.length; i += chunkSize) chunks.push(missing.slice(i, i + chunkSize))
+
+  const fetched = await mapPool(chunks, 4, async (chunk) => {
+    if (chunk.length === 1) {
+      return loadJockey(day, from, venue, surface, distance, chunk[0]!.name)
+    }
+    const allVariants = [...new Set(chunk.flatMap((item) => item.variants))]
+    try {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,gate,running_style,jockey,date")
+          .in("jockey", allVariants)
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(BATCH_ROW_CAP)
+      )
+      if (rows.length >= BATCH_ROW_CAP) {
+        const fallback = await mapPool(chunk, 4, (item) =>
+          loadJockey(day, from, venue, surface, distance, item.name)
+        )
+        return fallback.flat()
+      }
+      const grouped = new Map<string, Row[]>()
+      for (const item of chunk) grouped.set(item.canon, [])
+      for (const row of rows) {
+        const canon = jockeyCanonicalKey(text(row, "jockey"))
+        const bucket = grouped.get(canon)
+        if (bucket) bucket.push(row)
+      }
+      const chunkOut: JockeyRunSnap[] = []
+      for (const item of chunk) {
+        const sorted = sortByDateDesc(grouped.get(item.canon) ?? []).slice(0, 400)
+        const snaps = toJockey(sorted).map((run) => ({ ...run, jockeyKey: item.canon }))
+        remember(item.key, snaps, snaps.length === 0)
+        chunkOut.push(...snaps)
+      }
+      return chunkOut
+    } catch {
+      const fallback = await mapPool(chunk, 4, (item) =>
+        loadJockey(day, from, venue, surface, distance, item.name)
+      )
+      return fallback.flat()
+    }
+  })
+
+  for (const list of fetched) out.push(...list)
+  return out
+}
+
+async function loadTrainersBatch(
+  day: string,
+  from: string,
+  venue: string,
+  surface: string,
+  distance: number,
+  names: string[]
+): Promise<TrainerRunSnap[]> {
+  const [lo, hi] = bandRange(distance)
+  const out: TrainerRunSnap[] = []
+  const missing: { label: string; key: string }[] = []
+  const seen = new Set<string>()
+  const now = Date.now()
+
+  for (const name of names) {
+    const label = name.trim()
+    if (!label || seen.has(label)) continue
+    seen.add(label)
+    const key = `trainer|${day}|${from}|${venue}|${surface}|${lo}|${hi}|${compact(label)}`
+    const hit = cache.get(key) as CacheHit<TrainerRunSnap[]> | undefined
+    if (hit && now - hit.at < hit.ttl) {
+      out.push(...hit.value)
+    } else {
+      missing.push({ label, key })
+    }
+  }
+  if (missing.length === 0) return out
+
+  const chunks: typeof missing[] = []
+  for (let i = 0; i < missing.length; i += 6) chunks.push(missing.slice(i, i + 6))
+
+  const fetched = await mapPool(chunks, 4, async (chunk) => {
+    if (chunk.length === 1) {
+      return loadTrainer(day, from, venue, surface, distance, chunk[0]!.label)
+    }
+    try {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,trainer,date")
+          .in("trainer", chunk.map((item) => item.label))
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(BATCH_ROW_CAP)
+      )
+      if (rows.length >= BATCH_ROW_CAP) {
+        const fallback = await mapPool(chunk, 4, (item) =>
+          loadTrainer(day, from, venue, surface, distance, item.label)
+        )
+        return fallback.flat()
+      }
+      const grouped = new Map<string, Row[]>()
+      for (const item of chunk) grouped.set(item.label, [])
+      for (const row of rows) {
+        const bucket = grouped.get(text(row, "trainer"))
+        if (bucket) bucket.push(row)
+      }
+      const chunkOut: TrainerRunSnap[] = []
+      for (const item of chunk) {
+        const sorted = sortByDateDesc(grouped.get(item.label) ?? []).slice(0, 300)
+        const snaps: TrainerRunSnap[] = []
+        for (const row of sorted) {
+          const finish = num(row, "finish")
+          const dist = num(row, "distance")
+          const tr = text(row, "trainer")
+          if (!tr || finish === null || finish <= 0 || dist === null || dist <= 0) continue
+          snaps.push({
+            name: tr,
+            distance: dist,
+            finish,
+            winOdds: num(row, "win_odds") ?? 0,
+            placeOdds: num(row, "place_odds") ?? 0,
+          })
+        }
+        remember(item.key, snaps, snaps.length === 0)
+        chunkOut.push(...snaps)
+      }
+      return chunkOut
+    } catch {
+      const fallback = await mapPool(chunk, 4, (item) =>
+        loadTrainer(day, from, venue, surface, distance, item.label)
+      )
+      return fallback.flat()
+    }
+  })
+
+  for (const list of fetched) out.push(...list)
+  return out
+}
+
+async function loadSiresBatch(
+  day: string,
+  from: string,
+  venue: string,
+  surface: string,
+  names: string[]
+): Promise<PedigreeRunSnap[]> {
+  const out: PedigreeRunSnap[] = []
+  const missing: { label: string; key: string }[] = []
+  const seen = new Set<string>()
+  const now = Date.now()
+
+  for (const name of names) {
+    const label = name.trim()
+    if (!label || seen.has(label)) continue
+    seen.add(label)
+    const key = `sire|${day}|${from}|${venue}|${surface}|${compact(label)}`
+    const hit = cache.get(key) as CacheHit<PedigreeRunSnap[]> | undefined
+    if (hit && now - hit.at < hit.ttl) {
+      out.push(...hit.value)
+    } else {
+      missing.push({ label, key })
+    }
+  }
+  if (missing.length === 0) return out
+
+  const chunks: typeof missing[] = []
+  for (let i = 0; i < missing.length; i += 6) chunks.push(missing.slice(i, i + 6))
+
+  const fetched = await mapPool(chunks, 4, async (chunk) => {
+    if (chunk.length === 1) {
+      return loadSire(day, from, venue, surface, chunk[0]!.label)
+    }
+    try {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,rpci,sire,date")
+          .in("sire", chunk.map((item) => item.label))
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(BATCH_ROW_CAP)
+      )
+      if (rows.length >= BATCH_ROW_CAP) {
+        const fallback = await mapPool(chunk, 4, (item) => loadSire(day, from, venue, surface, item.label))
+        return fallback.flat()
+      }
+      const grouped = new Map<string, Row[]>()
+      for (const item of chunk) grouped.set(item.label, [])
+      for (const row of rows) {
+        const bucket = grouped.get(text(row, "sire"))
+        if (bucket) bucket.push(row)
+      }
+      const chunkOut: PedigreeRunSnap[] = []
+      for (const item of chunk) {
+        const sorted = sortByDateDesc(grouped.get(item.label) ?? []).slice(0, 400)
+        const snaps = toPedigree(sorted, "sire")
+        remember(item.key, snaps, snaps.length === 0)
+        chunkOut.push(...snaps)
+      }
+      return chunkOut
+    } catch {
+      const fallback = await mapPool(chunk, 4, (item) => loadSire(day, from, venue, surface, item.label))
+      return fallback.flat()
+    }
+  })
+
+  for (const list of fetched) out.push(...list)
+  return out
+}
+
+async function loadBroodmaresBatch(
+  day: string,
+  from: string,
+  venue: string,
+  surface: string,
+  distance: number,
+  names: string[]
+): Promise<PedigreeRunSnap[]> {
+  const [lo, hi] = bandRange(distance)
+  const out: PedigreeRunSnap[] = []
+  const missing: { label: string; key: string }[] = []
+  const seen = new Set<string>()
+  const now = Date.now()
+
+  for (const name of names) {
+    const label = name.trim()
+    if (!label || seen.has(label)) continue
+    seen.add(label)
+    const key = `brood|${day}|${from}|${venue}|${surface}|${lo}|${hi}|${compact(label)}`
+    const hit = cache.get(key) as CacheHit<PedigreeRunSnap[]> | undefined
+    if (hit && now - hit.at < hit.ttl) {
+      out.push(...hit.value)
+    } else {
+      missing.push({ label, key })
+    }
+  }
+  if (missing.length === 0) return out
+
+  const chunks: typeof missing[] = []
+  for (let i = 0; i < missing.length; i += 6) chunks.push(missing.slice(i, i + 6))
+
+  const fetched = await mapPool(chunks, 4, async (chunk) => {
+    if (chunk.length === 1) {
+      return loadBroodmare(day, from, venue, surface, distance, chunk[0]!.label)
+    }
+    try {
+      const rows = await readRows((table) =>
+        table
+          .select("distance,finish,win_odds,place_odds,broodmare_sire,date")
+          .in("broodmare_sire", chunk.map((item) => item.label))
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .gte("date", from)
+          .lt("date", day)
+          .gt("finish", 0)
+          .limit(BATCH_ROW_CAP)
+      )
+      if (rows.length >= BATCH_ROW_CAP) {
+        const fallback = await mapPool(chunk, 4, (item) =>
+          loadBroodmare(day, from, venue, surface, distance, item.label)
+        )
+        return fallback.flat()
+      }
+      const grouped = new Map<string, Row[]>()
+      for (const item of chunk) grouped.set(item.label, [])
+      for (const row of rows) {
+        const bucket = grouped.get(text(row, "broodmare_sire"))
+        if (bucket) bucket.push(row)
+      }
+      const chunkOut: PedigreeRunSnap[] = []
+      for (const item of chunk) {
+        const sorted = sortByDateDesc(grouped.get(item.label) ?? []).slice(0, 250)
+        const snaps = toPedigree(sorted, "broodmare_sire")
+        remember(item.key, snaps, snaps.length === 0)
+        chunkOut.push(...snaps)
+      }
+      return chunkOut
+    } catch {
+      const fallback = await mapPool(chunk, 4, (item) =>
+        loadBroodmare(day, from, venue, surface, distance, item.label)
+      )
+      return fallback.flat()
+    }
+  })
+
+  for (const list of fetched) out.push(...list)
+  return out
+}
+
+const MATERIALS_REVALIDATE_SECONDS = 6 * 60 * 60
+
+async function fetchStatMaterials(
+  meetingDate: string,
+  from: string,
+  venue: string,
+  surface: string,
+  distance: number,
+  classKey: string,
+  names: string[],
+  jockeys: string[],
+  trainers: string[],
+  sires: string[]
+): Promise<StatMaterials> {
+  const podiumTask = (async () => {
+    const podiumExact = await loadPodium(meetingDate, from, venue, surface, distance, classKey)
+    const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
+    const podiumBand =
+      exactRaces >= 8
+        ? ([] as PodiumSnap[])
+        : await loadPodiumBand(meetingDate, from, surface, distance, classKey)
+    return { podiumExact, podiumBand }
+  })()
+
+  const startsAndBroodTask = (async () => {
+    const startsByHorse = await loadStarts(meetingDate, names)
+    const broodNames = [
+      ...new Set(
+        Object.values(startsByHorse.byHorse).flatMap((starts) =>
+          starts.map((start) => start.broodmareSire.trim()).filter(Boolean)
+        )
+      ),
+    ]
+    const broodmareRuns =
+      broodNames.length > 0
+        ? await loadBroodmaresBatch(meetingDate, from, venue, surface, distance, broodNames)
+        : []
+    return { startsByHorse, broodmareRuns }
+  })()
+
+  const [podiumResult, startsResult, jockeyRuns, trainerRuns, sireRuns, courseRpci] = await Promise.all([
+    podiumTask,
+    startsAndBroodTask,
+    loadJockeysBatch(meetingDate, from, venue, surface, distance, jockeys),
+    loadTrainersBatch(meetingDate, from, venue, surface, distance, trainers),
+    loadSiresBatch(meetingDate, from, venue, surface, sires),
+    loadCourseRpci(meetingDate, from, venue, surface, distance),
+  ])
+
+  return {
+    podiumExact: podiumResult.podiumExact,
+    podiumBand: podiumResult.podiumBand,
+    jockeyRuns,
+    trainerRuns,
+    sireRuns,
+    broodmareRuns: startsResult.broodmareRuns,
+    courseRpci,
+    startsLoaded: startsResult.startsByHorse.ok,
+    startsByHorse: startsResult.startsByHorse.byHorse,
+  }
+}
+
+/** 過去成績（厳密PIT: 当日未満）のみを Next.js Data Cache に保持する。オッズ・馬体重・払戻は含まない。 */
+const readCachedStatMaterials = unstable_cache(
+  async (
+    meetingDate: string,
+    from: string,
+    venue: string,
+    surface: string,
+    distance: number,
+    classKey: string,
+    namesKey: string,
+    jockeysKey: string,
+    trainersKey: string,
+    siresKey: string
+  ): Promise<StatMaterials> => {
+    const materials = await fetchStatMaterials(
+      meetingDate,
+      from,
+      venue,
+      surface,
+      distance,
+      classKey,
+      namesKey ? namesKey.split("\n") : [],
+      jockeysKey ? jockeysKey.split("\n") : [],
+      trainersKey ? trainersKey.split("\n") : [],
+      siresKey ? siresKey.split("\n") : []
+    )
+    if (materials.podiumExact.length === 0 && materials.podiumBand.length === 0) {
+      throw new Error("EMPTY_STAT_MATERIALS")
+    }
+    return materials
+  },
+  ["stat-materials-v1-csi15"],
+  { revalidate: MATERIALS_REVALIDATE_SECONDS }
+)
+
 /** スコア計算とは別クエリ。失敗しても空の材料で返し、出走表自体は落とさない。 */
 export async function loadStatBoardForRace(
   race: UpcomingRace,
@@ -573,62 +1011,47 @@ export async function loadStatBoardForRace(
   }
   const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
   const classKey = raceClassKey(viewed)
-  const names = viewed.horses.map((horse) => horse.name)
-  const jockeys = [...new Set(viewed.horses.map((horse) => horse.jockey.trim()).filter(Boolean))]
-  const trainers = [...new Set(viewed.horses.map((horse) => horse.trainer.trim()).filter(Boolean))]
-  const sires = [...new Set(viewed.horses.map((horse) => horse.sire.trim()).filter(Boolean))]
+  const names = [...new Set(viewed.horses.map((horse) => horse.name.trim()).filter(Boolean))].sort()
+  const jockeys = [...new Set(viewed.horses.map((horse) => horse.jockey.trim()).filter(Boolean))].sort()
+  const trainers = [...new Set(viewed.horses.map((horse) => horse.trainer.trim()).filter(Boolean))].sort()
+  const sires = [...new Set(viewed.horses.map((horse) => horse.sire.trim()).filter(Boolean))].sort()
 
   const materialsKey = `materials-csi15|${viewed.id}|${from}|${viewed.distance}|${classKey}|${jockeys.join(",")}|${trainers.join(",")}|${sires.join(",")}`
   const materials = await cached<StatMaterials>(
     materialsKey,
     async () => {
-      const podiumTask = (async () => {
-        const podiumExact = await loadPodium(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, classKey)
-        const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
-        const podiumBand =
-          exactRaces >= 8
-            ? ([] as PodiumSnap[])
-            : await loadPodiumBand(viewed.meetingDate, from, viewed.surface, viewed.distance, classKey)
-        return { podiumExact, podiumBand }
-      })()
-
-      const startsAndBroodTask = (async () => {
-        const startsByHorse = await loadStarts(viewed.meetingDate, names)
-        const broodNames = [
-          ...new Set(
-            Object.values(startsByHorse.byHorse).flatMap((starts) =>
-              starts.map((start) => start.broodmareSire.trim()).filter(Boolean)
-            )
-          ),
-        ]
-        const broodGroups = await mapPool(broodNames, 10, (name) =>
-          loadBroodmare(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, name)
+      try {
+        return await readCachedStatMaterials(
+          viewed.meetingDate,
+          from,
+          viewed.venue,
+          viewed.surface,
+          viewed.distance,
+          classKey,
+          names.join("\n"),
+          jockeys.join("\n"),
+          trainers.join("\n"),
+          sires.join("\n")
         )
-        return { startsByHorse, broodGroups }
-      })()
-
-      const [podiumResult, startsResult, jockeyGroups, trainerGroups, sireGroups, courseRpci] = await Promise.all([
-        podiumTask,
-        startsAndBroodTask,
-        mapPool(jockeys, 10, (name) => loadJockey(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, name)),
-        mapPool(trainers, 10, (name) => loadTrainer(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance, name)),
-        mapPool(sires, 10, (name) => loadSire(viewed.meetingDate, from, viewed.venue, viewed.surface, name)),
-        loadCourseRpci(viewed.meetingDate, from, viewed.venue, viewed.surface, viewed.distance),
-      ])
-
-      return {
-        podiumExact: podiumResult.podiumExact,
-        podiumBand: podiumResult.podiumBand,
-        jockeyRuns: jockeyGroups.flat(),
-        trainerRuns: trainerGroups.flat(),
-        sireRuns: sireGroups.flat(),
-        broodmareRuns: startsResult.broodGroups.flat(),
-        courseRpci,
-        startsLoaded: startsResult.startsByHorse.ok,
-        startsByHorse: startsResult.startsByHorse.byHorse,
+      } catch (error) {
+        if (error instanceof Error && error.message === "EMPTY_STAT_MATERIALS") {
+          return emptyMaterials()
+        }
+        return fetchStatMaterials(
+          viewed.meetingDate,
+          from,
+          viewed.venue,
+          viewed.surface,
+          viewed.distance,
+          classKey,
+          names,
+          jockeys,
+          trainers,
+          sires
+        )
       }
     },
-    (value) => !value.startsLoaded || (value.podiumExact.length === 0 && value.podiumBand.length === 0),
+    (value) => value.podiumExact.length === 0 && value.podiumBand.length === 0,
     emptyMaterials(),
     false
   )

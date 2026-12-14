@@ -712,15 +712,19 @@ function fastRaceBody(payload: RacePayload) {
 
 const STAT_BOARD_OVERLAY_TIMEOUT_MS = 12_000
 
-async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
+async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): Promise<RacePayload> {
   let finished = payload
-  try {
-    const patches = await loadLiveRacePatches([payload.race.id])
-    const patch = patches.get(payload.race.id)
-    const next = patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
-    finished = finishDisplayedRace(next)
-  } catch {
+  if (skipLivePatch) {
     finished = finishDisplayedRace(payload)
+  } else {
+    try {
+      const patches = await loadLiveRacePatches([payload.race.id])
+      const patch = patches.get(payload.race.id)
+      const next = patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
+      finished = finishDisplayedRace(next)
+    } catch {
+      finished = finishDisplayedRace(payload)
+    }
   }
   try {
     const locked = finished.analysis.lockStatus.locked ? (finished.analysis.lockedOddsByNumber ?? null) : null
@@ -1039,19 +1043,25 @@ export async function GET(request: Request) {
       return json(await overlayRacePayload(cached.data))
     }
     if (fast) return json(await buildFastRaceResponse(raceId))
-    const warm = await readWarmRace(raceId)
+    const [warm, persisted] = await Promise.all([
+      readWarmRace(raceId),
+      isOpenMeetingDate(raceId.slice(0, 10)) ? readCardCacheEntry(raceId).catch(() => null) : Promise.resolve(null),
+    ])
     if (warm && !needsLiveSeal(warm)) {
       rememberRace(warm)
       revalidateRaceInBackground(raceId)
       return json(await overlayRacePayload(warm))
     }
-    if (isOpenMeetingDate(raceId.slice(0, 10))) {
-      const persisted = await readCardCacheEntry(raceId).catch(() => null)
-      if (persisted && isRacePayload(persisted.payload) && persisted.payload.race.id === raceId && hasScoreHistory(persisted.payload) && !needsLiveSeal(persisted.payload)) {
-        rememberRace(persisted.payload)
-        if (Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
-        return json(await overlayRacePayload(persisted.payload))
-      }
+    if (
+      persisted &&
+      isRacePayload(persisted.payload) &&
+      persisted.payload.race.id === raceId &&
+      hasScoreHistory(persisted.payload) &&
+      !needsLiveSeal(persisted.payload)
+    ) {
+      rememberRace(persisted.payload)
+      if (Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateRaceInBackground(raceId)
+      return json(await overlayRacePayload(persisted.payload))
     }
     const asOf = todayInTokyo()
     try {
@@ -1072,7 +1082,7 @@ export async function GET(request: Request) {
       if (heavyInputsFresh(rawRace)) {
         const payload = await getCachedRace(raceId, asOf)
         rememberRace(payload)
-        return json(await overlayRacePayload(payload))
+        return json(await overlayRacePayload(payload, true))
       }
     } catch (error) {
       if (errorText(error).includes("EMPTY_RACE")) {
@@ -1080,7 +1090,7 @@ export async function GET(request: Request) {
       }
     }
     await warmOpenRaces([rawRace])
-    return json(await overlayRacePayload(await buildSingleRacePayloadFromRaw(rawRace, asOf)))
+    return json(await overlayRacePayload(await buildSingleRacePayloadFromRaw(rawRace, asOf), true))
   }
 
   if (part === "meeting") {
