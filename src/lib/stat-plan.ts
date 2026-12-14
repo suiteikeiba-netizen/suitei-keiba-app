@@ -28,6 +28,11 @@ import {
   isPaceTreasureSuperHoleHit,
   type PaceTreasureSummary,
 } from "@/lib/pace-treasure-filter"
+import {
+  REBOUND_FRONT_RUNNER_KENKON_TAG,
+  isReboundFrontRunnerSuperHoleHit,
+  type ReboundFrontRunnerSummary,
+} from "@/lib/rebound-front-runner-filter"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import {
   isDangerPopularHorse,
@@ -169,6 +174,7 @@ type EvalSnap = {
   speedIndexTreasure?: SpeedIndexTreasureSummary
   heavyTurfPci?: HeavyTurfPciSummary
   paceTreasure?: PaceTreasureSummary
+  reboundFrontRunner?: ReboundFrontRunnerSummary
 }
 
 type Signal = {
@@ -208,6 +214,8 @@ type Signal = {
   isHeavyTurfPciSuperHole: boolean
   paceTreasure?: PaceTreasureSummary
   isPaceTreasureSuperHole: boolean
+  reboundFrontRunner?: ReboundFrontRunnerSummary
+  isReboundFrontRunnerSuperHole: boolean
   isCushionKenkonPriority: boolean
 }
 
@@ -1041,6 +1049,10 @@ export function buildStatBoard(
       isPaceTreasureSuperHole:
         !measuredDanger &&
         isPaceTreasureSuperHoleHit(modalEvalSnap?.paceTreasure, horse, mark, dangerPopular),
+      reboundFrontRunner: modalEvalSnap?.reboundFrontRunner,
+      isReboundFrontRunnerSuperHole:
+        !measuredDanger &&
+        isReboundFrontRunnerSuperHoleHit(modalEvalSnap?.reboundFrontRunner, horse, dangerPopular),
       isCushionKenkonPriority:
         !measuredDanger &&
         isCushionKenkonPriorityHit(modalEvalSnap?.cushionPedigree, horse, dangerPopular),
@@ -1114,6 +1126,13 @@ export function buildStatBoard(
           !item.measuredDanger &&
           inHoleOdds(item.horse.winOdds)
       )
+      const hasTreasureRouteRebound = signals.some(
+        (item) =>
+          !item.cushionPedigree?.isCushionMine &&
+          item.isReboundFrontRunnerSuperHole &&
+          !item.measuredDanger &&
+          inHoleOdds(item.horse.winOdds)
+      )
       if (hasTreasureRouteA && hasTreasureRouteB) {
         reasons.push("お宝穴ルートA（厳密初条件）＋ルートB（クッション値血統特注）該当馬あり（優先発動）")
       } else if (hasTreasureRouteA) {
@@ -1130,6 +1149,9 @@ export function buildStatBoard(
       if (hasTreasureRoutePace) {
         reasons.push("お宝穴第6フィルター（展開特注）該当馬あり（優先発動）")
       }
+      if (hasTreasureRouteRebound) {
+        reasons.push("お宝穴第7フィルター（出遅れ巻き返し特注）該当馬あり（優先発動）")
+      }
     }
   }
 
@@ -1141,6 +1163,7 @@ export function buildStatBoard(
         (item.isSpeedIndexTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isHeavyTurfPciSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isPaceTreasureSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (item.isReboundFrontRunnerSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.holeCaution2Rescued && inHoleOdds(item.horse.winOdds)) ||
         (item.dirtCaution3RouteC && inHoleOdds(item.horse.winOdds)) ||
@@ -1160,7 +1183,15 @@ export function buildStatBoard(
   )
   kenkonPool.sort((a, b) => {
     const priorityRank = (item: Signal) => {
-      if (item.isFirstTimeTreasure || item.isSpeedIndexTreasure || item.isHeavyTurfPciSuperHole || item.isPaceTreasureSuperHole) return 0
+      if (
+        item.isFirstTimeTreasure ||
+        item.isSpeedIndexTreasure ||
+        item.isHeavyTurfPciSuperHole ||
+        item.isPaceTreasureSuperHole ||
+        item.isReboundFrontRunnerSuperHole
+      ) {
+        return 0
+      }
       if (item.isCushionKenkonPriority && item.cushionPedigree?.isStrongGood) return 1
       if (item.isCushionKenkonPriority) return 2
       if (item.holeCaution2Rescued) return 3
@@ -1204,6 +1235,7 @@ export function buildStatBoard(
     const speedTreasureAxes = axes.filter((item) => item.isSpeedIndexTreasure)
     const heavyTurfPciAxes = axes.filter((item) => item.isHeavyTurfPciSuperHole)
     const paceTreasureAxes = axes.filter((item) => item.isPaceTreasureSuperHole)
+    const reboundAxes = axes.filter((item) => item.isReboundFrontRunnerSuperHole)
     const cushionAxes = axes.filter((item) => item.isCushionKenkonPriority)
     const summaryParts: string[] = []
     for (const item of treasureAxes) {
@@ -1229,6 +1261,12 @@ export function buildStatBoard(
       const detail = match?.detailText || "展開お宝条件合致"
       summaryParts.push(
         `${PACE_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    for (const item of reboundAxes) {
+      const detail = item.reboundFrontRunner?.detailText || "2〜3走前連続先行→前走追込6着以下からの先行力巻き返し"
+      summaryParts.push(
+        `${REBOUND_FRONT_RUNNER_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
       )
     }
     for (const item of cushionAxes) {

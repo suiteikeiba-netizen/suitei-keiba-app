@@ -25,6 +25,12 @@ import {
   type PaceTreasureModal15Input,
 } from "../src/lib/pace-treasure-filter"
 import {
+  evaluateReboundFrontRunnerFilter,
+  formatReboundFrontRunnerBadge,
+  isReboundFrontRunnerSuperHoleHit,
+  REBOUND_FRONT_RUNNER_BADGE_LABEL,
+} from "../src/lib/rebound-front-runner-filter"
+import {
   buildCautionRescueContext,
   extractColdAxes,
   formatModalCaution2RescuedBadge,
@@ -2216,6 +2222,137 @@ async function main() {
     passed: c18Failures.length === 0,
     details: c18Details,
     failures: c18Failures,
+  })
+
+  // --- チェック⑲：第7の独立お宝フィルター「出遅れ・後方一変巻き返し」のロック・厳密PIT・中穴超お宝連動検証 ---
+  const c19Details: string[] = []
+  const c19Failures: string[] = []
+  {
+    const rbSrc = readFileSync(resolve(root, "src/lib/rebound-front-runner-filter.ts"), "utf8")
+    if (!rbSrc.includes("[LOCKED CORE LOGIC]")) {
+      c19Failures.push("src/lib/rebound-front-runner-filter.ts に [LOCKED CORE LOGIC] ロック宣言がありません")
+    }
+    const rbHorse = makeHorse({ number: 7, name: "出遅れ巻き返しテスト馬", runningStyle: "追込", popularity: 9, winOdds: 26.0 })
+    const mkRbEntry = (
+      id: string,
+      date: string,
+      runningStyle: "逃げ" | "先行" | "差し" | "追込",
+      finish: number
+    ): RaceEntry => ({
+      id,
+      date,
+      raceName: "過去テスト",
+      horse: "出遅れ巻き返しテスト馬",
+      venue: "東京",
+      surface: "芝",
+      distance: 1800,
+      direction: "左",
+      loop: null,
+      courseCode: "A",
+      meetingDay: 1,
+      raceClass: "2勝",
+      fieldSize: 16,
+      sire: "キズナ",
+      sireLine: "サンデー系",
+      broodmareSire: "ディープインパクト",
+      broodmareSireLine: "サンデー系",
+      farm: "ノーザンF",
+      sex: "牡",
+      age: 4,
+      bodyWeight: 480,
+      weightDiff: 0,
+      prevFinish: 3,
+      finishTimeSec: 108.0,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: 0.3,
+      prevMarginLabel: null,
+      distanceChange: "同距離",
+      interval: "中3週",
+      speedIndex: null,
+      jockey: "テスト騎手",
+      jockeyChange: "なし",
+      rideStreak: "継続2戦目",
+      trainer: "堀宣行",
+      center: "美浦",
+      owner: "クラブ",
+      gate: 4,
+      runningStyle,
+      popularity: 5,
+      trackCondition: "良",
+      cushion: 9.2,
+      first3f: 35.0,
+      last3f: 35.0,
+      lapType: "ミドルペース",
+      pci: 50.0,
+      pci3: 50.0,
+      rpci: 50.0,
+      finish,
+      winOdds: 12.0,
+      placeOdds: 3.5,
+      winPayout: 0,
+      placePayout: 0,
+    })
+
+    // 3走前:逃げ(2着), 2走前:先行(3着), 前走:追込(11着) ＋ 同日未来走(先行1着)は厳密PITで除外されること
+    const rbEntries: RaceEntry[] = [
+      mkRbEntry("20260910-05-01-01", "2026-09-10", "逃げ", 2),
+      mkRbEntry("20261018-05-02-01", "2026-10-18", "先行", 3),
+      mkRbEntry("20261122-05-03-01", "2026-11-22", "追込", 11),
+      mkRbEntry("20261219-05-04-01", "2026-12-19", "先行", 1), // 同日未来データ: 遮断対象
+    ]
+    const rbRace = {
+      surface: "芝" as const,
+      meetingDate: "2026-12-19",
+      raceName: "テスト特別",
+      raceCondition: "3歳以上2勝クラス",
+    }
+    const rbRes = evaluateReboundFrontRunnerFilter(rbEntries, rbHorse, rbRace)
+    const rbBadge = formatReboundFrontRunnerBadge(rbRes, rbHorse, false)
+    const rbFavBadge = formatReboundFrontRunnerBadge(rbRes, { ...rbHorse, popularity: 3, winOdds: 4.5 }, false)
+    if (
+      !rbRes.eligible ||
+      !rbRes.isMatch ||
+      !rbBadge ||
+      rbBadge.label !== REBOUND_FRONT_RUNNER_BADGE_LABEL ||
+      !rbBadge.isSuperHole ||
+      !rbFavBadge ||
+      rbFavBadge.isSuperHole ||
+      !isReboundFrontRunnerSuperHoleHit(rbRes, rbHorse, false) ||
+      isReboundFrontRunnerSuperHoleHit(rbRes, rbHorse, true)
+    ) {
+      c19Failures.push(`出遅れ巻き返しフィルター判定または超お宝連動異常 (${JSON.stringify(rbRes)})`)
+    }
+
+    // 新馬・障害・前走5着以内は除外
+    const maidenRes = evaluateReboundFrontRunnerFilter(rbEntries, rbHorse, {
+      ...rbRace,
+      raceName: "2歳新馬",
+      raceCondition: "2歳新馬",
+    })
+    const jumpRes = evaluateReboundFrontRunnerFilter(rbEntries, rbHorse, {
+      ...rbRace,
+      surface: "障害",
+    })
+    const top5PrevRes = evaluateReboundFrontRunnerFilter(
+      [rbEntries[0]!, rbEntries[1]!, mkRbEntry("20261122-05-03-01", "2026-11-22", "追込", 5)],
+      rbHorse,
+      rbRace
+    )
+    if (maidenRes.isMatch || jumpRes.isMatch || top5PrevRes.isMatch) {
+      c19Failures.push("新馬・障害・前走5着以内の除外条件が破られている")
+    }
+
+    c19Details.push("src/lib/rebound-front-runner-filter.ts [LOCKED CORE LOGIC] 宣言確認済み")
+    c19Details.push("2〜3走前連続先行→前走追込6着以下・新馬/障害除外・厳密PIT未来走遮断すべてOK")
+    c19Details.push("中穴帯(7人気以下・10〜99.9倍)超お宝ゾーン連動＆6人気以内通常バッジ分岐OK")
+  }
+  results.push({
+    id: "19",
+    title: "第7の独立お宝フィルター「出遅れ・後方一変巻き返し」ロック・厳密PIT・中穴超お宝連動検証",
+    passed: c19Failures.length === 0,
+    details: c19Details,
+    failures: c19Failures,
   })
 
   // --- 結果出力 ---

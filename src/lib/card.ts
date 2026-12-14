@@ -11,6 +11,10 @@ import {
 } from "@/lib/speed-index-filter"
 import { evaluateHeavyTurfPciFilter, type HeavyTurfPciSummary } from "@/lib/heavy-turf-pci-filter"
 import { evaluateRacePaceTreasureFilter, type PaceTreasureSummary } from "@/lib/pace-treasure-filter"
+import {
+  evaluateReboundFrontRunnerFilter,
+  type ReboundFrontRunnerSummary,
+} from "@/lib/rebound-front-runner-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -221,6 +225,8 @@ export type HorseEvaluation = {
   heavyTurfPci?: HeavyTurfPciSummary
   /** 第6のお宝フィルター（展開お宝：単騎逃げ・ダート単騎逃げ・Hペース差し逆転・独立診断） */
   paceTreasure?: PaceTreasureSummary
+  /** 第7のお宝フィルター（出遅れ・後方一変巻き返し：2〜3走前連続先行→前走追込6着以下・独立診断） */
+  reboundFrontRunner?: ReboundFrontRunnerSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1873,6 +1879,7 @@ export function applyStatBadgesToEvaluated(
         speedIndexTreasure: entry.evaluation.speedIndexTreasure,
         heavyTurfPci: entry.evaluation.heavyTurfPci,
         paceTreasure: entry.evaluation.paceTreasure,
+        reboundFrontRunner: entry.evaluation.reboundFrontRunner,
       },
     }
   })
@@ -1944,6 +1951,7 @@ export function evaluateRace(
     const speedIndexTreasure = speedIndexByKey.get(key)
     const heavyTurfPci = evaluateHeavyTurfPciFilter(entries, horse, race, modal15)
     const paceTreasure = paceTreasureByKey.get(key)
+    const reboundFrontRunner = evaluateReboundFrontRunnerFilter(entries, horse, race)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1990,6 +1998,7 @@ export function evaluateRace(
         speedIndexTreasure,
         heavyTurfPci,
         paceTreasure,
+        reboundFrontRunner,
         jockey: nextJockey,
       },
     }

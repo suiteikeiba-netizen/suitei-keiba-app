@@ -17,6 +17,7 @@ import { FIRST_TIME_TREASURE_BADGE_LABEL, isFirstTimeTreasureHit } from "@/lib/f
 import { SPEED_INDEX_TREASURE_BADGE_LABEL, isSpeedIndexTreasureHit } from "@/lib/speed-index-filter"
 import { HEAVY_TURF_PCI_BADGE_LABEL, isHeavyTurfPciSuperHoleHit } from "@/lib/heavy-turf-pci-filter"
 import { formatPaceTreasureBadge } from "@/lib/pace-treasure-filter"
+import { formatReboundFrontRunnerBadge } from "@/lib/rebound-front-runner-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -789,6 +790,48 @@ export function HorseDetailModal({
                     </div>
                     <p className={cn("mt-1.5 text-[11px] font-medium", pt.isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
                       根拠：{pt.detailText}
+                    </p>
+                  </div>
+                )
+              })()}
+              {(() => {
+                const coldCnt = recoveryHitCount(evaluation)
+                const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds, rescueCtx)
+                const rb = formatReboundFrontRunnerBadge(evaluation.reboundFrontRunner, horse, isDangerPop)
+                if (!rb) return null
+                return (
+                  <div
+                    className={cn(
+                      "mt-2 rounded-lg border p-2.5 text-xs",
+                      rb.isSuperHole
+                        ? "border-[#B7791F] bg-[#FEF2F2]"
+                        : "border-[#6EE7B7] bg-[#ECFDF5]"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                            rb.isSuperHole
+                              ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                              : "bg-[#1B4332] text-white ring-[#1B4332]"
+                          )}
+                        >
+                          {rb.label}
+                        </span>
+                        <span className={cn("font-bold", rb.isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
+                          {rb.isSuperHole
+                            ? "超お宝ゾーン合致（中穴帯・乾坤一擲最優先対象）"
+                            : "出遅れ・後方一変巻き返しフィルター合致（参考シグナル）"}
+                        </span>
+                      </div>
+                      <span className={cn("text-[11px] font-semibold tabular-nums", rb.isSuperHole ? "text-[#991B1B]" : "text-[#1B4332]")}>
+                        OOS実績：中穴帯 単勝122.2%・複勝90.5%
+                      </span>
+                    </div>
+                    <p className={cn("mt-1.5 text-[11px] font-medium", rb.isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
+                      根拠：{rb.detailText}
                     </p>
                   </div>
                 )
