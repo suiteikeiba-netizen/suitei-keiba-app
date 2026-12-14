@@ -1,7 +1,9 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
-import { flatLowEvPassReason, isGradedCard, isMaidenOrJumpRace } from "@/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection } from "@/lib/stat-plan"
+import { selectMarks } from "@/lib/forecast"
+import { buildCautionRescueContext, extractColdAxes } from "@/lib/recovery-judgment"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 
@@ -108,22 +110,35 @@ export function topExpectancyByRace(
         const probB = (b.horse.number > 0 ? aiByNumber.get(b.horse.number) : aiByName.get(b.horse.name.trim()))?.aiWinProb ?? 0
         return probB - probA || a.horse.number - b.horse.number
       })
-    // 平場の期待値不足・赤字ゾーン見送りレースは注目馬10選からも除外
-    if (!isGradedCard(race) && activeNonDanger.length > 0) {
-      const topRow = activeNonDanger[0]!
-      const topAi =
-        (topRow.horse.number > 0 ? aiByNumber.get(topRow.horse.number) : undefined) ??
-        aiByName.get(topRow.horse.name.trim()) ??
-        null
-      const topOdds = Number.isFinite(topRow.horse.winOdds) && topRow.horse.winOdds > 0 ? topRow.horse.winOdds : 0
-      const topEv = topAi && topAi.aiWinProb > 0 && topOdds > 0 ? Math.round(topAi.aiWinProb * 100 * topOdds) : null
-      const topPlusCount = topRow.evaluation.scoreBreakdown?.plusItems.length ?? 0
-      const hasAnyValueHole = activeNonDanger.some((row) => {
-        const aiH = (row.horse.number > 0 ? aiByNumber.get(row.horse.number) : undefined) ?? aiByName.get(row.horse.name.trim()) ?? null
-        const o = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
-        return Boolean(aiH && aiH.aiWinProb >= 0.05 && o >= 6.0 && o <= 25.0 && aiH.aiWinProb * o * 100 >= 100)
-      })
-      if (!hasAnyValueHole && flatLowEvPassReason({ ev: topEv, winOdds: topOdds, hotBadgeCount: topPlusCount })) {
+    // stat-plan.ts（resolveStatPlanSelection）を唯一の正とし、完全見送り（data-pass / kenkon-pass）および重賞統計見送り（graded-pass）は注目馬10選から完全除外
+    if (activeNonDanger.length > 0) {
+      const evalByKey: Record<string, {
+        lowRoiCount: number
+        highRoiCount: number
+        goodFactorCount: number
+        modalHotCount?: number
+        modalColdCount?: number
+        modalColdAxes?: string[]
+        pureModalScore?: number
+        cautionRescue?: ReturnType<typeof buildCautionRescueContext>
+      }> = {}
+      for (const row of evaluated) {
+        const snap = {
+          lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+          highRoiCount: row.evaluation.highRoiCount ?? 0,
+          goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+          modalHotCount: row.evaluation.modal15?.hotCount,
+          modalColdCount: row.evaluation.modal15?.coldCount,
+          modalColdAxes: extractColdAxes(row.evaluation),
+          pureModalScore: row.evaluation.modal15?.pureScore,
+          cautionRescue: buildCautionRescueContext(row.evaluation),
+        }
+        if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
+        evalByKey[`name:${row.horse.name}`] = snap
+      }
+      const statBoard = buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), selectMarks(evaluated, aiBundle))
+      const sel = resolveStatPlanSelection(statBoard)
+      if (isCompletePassSelection(sel) || sel.mode === "graded-pass") {
         continue
       }
     }

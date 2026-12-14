@@ -4,8 +4,7 @@ import { useMemo, useState } from "react"
 import { displayedExpectedRoi } from "@/components/horse-detail-modal"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
-import type { RaceForecast, RaceStrategyKind } from "@/lib/forecast"
-import type { ForecastCardInput } from "@/lib/forecast-image"
+import type { RaceForecast } from "@/lib/forecast"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -14,37 +13,20 @@ import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunich
 import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 
-const STRATEGY_BADGE_CLASS: Record<RaceStrategyKind, string> = {
-  strike: "border-[#B7791F]/50 bg-[#FDF6E7] text-[#975A16]",
-  solid: "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]",
-  pass: "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]",
-  standard: "border-[#DCE4DE] bg-[#F4F6F3] text-[#1B4332]",
-}
-
-const STRATEGY_BOX_CLASS: Record<RaceStrategyKind, string> = {
-  strike: "border-[#B7791F]/40 bg-[#FDF6E7]/65",
-  solid: "border-[#86EFAC] bg-[#ECFDF5]/70",
-  pass: "border-[#FCD34D] bg-[#FFFBEB]/80",
-  standard: "border-[#E2E8E4] bg-[#F8F9F6]",
-}
-
 export function RaceForecastPanel({
   forecast,
   lockStatus,
   snsSource,
   preDraw = false,
-  gradeLabel = null,
   horses = [],
   lockedOddsByNumber = null,
   isDataPassRace = false,
   passReason = "",
 }: {
   forecast: RaceForecast
-  card?: ForecastCardInput | null
   lockStatus?: RaceLockStatus | null
   snsSource?: GradedSnsSourceInput | null
   preDraw?: boolean
-  gradeLabel?: string | null
   horses?: UpcomingHorse[]
   lockedOddsByNumber?: Record<string, LockedHorseOdds> | null
   isDataPassRace?: boolean
@@ -53,8 +35,6 @@ export function RaceForecastPanel({
   const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
-  const strategy = forecast.strategy
-  const strategyLabel = strategy && strategy.kind === "standard" && gradeLabel ? gradeLabel : strategy?.label
   const showResultImages = Boolean(
     snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
   )
@@ -148,23 +128,6 @@ export function RaceForecastPanel({
         {notice ? <p className="text-center text-xs font-medium text-primary">{notice}</p> : null}
       </div>
       <div className="space-y-5 border-t px-4 py-4 sm:px-5">
-          {strategy ? (
-            <section className={cn("rounded-xl border px-3.5 py-3", STRATEGY_BOX_CLASS[strategy.kind])}>
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-medium text-muted-foreground">勝負度判定</span>
-                <span
-                  className={cn(
-                    "inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold",
-                    STRATEGY_BADGE_CLASS[strategy.kind]
-                  )}
-                >
-                  {strategyLabel}
-                </span>
-              </div>
-              <p className="mt-1.5 text-xs font-medium leading-5 text-[#1A202C]">{strategy.summary}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{strategy.advice}</p>
-            </section>
-          ) : null}
           <section>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <BubbleHeading>{isPreDraw ? "推奨印（枠順確定前・暫定）" : "推奨印"}</BubbleHeading>

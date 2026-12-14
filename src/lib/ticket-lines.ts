@@ -1,43 +1,10 @@
 /**
- * 画面の買い目行。基本の固定買い目は roi-records の枠と同じ組み合わせだけを書く。
- * 別枠プランは settleStatPlan が数える券だけを書く。
+ * 統計買い目プラン（stat-plan.ts）の券配列を、集計対象の点数と一致する表示行へ整形する。
  */
 
 export type LineTicket = {
   kind: string
   horses: number[]
-}
-
-const QUINELLA = [
-  [0, 1],
-  [0, 2],
-]
-const EXACTA = [
-  [0, 1],
-  [0, 2],
-]
-const TRIO = [
-  [0, 1, 2],
-  [0, 1, 3],
-  [0, 1, 4],
-  [0, 1, 5],
-  [0, 2, 3],
-  [0, 2, 4],
-  [0, 2, 5],
-]
-const TRIFECTA = [
-  [0, 1, 2],
-  [0, 1, 3],
-  [0, 1, 4],
-  [0, 1, 5],
-  [0, 2, 1],
-  [0, 2, 3],
-  [0, 2, 4],
-  [0, 2, 5],
-]
-
-function pick(numbers: number[], slots: number[][]) {
-  return slots.map((combo) => combo.map((slot) => numbers[slot]!))
 }
 
 function wheelLine(title: string, combos: number[][], ordered: boolean) {
@@ -84,38 +51,6 @@ function kindLine(kind: string, combos: number[][]) {
   if (kind === "馬連" || kind === "ワイド") return wheelLine(kind, combos, false)
   const body = combos.map((combo) => combo.join("－")).join(", ")
   return `【${kind}】${body}（${combos.length}点）`
-}
-
-/**
- * 固定の3連は中身の組み合わせを変えず、1列目・2列目・3列目のフォーメーションで書く。
- * 3連複は ◎ － ○▲ － ○▲☆△×、3連単は ◎ → ○▲ → ○▲☆△×。点数は従来の枠のまま。
- */
-function formationFixedLine(title: string, numbers: number[], points: number, ordered: boolean) {
-  const sep = ordered ? " → " : " － "
-  const first = numbers[0]
-  const second = `${numbers[1]}, ${numbers[2]}`
-  const third = numbers.slice(1).join(", ")
-  return `【${title}】${first}${sep}${second}${sep}${third}（フォーメーション${points}点）`
-}
-
-/** 印6頭の並びから、固定買い目の集計と同じ券面を返す。見送りと馬番不足は0点。 */
-export function formatFixedPlan(numbers: number[], strategyKind: string | null | undefined): string[] {
-  if (strategyKind === "pass") return ["見送り推奨のため、基本の固定買い目には入れません。"]
-  if (numbers.length < 6 || numbers.some((num) => !Number.isInteger(num) || num <= 0)) {
-    return ["馬番が6頭揃わないため、基本の固定買い目には入れません。"]
-  }
-  const trio = pick(numbers, TRIO)
-  const trifecta = pick(numbers, TRIFECTA)
-  const lines = [
-    `【単勝】${numbers[0]}（1点）`,
-    `【複勝】${numbers[0]}（1点）`,
-    wheelLine("馬連", pick(numbers, QUINELLA), false),
-    orderedGroups("馬単", pick(numbers, EXACTA)),
-    formationFixedLine("3連複", numbers, trio.length, false),
-    formationFixedLine("3連単", numbers, trifecta.length, true),
-    "合計：21点",
-  ]
-  return lines
 }
 
 /** 別枠プランの券配列を、集計対象の点数と一致する行にする。 */

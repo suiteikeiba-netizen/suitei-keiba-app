@@ -491,7 +491,6 @@ function logsFor(
         best: forecast.best,
         plan: forecast.plan,
         basis: forecast.basis,
-        strategy: forecast.strategy,
         scores: scored.map((row) => ({
           number: row.horse.number,
           name: row.horse.name,

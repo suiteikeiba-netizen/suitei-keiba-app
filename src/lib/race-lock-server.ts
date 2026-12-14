@@ -3,7 +3,7 @@ import "server-only"
 
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { ChaosDiagnosis } from "@/lib/chaos"
-import { TICKETS, type MarkPick, type RaceForecast, type RaceStrategy, type TicketName } from "@/lib/forecast"
+import { TICKETS, type MarkPick, type RaceForecast, type TicketName } from "@/lib/forecast"
 import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
 import type { LockedHorseOdds } from "@/lib/race-lock"
 import { createServerSupabase } from "@/lib/supabase-server"
@@ -39,7 +39,6 @@ export type FrozenRaceSnapshot = {
   best: TicketName | null
   plan: string | null
   basis: string | null
-  strategy: RaceStrategy | null
   scores: { number: number; name: string; score: number; badge?: string }[] | null
 }
 
@@ -144,10 +143,6 @@ function parseSnapshotRow(row: Record<string, unknown>): FrozenRaceSnapshot | nu
         : null,
     plan: asStr(payload.plan),
     basis: asStr(payload.basis),
-    strategy:
-      payload.strategy && typeof payload.strategy === "object"
-        ? (payload.strategy as RaceStrategy)
-        : null,
     scores: Array.isArray(payload.scores)
       ? (payload.scores as { number: number; name: string; score: number; badge?: string }[])
       : null,

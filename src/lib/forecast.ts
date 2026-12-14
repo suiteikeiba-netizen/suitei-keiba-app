@@ -1,6 +1,6 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { MAX_HONMEI_ODDS, MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import {
   buildCautionRescueContext,
   isRecoveryHonmeiBlock,
@@ -10,9 +10,7 @@ import {
 } from "@/lib/recovery-judgment"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
-import { resolveGraded } from "@/lib/race-grade"
 import type { RaceEntry } from "@/lib/types"
-import { formatFixedPlan } from "@/lib/ticket-lines"
 import { pciValue } from "@/lib/time"
 import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
@@ -21,16 +19,6 @@ export type ForecastMark = (typeof MARKS)[number]
 
 export const TICKETS = ["単勝", "複勝", "ワイド", "馬連", "3連複", "3連単"] as const
 export type TicketName = (typeof TICKETS)[number]
-
-export type RaceStrategyKind = "strike" | "solid" | "pass" | "standard"
-
-export type RaceStrategy = {
-  kind: RaceStrategyKind
-  label: string
-  shortLabel: string
-  summary: string
-  advice: string
-}
 
 export type MarkPick = {
   mark: ForecastMark
@@ -60,7 +48,6 @@ export type RaceForecast = {
   best: TicketName
   plan: string
   basis: string
-  strategy: RaceStrategy
 }
 
 type ScoredHorse = {
@@ -448,139 +435,6 @@ export function selectMarks(
   })
 }
 
-export function evaluateRaceStrategy(
-  race: UpcomingRace,
-  rows: ScoredHorse[],
-  marks: MarkPick[],
-  diagnosis: ChaosDiagnosis,
-  aiPrediction?: RaceAiPredictionBundle | null
-): RaceStrategy {
-  const aiFor = buildAiLookup(aiPrediction)
-  const active = rows.filter((row) => !row.horse.scratched)
-  const aiHorses = active
-    .map((row) => aiFor(row.horse))
-    .filter((item): item is AiHorsePredictionRecord => Boolean(item && item.aiWinProb > 0))
-    .sort((a, b) => b.aiWinProb - a.aiWinProb)
-
-  const topAi = aiHorses[0] ?? null
-  const secondAi = aiHorses[1] ?? null
-  const topAiProb = topAi ? topAi.aiWinProb : null
-  const top2Gap =
-    aiPrediction?.racePrediction?.topWinGap ??
-    (topAi && secondAi ? Math.max(0, topAi.aiWinProb - secondAi.aiWinProb) : null)
-  const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
-
-  const honmei = marks[0] ?? null
-  const honmeiRow = honmei
-    ? active.find((r) => (honmei.number > 0 ? r.horse.number === honmei.number : r.horse.name === honmei.name)) ?? null
-    : null
-  const honmeiOdds = honmeiRow && honmeiRow.horse.winOdds > 0 ? honmeiRow.horse.winOdds : null
-  const honmeiAi = honmei ? aiFor(honmei) ?? null : null
-  const secondMark = marks[1] ?? null
-
-  const isSprintChaos = race.distance <= 1400 && upsetTier === "高波乱"
-  const isLowConfidenceChaos = topAiProb !== null && topAiProb < 0.15
-  const isMidOddsTrap = honmeiOdds !== null && honmeiOdds >= 5.0 && honmeiOdds < 10.0
-
-  // パターンA: 勝負レース（一撃勝負）— 新AI1〜2位評価かつ単勝10.0〜49.9倍の妙味特注◎
-  const isStrikeZone =
-    honmei !== null &&
-    honmeiOdds !== null &&
-    honmeiOdds >= 10.0 &&
-    honmeiOdds < MAX_HONMEI_ODDS &&
-    (honmeiAi === null || (honmeiAi.aiWinRank !== null && honmeiAi.aiWinRank <= 2)) &&
-    !isLowConfidenceChaos &&
-    !isSprintChaos
-
-  if (isStrikeZone && honmei) {
-    const distanceNote =
-      race.distance >= 1500
-        ? `距離${race.distance}mで過去2年連続プラス回収の狙い目ゾーンです。`
-        : "人気以上に勝つ力が見込める狙い目ゾーンです。"
-    const probText = honmeiAi ? `（AI勝率${(honmeiAi.aiWinProb * 100).toFixed(1)}%）` : ""
-    const advice =
-      upsetTier !== "低波乱"
-        ? `◎${honmei.number}番${honmei.name}の単勝を本線にしつつ、${upsetTier}のため頭固定（馬単・3連単）は控えて馬連・3連複流しで相手へ広げる形が向きます。`
-        : `◎${honmei.number}番${honmei.name}の単勝を本線に、馬連・馬単で相手へ流す一撃狙いが向きます。`
-    return {
-      kind: "strike",
-      label: "勝負レース（一撃勝負）",
-      shortLabel: "一撃勝負",
-      summary: `◎${honmei.number}番${honmei.name}${probText}が単勝${honmeiOdds.toFixed(1)}倍の妙味特注。${distanceNote}`,
-      advice,
-    }
-  }
-
-  // パターンB: 勝負レース（堅実軸）— 低波乱かつ新AI1位の勝率40%以上（または2位と15%以上差）
-  const isSolidZone =
-    honmei !== null &&
-    upsetTier === "低波乱" &&
-    topAiProb !== null &&
-    (topAiProb >= 0.4 || (top2Gap !== null && top2Gap >= 0.15)) &&
-    !isMidOddsTrap
-
-  if (isSolidZone && honmei) {
-    const gapText = top2Gap !== null && top2Gap >= 0.15 ? `2位と${(top2Gap * 100).toFixed(1)}%差の` : ""
-    const honmeiLabel = horseRef(honmei.number, honmei.name)
-    return {
-      kind: "solid",
-      label: "勝負レース（堅実軸）",
-      shortLabel: "堅実軸",
-      summary: `低波乱かつ◎${honmeiLabel}が${gapText}予測勝率${(topAiProb * 100).toFixed(1)}%と抜けた評価。複勝圏の安定感が高い軸向きレースです。`,
-      advice: honmei.number > 0
-        ? `◎${honmei.number}番を軸に、馬連・3連複や少点数の馬単・3連単まで組み立てやすい条件です。`
-        : `◎${honmei.name}を暫定軸候補として、金曜の枠順確定後に買い目を組み立てやすい条件です。`,
-    }
-  }
-
-  // 見送り推奨（ケン目安）— 過去2年で回収率が大きく沈んだ3条件
-  const passReasons: string[] = []
-  if (isLowConfidenceChaos && topAiProb !== null) {
-    passReasons.push(`1位馬の予測勝率が${(topAiProb * 100).toFixed(1)}%（15%未満）の大混戦`)
-  }
-  if (isSprintChaos) {
-    passReasons.push(`${race.distance}mの短距離かつ高波乱で紛れが大きい条件`)
-  }
-  if (isMidOddsTrap && honmei && honmeiOdds !== null) {
-    passReasons.push(`◎${honmei.number}番が単勝${honmeiOdds.toFixed(1)}倍の中途半端な人気帯（5〜9倍台は過去回収率が伸びにくいゾーン）`)
-  }
-
-  if (passReasons.length > 0) {
-    const valueNote =
-      secondMark?.valueSpecial && secondMark.winOdds
-        ? `なお、○${secondMark.number}番${secondMark.name}（${secondMark.winOdds.toFixed(1)}倍）は妙味特注に該当しているため、買うなら少額の単複・ワイドに絞るのが無難です。`
-        : "無理に買わず見送り（ケン）か、購入する場合も頭固定を避けて少額の複勝・ワイドに抑えるのが無難です。"
-    return {
-      kind: "pass",
-      label: "見送り推奨（ケン目安）",
-      shortLabel: "見送り推奨",
-      summary: `${passReasons.join("・")}のため、回収率が伸びにくい条件です。`,
-      advice: valueNote,
-    }
-  }
-
-  // 通常レース
-  const valueSecondNote =
-    secondMark?.valueSpecial && secondMark.winOdds
-      ? ` ○${secondMark.number}番${secondMark.name}（${secondMark.winOdds.toFixed(1)}倍）が妙味特注に該当しています。`
-      : ""
-  const advice =
-    upsetTier === "低波乱"
-      ? `低波乱寄りのため、◎${honmei ? (honmei.number > 0 ? `${honmei.number}番` : honmei.name) : ""}を中心に単勝・馬連・3連複で手堅く狙えます。${valueSecondNote}`
-      : `${upsetTier}のため頭固定（馬単・3連単）は控え、複勝・馬連・3連複流しで相手へ広げる買い方が無難です。${valueSecondNote}`
-
-  const graded = resolveGraded(race)
-  return {
-    kind: "standard",
-    label: graded ? graded.label : "通常レース",
-    shortLabel: graded ? graded.tier : "通常",
-    summary: graded
-      ? `${upsetTier}の${graded.label}です。波乱度に合わせて券種を選ぶのがポイントです。`
-      : `${upsetTier}の標準的なレース条件です。波乱度に合わせて券種を選ぶのがポイントです。`,
-    advice,
-  }
-}
-
 function courseCharacterNote(race: UpcomingRace, entries: RaceEntry[]): string {
   const exact = entries.filter(
     (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance
@@ -854,7 +708,6 @@ function commentary(
   rows: ScoredHorse[],
   diagnosis: ChaosDiagnosis,
   marks: MarkPick[],
-  strategy: RaceStrategy,
   entries: RaceEntry[]
 ) {
   const active = rows.filter((row) => !row.horse.scratched)
@@ -880,17 +733,8 @@ function commentary(
   if (preDraw) {
     closing =
       "枠順確定前の暫定見解のため、金曜の枠順発表後にゲート傾向と最新オッズを織り込んで最終見解へ自動更新される。"
-  } else if (strategy.kind === "strike") {
-    closing =
-      "人気と実力のギャップが際立つ一撃勝負の構図。オッズ妙味を最大限に活かし、◎の単勝本線から強気に攻めるのが筋。"
-  } else if (strategy.kind === "solid") {
-    closing =
-      "軸の信頼度が高く力関係が明確な堅実戦。展開の大きな紛れがなければ崩れにくく、相手を絞った効率重視の馬券組み立てが合う。"
-  } else if (strategy.kind === "pass") {
-    closing =
-      "展開・力関係ともに紛れが大きく期待値が伸びにくい見送り推奨の条件。勝負資金は温存し、買う場合も少額の抑えに留めたい。"
   } else if (!hasPopularity) {
-    closing = "オッズ・人気順の確定後に、期待値バランスと最終的な勝負度判定が自動反映される。"
+    closing = "オッズ・人気順の確定後に、期待値バランスと最新の買い目プラン判定が自動反映される。"
   } else if (dangers.length > 0) {
     closing = `なお、${dangers
       .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
@@ -906,7 +750,6 @@ function ticketRois(
   race: UpcomingRace,
   level: ChaosLevel,
   entries: RaceEntry[],
-  strategy: RaceStrategy,
   upsetTier: "低波乱" | "中波乱" | "高波乱"
 ) {
   const pool = similarPool(race, entries)
@@ -926,11 +769,10 @@ function ticketRois(
   const upsetDelta = (upset - 0.62) * 18
   const crowded = race.horses.length >= 16 ? 4 : race.horses.length <= 10 ? -3 : 0
   const sprint = race.distance <= 1400 ? 3 : race.distance >= 2200 ? -2 : 0
-  const strikeWinBoost = strategy.kind === "strike" ? 28 : 0
-  const trifectaPenalty = upsetTier !== "低波乱" || strategy.kind === "pass" ? -28 : 0
+  const trifectaPenalty = upsetTier !== "低波乱" ? -28 : 0
 
   const tickets: TicketRoi[] = [
-    { name: "単勝", roi: clampRoi(prior.単勝 + winDelta + sprint - crowded * 0.4 + strikeWinBoost) },
+    { name: "単勝", roi: clampRoi(prior.単勝 + winDelta + sprint - crowded * 0.4) },
     { name: "複勝", roi: clampRoi(prior.複勝 + placeDelta) },
     { name: "ワイド", roi: clampRoi(prior.ワイド + placeDelta * 0.6 + upsetDelta * 0.4) },
     { name: "馬連", roi: clampRoi(prior.馬連 + winDelta * 0.5 + upsetDelta + crowded * 0.4 - sprint * 0.3) },
@@ -938,16 +780,8 @@ function ticketRois(
     { name: "3連単", roi: clampRoi(prior["3連単"] + winDelta * 0.4 + upsetDelta * 1.2 + crowded - sprint + trifectaPenalty) },
   ]
 
-  let best: TicketName
-  if (strategy.kind === "strike") {
-    best = "単勝"
-  } else if (strategy.kind === "pass") {
-    const safeTickets = tickets.filter((t) => t.name === "複勝" || t.name === "ワイド")
-    best = safeTickets.reduce((lead, item) => (item.roi > lead.roi ? item : lead), safeTickets[0]!).name
-  } else {
-    const poolTickets = upsetTier !== "低波乱" ? tickets.filter((t) => t.name !== "3連単") : tickets
-    best = poolTickets.reduce((lead, item) => (item.roi > lead.roi ? item : lead), poolTickets[0]!).name
-  }
+  const poolTickets = upsetTier !== "低波乱" ? tickets.filter((t) => t.name !== "3連単") : tickets
+  const best: TicketName = poolTickets.reduce((lead, item) => (item.roi > lead.roi ? item : lead), poolTickets[0]!).name
 
   const bandLabel =
     level === "本命戦" ? "1番人気" : level === "中波乱" ? "1〜3番人気" : level === "波乱含み" ? "2〜6番人気" : "4〜9番人気"
@@ -955,19 +789,6 @@ function ticketRois(
     favorite.starts > 0 ? `${favorite.winRate.toFixed(0)}%` : "サンプル不足"
   }を重ねて換算しています。`
   return { tickets, best, basis }
-}
-
-function planOf(
-  _best: TicketName,
-  marks: MarkPick[],
-  strategy: RaceStrategy,
-  _upsetTier: "低波乱" | "中波乱" | "高波乱",
-  preDraw = false
-) {
-  if (preDraw || marks.some((item) => item.number <= 0)) {
-    return "馬番が6頭揃わないため、基本の固定買い目には入れません。"
-  }
-  return formatFixedPlan(marks.map((item) => item.number), strategy.kind).join("\n")
 }
 
 export function buildForecast(
@@ -979,15 +800,13 @@ export function buildForecast(
 ): RaceForecast {
   const marks = selectMarks(rows, aiPrediction)
   const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
-  const strategy = evaluateRaceStrategy(race, rows, marks, diagnosis, aiPrediction)
-  const priced = ticketRois(race, diagnosis.level, entries, strategy, upsetTier)
+  const priced = ticketRois(race, diagnosis.level, entries, upsetTier)
   return {
     marks,
-    commentary: commentary(race, rows, diagnosis, marks, strategy, entries),
+    commentary: commentary(race, rows, diagnosis, marks, entries),
     tickets: priced.tickets,
     best: priced.best,
-    plan: planOf(priced.best, marks, strategy, upsetTier, isPreDrawRace(race)),
+    plan: "",
     basis: priced.basis,
-    strategy,
   }
 }

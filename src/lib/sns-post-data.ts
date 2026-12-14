@@ -105,6 +105,16 @@ export type SnsHonmeiDetail = {
   prevSpeedIndex: number | null
 }
 
+export type SnsPlanStatusKind = "graded" | "graded-pass" | "kenkon" | "pass" | "ai-normal"
+
+export type SnsPlanStatus = {
+  kind: SnsPlanStatusKind
+  label: string
+  shortLabel: string
+  subLabel: string
+  summary: string
+}
+
 export type GradedSnsBundle = {
   raceId: string
   fileDate: string
@@ -130,7 +140,7 @@ export type GradedSnsBundle = {
     courseAvgWinPayout: number | null
     comment: string
   }
-  strategy: RaceForecast["strategy"]
+  strategy: SnsPlanStatus
   courseTrends: {
     ready: boolean
     spanLabel: string
@@ -713,9 +723,54 @@ export function buildGradedSnsBundle(
     .map((h) => (drawnHorseNumber(h.number) ? `${h.number}番${h.name}` : `未定${h.name}`))
 
   const gradeInfo = resolveGraded(race)
-  const shownLabel = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.label : forecast.strategy.label
-  const shownShort = forecast.strategy.kind === "standard" && gradeInfo ? gradeInfo.tier : forecast.strategy.shortLabel
   const selectedPlan = statBoard ? resolveStatPlanSelection(statBoard) : null
+  const planStatus: SnsPlanStatus = (() => {
+    if (selectedPlan?.mode === "graded") {
+      return {
+        kind: "graded",
+        label: gradeInfo ? `${gradeInfo.label}（専用対象）` : "重賞専用対象",
+        shortLabel: gradeInfo ? gradeInfo.tier : "重賞専用",
+        subLabel: "3区分統計対象",
+        summary: scrubUnsetHorseNumber(selectedPlan.plan.summary || "重賞専用プラン対象レースです。"),
+      }
+    }
+    if (selectedPlan?.mode === "graded-pass") {
+      return {
+        kind: "graded-pass",
+        label: "重賞・統計見送り（参考印）",
+        shortLabel: "参考印のみ",
+        subLabel: "統計見送り",
+        summary: scrubUnsetHorseNumber(selectedPlan.passReason || "期待値不足のため統計見送り（参考印のみ公開）"),
+      }
+    }
+    if (selectedPlan?.mode === "kenkon") {
+      return {
+        kind: "kenkon",
+        label: "乾坤一擲対象レース",
+        shortLabel: "乾坤一擲",
+        subLabel: "波乱スイッチON",
+        summary: scrubUnsetHorseNumber(selectedPlan.plan.summary || "波乱スイッチON・穴馬狙い対象です。"),
+      }
+    }
+    if (selectedPlan && (selectedPlan.mode === "data-pass" || selectedPlan.mode === "kenkon-pass")) {
+      return {
+        kind: "pass",
+        label: "データ見送り対象",
+        shortLabel: "見送り",
+        subLabel: "投資対象外",
+        summary: scrubUnsetHorseNumber(selectedPlan.passReason || "データ条件未達のため見送り対象です。"),
+      }
+    }
+    return {
+      kind: "ai-normal",
+      label: gradeInfo ? gradeInfo.label : "AI推奨対象",
+      shortLabel: gradeInfo ? gradeInfo.tier : "AI推奨",
+      subLabel: "3区分統計対象",
+      summary: scrubUnsetHorseNumber(selectedPlan?.plan.summary || "AI推奨・最適買い目プラン対象です。"),
+    }
+  })()
+  const shownLabel = planStatus.label
+  const shownShort = planStatus.shortLabel
   const shownPlan = selectedPlan
     ? selectedPlan.plan.active
       ? selectedPlan.plan.lines.join("\n")
@@ -774,13 +829,7 @@ export function buildGradedSnsBundle(
       courseAvgWinPayout: chaosStat ? chaosStat.avgWinPayout : null,
       comment: diagnosis.comment,
     },
-    strategy: {
-      ...forecast.strategy,
-      label: shownLabel,
-      shortLabel: shownShort,
-      summary: scrubUnsetHorseNumber(forecast.strategy.summary),
-      advice: scrubUnsetHorseNumber(forecast.strategy.advice),
-    },
+    strategy: planStatus,
     courseTrends: {
       ready: Boolean(courseReport && (styles.length > 0 || gates.length > 0)),
       spanLabel,

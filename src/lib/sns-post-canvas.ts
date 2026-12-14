@@ -556,10 +556,10 @@ function drawChaosSpeedometer(
 }
 
 function drawStrategyTone(kind: GradedSnsBundle["strategy"]["kind"]) {
-  if (kind === "strike") return { bg: "#fdf6e7", fg: "#975a16", border: "#b7791f" }
-  if (kind === "solid") return { bg: "#ecfdf5", fg: "#14532d", border: "#86efac" }
-  if (kind === "pass") return { bg: "#fffbeb", fg: "#92400e", border: "#fcd34d" }
-  return { bg: "#f4f6f3", fg: "#1b4332", border: "#cbd5ce" }
+  if (kind === "kenkon") return { bg: "#fef2f2", fg: "#991b1b", border: "#b7791f" }
+  if (kind === "graded") return { bg: "#ecfdf5", fg: "#14532d", border: "#1b4332" }
+  if (kind === "pass" || kind === "graded-pass") return { bg: "#f1f5f9", fg: "#334155", border: "#94a3b8" }
+  return { bg: "#fdf6e7", fg: "#975a16", border: "#b7791f" }
 }
 
 
@@ -776,9 +776,9 @@ function drawIgSlide1Cover(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
 
   const kpis = [
     {
-      label: "勝負度判定",
+      label: "統計プラン判定",
       value: b.strategy.shortLabel,
-      sub: b.strategy.kind === "strike" ? "妙味特注◎あり" : b.strategy.kind === "solid" ? "軸信頼度高め" : b.strategy.kind === "pass" ? "紛れ警戒" : "標準バランス",
+      sub: b.strategy.subLabel,
       accent: C.gold,
     },
     {
@@ -1863,7 +1863,7 @@ function drawXPlanBlock(
 
   ctx.fillStyle = X_WHITE
   ctx.font = `500 18px ${FONT_SANS}`
-  const plan = scrubUnsetHorseNumber((bundle.plan || bundle.strategy.advice || "").trim())
+  const plan = scrubUnsetHorseNumber((bundle.plan || bundle.strategy.summary || "").trim())
   const lines = plan
     .split("\n")
     .map((line) => line.trim())

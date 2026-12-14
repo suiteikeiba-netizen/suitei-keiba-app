@@ -17,7 +17,7 @@ import { evaluateRace, rideDisplayLabel, type CardRank } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
-import { buildForecast, selectMarks, type RaceStrategy, type RaceStrategyKind } from "@/lib/forecast"
+import { buildForecast, selectMarks } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
@@ -27,7 +27,6 @@ import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
 import { StatPlanPanel } from "@/components/stat-plan-panel"
-import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { todayInTokyo } from "@/lib/window"
@@ -55,7 +54,6 @@ import {
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
-import type { ForecastCardInput } from "@/lib/forecast-image"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -405,27 +403,6 @@ function ChaosBadge({ level }: { level: ChaosLevel }) {
   return (
     <span className={cn(infoBadgeClass, "h-6 w-full justify-center px-1 font-medium ring-1", CHAOS_CLASS[level])}>
       {level}
-    </span>
-  )
-}
-
-const STRATEGY_CLASS: Record<RaceStrategyKind, string> = {
-  strike: "border-[#B7791F]/45 bg-[#FDF6E7] text-[#975A16]",
-  solid: "border-[#86EFAC] bg-[#ECFDF5] text-[#14532D]",
-  pass: "border-[#FCD34D] bg-[#FFFBEB] text-[#92400E]",
-  standard: "border-[#DCE4DE] bg-[#F4F6F3] text-[#1A202C]",
-}
-
-function StrategyBadge({ strategy, gradeLabel }: { strategy: RaceStrategy; gradeLabel?: string | null }) {
-  const label = strategy.kind === "standard" && gradeLabel ? gradeLabel : strategy.label
-  return (
-    <span
-      className={cn(
-        "inline-flex h-6 items-center rounded-md border px-2 text-[11px] font-bold whitespace-nowrap",
-        STRATEGY_CLASS[strategy.kind]
-      )}
-    >
-      {label}
     </span>
   )
 }
@@ -791,13 +768,17 @@ function pushRaceHistory(id: string) {
     () => (statBoard ? resolveStatPlanSelection(statBoard) : null),
     [statBoard]
   )
-  const kenkonRaceIds = useMemo(() => {
-    const ids = new Set<string>()
+  const { kenkonRaceIds, dataPassRaceIds, gradedPassRaceIds } = useMemo(() => {
+    const kenkon = new Set<string>()
+    const dataPass = new Set<string>()
+    const gradedPass = new Set<string>()
     for (const [id, board] of statBoardCache.entries()) {
       const sel = resolveStatPlanSelection(board)
-      if (sel.mode === "kenkon" || sel.mode === "kenkon-pass") ids.add(id)
+      if (isCompletePassSelection(sel)) dataPass.add(id)
+      else if (sel.mode === "graded-pass") gradedPass.add(id)
+      else if (sel.mode === "kenkon") kenkon.add(id)
     }
-    return ids
+    return { kenkonRaceIds: kenkon, dataPassRaceIds: dataPass, gradedPassRaceIds: gradedPass }
   }, [statBoardCache])
   const hasCustomMarks = Boolean(race && Object.prototype.hasOwnProperty.call(markMap, race.id))
   const customRaceMarks = useMemo(
@@ -1793,7 +1774,15 @@ function pushRaceHistory(id: string) {
                           [注目]
                         </span>
                       ) : null}
-                      {kenkonRaceIds.has(item.id) ? (
+                      {isMaidenOrJumpRace(item) || dataPassRaceIds.has(item.id) ? (
+                        <span className="shrink-0 rounded border border-[#94A3B8] bg-[#334155] px-1.5 py-0.5 text-[10px] leading-none font-bold text-white">
+                          データ見送り
+                        </span>
+                      ) : gradedPassRaceIds.has(item.id) ? (
+                        <span className="shrink-0 rounded border border-[#94A3B8] bg-[#1E293B] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#FEF3C7]">
+                          重賞見送り
+                        </span>
+                      ) : kenkonRaceIds.has(item.id) ? (
                         <span className="shrink-0 rounded border border-[#B7791F] bg-[#991B1B] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#FEF3C7]">
                           乾坤一擲
                         </span>
@@ -1830,19 +1819,15 @@ function pushRaceHistory(id: string) {
         <div className="pt-2">
           <div className="relative rounded-xl border border-[#B7791F]/30 bg-white px-3 pt-4 pb-3 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-4">
             <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#B7791F]/40 bg-[#FDF6E7] px-2.5 py-1.5 text-[12px] leading-none font-semibold tracking-[0.12em] text-[#975A16] sm:-mt-8 sm:mb-3.5 sm:text-sm">
-              波乱度・勝負度診断
+              波乱度診断
             </h3>
             <div className="flex flex-wrap items-center gap-2">
               <div className="w-24 shrink-0">
                 <ChaosBadge level={diagnosis.level} />
               </div>
-              {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} gradeLabel={gradeInfo?.label} /> : null}
             </div>
-            {forecast?.strategy ? (
-              <p className="mt-2 text-xs leading-5 font-semibold text-[#1B4332]">{forecast.strategy.summary}</p>
-            ) : null}
             {(() => {
-              const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment, forecast?.strategy?.summary)
+              const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment)
               return diagnosisReasons.length > 0 ? (
                 <ul className="mt-2 space-y-1 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
                   {diagnosisReasons.map((reason, idx) => (
@@ -2879,7 +2864,6 @@ function pushRaceHistory(id: string) {
           forecast={forecast}
           lockStatus={lockStatus}
           preDraw={preDraw}
-          gradeLabel={gradeInfo?.label ?? null}
           horses={race.horses}
           lockedOddsByNumber={lockedOddsByNumber}
           isDataPassRace={isDataPassRace}
@@ -2897,19 +2881,6 @@ function pushRaceHistory(id: string) {
                   lockStatus,
                   statBoard,
                 } satisfies GradedSnsSourceInput)
-              : null
-          }
-          card={
-            diagnosis && graded
-              ? ({
-                  dateLabel: meetingDateLabel(race.meetingDate),
-                  fileDate: race.meetingDate,
-                  venue: race.venue,
-                  raceNo: race.raceNo,
-                  raceName: race.raceName,
-                  level: diagnosis.level,
-                  forecast,
-                } satisfies ForecastCardInput)
               : null
           }
         />

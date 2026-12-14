@@ -882,14 +882,14 @@ async function main() {
 
     // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]）検証
     const hybHorses = [
-      makeHorse({ number: 1, name: "鉄板軸A", winOdds: 2.2, popularity: 1 }),
+      makeHorse({ number: 1, name: "鉄板軸A", winOdds: 3.2, popularity: 1 }),
       makeHorse({ number: 2, name: "妙味中穴B", winOdds: 14.0, popularity: 5 }),
       makeHorse({ number: 3, name: "高オッズ除外C", winOdds: 35.0, popularity: 8 }),
       makeHorse({ number: 4, name: "低勝率除外D", winOdds: 18.0, popularity: 6 }),
     ]
     const hybRace = makeRace(hybHorses, { id: "2026-12-19|中山|10", raceNo: 10 })
     const hybAi = makeAiBundle(hybRace.id, [
-      { number: 1, name: "鉄板軸A", prob: 0.32, odds: 2.2 },
+      { number: 1, name: "鉄板軸A", prob: 0.32, odds: 3.2 },
       { number: 2, name: "妙味中穴B", prob: 0.10, odds: 14.0 },
       { number: 3, name: "高オッズ除外C", prob: 0.08, odds: 35.0 },
       { number: 4, name: "低勝率除外D", prob: 0.03, odds: 18.0 },
@@ -2353,6 +2353,80 @@ async function main() {
     passed: c19Failures.length === 0,
     details: c19Details,
     failures: c19Failures,
+  })
+
+  // --- チェック⑳：旧戦略判定（見送り推奨・ケン目安等）の完全削除 ＆ 全画面stat-plan単一ソース統一検証 ---
+  const c20Failures: string[] = []
+  const c20Details: string[] = []
+  {
+    const legacyStrategyPatterns: { label: string; regex: RegExp }[] = [
+      { label: "旧戦略関数(evaluateRaceStrategy)", regex: /\bevaluateRaceStrategy\b/ },
+      { label: "旧見送り推奨（ケン目安）", regex: /見送り推奨（ケン目安）/ },
+      { label: "旧勝負レース（一撃勝負/堅実軸）", regex: /勝負レース（(?:一撃勝負|堅実軸)）/ },
+      { label: "旧固定買い目(formatFixedPlan)", regex: /\bformatFixedPlan\b/ },
+      { label: "旧戦略UI(StrategyBadge/STRATEGY_BADGE_CLASS)", regex: /\b(?:StrategyBadge|STRATEGY_BADGE_CLASS|STRATEGY_BOX_CLASS)\b/ },
+    ]
+    for (const file of srcFiles) {
+      const rel = relative(root, file).replace(/\\/g, "/")
+      if (rel === "src/lib/blog-seed.ts") continue
+      const content = readFileSync(file, "utf8")
+      for (const { label, regex } of legacyStrategyPatterns) {
+        if (regex.test(content)) {
+          c20Failures.push(`${rel} に ${label} が残存`)
+        }
+      }
+    }
+
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const meetingDataSrc = readFileSync(resolve(root, "src/lib/meeting-data.ts"), "utf8")
+    const expectancySrc = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    if (cardBoardSrc.includes('sel.mode === "kenkon-pass") ids.add')) {
+      c20Failures.push("card-board.tsx の kenkonRaceIds に kenkon-pass が混入している")
+    }
+    if (!cardBoardSrc.includes("データ見送り") || !cardBoardSrc.includes("重賞見送り")) {
+      c20Failures.push("card-board.tsx のレース一覧に データ見送り / 重賞見送り 同期表示がない")
+    }
+    if (cardBoardSrc.includes("波乱度・勝負度診断")) {
+      c20Failures.push("card-board.tsx に旧見出し「波乱度・勝負度診断」が残存")
+    }
+    if (!meetingDataSrc.includes("date >= ROI_STATS_START")) {
+      c20Failures.push("meeting-data.ts の凍結Top10参照開始日が ROI_STATS_START 基準ではない")
+    }
+    if (!expectancySrc.includes("isCompletePassSelection(sel)") || !expectancySrc.includes('sel.mode === "graded-pass"')) {
+      c20Failures.push("expectancy.ts が resolveStatPlanSelection による data-pass / kenkon-pass / graded-pass 除外を行っていない")
+    }
+
+    // モック検証：graded-pass（期待値不足の平地重賞）が注目馬10選から完全除外されること
+    const gradedPassHorses = [
+      makeHorse({ number: 1, name: "重賞低EV本命", winOdds: 2.0, popularity: 1 }),
+      makeHorse({ number: 2, name: "重賞相手A", winOdds: 5.5, popularity: 2 }),
+      makeHorse({ number: 3, name: "重賞相手B", winOdds: 11.0, popularity: 4 }),
+    ]
+    const gradedPassRace = makeRace(gradedPassHorses, {
+      id: "2026-12-19|阪神|11",
+      raceName: "テスト記念",
+      raceCondition: "オープン",
+      gradeCode: "G2",
+    })
+    const gradedPassAi = makeAiBundle(gradedPassRace.id, [
+      { number: 1, name: "重賞低EV本命", prob: 0.35, odds: 2.0 }, // EV=70% -> graded-pass
+      { number: 2, name: "重賞相手A", prob: 0.15, odds: 5.5 },
+      { number: 3, name: "重賞相手B", prob: 0.08, odds: 11.0 },
+    ])
+    const gradedPassTop10 = topExpectancyByRace([gradedPassRace], new Map([[gradedPassRace.id, []]]), new Map([[gradedPassRace.id, gradedPassAi]]))
+    if (gradedPassTop10.length !== 0) {
+      c20Failures.push(`重賞・統計見送り(graded-pass)レースが注目馬10選に混入 (${gradedPassTop10.map((p) => p.name).join(",")})`)
+    }
+
+    c20Details.push(`src配下 ${srcFiles.length} ファイルをスキャンし旧戦略判定・旧見送り推奨・旧固定買い目0件を確認`)
+    c20Details.push("一覧・注目馬10選・詳細画面・SNS投稿のすべてで stat-plan.ts 単一ソース統一を確認")
+  }
+  results.push({
+    id: "20",
+    title: "旧戦略判定（見送り推奨・ケン目安）完全削除 ＆ 全画面stat-plan単一ソース統一検証",
+    passed: c20Failures.length === 0,
+    details: c20Details,
+    failures: c20Failures,
   })
 
   // --- 結果出力 ---

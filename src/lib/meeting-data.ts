@@ -1,6 +1,6 @@
 import { loadAiPredictionsForDate, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { topExpectancyByRace, type ExpectancyPick } from "@/lib/expectancy"
-import { SERVICE_START } from "@/lib/expectancy-roi"
+import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadFrozenTop10ForDates } from "@/lib/roi-records"
@@ -87,7 +87,7 @@ async function loadSpotlightHeavy(): Promise<SpotlightHeavy> {
     return { at: Date.now(), source: index.source, days: [] }
   }
   const groupedDays = meetingDays(eligibleRaces)
-  const freezeEligibleDates = groupedDays.map((day) => day.date).filter((date) => date >= SERVICE_START)
+  const freezeEligibleDates = groupedDays.map((day) => day.date).filter((date) => date >= ROI_STATS_START)
   const frozenByDate =
     freezeEligibleDates.length > 0
       ? await loadFrozenTop10ForDates(freezeEligibleDates).catch(() => new Map<string, ExpectancyPick[]>())
