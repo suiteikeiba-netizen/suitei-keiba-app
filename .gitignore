@@ -44,6 +44,8 @@ next-env.d.ts
 /ml/.venv/
 /ml/data/
 /ml/artifacts/
+/ml/v3_experiment/
+/scripts/verify_speed_index/
 /catboost_info/
 /.pytest_cache/
 **/__pycache__/
