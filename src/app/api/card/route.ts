@@ -1343,6 +1343,41 @@ export async function GET(request: Request) {
   }
 }
 
+const WARMUP_STAT_CONCURRENCY = 2
+
+async function warmVenueStatBoards(items: RacePayload[]): Promise<{
+  warmed: RacePayload[]
+  skippedLocked: number
+  computedStat: number
+}> {
+  const results = new Array<RacePayload>(items.length)
+  let nextIndex = 0
+  let skippedLocked = 0
+  let computedStat = 0
+
+  async function worker() {
+    while (true) {
+      const idx = nextIndex
+      nextIndex += 1
+      if (idx >= items.length) return
+      const item = items[idx]!
+      const snap = immutableSnapshotCache.get(item.race.id)
+      if (snap?.statBoard) {
+        results[idx] = snap
+        skippedLocked += 1
+        continue
+      }
+      const overlaid = await overlayRacePayload(item, isFullyImmutableSnapshot(item)).catch(() => item)
+      results[idx] = overlaid
+      if (overlaid.statBoard) computedStat += 1
+    }
+  }
+
+  const workers = Array.from({ length: Math.min(WARMUP_STAT_CONCURRENCY, items.length) }, () => worker())
+  await Promise.all(workers)
+  return { warmed: results, skippedLocked, computedStat }
+}
+
 export async function POST(request: Request) {
   await connection()
   const url = new URL(request.url)
@@ -1356,7 +1391,13 @@ export async function POST(request: Request) {
       const date = url.searchParams.get("date") ?? ""
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return warmupError("bad-date", 400)
       const meetings = await listMeetingVenues(date)
-      return json({ venues: meetings.map((meeting) => meeting.venue) }, CACHE_NO_STORE)
+      return json(
+        {
+          venues: meetings.map((meeting) => meeting.venue),
+          meetings,
+        },
+        CACHE_NO_STORE
+      )
     }
 
     if (!/^\d{8,20}$/.test(rev)) return warmupError("bad-rev", 400)
@@ -1366,20 +1407,31 @@ export async function POST(request: Request) {
       const venue = url.searchParams.get("venue") ?? ""
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !venue || venue.length > 20) return warmupError("bad-meeting", 400)
       const items = await buildMeetingItems(date, venue, todayInTokyo())
-      if (items.length === 0) return json({ date, venue, races: 0 }, CACHE_NO_STORE)
-      for (const item of items) preparedRaces.set(`${rev}|${item.race.id}`, item)
+      if (items.length === 0) return json({ date, venue, races: 0, raceIds: [], skippedLocked: 0, computedStat: 0 }, CACHE_NO_STORE)
+      const { warmed, skippedLocked, computedStat } = await warmVenueStatBoards(items)
+      for (const item of warmed) preparedRaces.set(`${rev}|${item.race.id}`, item)
       try {
-        await Promise.all(items.map((item) => cachedPreparedRace(item.race.id, rev)()))
+        await Promise.all(warmed.map((item) => cachedPreparedRace(item.race.id, rev)()))
       } finally {
-        for (const item of items) preparedRaces.delete(`${rev}|${item.race.id}`)
+        for (const item of warmed) preparedRaces.delete(`${rev}|${item.race.id}`)
       }
       await mergeWarmMeeting(
         rev,
         date,
         venue,
-        items.map((item) => item.race.id)
+        warmed.map((item) => item.race.id)
       )
-      return json({ date, venue, races: items.length }, CACHE_NO_STORE)
+      return json(
+        {
+          date,
+          venue,
+          races: warmed.length,
+          raceIds: warmed.map((item) => item.race.id),
+          skippedLocked,
+          computedStat,
+        },
+        CACHE_NO_STORE
+      )
     }
 
     if (phase === "spotlight") {

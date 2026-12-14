@@ -297,6 +297,34 @@ function Invoke-CardWarmup {
       [System.IO.File]::AppendAllText($log, "$spotFail`r`n", [System.Text.UTF8Encoding]::new($false))
     }
   }
+
+  # Vercel Edge CDN（part=race&fast=1 / part=stat）を2並列で軽量巡回し、初回アクセスから50ms以下で返す
+  $edgeScript = Join-Path $root "scripts\warmup_edge_cache.py"
+  if (Test-Path $edgeScript) {
+    $edgeDateArgs = @()
+    $edgeCursor = $raceFrom
+    while ($edgeCursor -le $raceTo) {
+      $edgeDateArgs += "--date"
+      $edgeDateArgs += $edgeCursor.ToString("yyyy-MM-dd")
+      $edgeCursor = $edgeCursor.AddDays(1)
+    }
+    if ($edgeDateArgs.Count -gt 0) {
+      $prevErrEdge = $ErrorActionPreference
+      $ErrorActionPreference = "Continue"
+      try {
+        $argLine = ($edgeDateArgs -join " ")
+        Write-Host "Edge CDN（part=race / part=stat）の2並列ウォームアップを実行します..."
+        [System.IO.File]::AppendAllText($log, "---- Edge CDN Warmup ($Mode) ----`r`n", [System.Text.UTF8Encoding]::new($false))
+        cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --skip-post --concurrency 2 $argLine >> `"$log`" 2>&1"
+      } catch {
+        $edgeFail = "Edge CDN ウォームアップに失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
+        Write-Host $edgeFail
+        [System.IO.File]::AppendAllText($log, "$edgeFail`r`n", [System.Text.UTF8Encoding]::new($false))
+      } finally {
+        $ErrorActionPreference = $prevErrEdge
+      }
+    }
+  }
 }
 
 Invoke-CardWarmup
