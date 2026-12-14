@@ -7,6 +7,7 @@ import { sameJockeyName } from "@/lib/jockey-name"
 import type { BiasItem, CourseReport, StatLine } from "@/lib/profile-agg"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import {
+  buildCautionRescueContext,
   isDangerPopularHorse,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
@@ -613,11 +614,12 @@ export function buildGradedSnsBundle(
       (item.horse.number > 0 && jockeyDangerSet.has(`num:${item.horse.number}`)) ||
       jockeyDangerSet.has(`name:${item.horse.name.trim()}`)
     const count = recoveryHitCount(item.evaluation)
-    const combinedLowRoi = isRecoveryOrMeasuredDanger(count, hasJockeyGateDanger)
+    const rescueCtx = buildCautionRescueContext(item.evaluation)
+    const combinedLowRoi = isRecoveryOrMeasuredDanger(count, hasJockeyGateDanger, item.winOdds, rescueCtx)
     const isPopularDanger =
       hasPop &&
       item.popularity !== null &&
-      (isDangerPopularHorse(item.popularity, count, hasJockeyGateDanger) ||
+      (isDangerPopularHorse(item.popularity, count, hasJockeyGateDanger, item.winOdds, rescueCtx) ||
         (item.popularity >= 1 && item.popularity <= 3 && fadeAlerts.length > 0))
     const mergedFadeAlerts =
       hasJockeyGateDanger && !fadeAlerts.includes(JOCKEY_GATE_DANGER_LABEL)

@@ -10,6 +10,8 @@ import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/foreca
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
 import {
+  buildCautionRescueContext,
+  extractColdAxes,
   formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -284,7 +286,19 @@ async function fetchRecentRealRaces(): Promise<{
           ? (payload.analysis as Record<string, unknown>)
           : null
       const evaluated = Array.isArray(analysis?.evaluated)
-        ? (analysis!.evaluated as { horseNumber: number; horseName?: string; evaluation?: { lowRoiCount?: number; highRoiCount?: number; goodFactorCount?: number } }[])
+        ? (analysis!.evaluated as {
+            horseNumber: number
+            horseName?: string
+            evaluation?: {
+              lowRoiCount?: number
+              highRoiCount?: number
+              goodFactorCount?: number
+              modal15?: { hotCount?: number; coldCount?: number; items?: ReadonlyArray<{ axis: string; kind: string }> }
+              pedigreeTurf?: { isSpecial?: boolean }
+              cushionPedigree?: { isCushionPedigreeGood?: boolean; isCushionMine?: boolean }
+              firstTimeTreasure?: { baseQualified?: boolean; hasFirstTimeJockeyMatch?: boolean }
+            }
+          }[])
         : []
       const forecast =
         analysis?.forecast && typeof analysis.forecast === "object" && !Array.isArray(analysis.forecast)
@@ -297,15 +311,36 @@ async function fetchRecentRealRaces(): Promise<{
           : []
       const ai = (analysis?.aiPrediction ?? null) as RaceAiPredictionBundle | null
 
-      const evalByKey: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+      const evalByKey: Record<
+        string,
+        {
+          lowRoiCount: number
+          highRoiCount: number
+          goodFactorCount: number
+          modalHotCount?: number
+          modalColdCount?: number
+          modalColdAxes?: string[]
+        }
+      > = {}
+      const rescueCtxByKey: Record<string, ReturnType<typeof buildCautionRescueContext>> = {}
       for (const item of evaluated) {
         const snap = {
           lowRoiCount: item.evaluation?.lowRoiCount ?? 0,
           highRoiCount: item.evaluation?.highRoiCount ?? 0,
           goodFactorCount: item.evaluation?.goodFactorCount ?? 0,
+          modalHotCount: item.evaluation?.modal15?.hotCount,
+          modalColdCount: item.evaluation?.modal15?.coldCount,
+          modalColdAxes: item.evaluation ? extractColdAxes(item.evaluation) : undefined,
         }
-        if (item.horseNumber > 0) evalByKey[String(item.horseNumber)] = snap
-        if (item.horseName) evalByKey[`name:${item.horseName}`] = snap
+        const rCtx = item.evaluation ? buildCautionRescueContext(item.evaluation) : undefined
+        if (item.horseNumber > 0) {
+          evalByKey[String(item.horseNumber)] = snap
+          rescueCtxByKey[String(item.horseNumber)] = rCtx
+        }
+        if (item.horseName) {
+          evalByKey[`name:${item.horseName}`] = snap
+          rescueCtxByKey[`name:${item.horseName}`] = rCtx
+        }
       }
 
       const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
@@ -340,8 +375,9 @@ async function fetchRecentRealRaces(): Promise<{
           const horse = race.horses.find((h) => h.number === num)
           const key = horse ? horseIdentityKey(horse) : String(num)
           const lowRoi = evalByKey[key]?.lowRoiCount ?? evalByKey[String(num)]?.lowRoiCount ?? 0
+          const rCtx = rescueCtxByKey[key] ?? rescueCtxByKey[String(num)]
           const jDanger = dangerBadgeNumbers.has(num)
-          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger, horse?.winOdds)) {
+          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger, horse?.winOdds, rCtx)) {
             dangerHitCount += 1
             failures.push(`実データ ${raceId}: 危険条件該当馬 ${num}番 が買い目に混入`)
           }
