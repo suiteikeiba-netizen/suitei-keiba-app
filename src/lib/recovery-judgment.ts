@@ -37,6 +37,11 @@ const PINPOINT_COURSE_AXIS_SET = new Set<string>(PINPOINT_COURSE_AXES)
 /** ピンポイントコース5軸の100%超え（狙い目）による注意免除しきい値（2軸以上）。 */
 export const COURSE_HOT_EXEMPT_MIN_AXES = 2
 
+/** ◎選出（プラス案2）：エンジンAスコア1位からの逆転許容スコア差（5点以内）。 */
+export const HONMEI_COURSE_PRIORITY_SCORE_WINDOW = 5
+
+export const JOCKEY_COURSE_AXIS_NAME = "騎手×コース" as const
+
 /**
  * 81,967走OOS単体検証で単複回収率ワースト5と判明した真性危険注意軸。
  * これらを1つでも含む人気馬の注意2軸は救済せず危険人気馬として完全除外する。
@@ -78,6 +83,16 @@ export function extractCourseHotCount(input: {
     }
   }
   return count
+}
+
+/** プラス案2必須条件：①騎手×コースが狙い目（単回収100%以上 または 複回収100%以上・最低10走以上）か。 */
+export function hasJockeyCourseHot(input: {
+  modal15?: { items?: ReadonlyArray<{ axis: string; kind: string }> } | null
+}): boolean {
+  if (!input.modal15?.items || input.modal15.items.length === 0) return false
+  return input.modal15.items.some(
+    (item) => item.kind === "hot" && item.axis.trim() === JOCKEY_COURSE_AXIS_NAME
+  )
 }
 
 /** パターンC：ピンポイントコース5軸の100%超え（狙い目）が2軸以上なら危険人気馬・地雷帯の注意判定を免除。 */

@@ -40,7 +40,9 @@ import {
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
   hasHazardWorstAxis,
+  hasJockeyCourseHot,
   HAZARD_WORST_AXES,
+  HONMEI_COURSE_PRIORITY_SCORE_WINDOW,
   isCourseHotCautionExempt,
   isDangerPopularHorse,
   isDirtHoleCaution3RouteCException,
@@ -2515,6 +2517,129 @@ async function main() {
     passed: c21Failures.length === 0,
     details: c21Details,
     failures: c21Failures,
+  })
+
+  // --- 22. ◎選出：スコア差5点以内・コース100%超え2軸以上・騎手×コース100%超え必須（プラス案2）整合性検証 ---
+  const c22Details: string[] = []
+  const c22Failures: string[] = []
+  {
+    if (HONMEI_COURSE_PRIORITY_SCORE_WINDOW !== 5) {
+      c22Failures.push(`HONMEI_COURSE_PRIORITY_SCORE_WINDOW が5ではない (${HONMEI_COURSE_PRIORITY_SCORE_WINDOW})`)
+    }
+
+    const mkScored = (
+      num: number,
+      name: string,
+      score: number,
+      hotAxes: string[],
+      prob: number
+    ) => {
+      const horse = makeHorse({ number: num, name, winOdds: 4.0, popularity: num })
+      const race = makeRace([horse])
+      const baseEval = evaluateRace(race, [], makeAiBundle(race.id, [{ number: num, name, prob, odds: 4.0 }]))[0]!.evaluation
+      const items = hotAxes.map((axis) => ({
+        axis,
+        bucket: axis,
+        starts: 20,
+        winRoi: 120,
+        placeRoi: 105,
+        points: 3 as const,
+        kind: "hot" as const,
+        label: `${axis}（単回収120%・20走）`,
+      }))
+      return {
+        horse,
+        evaluation: {
+          ...baseEval,
+          score,
+          lowRoi: false,
+          lowRoiCount: 0,
+          jockeyGateDanger: false,
+          highRoiCount: items.length,
+          modal15: {
+            pureScore: items.length * 3,
+            hotCount: items.length,
+            coldCount: 0,
+            validAxesCount: items.length,
+            avgRoi: 112.5,
+            items,
+          },
+        },
+      }
+    }
+
+    // (a) スコア差5点以内 + コース100%超え2軸以上 + 騎手×コースhot -> 2位が◎、元1位が○へスライド
+    const caseA = [
+      mkScored(1, "暫定1位馬", 82, ["種牡馬×コース"], 0.25),
+      mkScored(2, "コース騎手特注馬", 77, ["騎手×コース", "種牡馬×コース"], 0.20),
+      mkScored(3, "3位馬", 70, [], 0.12),
+    ]
+    const aiA = makeAiBundle("2026-12-19|中山|11", [
+      { number: 1, name: "暫定1位馬", prob: 0.25, odds: 4.0 },
+      { number: 2, name: "コース騎手特注馬", prob: 0.20, odds: 4.0 },
+      { number: 3, name: "3位馬", prob: 0.12, odds: 4.0 },
+    ])
+    const marksA = selectMarks(caseA, aiA)
+    if (marksA[0]?.mark !== "◎" || marksA[0]?.number !== 2 || marksA[1]?.mark !== "○" || marksA[1]?.number !== 1) {
+      c22Failures.push(`プラス案2(a) 繰り上げ失敗: ◎=${marksA[0]?.number}, ○=${marksA[1]?.number}`)
+    }
+    if (!hasJockeyCourseHot(caseA[1]!.evaluation) || hasJockeyCourseHot(caseA[0]!.evaluation)) {
+      c22Failures.push("hasJockeyCourseHot の判定が不正")
+    }
+
+    // (b) スコア差5点以内 + コース2軸だが騎手×コースなし -> 繰り上げなし（元1位が◎維持）
+    const caseB = [
+      mkScored(1, "暫定1位馬B", 82, [], 0.25),
+      mkScored(2, "騎手コース欠如馬", 78, ["種牡馬×コース", "母父×コース"], 0.20),
+    ]
+    const aiB = makeAiBundle("2026-12-19|中山|11", [
+      { number: 1, name: "暫定1位馬B", prob: 0.25, odds: 4.0 },
+      { number: 2, name: "騎手コース欠如馬", prob: 0.20, odds: 4.0 },
+    ])
+    const marksB = selectMarks(caseB, aiB)
+    if (marksB[0]?.number !== 1) {
+      c22Failures.push(`プラス案2(b) 騎手×コースなしで誤繰り上げ: ◎=${marksB[0]?.number}`)
+    }
+
+    // (c) スコア差6点（5点超）+ コース2軸 + 騎手×コースあり -> 繰り上げなし（元1位が◎維持）
+    const caseC = [
+      mkScored(1, "暫定1位馬C", 82, [], 0.25),
+      mkScored(2, "6点差馬", 76, ["騎手×コース", "種牡馬×コース", "調教師×コース"], 0.18),
+    ]
+    const aiC = makeAiBundle("2026-12-19|中山|11", [
+      { number: 1, name: "暫定1位馬C", prob: 0.25, odds: 4.0 },
+      { number: 2, name: "6点差馬", prob: 0.18, odds: 4.0 },
+    ])
+    const marksC = selectMarks(caseC, aiC)
+    if (marksC[0]?.number !== 1) {
+      c22Failures.push(`プラス案2(c) スコア差6点で誤繰り上げ: ◎=${marksC[0]?.number}`)
+    }
+
+    // (d) 複数候補合致時は courseHotCount 最大を優先
+    const caseD = [
+      mkScored(1, "暫定1位馬D", 82, ["種牡馬×コース"], 0.25),
+      mkScored(2, "2軸合致馬", 80, ["騎手×コース", "種牡馬×コース"], 0.22),
+      mkScored(3, "3軸合致馬", 78, ["騎手×コース", "種牡馬×コース", "調教師×コース"], 0.19),
+    ]
+    const aiD = makeAiBundle("2026-12-19|中山|11", [
+      { number: 1, name: "暫定1位馬D", prob: 0.25, odds: 4.0 },
+      { number: 2, name: "2軸合致馬", prob: 0.22, odds: 4.0 },
+      { number: 3, name: "3軸合致馬", prob: 0.19, odds: 4.0 },
+    ])
+    const marksD = selectMarks(caseD, aiD)
+    if (marksD[0]?.number !== 3 || marksD[1]?.number !== 1) {
+      c22Failures.push(`プラス案2(d) コース軸数最大優先が不正: ◎=${marksD[0]?.number}, ○=${marksD[1]?.number}`)
+    }
+
+    c22Details.push("スコア差5点以内＋コース100%超え2軸以上＋騎手×コース100%超え必須の◎繰り上げ＆元1位○スライドを確認")
+    c22Details.push("騎手×コース未達・スコア差6点超の非繰り上げ、および複数候補時のコース軸数最大優先を確認")
+  }
+  results.push({
+    id: "22",
+    title: "◎選出（プラス案2：スコア差5点以内・コース2軸以上・騎手×コース必須）整合性検証",
+    passed: c22Failures.length === 0,
+    details: c22Details,
+    failures: c22Failures,
   })
 
   // --- 結果出力 ---

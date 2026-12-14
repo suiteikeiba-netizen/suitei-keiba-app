@@ -3,6 +3,10 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import {
   buildCautionRescueContext,
+  COURSE_HOT_EXEMPT_MIN_AXES,
+  extractCourseHotCount,
+  hasJockeyCourseHot,
+  HONMEI_COURSE_PRIORITY_SCORE_WINDOW,
   isRecoveryHonmeiBlock,
   isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
@@ -276,7 +280,30 @@ export function selectMarks(
     }
     const honmeiPool = headSource.filter(honmeiEligible)
     const honmeiTop = honmeiPool[0]
+    // プラス案2：スコア差5点以内 ＋ ピンポイントコース100%超え2軸以上（かつ暫定1位より多い） ＋ 騎手×コース100%超え必須で◎繰り上げ
+    const topCourseHotCount = honmeiTop ? extractCourseHotCount(honmeiTop.evaluation) : 0
+    const coursePriorityPick = honmeiTop
+      ? honmeiPool
+          .filter((row) => {
+            if (row === honmeiTop) return false
+            if (honmeiTop.evaluation.score - row.evaluation.score > HONMEI_COURSE_PRIORITY_SCORE_WINDOW) {
+              return false
+            }
+            const courseHot = extractCourseHotCount(row.evaluation)
+            return (
+              courseHot >= COURSE_HOT_EXEMPT_MIN_AXES &&
+              courseHot > topCourseHotCount &&
+              hasJockeyCourseHot(row.evaluation)
+            )
+          })
+          .sort(
+            (a, b) =>
+              extractCourseHotCount(b.evaluation) - extractCourseHotCount(a.evaluation) ||
+              byScore(a, b)
+          )[0]
+      : undefined
     const honmeiPick =
+      coursePriorityPick ??
       (honmeiTop
         ? honmeiPool.find(
             (row) =>
@@ -287,7 +314,7 @@ export function selectMarks(
       honmeiTop ??
       headSource[0]
     take(chosen, honmeiPick)
-    // ○（対抗軸）：エンジンAの次点
+    // ○（対抗軸）：エンジンAの次点（◎繰り上げ時は元の1位馬が自動的に○へスライド）
     for (const row of headSource) {
       if (chosen.length >= 2) break
       take(chosen, row)

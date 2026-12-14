@@ -138,10 +138,24 @@ export function topExpectancyByRace(
         if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
         evalByKey[`name:${row.horse.name}`] = snap
       }
-      const statBoard = buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), selectMarks(evaluated, aiBundle))
+      const raceMarks = selectMarks(evaluated, aiBundle)
+      const statBoard = buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
       const sel = resolveStatPlanSelection(statBoard)
       if (isCompletePassSelection(sel) || sel.mode === "graded-pass") {
         continue
+      }
+      // 注目馬10選の[鉄板軸]優先順位を、プラス案2反映後の最終◎・○と完全一致させる
+      const honmeiMarkName = raceMarks.find((m) => m.mark === "◎")?.name.trim()
+      const taikouMarkName = raceMarks.find((m) => m.mark === "○")?.name.trim()
+      if (honmeiMarkName || taikouMarkName) {
+        activeNonDanger.sort((a, b) => {
+          const rankMark = (name: string) =>
+            name === honmeiMarkName ? 0 : name === taikouMarkName ? 1 : 2
+          const ma = rankMark(a.horse.name.trim())
+          const mb = rankMark(b.horse.name.trim())
+          if (ma !== mb) return ma - mb
+          return b.evaluation.score - a.evaluation.score
+        })
       }
     }
     const safeRankByName = new Map<string, number>()
