@@ -24,7 +24,6 @@ import {
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
-  formatRecoveryCondition,
   isDangerPopularHorse,
   isModalHotCluster,
   isModalMinefield,
@@ -1121,14 +1120,6 @@ export function HorseDetailModal({
             <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI分析タグ・注目根拠</p>
             <div className="flex flex-wrap gap-1.5">
               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
-              {evaluation.lowRoi || statBadges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL) ? (
-                <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 ring-1 ring-rose-200 whitespace-normal">
-                  {formatRecoveryCondition(
-                    evaluation.lowRoi ? (evaluation.lowRoiReasons ?? []) : [],
-                    statBadges.filter((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL).map((badge) => badge.label)
-                  )}
-                </span>
-              ) : null}
             </div>
             {alerts.length > 0 ? (
               <div className="flex flex-col gap-1.5 pt-1">

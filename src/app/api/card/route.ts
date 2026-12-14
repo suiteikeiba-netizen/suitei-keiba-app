@@ -998,10 +998,18 @@ function warmupError(error: string, status: number) {
   return Response.json({ error }, { status, headers: { "Cache-Control": CACHE_NO_STORE } })
 }
 
+const OVERLAY_BOARD_TIMEOUT_MS = 3_500
+const LAST_GOOD_BOARD_TTL_MS = 10 * 60 * 1000
+const lastGoodBoardCache = new Map<string, { at: number; data: Awaited<ReturnType<typeof buildBoardPayload>> }>()
+
 async function overlayBoard<T extends { initialRace: UpcomingRace | null }>(body: T): Promise<T> {
   if (!body.initialRace?.id) return body
   try {
-    const patches = await loadLiveRacePatches([body.initialRace.id])
+    const patches = await Promise.race([
+      loadLiveRacePatches([body.initialRace.id]),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), OVERLAY_BOARD_TIMEOUT_MS)),
+    ])
+    if (!patches) return body
     const patch = patches.get(body.initialRace.id)
     return patch ? { ...body, initialRace: applyLiveRacePatch(body.initialRace, patch) } : body
   } catch {
@@ -1327,18 +1335,43 @@ export async function GET(request: Request) {
 
   const target = url.searchParams.get("target") ?? ""
   const asOf = todayInTokyo()
+  const boardCacheKey = `${asOf}|${target}`
+  const fallbackBoard = () => {
+    const hit = lastGoodBoardCache.get(boardCacheKey) ?? lastGoodBoardCache.get(`${asOf}|`)
+    if (hit && Date.now() - hit.at < LAST_GOOD_BOARD_TTL_MS && hit.data.races.length > 0) {
+      return hit.data
+    }
+    return null
+  }
   try {
-    // 事前計算があるときは 120 秒キャッシュの中で読まない。内側のキャッシュが無視されるため。
+    // 事前計算・開催インデックスを1回だけ並列取得し、重複フェッチを回避する。
     const [index, week] = await Promise.all([readWarmIndex(), loadBoardMeetingIndex()])
-    const board = index ? await buildBoardPayload(target, asOf, week) : await getCachedBoard(target, asOf)
-    if (board.races.length === 0) return json(emptyBoard(board.source))
-    return json(await overlayBoard(board))
+    const board =
+      index || week.summaries.length > 0
+        ? await buildBoardPayload(target, asOf, week)
+        : await getCachedBoard(target, asOf)
+    if (board.races.length === 0) {
+      const stale = fallbackBoard()
+      return json(stale ?? emptyBoard(board.source))
+    }
+    const overlaid = await overlayBoard(board)
+    lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: overlaid })
+    if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: overlaid })
+    return json(overlaid)
   } catch (error) {
-    if (errorText(error).includes("EMPTY_BOARD")) return json(emptyBoard("database"))
+    if (errorText(error).includes("EMPTY_BOARD")) {
+      const stale = fallbackBoard()
+      return json(stale ?? emptyBoard("database"))
+    }
     try {
-      return json(await overlayBoard(await buildBoardPayload(target, asOf)))
+      const rebuilt = await overlayBoard(await buildBoardPayload(target, asOf))
+      if (rebuilt.races.length > 0) {
+        lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: rebuilt })
+        return json(rebuilt)
+      }
+      return json(fallbackBoard() ?? rebuilt)
     } catch {
-      return json(emptyBoard("database"))
+      return json(fallbackBoard() ?? emptyBoard("database"))
     }
   }
 }

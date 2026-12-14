@@ -616,24 +616,38 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       error: string | null
     }
     const peekedBoard = peekCachedJson<BoardPayload>(boardUrl)
-    if (peekedBoard) setCardBundle(peekedBoard)
-    cachedJson<BoardPayload>(boardUrl)
-      .then((data) => {
-        if (cancel) return
-        setCardBundle(data)
-        if (data.error) setPageError(data.error)
-      })
-      .catch((error: unknown) => {
-        if (cancel) return
-        if (peekedBoard && peekedBoard.races.length > 0) return
-        setCardBundle((current) => {
-          if (current && current.races.length > 0) return current
-          setPageError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
-          return current
+    if (peekedBoard) {
+      setCardBundle(peekedBoard)
+      setPageError(null)
+    }
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const fetchBoard = (attempt: number) => {
+      cachedJson<BoardPayload>(boardUrl)
+        .then((data) => {
+          if (cancel) return
+          setCardBundle(data)
+          setPageError(data.error ?? null)
         })
-      })
+        .catch((error: unknown) => {
+          if (cancel) return
+          if (peekedBoard && peekedBoard.races.length > 0) return
+          if (attempt < 1) {
+            retryTimer = setTimeout(() => {
+              if (!cancel) fetchBoard(attempt + 1)
+            }, 1200)
+            return
+          }
+          setCardBundle((current) => {
+            if (current && current.races.length > 0) return current
+            setPageError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
+            return current
+          })
+        })
+    }
+    fetchBoard(0)
     return () => {
       cancel = true
+      if (retryTimer !== null) clearTimeout(retryTimer)
     }
   }, [boardFocus, holdHeavy, view])
 
@@ -668,17 +682,32 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       spotlightUrl
     )
     if (peekedSpotlight) setSpotlight(peekedSpotlight)
-    cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(spotlightUrl)
-      .then((data) => {
-        if (!cancel) setSpotlight(data)
-      })
-      .catch((error: unknown) => {
-        if (!cancel && isTop10Open) {
-          setPageError(error instanceof Error ? error.message : "注目馬10選を取得できませんでした。")
-        }
-      })
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const fetchSpotlight = (attempt: number) => {
+      cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(spotlightUrl)
+        .then((data) => {
+          if (cancel) return
+          setSpotlight(data)
+          if (isTop10Open) setPageError(null)
+        })
+        .catch((error: unknown) => {
+          if (cancel) return
+          if (peekedSpotlight && (peekedSpotlight.days?.length ?? 0) > 0) return
+          if (attempt < 1) {
+            retryTimer = setTimeout(() => {
+              if (!cancel) fetchSpotlight(attempt + 1)
+            }, 1200)
+            return
+          }
+          if (isTop10Open) {
+            setPageError(error instanceof Error ? error.message : "注目馬10選を取得できませんでした。")
+          }
+        })
+    }
+    fetchSpotlight(0)
     return () => {
       cancel = true
+      if (retryTimer !== null) clearTimeout(retryTimer)
     }
   }, [holdHeavy, isTop10Open])
 

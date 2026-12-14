@@ -2135,7 +2135,7 @@ function pushRaceHistory(id: string) {
                           : "オッズ未確定"}
                     </p>
                   </div>
-                  {/* 中段: 勝率・期待値・スコア。馬名の行とは別段 */}
+                  {/* 中段: 勝率・期待値・スコア・スピード指数。馬名の行とは別段 */}
                   <div className="flex flex-wrap items-center gap-1">
                     {aiHorse && !horse.scratched ? (
                       <span className="rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-[#14532D] tabular-nums ring-1 ring-[#86EFAC]">
@@ -2144,8 +2144,28 @@ function pushRaceHistory(id: string) {
                     ) : null}
                     <ExpectedRoiBadge roi={displayedRoi} />
                     <Badge className={cn("h-4 px-1.5 text-[10px] whitespace-nowrap", RANK_CLASS[evaluation.rank])}>
-                      {evaluation.rank} {horse.scratched ? "—" : `${evaluation.score}点`}
+                      {evaluation.rank} {horse.scratched ? "－" : `${evaluation.score}点`}
                     </Badge>
+                    {!horse.scratched ? (() => {
+                      const spVal =
+                        horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex)
+                          ? Math.round(horse.prevSpeedIndex)
+                          : null
+                      const baseVal = statBoard?.baseline.value ?? null
+                      const isOverBaseline = spVal !== null && baseVal !== null && spVal >= baseVal
+                      return (
+                        <span
+                          className={cn(
+                            "rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
+                            isOverBaseline
+                              ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]/50"
+                              : "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                          )}
+                        >
+                          指数 {spVal !== null ? spVal : "－"}
+                        </span>
+                      )
+                    })() : null}
                   </div>
 
                   {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}

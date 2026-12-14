@@ -10,8 +10,44 @@ if (LIVE_TTL_MS > 120 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = "3"
 const STATIC_TTL_MS = 15 * 60 * 1000
-const FAST_FETCH_TIMEOUT_MS = 12_000
+const FAST_FETCH_TIMEOUT_MS = 15_000
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000
+const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
+const SESSION_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
+const SESSION_CACHE_MAX_CHARS = 350_000
+
+function isSessionPersistable(url: string): boolean {
+  return (
+    url.startsWith("/api/card?part=board") ||
+    url.startsWith("/api/card?part=spotlight") ||
+    url.startsWith("/api/card?part=roi")
+  )
+}
+
+function readSessionCache(requestUrl: string): CacheEntry | undefined {
+  if (typeof window === "undefined" || !isSessionPersistable(requestUrl)) return undefined
+  try {
+    const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${requestUrl}`)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Partial<CacheEntry>
+    if (typeof parsed.at !== "number" || parsed.data === undefined) return undefined
+    if (Date.now() - parsed.at > SESSION_FALLBACK_MAX_AGE_MS) return undefined
+    return { at: parsed.at, data: parsed.data }
+  } catch {
+    return undefined
+  }
+}
+
+function writeSessionCache(requestUrl: string, entry: CacheEntry): void {
+  if (typeof window === "undefined" || !isSessionPersistable(requestUrl)) return
+  try {
+    const serialized = JSON.stringify(entry)
+    if (serialized.length > SESSION_CACHE_MAX_CHARS) return
+    window.sessionStorage.setItem(`${SESSION_CACHE_PREFIX}${requestUrl}`, serialized)
+  } catch {
+    // ストレージ上限やプライベートブラウズ時は無視
+  }
+}
 
 function defaultTtlFor(url: string): number {
   if (url.startsWith("/api/card") || url.startsWith("/api/ai-predictions")) {
@@ -39,7 +75,11 @@ function liveCardUrl(url: string): string {
 
 /** 期限切れでも直前の応答を返す。画面はこれを先に描き、cachedJson の更新で差し替える。 */
 export function peekCachedJson<T>(url: string): T | undefined {
-  const stored = memory.get(liveCardUrl(url))
+  const requestUrl = liveCardUrl(url)
+  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl)
+  if (stored && !memory.has(requestUrl)) {
+    memory.set(requestUrl, stored)
+  }
   return stored ? (stored.data as T) : undefined
 }
 
@@ -81,11 +121,17 @@ export function cachedJson<T>(
     })
     .then((data) => {
       if (!shouldCache || shouldCache(data)) {
-        memory.set(requestUrl, { at: Date.now(), data })
+        const entry = { at: Date.now(), data }
+        memory.set(requestUrl, entry)
+        writeSessionCache(requestUrl, entry)
       }
       return data
     })
     .catch((error) => {
+      const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl)
+      if (fallback !== undefined) {
+        return fallback.data as T
+      }
       if (error instanceof Error && error.name === "AbortError") {
         throw new Error("読み込みがタイムアウトしました。時間をおいて再度お試しください。")
       }
