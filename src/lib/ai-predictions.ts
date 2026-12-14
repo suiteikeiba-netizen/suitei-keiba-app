@@ -21,6 +21,12 @@ type RawRow = Record<string, unknown>
 
 const LOCAL_CACHE_PATH = path.join(process.cwd(), "ml", "artifacts", "latest_upcoming_predictions.json")
 const CACHE_TTL_MS = 60 * 1000
+const AI_MODEL_RUN_COLUMNS =
+  "model_version,algorithm,role,is_active,feature_version,calibration_version,training_started_at,training_completed_at,train_date_min,train_date_max,valid_date_min,valid_date_max,calib_date_min,calib_date_max,test_date_min,test_date_max,metrics,config"
+const AI_RACE_PREDICTION_COLUMNS =
+  "race_id,race_key,race_date,venue,race_no,model_version,upset_model_version,prob_fav1_loses,prob_upset_top3,upset_score,upset_tier,race_uncertainty,has_market_odds,top_win_gap,horse_count,metadata,predicted_at"
+const AI_HORSE_PREDICTION_COLUMNS =
+  "id,race_id,race_key,race_date,horse_number,horse,is_scratched,model_version,calibration_version,ai_win_prob,ai_win_prob_raw,ai_win_rank,ai_top2_prob_gap,ai_prob_diff_from_top,ai_prediction_confidence,suitei_base_score,win_odds,market_implied_prob,market_implied_prob_norm,expected_roi,expected_edge,prob_edge,ai_ev_rank,ev_computable,predicted_at"
 let supabaseTableMissingUntil = 0
 
 type ModelsResult = {
@@ -196,7 +202,7 @@ export async function loadActiveAiModels(): Promise<ModelsResult> {
         const supabase = createServerSupabase()
         const { data, error } = await supabase
           .from("ai_model_runs")
-          .select("*")
+          .select(AI_MODEL_RUN_COLUMNS)
           .order("is_active", { ascending: false })
           .order("model_version", { ascending: true })
         if (error) {
@@ -239,10 +245,10 @@ export async function loadAiPredictionsForDate(raceDate: string): Promise<Map<st
       try {
         const supabase = createServerSupabase()
         const [racesRes, horsesRes] = await Promise.all([
-          supabase.from("ai_race_predictions").select("*").eq("race_date", raceDate),
+          supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_date", raceDate),
           supabase
             .from("ai_horse_predictions")
-            .select("*")
+            .select(AI_HORSE_PREDICTION_COLUMNS)
             .eq("race_date", raceDate)
             .order("horse_number", { ascending: true })
             .limit(1000),
@@ -371,8 +377,12 @@ export async function loadAiPredictionsForRace(
       try {
         const supabase = createServerSupabase()
         const [raceRes, horseRes, modelsRes] = await Promise.all([
-          supabase.from("ai_race_predictions").select("*").eq("race_id", raceId).maybeSingle(),
-          supabase.from("ai_horse_predictions").select("*").eq("race_id", raceId).order("horse_number", { ascending: true }),
+          supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_id", raceId).maybeSingle(),
+          supabase
+            .from("ai_horse_predictions")
+            .select(AI_HORSE_PREDICTION_COLUMNS)
+            .eq("race_id", raceId)
+            .order("horse_number", { ascending: true }),
           includeModels ? loadActiveAiModels() : Promise.resolve({ models: [] as AiModelRunRecord[], source: "database" as const }),
         ])
         const firstErr = raceRes.error || horseRes.error
@@ -457,19 +467,19 @@ export async function loadAiMeetingPredictions(raceDate?: string): Promise<Meeti
           const [racesRes, evRes, modelsRes] = await Promise.all([
             supabase
               .from("ai_race_predictions")
-              .select("*")
+              .select(AI_RACE_PREDICTION_COLUMNS)
               .eq("race_date", targetDate)
               .order("venue", { ascending: true })
               .order("race_no", { ascending: true }),
             supabase
               .from("ai_horse_predictions")
-              .select("*")
+              .select(AI_HORSE_PREDICTION_COLUMNS)
               .eq("race_date", targetDate)
               .eq("ev_computable", true)
               .gte("expected_roi", 100)
               .order("expected_roi", { ascending: false })
               .limit(30),
-            supabase.from("ai_model_runs").select("*").eq("is_active", true),
+            supabase.from("ai_model_runs").select(AI_MODEL_RUN_COLUMNS).eq("is_active", true),
           ])
           if (!racesRes.error && racesRes.data && racesRes.data.length > 0) {
             const result: MeetingPredictionsResult = {

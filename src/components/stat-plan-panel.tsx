@@ -5,11 +5,15 @@ import { cn } from "@/lib/utils"
 export function StatPlanPanel({
   board,
   loading = false,
+  failed = false,
+  onRetry,
   gradeLabel = null,
   lockStatus = null,
 }: {
   board: StatBoard | null
   loading?: boolean
+  failed?: boolean
+  onRetry?: () => void
   gradeLabel?: string | null
   lockStatus?: RaceLockStatus | null
 }) {
@@ -21,9 +25,24 @@ export function StatPlanPanel({
       >
         <div className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3.5 py-3">
           <p className="text-xs font-bold tracking-[0.04em] text-[#975A16]">【おすすめ買い目プラン】</p>
-          <p className="mt-1.5 text-sm leading-6 text-[#4A5568]">
-            {loading ? "波乱スイッチ・買い目プランを判定中…" : "買い目プランの取得待ちです。"}
-          </p>
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm leading-6 text-[#4A5568]">
+              {failed
+                ? "詳細統計の取得が混み合っています（出走表・印・スコアはそのまま閲覧できます）。"
+                : loading
+                  ? "波乱スイッチ・買い目プランを判定中…"
+                  : "買い目プランの取得待ちです。"}
+            </p>
+            {failed && onRetry ? (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="cursor-pointer rounded-lg border border-[#1B4332]/30 bg-white px-3 py-1 text-xs font-bold text-[#1B4332] hover:bg-[#E8F1EC]"
+              >
+                買い目プランを再取得
+              </button>
+            ) : null}
+          </div>
         </div>
       </section>
     )

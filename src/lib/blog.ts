@@ -117,7 +117,11 @@ export async function getPublishedPost(slug: string) {
   try {
     const client = anonClient()
     if (client) {
-      const { data, error } = await client.from("blog_posts").select("*").eq("slug", slug).maybeSingle()
+      const { data, error } = await client
+        .from("blog_posts")
+        .select("slug,title,excerpt,category,cover,body,status,published_at,updated_at")
+        .eq("slug", slug)
+        .maybeSingle()
       if (!error && data) {
         const post = mapRow(data as Record<string, unknown>)
         if (!post || post.status !== "published") return null

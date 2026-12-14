@@ -69,7 +69,6 @@ export function cachedJson<T>(
   const task = fetch(requestUrl, {
     headers: { Accept: "application/json" },
     priority,
-    cache: url.startsWith("/api/card") ? "no-store" : undefined,
     signal: controller?.signal,
   })
     .then(async (response) => {

@@ -624,7 +624,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         if (data.error) setPageError(data.error)
       })
       .catch((error: unknown) => {
-        if (!cancel) setPageError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
+        if (cancel) return
+        if (peekedBoard && peekedBoard.races.length > 0) return
+        setCardBundle((current) => {
+          if (current && current.races.length > 0) return current
+          setPageError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
+          return current
+        })
       })
     return () => {
       cancel = true

@@ -635,6 +635,7 @@ export function CardBoard({
     }
     return set
   })
+  const [statFailedRaceIds, setStatFailedRaceIds] = useState<ReadonlySet<string>>(() => new Set())
   const prefetchedMeetingsRef = useRef<Set<string>>(new Set())
   const raceLoadedAtRef = useRef<Map<string, number>>((() => {
     const map = new Map<string, number>()
@@ -852,6 +853,12 @@ function pushRaceHistory(id: string) {
         next.set(id, data.statBoard!)
         return next
       })
+      setStatFailedRaceIds((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
     }
     if (data.scoreEntries && data.scoreEntries.length > 0) {
       setRaceScoreEntries((prev) => {
@@ -866,9 +873,101 @@ function pushRaceHistory(id: string) {
   const isMissingRequiredStatBoard = (data: RaceApiPayload) =>
     Boolean(data.race && !isMaidenOrJumpRace(data.race) && !data.statBoard)
 
-  function startFullRaceFetch(id: string) {
+  function markStatFailed(id: string) {
+    setStatFailedRaceIds((prev) => {
+      if (prev.has(id)) return prev
+      const next = new Set(prev)
+      next.add(id)
+      return next
+    })
+  }
+
+  function startStatBoardFetch(id: string) {
     if (fullFetchStartedRef.current.has(id)) return
     fullFetchStartedRef.current.add(id)
+    setStatFailedRaceIds((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+    type StatApiPayload = {
+      raceId?: string
+      statBoard?: StatBoard | null
+      analysis?: ComputedRaceAnalysis | null
+      locked?: boolean
+    }
+    cachedJson<StatApiPayload>(
+      `/api/card?part=stat&race=${encodeURIComponent(id)}`,
+      "low",
+      undefined,
+      undefined,
+      (data) => Boolean(data.statBoard)
+    )
+      .then((data) => {
+        if (!data.statBoard) {
+          fullFetchStartedRef.current.delete(id)
+          const attempts = statRetryCountRef.current.get(id) ?? 0
+          if (attempts < 2) {
+            statRetryCountRef.current.set(id, attempts + 1)
+            window.setTimeout(() => {
+              startStatBoardFetch(id)
+            }, 2500)
+          } else {
+            markStatFailed(id)
+          }
+          return
+        }
+        statRetryCountRef.current.delete(id)
+        setStatBoardCache((prev) => {
+          const next = new Map(prev)
+          next.set(id, data.statBoard!)
+          return next
+        })
+        if (data.analysis) {
+          setAnalysisCache((prev) => {
+            const next = new Map(prev)
+            next.set(id, data.analysis!)
+            return next
+          })
+        }
+        const existingMem = raceMemoryCache.get(id)?.payload
+        if (existingMem?.race) {
+          saveRaceMemory(id, {
+            ...existingMem,
+            statBoard: data.statBoard,
+            analysis: data.analysis ?? existingMem.analysis,
+            partial: false,
+          })
+        }
+        setPartialRaceIds((prev) => {
+          if (!prev.has(id)) return prev
+          const next = new Set(prev)
+          next.delete(id)
+          return next
+        })
+        fullFetchStartedRef.current.delete(id)
+      })
+      .catch(() => {
+        // 第2段階の統計取得がDB負荷やタイムアウトで失敗しても、表示済みの出走表・印・買い目は絶対に消さない
+        fullFetchStartedRef.current.delete(id)
+        markStatFailed(id)
+      })
+  }
+
+  function startFullRaceFetch(id: string, isLockedHint = false) {
+    if (isLockedHint || analysisCache.get(id)?.lockStatus.locked) {
+      startStatBoardFetch(id)
+      return
+    }
+    if (fullFetchStartedRef.current.has(id)) return
+    fullFetchStartedRef.current.add(id)
+    setStatFailedRaceIds((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
     cachedJson<RaceApiPayload>(
       `/api/card?part=race&race=${encodeURIComponent(id)}`,
       "low",
@@ -885,11 +984,13 @@ function pushRaceHistory(id: string) {
           writeRacePayload(data, true)
           fullFetchStartedRef.current.delete(id)
           const attempts = statRetryCountRef.current.get(id) ?? 0
-          if (attempts < 3) {
+          if (attempts < 2) {
             statRetryCountRef.current.set(id, attempts + 1)
             window.setTimeout(() => {
-              startFullRaceFetch(id)
+              startFullRaceFetch(id, Boolean(data.analysis?.lockStatus.locked))
             }, 2500)
+          } else {
+            markStatFailed(id)
           }
           return
         }
@@ -901,9 +1002,12 @@ function pushRaceHistory(id: string) {
           return next
         })
         writeRacePayload(data, true)
+        fullFetchStartedRef.current.delete(id)
       })
       .catch(() => {
+        // 第2段階が失敗しても表示済みの出走表・印・買い目は絶対に保持し、エラー画面に落とさない
         fullFetchStartedRef.current.delete(id)
+        markStatFailed(id)
       })
   }
 
@@ -1075,7 +1179,6 @@ function pushRaceHistory(id: string) {
         })
         .catch(() => {})
     }
-    const timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     const memHit = raceMemoryCache.get(raceId)?.payload ?? null
     const peekedFull = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
     const peekedFast = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`)
@@ -1088,7 +1191,13 @@ function pushRaceHistory(id: string) {
     }
     const existing = racesCache.get(raceId) ?? peeked?.race ?? null
     const existingAnalysis = analysisCache.get(raceId) ?? peeked?.analysis ?? null
-    const hasAnalysis = Boolean(existingAnalysis)
+    const hasConfirmedResult = Boolean(
+      (existing?.payouts && existing.payouts.length > 0) || (existing?.results && existing.results.length > 0)
+    )
+    const isImmutableRace = Boolean(
+      existing && (existing.meetingDate < asOf || (existingAnalysis?.lockStatus.locked && hasConfirmedResult))
+    )
+    const timer = isImmutableRace ? null : window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
     const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId) || Boolean(peeked?.aiPrediction)
     const loadedAt = raceLoadedAtRef.current.get(raceId) ?? raceMemoryCache.get(raceId)?.at ?? 0
@@ -1097,9 +1206,9 @@ function pushRaceHistory(id: string) {
     const showingPartial = partialRaceIds.has(raceId) || Boolean(peeked?.partial && !statBoardCache.has(raceId))
     if (hasFullRace) {
       setLoadingRaceId((current) => (current === raceId ? null : current))
-      if (showingPartial) {
-        startFullRaceFetch(raceId)
-      } else if (liveStale || !statBoardCache.has(raceId)) {
+      if (showingPartial || !statBoardCache.has(raceId)) {
+        startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
+      } else if (!isImmutableRace && liveStale) {
         refreshLive()
       }
       if (!hasAi) {
@@ -1119,13 +1228,13 @@ function pushRaceHistory(id: string) {
           cancel = true
           cancelAi = true
           if (retryTimer !== null) window.clearTimeout(retryTimer)
-          window.clearInterval(timer)
+          if (timer !== null) window.clearInterval(timer)
         }
       }
       return () => {
         cancel = true
         if (retryTimer !== null) window.clearTimeout(retryTimer)
-        window.clearInterval(timer)
+        if (timer !== null) window.clearInterval(timer)
       }
     }
 
@@ -1142,17 +1251,18 @@ function pushRaceHistory(id: string) {
           setLoadingRaceId((current) => (current === raceId ? null : current))
           return
         }
+        const needStage2 = Boolean(data.partial) || isMissingRequiredStatBoard(data)
         setPartialRaceIds((prev) => {
           const has = prev.has(raceId)
-          if (data.partial === has) return prev
+          if (needStage2 === has) return prev
           const next = new Set(prev)
-          if (data.partial) next.add(raceId)
+          if (needStage2) next.add(raceId)
           else next.delete(raceId)
           return next
         })
         writeRacePayload(data, true)
         setLoadingRaceId((current) => (current === raceId ? null : current))
-        if (data.partial) startFullRaceFetch(raceId)
+        if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
       })
       .catch((error: unknown) => {
         if (cancel) return
@@ -1166,7 +1276,7 @@ function pushRaceHistory(id: string) {
     return () => {
       cancel = true
       if (retryTimer !== null) window.clearTimeout(retryTimer)
-      window.clearInterval(timer)
+      if (timer !== null) window.clearInterval(timer)
     }
   }, [raceId, raceRetryTick])
 
@@ -2852,7 +2962,13 @@ function pushRaceHistory(id: string) {
       {race ? (
         <StatPlanPanel
           board={statBoard}
-          loading={!statBoard}
+          loading={!statBoard && !statFailedRaceIds.has(race.id)}
+          failed={!statBoard && statFailedRaceIds.has(race.id)}
+          onRetry={() => {
+            statRetryCountRef.current.delete(race.id)
+            fullFetchStartedRef.current.delete(race.id)
+            startFullRaceFetch(race.id, Boolean(currentAnalysis?.lockStatus.locked))
+          }}
           gradeLabel={gradeInfo?.label ?? null}
           lockStatus={lockStatus}
         />
