@@ -42,6 +42,7 @@ from compare_models import _blend_raw_prob  # noqa: E402
 from expected_value import compute_expected_value_frame  # noqa: E402
 from features import FEATURE_VERSION, OVERSEAS_PATH, build_feature_dataframe  # noqa: E402
 from metrics import build_race_prediction_frame  # noqa: E402
+from pit_speed_index import compute_pit_csi_history, norm_horse_name  # noqa: E402
 from train_catboost import prepare_catboost_matrix  # noqa: E402
 from train_lgbm import prepare_matrix  # noqa: E402
 from training_benchmarks import (  # noqa: E402
@@ -670,6 +671,43 @@ def predict_upcoming_races(
     maiden_trap_names_by_race: dict[str, list[str]] = {}
     streak4_by_race: dict[str, list[int]] = {}
     streak4_names_by_race: dict[str, list[str]] = {}
+
+    # Strict PIT custom speed index (csi15_avg3) & within-race relative rank for 4th treasure filter
+    pit_csi_by_race: dict[str, dict[str, dict[str, Any]]] = {}
+    pit_csi_names_by_race: dict[str, dict[str, dict[str, Any]]] = {}
+    try:
+        _, pit_csi_hist = compute_pit_csi_history(hist_prior)
+        for rk_g, grp in feat_up.groupby("race_key", sort=False):
+            rk_str_g = str(rk_g)
+            r_date_g = str(grp["date"].iloc[0])[:10]
+            scored_g: list[tuple[int, str, float]] = []
+            for _, fh_g in grp.iterrows():
+                h_orig = str(fh_g.get("horse") or "").strip()
+                h_norm = norm_horse_name(h_orig)
+                h_no = int(pd.to_numeric(fh_g.get("orig_horse_number"), errors="coerce") or 0)
+                hist_list = pit_csi_hist.get(h_norm)
+                if not hist_list:
+                    continue
+                prior_vals = [x[2] for x in hist_list if x[0] < r_date_g and np.isfinite(x[2])]
+                if not prior_vals:
+                    continue
+                l3 = prior_vals[-3:]
+                avg3 = round(float(sum(l3) / len(l3)), 1)
+                scored_g.append((h_no, h_orig, avg3))
+            scored_g.sort(key=lambda item: (-item[2], item[0], item[1]))
+            cur_rk = 0
+            prev_v = None
+            for idx_g, (h_no, h_orig, avg3) in enumerate(scored_g):
+                if avg3 != prev_v:
+                    cur_rk = idx_g + 1
+                    prev_v = avg3
+                entry_obj = {"avg3": avg3, "rank": cur_rk}
+                if h_no > 0:
+                    pit_csi_by_race.setdefault(rk_str_g, {})[str(h_no)] = entry_obj
+                if h_orig:
+                    pit_csi_names_by_race.setdefault(rk_str_g, {})[h_orig] = entry_obj
+    except Exception as exc:
+        print(f"  [WARN] PIT csi15_avg3 computation skipped: {exc}")
     for _, fh in feat_up.iterrows():
         rk_val = str(fh["race_key"])
         orig_hno_val = int(pd.to_numeric(fh.get("orig_horse_number"), errors="coerce") or 0)
@@ -758,6 +796,8 @@ def predict_upcoming_races(
                     "maidenTrapHorseNames": maiden_trap_names_by_race.get(rk_str, []),
                     "rideStreak4Horses": streak4_by_race.get(rk_str, []),
                     "rideStreak4HorseNames": streak4_names_by_race.get(rk_str, []),
+                    "pitSpeedIndexByHorse": pit_csi_by_race.get(rk_str, {}),
+                    "pitSpeedIndexByHorseName": pit_csi_names_by_race.get(rk_str, {}),
                     "locked": effective_locked,
                     "lockCutoffAt": lock_info["lockCutoffAt"],
                     "lockedAt": effective_locked_at,

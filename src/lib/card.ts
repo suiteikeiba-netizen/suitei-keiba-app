@@ -4,6 +4,11 @@ import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
 import { evaluatePedigreeTurf6Axes, type PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import { evaluateCushionPedigreeFilter, type CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import { evaluateFirstTimeTreasure, type FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
+import {
+  evaluateRaceSpeedIndexFilter,
+  type SpeedIndexModal15Input,
+  type SpeedIndexTreasureSummary,
+} from "@/lib/speed-index-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -208,6 +213,8 @@ export type HorseEvaluation = {
   cushionPedigree?: CushionPedigreeSummary
   /** 厳密お宝条件（穴馬×注意0×騎手得意軸一致の初条件・独立診断） */
   firstTimeTreasure?: FirstTimeTreasureSummary
+  /** 第4のお宝フィルター（穴馬×注意0×厳密PIT独自スピード指数近3走平均レース内3位以内・独立診断） */
+  speedIndexTreasure?: SpeedIndexTreasureSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1857,6 +1864,7 @@ export function applyStatBadgesToEvaluated(
         pedigreeTurf: entry.evaluation.pedigreeTurf,
         cushionPedigree: entry.evaluation.cushionPedigree,
         firstTimeTreasure: entry.evaluation.firstTimeTreasure,
+        speedIndexTreasure: entry.evaluation.speedIndexTreasure,
       },
     }
   })
@@ -1877,7 +1885,38 @@ export function evaluateRace(
   })
   const hasPopularity = hasPopularityData(race.horses)
 
-  const rows = race.horses.map((horse) => {
+  const precomputedPitCsi: Record<string, number | null | undefined> = {}
+  const meta = aiPrediction?.racePrediction?.metadata
+  if (meta && typeof meta === "object") {
+    const byNum = (meta as Record<string, unknown>).pitSpeedIndexByHorse
+    const byName = (meta as Record<string, unknown>).pitSpeedIndexByHorseName
+    for (const horse of race.horses) {
+      const key = horseIdentityKey(horse)
+      let raw: unknown = undefined
+      if (horse.number > 0 && byNum && typeof byNum === "object") {
+        raw = (byNum as Record<string, unknown>)[String(horse.number)]
+      }
+      if (raw === undefined && byName && typeof byName === "object") {
+        raw = (byName as Record<string, unknown>)[horse.name.trim()]
+      }
+      if (typeof raw === "number" && Number.isFinite(raw)) {
+        precomputedPitCsi[key] = raw
+      } else if (raw && typeof raw === "object" && typeof (raw as { avg3?: unknown }).avg3 === "number") {
+        precomputedPitCsi[key] = (raw as { avg3: number }).avg3
+      }
+    }
+  }
+
+  const modal15ByKey = new Map<string, SpeedIndexModal15Input>()
+  const modal15PerHorse = race.horses.map((horse) => {
+    if (horse.scratched) return null
+    const m15 = evaluateModal15Axes(entries, horse, race)
+    modal15ByKey.set(horseIdentityKey(horse), m15)
+    return m15
+  })
+  const speedIndexByKey = evaluateRaceSpeedIndexFilter(entries, race, modal15ByKey, precomputedPitCsi)
+
+  const rows = race.horses.map((horse, horseIdx) => {
     const legacy = evaluateHorse(horse, race, entries)
     if (horse.scratched) {
       return { horse, evaluation: legacy }
@@ -1887,12 +1926,13 @@ export function evaluateRace(
     const key = horseIdentityKey(horse)
     const statBadges = statBadgesByKey?.[key] ?? statBadgesByKey?.[String(horse.number)] ?? []
     const rideAdj = jockeyRideAdjustment(horse, entries)
-    const modal15 = evaluateModal15Axes(entries, horse, race)
+    const modal15 = modal15PerHorse[horseIdx] ?? evaluateModal15Axes(entries, horse, race)
     const pedigreeTurf = evaluatePedigreeTurf6Axes(entries, horse, race, { modal15PureScore: modal15.pureScore })
     const cushionPedigree = evaluateCushionPedigreeFilter(entries, horse, race, {
       pedigreeTurfSpecial: pedigreeTurf.isSpecial,
     })
     const firstTimeTreasure = evaluateFirstTimeTreasure(entries, horse, race, modal15)
+    const speedIndexTreasure = speedIndexByKey.get(key)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1936,6 +1976,7 @@ export function evaluateRace(
         pedigreeTurf,
         cushionPedigree,
         firstTimeTreasure,
+        speedIndexTreasure,
         jockey: nextJockey,
       },
     }

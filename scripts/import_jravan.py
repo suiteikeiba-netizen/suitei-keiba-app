@@ -568,6 +568,51 @@ def apply_pci(rows: list[dict]) -> None:
                 )
 
 
+def compute_pit_speed_index_avg3_map(
+    upcoming_rows: list[dict],
+    hist_parquet_path: Path | None = None,
+) -> dict[str, dict[str, float | int | None]]:
+    """
+    未確定レース（upcoming_rows）に対して厳密PIT独自スピード指数（csi15_avg3）と
+    レース内相対順位を自動算出するヘルパー（既存 speed_index_of およびDBスキーマは非破壊）。
+    """
+    if not upcoming_rows:
+        return {}
+    try:
+        import pandas as pd
+        ml_dir = Path(__file__).resolve().parent.parent / "ml"
+        if str(ml_dir) not in sys.path:
+            sys.path.insert(0, str(ml_dir))
+        from pit_speed_index import compute_upcoming_pit_csi15_avg3
+
+        pq_path = hist_parquet_path or (ml_dir / "data" / "raw_race_entries.parquet")
+        if not pq_path.exists():
+            return {}
+        hist_df = pd.read_parquet(
+            pq_path,
+            columns=[
+                "id", "date", "venue", "surface", "distance", "race_class",
+                "track_condition", "horse", "impost", "finish_time_sec", "finish",
+            ],
+        )
+        by_race: dict[str, list[dict]] = defaultdict(list)
+        for r in upcoming_rows:
+            rid = str(r.get("race_id") or "")
+            if rid:
+                by_race[rid].append(r)
+        merged: dict[str, dict[str, float | int | None]] = {}
+        for rid, horses in by_race.items():
+            r_date = rid.split("|", 1)[0][:10]
+            if len(r_date) != 10:
+                continue
+            res = compute_upcoming_pit_csi15_avg3(hist_df, horses, race_date=r_date)
+            for h_key, info in res.items():
+                merged[f"{rid}|{h_key}"] = info
+        return merged
+    except Exception:
+        return {}
+
+
 def distance_change(previous: int | None, current: int) -> str:
     if previous is None or previous == current:
         return "同距離"

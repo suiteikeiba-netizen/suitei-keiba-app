@@ -87,6 +87,8 @@ export type UpcomingHorse = {
   isOverseasReturn?: boolean
   /** 厳密PITで取得した過去キャリア履歴（初条件・同条件リピート判定用）。未取得は undefined。 */
   careerHistory?: HorseCareerHistory
+  /** 厳密PIT独自スピード指数（近3走平均・斤量係数k=1.5）。バッチ算出済みの場合に格納。 */
+  pitSpeedIndexAvg3?: number | null
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */

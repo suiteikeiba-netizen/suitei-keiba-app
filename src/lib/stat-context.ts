@@ -9,6 +9,7 @@ import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import type { FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
+import type { SpeedIndexTreasureSummary } from "@/lib/speed-index-filter"
 import { extractColdAxes, resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
@@ -498,6 +499,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pedigreeTurf?: PedigreeTurfSummary
       cushionPedigree?: CushionPedigreeSummary
       firstTimeTreasure?: FirstTimeTreasureSummary
+      speedIndexTreasure?: SpeedIndexTreasureSummary
     }
   > = {}
   for (const row of rows) {
@@ -512,6 +514,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pedigreeTurf: row.evaluation.pedigreeTurf,
       cushionPedigree: row.evaluation.cushionPedigree,
       firstTimeTreasure: row.evaluation.firstTimeTreasure,
+      speedIndexTreasure: row.evaluation.speedIndexTreasure,
     }
     if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
     if (row.horseName) map[`name:${row.horseName}`] = snap

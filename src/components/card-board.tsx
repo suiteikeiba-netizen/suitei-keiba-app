@@ -35,6 +35,7 @@ import type { RaceEntry, Surface } from "@/lib/types"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
+import { formatSpeedIndexTreasureBadge } from "@/lib/speed-index-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -2095,6 +2096,13 @@ function pushRaceHistory(id: string) {
                           systemMark,
                           isDangerPop
                         )
+                        const speedIndexTreasure = evaluation.speedIndexTreasure
+                        const speedIndexBadgeText = formatSpeedIndexTreasureBadge(
+                          speedIndexTreasure,
+                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
+                          systemMark,
+                          isDangerPop
+                        )
                         const cushionPed = evaluation.cushionPedigree
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
@@ -2144,6 +2152,14 @@ function pushRaceHistory(id: string) {
                                 className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
                               >
                                 {firstTimeBadgeText}
+                              </span>
+                            ) : null}
+                            {speedIndexBadgeText ? (
+                              <span
+                                title={speedIndexTreasure?.detailText ? `${speedIndexBadgeText}：${speedIndexTreasure.detailText}` : speedIndexBadgeText}
+                                className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
+                              >
+                                {speedIndexBadgeText}
                               </span>
                             ) : null}
                             {cushionBadge && cushionBadge.tone !== "mine" ? (
@@ -2468,6 +2484,13 @@ function pushRaceHistory(id: string) {
                               systemMark,
                               isDangerPop
                             )
+                            const speedIndexTreasure = evaluation.speedIndexTreasure
+                            const speedIndexBadgeText = formatSpeedIndexTreasureBadge(
+                              speedIndexTreasure,
+                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
+                              systemMark,
+                              isDangerPop
+                            )
                             const cushionPed = evaluation.cushionPedigree
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
@@ -2524,6 +2547,19 @@ function pushRaceHistory(id: string) {
                                     className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
                                   >
                                     {firstTimeBadgeText}
+                                  </span>
+                                ) : null}
+                                {speedIndexBadgeText ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      speedIndexTreasure?.detailText
+                                        ? `${speedIndexBadgeText}：${speedIndexTreasure.detailText}`
+                                        : speedIndexBadgeText
+                                    }
+                                    className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
+                                  >
+                                    {speedIndexBadgeText}
                                   </span>
                                 ) : null}
                                 {cushionBadge && cushionBadge.tone !== "mine" ? (
