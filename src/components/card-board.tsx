@@ -13,7 +13,7 @@ import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, resolveCourseProfile, rideDisplayLabel, type CardRank, type ValueBadge } from "@/lib/card"
+import { evaluateRace, resolveCourseProfile, rideDisplayLabel, type CardRank } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
@@ -26,14 +26,12 @@ import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
-import { OverpopularBadge, StatBadgePills } from "@/components/horse-flags"
 import { StatPlanPanel } from "@/components/stat-plan-panel"
 import { AccentTitle } from "@/components/section-mark"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { todayInTokyo } from "@/lib/window"
 import type { RaceEntry, Surface } from "@/lib/types"
-import { overpopularNotice } from "@/lib/overpopular"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
@@ -44,7 +42,6 @@ import {
   isDangerPopularHorse,
   isModalHotCluster,
   isModalMinefield,
-  isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
   modalHotHitCount,
   recoveryHitCount,
@@ -424,15 +421,6 @@ function StrategyBadge({ strategy, gradeLabel }: { strategy: RaceStrategy; grade
       {label}
     </span>
   )
-}
-
-const BADGE_CLASS: Record<ValueBadge, string> = {
-  軸候補: "bg-primary text-primary-foreground",
-  妙味特注: "bg-[#FDF6E7] text-[#975A16] ring-1 ring-[#B7791F]/45",
-  単勝妙味あり: "bg-profit text-profit-foreground",
-  複勝妙味あり: "bg-accent text-accent-foreground",
-  人気ほどの裏付け薄: "bg-destructive/10 text-destructive",
-  様子見: "bg-muted text-muted-foreground",
 }
 
 function MeetingTabs({
@@ -1947,7 +1935,6 @@ function pushRaceHistory(id: string) {
           {rows.map(({ horse, evaluation }) => {
             const hKey = horseIdentityKey(horse)
             const horsePreDraw = isPreDrawHorse(horse)
-            const alerts = resolveHorseAlerts(horse)
             const aiHorse = aiLookup(horse)
             const mark = raceMarks[hKey] ?? ""
             const watchedEntry = watchlist.get(horse.name)
@@ -1957,13 +1944,6 @@ function pushRaceHistory(id: string) {
             const displayedRoi = displayedExpectedRoi(aiHorse?.aiWinProb, displayWinOdds)
             const mobileStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
             const hasJockeyGateDanger = mobileStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
-            const overpopular = overpopularNotice({
-              scratched: horse.scratched,
-              popularity: displayPopularity,
-              hasPopularity,
-              expectedRoi: displayedRoi,
-              lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger, horse.winOdds),
-            })
             return (
               <div
                 key={hKey}
@@ -2023,11 +2003,6 @@ function pushRaceHistory(id: string) {
                       }}
                       className="flex min-w-0 flex-col items-start gap-0.5 text-left text-[15px] leading-snug font-bold text-[#1B4332] underline decoration-[#B7791F]/45 underline-offset-2"
                     >
-                      {statBoard ? (
-                        <span className="flex max-w-full flex-wrap gap-1 no-underline">
-                          <StatBadgePills badges={statBadgesFor(statBoard, horse.number, horse.name)} />
-                        </span>
-                      ) : null}
                       <span className="flex max-w-full flex-wrap items-center gap-x-1 gap-y-0.5">
                         {watchedEntry ? (
                           <span className="inline-flex items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[10px] leading-none font-bold text-[#975A16] no-underline">
@@ -2090,39 +2065,24 @@ function pushRaceHistory(id: string) {
                     </span>
                   </p>
 
-                  {/* 3行目: AI分析タグ・詳細誘導 */}
+                  {/* 3行目: 回収率・地雷回避直結の精鋭バッジのみ表示 */}
                   <div className="flex flex-wrap items-center justify-between gap-1">
                     <div className="flex min-w-0 flex-wrap items-center gap-1">
-                      {alerts.map((badge, idx) => (
-                        <button
-                          key={idx}
-                          type="button"
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            if (badge.target === "jockey" && horse.jockey) {
-                              onOpenJockey?.(horse.jockey)
-                            } else if (badge.target === "course" && race) {
-                              onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })
-                            }
-                          }}
-                          className={cn(
-                            "inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
-                            badge.type === "buy"
-                              ? "bg-[#ECFDF5] text-[#14532D] ring-[#86EFAC]"
-                              : "bg-[#FFFBEB] text-[#92400E] ring-[#FCD34D]"
-                          )}
-                        >
-                          <span>{badge.text}</span>
-                        </button>
-                      ))}
-                      {overpopular ? <OverpopularBadge detail={overpopular.detail} /> : null}
                       {(() => {
                         const coldCnt = recoveryHitCount(evaluation)
                         const hotCnt = modalHotHitCount(evaluation)
                         const isDangerPop = isDangerPopularHorse(displayPopularity, coldCnt, hasJockeyGateDanger, displayWinOdds)
                         const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                         const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+                        const pedTurf = evaluation.pedigreeTurf
                         const systemMark = isDataPassRace ? "" : (aiMarkByNumber[hKey] ?? "")
+                        const isPedSuperHole = isPedigreeTurfSuperHole(
+                          pedTurf,
+                          { popularity: displayPopularity, winOdds: displayWinOdds },
+                          evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0,
+                          mark === "▲" || mark === "☆"
+                        )
+                        const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
                         const firstTimeTreasure = evaluation.firstTimeTreasure
                         const firstTimeBadgeText = formatFirstTimeTreasureBadge(
                           firstTimeTreasure,
@@ -2134,15 +2094,49 @@ function pushRaceHistory(id: string) {
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
                           <>
+                            {isDangerPop ? (
+                              <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
+                              </span>
+                            ) : null}
+                            {isMinefield ? (
+                              <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                {formatModalMinefieldBadge(coldCnt)}
+                              </span>
+                            ) : null}
+                            {cushionBadge && cushionBadge.tone === "mine" ? (
+                              <span
+                                title={
+                                  cushionPed?.detailText
+                                    ? `${cushionBadge.label}（クッション値${cushionPed.cushionValue?.toFixed(1) ?? "-"}）：${cushionPed.detailText}`
+                                    : cushionBadge.label
+                                }
+                                className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]"
+                              >
+                                {cushionBadge.label}
+                              </span>
+                            ) : null}
+                            {pedBadgeText ? (
+                              <span
+                                title={
+                                  pedTurf && pedTurf.items.length > 0
+                                    ? `芝・厳選血統6軸（独立フィルター）：${pedTurf.items.map((i) => i.label).join(" ／ ")}`
+                                    : pedBadgeText
+                                }
+                                className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
+                              >
+                                {pedBadgeText}
+                              </span>
+                            ) : null}
                             {firstTimeBadgeText ? (
                               <span
                                 title={firstTimeTreasure?.detailText ? `${firstTimeBadgeText}：${firstTimeTreasure.detailText}` : firstTimeBadgeText}
-                                className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#B7791F]"
+                                className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
                               >
                                 {firstTimeBadgeText}
                               </span>
                             ) : null}
-                            {cushionBadge ? (
+                            {cushionBadge && cushionBadge.tone !== "mine" ? (
                               <span
                                 title={
                                   cushionPed?.detailText
@@ -2151,28 +2145,16 @@ function pushRaceHistory(id: string) {
                                 }
                                 className={cn(
                                   "rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
-                                  cushionBadge.tone === "mine"
-                                    ? "bg-[#FEF2F2] text-[#991B1B] ring-[#FCA5A5]"
-                                    : cushionBadge.tone === "strong"
-                                      ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
-                                      : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                                  cushionBadge.tone === "strong"
+                                    ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                    : "bg-[#FFF7ED] text-[#9A3412] ring-[#FDBA74]"
                                 )}
                               >
                                 {cushionBadge.label}
                               </span>
                             ) : null}
-                            {isDangerPop ? (
-                              <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
-                                {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
-                              </span>
-                            ) : null}
-                            {isMinefield ? (
-                              <span className="rounded-full bg-[#FFF7ED] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#9A3412] ring-1 ring-[#FDBA74]">
-                                {formatModalMinefieldBadge(coldCnt)}
-                              </span>
-                            ) : null}
                             {isHotCluster ? (
-                              <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#0369A1] ring-1 ring-[#7DD3FC]">
+                              <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#14532D] ring-1 ring-[#86EFAC]">
                                 {formatModalHotClusterBadge(hotCnt)}
                               </span>
                             ) : null}
@@ -2228,13 +2210,6 @@ function pushRaceHistory(id: string) {
                 const rowRoi = displayedExpectedRoi(rowAi?.aiWinProb, rowOdds.winOdds)
                 const rowStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
                 const rowHasJockeyGateDanger = rowStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
-                const rowOverpopular = overpopularNotice({
-                  scratched: horse.scratched,
-                  popularity: rowOdds.popularity,
-                  hasPopularity,
-                  expectedRoi: rowRoi,
-                  lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), rowHasJockeyGateDanger, horse.winOdds),
-                })
                 return (
                   <Fragment key={hKey}>
                     <tr
@@ -2310,34 +2285,6 @@ function pushRaceHistory(id: string) {
                             >
                               {watchedEntry.memo}
                             </span>
-                          ) : null}
-                          {rowStatBadges.length > 0 || alerts.length > 0 ? (
-                            <div className="flex max-w-full flex-wrap items-center gap-0.5">
-                              <StatBadgePills badges={rowStatBadges} compact />
-                              {alerts.map((badge, idx) => (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  title={badge.detail}
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    if (badge.target === "jockey" && horse.jockey) {
-                                      onOpenJockey?.(horse.jockey)
-                                    } else if (badge.target === "course" && race) {
-                                      onOpenCourse?.({ venue: race.venue, surface: race.surface, distance: race.distance })
-                                    }
-                                  }}
-                                  className={cn(
-                                    "inline-flex items-center rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap transition-transform active:scale-95 cursor-pointer",
-                                    badge.type === "buy"
-                                      ? "bg-[#ECFDF5] text-[#14532D] ring-1 ring-[#86EFAC] hover:bg-[#DCFCE7]"
-                                      : "bg-[#FFFBEB] text-[#92400E] ring-1 ring-[#FCD34D] hover:bg-[#FEF3C7]"
-                                  )}
-                                >
-                                  <span>{badge.text}</span>
-                                </button>
-                              ))}
-                            </div>
                           ) : null}
                         </div>
                       </td>
@@ -2486,11 +2433,10 @@ function pushRaceHistory(id: string) {
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
                         <div className="flex flex-col items-start gap-0.5">
                           <ExpectedRoiBadge roi={rowRoi} />
-                          {rowOverpopular ? <OverpopularBadge detail={rowOverpopular.detail} compact /> : null}
                           {(() => {
                             const coldCnt = recoveryHitCount(evaluation)
                             const hotCnt = modalHotHitCount(evaluation)
-                            const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, rowHasJockeyGateDanger, horse.winOdds)
+                            const isDangerPop = isDangerPopularHorse(rowOdds.popularity, coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds)
                             const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                             const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                             const pedTurf = evaluation.pedigreeTurf
@@ -2514,20 +2460,17 @@ function pushRaceHistory(id: string) {
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
                               <>
-                                {firstTimeBadgeText ? (
-                                  <span
-                                    data-reason-tag
-                                    title={
-                                      firstTimeTreasure?.detailText
-                                        ? `${firstTimeBadgeText}：${firstTimeTreasure.detailText}`
-                                        : firstTimeBadgeText
-                                    }
-                                    className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#B7791F]"
-                                  >
-                                    {firstTimeBadgeText}
+                                {isDangerPop ? (
+                                  <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                    {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
                                   </span>
                                 ) : null}
-                                {cushionBadge ? (
+                                {isMinefield ? (
+                                  <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
+                                    {formatModalMinefieldBadge(coldCnt)}
+                                  </span>
+                                ) : null}
+                                {cushionBadge && cushionBadge.tone === "mine" ? (
                                   <span
                                     data-reason-tag
                                     title={
@@ -2535,14 +2478,7 @@ function pushRaceHistory(id: string) {
                                         ? `${cushionBadge.label}（クッション値${cushionPed.cushionValue?.toFixed(1) ?? "-"}）：${cushionPed.detailText}`
                                         : cushionBadge.label
                                     }
-                                    className={cn(
-                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
-                                      cushionBadge.tone === "mine"
-                                        ? "bg-[#FEF2F2] text-[#991B1B] ring-[#FCA5A5]"
-                                        : cushionBadge.tone === "strong"
-                                          ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
-                                          : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
-                                    )}
+                                    className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]"
                                   >
                                     {cushionBadge.label}
                                   </span>
@@ -2555,28 +2491,44 @@ function pushRaceHistory(id: string) {
                                         ? `芝・厳選血統6軸（独立フィルター）：${pedTurf.items.map((i) => i.label).join(" ／ ")}`
                                         : pedBadgeText
                                     }
-                                    className={cn(
-                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
-                                      isPedSuperHole
-                                        ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
-                                        : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
-                                    )}
+                                    className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
                                   >
                                     {pedBadgeText}
                                   </span>
                                 ) : null}
-                                {isDangerPop ? (
-                                  <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
-                                    {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
+                                {firstTimeBadgeText ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      firstTimeTreasure?.detailText
+                                        ? `${firstTimeBadgeText}：${firstTimeTreasure.detailText}`
+                                        : firstTimeBadgeText
+                                    }
+                                    className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
+                                  >
+                                    {firstTimeBadgeText}
                                   </span>
                                 ) : null}
-                                {isMinefield ? (
-                                  <span data-reason-tag className="rounded-full bg-[#FFF7ED] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#9A3412] ring-1 ring-[#FDBA74]">
-                                    {formatModalMinefieldBadge(coldCnt)}
+                                {cushionBadge && cushionBadge.tone !== "mine" ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      cushionPed?.detailText
+                                        ? `${cushionBadge.label}（クッション値${cushionPed.cushionValue?.toFixed(1) ?? "-"}）：${cushionPed.detailText}`
+                                        : cushionBadge.label
+                                    }
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      cushionBadge.tone === "strong"
+                                        ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                        : "bg-[#FFF7ED] text-[#9A3412] ring-[#FDBA74]"
+                                    )}
+                                  >
+                                    {cushionBadge.label}
                                   </span>
                                 ) : null}
                                 {isHotCluster ? (
-                                  <span data-reason-tag className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#0369A1] ring-1 ring-[#7DD3FC]">
+                                  <span data-reason-tag className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
                                     {formatModalHotClusterBadge(hotCnt)}
                                   </span>
                                 ) : null}
@@ -2659,7 +2611,6 @@ function pushRaceHistory(id: string) {
                             <span className="inline-flex items-center gap-2 rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               期待値
                               <ExpectedRoiBadge roi={rowRoi} />
-                              <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
                             </span>
                           </div>
                           {!horse.scratched && evaluation.scoreBreakdown ? (
