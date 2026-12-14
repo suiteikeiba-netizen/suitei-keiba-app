@@ -548,11 +548,20 @@ function saveRaceMemory(id: string, data: RaceApiPayload) {
 }
 
 function openingRace(races: UpcomingRace[], meetings: MeetingGroup[], boardFocus: string | null) {
+  const latestDate = races.reduce((max, item) => (item.meetingDate > max ? item.meetingDate : max), "")
+  const isPastFallback = Boolean(latestDate && latestDate < todayInTokyo())
+  const preferredRaces = isPastFallback ? races.filter((item) => item.meetingDate === latestDate) : races
   if (boardFocus !== null) {
     const target = boardFocus
       ? races.find((item) => item.id === boardFocus)
-      : races.find((item) => resolveGraded(item) !== null)
+      : preferredRaces.find((item) => resolveGraded(item) !== null) ?? races.find((item) => resolveGraded(item) !== null)
     if (target) return target
+  }
+  if (isPastFallback) {
+    const latestGraded = preferredRaces.find((item) => resolveGraded(item) !== null)
+    if (latestGraded) return latestGraded
+    const latestMeeting = meetings.find((item) => item.key.startsWith(`${latestDate}|`))
+    if (latestMeeting?.races[0]) return latestMeeting.races[0]
   }
   return meetings[0]?.races[0] ?? null
 }

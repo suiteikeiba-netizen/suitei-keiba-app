@@ -238,19 +238,37 @@ async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
   return windowPending
 }
 
-function featuredIdFromLabels(rows: { race_id?: unknown; race_label?: unknown }[]) {
-  let first = ""
-  let graded = ""
+function featuredIdFromLabels(rows: { race_id?: unknown; race_label?: unknown }[], preferLatestDate = false) {
+  const unique: { id: string; label: string; date: string }[] = []
   const seen = new Set<string>()
+  let latestDate = ""
   for (const row of rows) {
     const id = row.race_id == null ? "" : String(row.race_id)
     if (!id || seen.has(id)) continue
     seen.add(id)
-    if (!first) first = id
-    const label = row.race_label == null ? "" : String(row.race_label)
-    if (!graded && isGradedRace(raceMeta(id, label).raceName)) graded = id
+    const date = meetingDateOf(id)
+    if (date > latestDate) latestDate = date
+    unique.push({ id, label: row.race_label == null ? "" : String(row.race_label), date })
   }
-  return graded || first
+  const pool = preferLatestDate && latestDate ? unique.filter((item) => item.date === latestDate) : unique
+  const graded = pool.find((item) => isGradedRace(raceMeta(item.id, item.label).raceName))
+  return graded?.id ?? pool[0]?.id ?? ""
+}
+
+/**
+ * デフォルト表示レースIDを選択する。
+ * 当日以降の開催があれば従来通り重賞優先・先頭レースを返し、
+ * 過去開催へのフォールバック時は最新確定開催日（例：日曜）をデフォルト選択する。
+ */
+export function defaultFeaturedRaceId(summaries: UpcomingRace[], asOf = todayInTokyo()): string {
+  if (summaries.length === 0) return ""
+  const latestDate = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+  const pool =
+    latestDate && latestDate < asOf
+      ? summaries.filter((race) => race.meetingDate === latestDate)
+      : summaries
+  const graded = pool.find((race) => isGradedRace(race.raceName))
+  return graded?.id ?? pool[0]?.id ?? ""
 }
 
 /** 開催週の upcoming_races をページ並列で一括取得し、サマリーと各レース取得の両方で共有キャッシュする。 */
@@ -319,8 +337,7 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
  */
 export async function loadFeaturedUpcomingRaceId(): Promise<string> {
   if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS && weekRawCache.summaries.length > 0) {
-    const graded = weekRawCache.summaries.find((race) => isGradedRace(race.raceName))
-    return graded?.id ?? weekRawCache.summaries[0]?.id ?? ""
+    return defaultFeaturedRaceId(weekRawCache.summaries)
   }
   try {
     const window = await resolveMeetingWindow()
@@ -340,7 +357,7 @@ export async function loadFeaturedUpcomingRaceId(): Promise<string> {
       return data as { race_id: string; race_label: string }[]
     })
     if (!rows) return ""
-    return featuredIdFromLabels(rows)
+    return featuredIdFromLabels(rows, window.isFallbackPast)
   } catch {
     return ""
   }
@@ -496,26 +513,33 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
         .limit(BOARD_INDEX_LIMIT)
       if (error || !data) return empty
       let rows = data as unknown as Record<string, unknown>[]
-      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）へ自動フォールバックする
+      let usedFullPages = false
+      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を全ページ読み込んで自動フォールバックする
       if (rows.length === 0) {
         const fallbackWindow = await resolveMeetingWindow()
         if (fallbackWindow) {
-          const pastRes = await supabase
-            .from("upcoming_races")
-            .select(WEEK_INDEX_COLUMNS.join(","))
-            .gte("race_id", fallbackWindow.meetingDate)
-            .lt("race_id", fallbackWindow.weekEnd)
-            .order("race_id", { ascending: true })
-            .order("horse_number", { ascending: true })
-            .limit(BOARD_INDEX_LIMIT)
-          if (!pastRes.error && pastRes.data) {
-            rows = pastRes.data as unknown as Record<string, unknown>[]
+          const pastRows = await readPages(async (page) => {
+            const from = page * PAGE_SIZE
+            const pastRes = await supabase
+              .from("upcoming_races")
+              .select(WEEK_INDEX_COLUMNS.join(","))
+              .gte("race_id", fallbackWindow.meetingDate)
+              .lt("race_id", fallbackWindow.weekEnd)
+              .order("race_id", { ascending: true })
+              .order("horse_number", { ascending: true })
+              .range(from, from + PAGE_SIZE - 1)
+            if (pastRes.error || !pastRes.data) return null
+            return pastRes.data as unknown as Record<string, unknown>[]
+          })
+          if (pastRows) {
+            rows = pastRows
+            usedFullPages = true
           }
         }
       }
       const built: WeekIndexCache = {
         at: Date.now(),
-        summaries: summariesFromIndexRows(rowsForCompleteDays(rows)),
+        summaries: summariesFromIndexRows(usedFullPages ? rows : rowsForCompleteDays(rows)),
         source: "database",
       }
       boardIndexCache = built
@@ -716,8 +740,7 @@ export async function loadUpcomingInitialBundle(targetRaceId?: string | null): P
   if (targetRaceId && week.racesById.has(targetRaceId)) {
     targetId = targetRaceId
   } else {
-    const graded = week.summaries.find((r) => isGradedRace(r.raceName))
-    targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
+    targetId = defaultFeaturedRaceId(week.summaries)
   }
 
   const initialRace = targetId ? await loadUpcomingRace(targetId) : null

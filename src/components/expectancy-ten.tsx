@@ -9,7 +9,7 @@ import type { CardRank } from "@/lib/card"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { RaceEntry } from "@/lib/types"
 import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
-import { inDataWindow } from "@/lib/window"
+import { inDataWindow, todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 const RANK_CLASS: Record<CardRank, string> = {
@@ -275,7 +275,10 @@ export function ExpectancySpotlight({
     [fallbackDays, precomputedDays]
   )
   const [pickedDate, setPickedDate] = useState("")
-  const selected = tabDays.find((day) => day.date === pickedDate) ?? tabDays[0]
+  const latestDay = tabDays.reduce((max, item) => (item.date > max ? item.date : max), "")
+  const isPastFallback = Boolean(latestDay && latestDay < (asOf || todayInTokyo()))
+  const defaultDay = isPastFallback ? (tabDays[tabDays.length - 1] ?? tabDays[0]) : tabDays[0]
+  const selected = tabDays.find((day) => day.date === pickedDate) ?? defaultDay
   const recent = useMemo(
     () => (precomputedDays ? [] : asOf ? entries.filter((entry) => inDataWindow(entry, "standard", asOf)) : entries),
     [asOf, entries, precomputedDays]
@@ -286,6 +289,11 @@ export function ExpectancySpotlight({
   return (
     <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-14">
       <div className="overflow-hidden rounded-2xl border border-[#B7791F]/30 bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
+        {isPastFallback ? (
+          <div className="border-b border-[#D8E2DC] bg-[#F4F7F5] px-3 py-1.5 text-[11px] font-semibold text-[#1B4332]">
+            直近開催の確定出走表を表示中（次開催の出走馬確定まで継続表示）
+          </div>
+        ) : null}
         <div role="tablist" aria-label="開催日" className="flex w-full min-w-0 overflow-x-auto border-b border-foreground/10">
           {tabDays.map((day, index) => {
             const active = day.date === selected.date

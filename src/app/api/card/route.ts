@@ -30,9 +30,9 @@ import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
 import type { StatBoard } from "@/lib/stat-plan"
-import { isGradedRace } from "@/lib/stakes"
 import {
   applyLiveRacePatch,
+  defaultFeaturedRaceId,
   loadLiveRacePatches,
   loadBoardMeetingIndex,
   loadUpcomingRaceRaw,
@@ -395,8 +395,7 @@ async function buildBoardPayload(
   if (target && week.summaries.some((race) => race.id === target)) {
     targetId = target
   } else {
-    const graded = week.summaries.find((race) => isGradedRace(race.raceName))
-    targetId = graded ? graded.id : (week.summaries[0]?.id ?? "")
+    targetId = defaultFeaturedRaceId(week.summaries, asOf)
   }
   let initial: RacePayload | null = null
   if (targetId) {

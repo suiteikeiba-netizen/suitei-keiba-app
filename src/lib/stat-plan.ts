@@ -973,7 +973,7 @@ export function buildStatBoard(
       const probs = [...signals].map((item) => item.aiProb).filter((prob) => prob > 0).sort((a, b) => b - a)
       if (probs.length >= 2 && (probs[0]! - probs[1]!) * 100 < 2) reasons.push("重賞ハンデでAI勝率1位と2位の差が2.0pt未満")
     }
-    if (!graded && favOdds >= 4) {
+    if (!graded && favOdds >= 3.5) {
       const dangerTop = signals.some(
         (item) =>
           item.horse.popularity >= 1 &&
@@ -984,10 +984,33 @@ export function buildStatBoard(
             item.horse.winOdds
           )
       )
-      const valueHoles = signals.filter((item) => item.familiar && item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
-      if (dangerTop && valueHoles >= 2) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の継続・リターン穴馬が2頭以上")
-      else if (dangerTop) reasons.push("1番人気4.0倍以上で、1〜2番人気に危険人気馬がある")
-      else if (valueHoles >= 2) reasons.push("1番人気4.0倍以上で、期待値100%超の継続・リターン穴馬が2頭以上")
+      const valueHoles = signals.filter((item) => item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
+      if (dangerTop && valueHoles >= 2) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の穴馬候補が2頭以上")
+      else if (dangerTop) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬がある")
+      else if (valueHoles >= 2) reasons.push("1番人気3.5倍以上で、期待値100%超の穴馬候補が2頭以上")
+    }
+    if (!graded) {
+      const hasTreasureRouteA = signals.some(
+        (item) =>
+          !item.cushionPedigree?.isCushionMine &&
+          item.isFirstTimeTreasure &&
+          !item.measuredDanger &&
+          inHoleOdds(item.horse.winOdds)
+      )
+      const hasTreasureRouteB = signals.some(
+        (item) =>
+          !item.cushionPedigree?.isCushionMine &&
+          item.isCushionKenkonPriority &&
+          !item.measuredDanger &&
+          inHoleOdds(item.horse.winOdds)
+      )
+      if (hasTreasureRouteA && hasTreasureRouteB) {
+        reasons.push("お宝穴ルートA（厳密初条件）＋ルートB（クッション値血統特注）該当馬あり（優先発動）")
+      } else if (hasTreasureRouteA) {
+        reasons.push("お宝穴ルートA（厳密初条件）該当馬あり（優先発動）")
+      } else if (hasTreasureRouteB) {
+        reasons.push("お宝穴ルートB（クッション値血統特注）該当馬あり（優先発動）")
+      }
     }
   }
 
@@ -998,11 +1021,16 @@ export function buildStatBoard(
       ((item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (usable(item) &&
-          item.familiar &&
           item.ev !== null &&
           item.ev >= 100 &&
           inHoleOdds(item.horse.winOdds) &&
-          (item.affinity >= 4 || item.rebound || item.plus3Rebound || item.pciFit || item.youngBlood || item.broodmareFit)))
+          (item.modalHotCount >= 2 ||
+            item.affinity >= 4 ||
+            item.rebound ||
+            item.plus3Rebound ||
+            item.pciFit ||
+            item.youngBlood ||
+            item.broodmareFit)))
   )
   kenkonPool.sort((a, b) => {
     const priorityRank = (item: Signal) => {
