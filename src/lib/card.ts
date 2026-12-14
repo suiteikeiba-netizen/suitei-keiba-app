@@ -9,6 +9,7 @@ import {
   type SpeedIndexModal15Input,
   type SpeedIndexTreasureSummary,
 } from "@/lib/speed-index-filter"
+import { evaluateHeavyTurfPciFilter, type HeavyTurfPciSummary } from "@/lib/heavy-turf-pci-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -215,6 +216,8 @@ export type HorseEvaluation = {
   firstTimeTreasure?: FirstTimeTreasureSummary
   /** 第4のお宝フィルター（穴馬×注意0×厳密PIT独自スピード指数近3走平均レース内3位以内・独立診断） */
   speedIndexTreasure?: SpeedIndexTreasureSummary
+  /** 第5のお宝フィルター（本州8場・芝道悪×近3走平均PCI<50.0消耗戦耐性・独立診断） */
+  heavyTurfPci?: HeavyTurfPciSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1865,6 +1868,7 @@ export function applyStatBadgesToEvaluated(
         cushionPedigree: entry.evaluation.cushionPedigree,
         firstTimeTreasure: entry.evaluation.firstTimeTreasure,
         speedIndexTreasure: entry.evaluation.speedIndexTreasure,
+        heavyTurfPci: entry.evaluation.heavyTurfPci,
       },
     }
   })
@@ -1933,6 +1937,7 @@ export function evaluateRace(
     })
     const firstTimeTreasure = evaluateFirstTimeTreasure(entries, horse, race, modal15)
     const speedIndexTreasure = speedIndexByKey.get(key)
+    const heavyTurfPci = evaluateHeavyTurfPciFilter(entries, horse, race, modal15)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1977,6 +1982,7 @@ export function evaluateRace(
         cushionPedigree,
         firstTimeTreasure,
         speedIndexTreasure,
+        heavyTurfPci,
         jockey: nextJockey,
       },
     }

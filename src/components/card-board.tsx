@@ -36,6 +36,7 @@ import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
 import { formatSpeedIndexTreasureBadge } from "@/lib/speed-index-filter"
+import { formatHeavyTurfPciBadge } from "@/lib/heavy-turf-pci-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -2144,6 +2145,13 @@ function pushRaceHistory(id: string) {
                           systemMark,
                           isDangerPop
                         )
+                        const heavyTurfPci = evaluation.heavyTurfPci
+                        const heavyTurfPciBadge = formatHeavyTurfPciBadge(
+                          heavyTurfPci,
+                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
+                          systemMark,
+                          isDangerPop
+                        )
                         const cushionPed = evaluation.cushionPedigree
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
@@ -2201,6 +2209,19 @@ function pushRaceHistory(id: string) {
                                 className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
                               >
                                 {speedIndexBadgeText}
+                              </span>
+                            ) : null}
+                            {heavyTurfPciBadge ? (
+                              <span
+                                title={heavyTurfPci?.detailText ? `${heavyTurfPciBadge.label}：${heavyTurfPci.detailText}` : heavyTurfPciBadge.label}
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
+                                  heavyTurfPciBadge.isSuperHole
+                                    ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                    : "bg-[#ECFDF5] text-[#14532D] ring-[#6EE7B7]"
+                                )}
+                              >
+                                {heavyTurfPciBadge.label}
                               </span>
                             ) : null}
                             {cushionBadge && cushionBadge.tone !== "mine" ? (
@@ -2532,6 +2553,13 @@ function pushRaceHistory(id: string) {
                               systemMark,
                               isDangerPop
                             )
+                            const heavyTurfPci = evaluation.heavyTurfPci
+                            const heavyTurfPciBadge = formatHeavyTurfPciBadge(
+                              heavyTurfPci,
+                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
+                              systemMark,
+                              isDangerPop
+                            )
                             const cushionPed = evaluation.cushionPedigree
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
@@ -2601,6 +2629,24 @@ function pushRaceHistory(id: string) {
                                     className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
                                   >
                                     {speedIndexBadgeText}
+                                  </span>
+                                ) : null}
+                                {heavyTurfPciBadge ? (
+                                  <span
+                                    data-reason-tag
+                                    title={
+                                      heavyTurfPci?.detailText
+                                        ? `${heavyTurfPciBadge.label}：${heavyTurfPci.detailText}`
+                                        : heavyTurfPciBadge.label
+                                    }
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      heavyTurfPciBadge.isSuperHole
+                                        ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                        : "bg-[#ECFDF5] text-[#14532D] ring-[#6EE7B7]"
+                                    )}
+                                  >
+                                    {heavyTurfPciBadge.label}
                                   </span>
                                 ) : null}
                                 {cushionBadge && cushionBadge.tone !== "mine" ? (

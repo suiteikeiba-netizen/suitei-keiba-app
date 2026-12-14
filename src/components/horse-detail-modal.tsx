@@ -15,6 +15,7 @@ import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { FIRST_TIME_TREASURE_BADGE_LABEL, isFirstTimeTreasureHit } from "@/lib/first-time-treasure"
 import { SPEED_INDEX_TREASURE_BADGE_LABEL, isSpeedIndexTreasureHit } from "@/lib/speed-index-filter"
+import { HEAVY_TURF_PCI_BADGE_LABEL, isHeavyTurfPciSuperHoleHit } from "@/lib/heavy-turf-pci-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -697,6 +698,53 @@ export function HorseDetailModal({
                     <p className="mt-1.5 text-[11px] font-bold text-[#744210]">
                       根拠：{speedTreasure.detailText}
                     </p>
+                  </div>
+                )
+              })()}
+              {(() => {
+                const htp = evaluation.heavyTurfPci
+                if (!htp || !htp.isMatch) return null
+                const effectiveMark = systemMark !== undefined ? systemMark : mark
+                const coldCnt = recoveryHitCount(evaluation)
+                const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds, rescueCtx)
+                const isSuperHole = isHeavyTurfPciSuperHoleHit(htp, horse, effectiveMark, isDangerPop)
+                const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
+                return (
+                  <div
+                    className={cn(
+                      "mt-2 rounded-lg border p-2.5 text-xs",
+                      isSuperHole
+                        ? "border-[#B7791F] bg-[#FEF2F2]"
+                        : "border-[#6EE7B7] bg-[#ECFDF5]"
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                            isSuperHole
+                              ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                              : "bg-[#1B4332] text-white ring-[#1B4332]"
+                          )}
+                        >
+                          {HEAVY_TURF_PCI_BADGE_LABEL}
+                        </span>
+                        <span className={cn("font-bold", isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
+                          {isSuperHole
+                            ? `超お宝ゾーン合致（純粋15軸+${m15Pure}点・乾坤一擲最優先対象）`
+                            : "本州8場・芝道悪 消耗戦耐性フィルター合致"}
+                        </span>
+                      </div>
+                      <span className={cn("text-[11px] font-semibold tabular-nums", isSuperHole ? "text-[#991B1B]" : "text-[#1B4332]")}>
+                        馬場：{htp.going} ／ 近{htp.validRuns}走平均PCI {htp.recentPciAvg3 !== null ? htp.recentPciAvg3.toFixed(1) : "-"}
+                      </span>
+                    </div>
+                    {htp.detailText ? (
+                      <p className={cn("mt-1.5 text-[11px] font-medium", isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
+                        根拠：{htp.detailText}
+                      </p>
+                    ) : null}
                   </div>
                 )
               })()}

@@ -9,6 +9,12 @@ import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expec
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
+import type { RaceEntry } from "../src/lib/types"
+import {
+  evaluateHeavyTurfPciFilter,
+  HEAVY_TURF_PCI_BADGE_LABEL,
+  isHeavyTurfPciSuperHoleHit,
+} from "../src/lib/heavy-turf-pci-filter"
 import {
   buildCautionRescueContext,
   extractColdAxes,
@@ -1899,6 +1905,158 @@ async function main() {
     passed: c16Failures.length === 0,
     details: c16Details,
     failures: c16Failures,
+  })
+
+  // --- チェック⑰：本州8場・芝道悪 消耗戦耐性（PCI）独立フィルターのロック・除外条件・厳密PIT検証 ---
+  const c17Details: string[] = []
+  const c17Failures: string[] = []
+  {
+    const htpSrc = readFileSync(resolve(root, "src/lib/heavy-turf-pci-filter.ts"), "utf8")
+    if (!htpSrc.includes("[LOCKED CORE LOGIC]")) {
+      c17Failures.push("src/lib/heavy-turf-pci-filter.ts に [LOCKED CORE LOGIC] ロック宣言がありません")
+    }
+    const baseHorse = makeHorse({ number: 8, name: "道悪消耗テスト馬", popularity: 9, winOdds: 24.5 })
+    const makePastPci = (id: string, date: string, pci: number): RaceEntry => ({
+      id,
+      date,
+      raceName: "過去テスト",
+      horse: "道悪消耗テスト馬",
+      venue: "東京",
+      surface: "芝",
+      distance: 1800,
+      direction: "左",
+      loop: null,
+      courseCode: "A",
+      meetingDay: 1,
+      raceClass: "2勝",
+      fieldSize: 16,
+      sire: "キズナ",
+      sireLine: "サンデー系",
+      broodmareSire: "ディープインパクト",
+      broodmareSireLine: "サンデー系",
+      farm: "ノーザンF",
+      sex: "牡",
+      age: 4,
+      bodyWeight: 480,
+      weightDiff: 0,
+      prevFinish: 3,
+      finishTimeSec: 108.0,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: 0.3,
+      prevMarginLabel: null,
+      distanceChange: "同距離",
+      interval: "中3週",
+      speedIndex: null,
+      jockey: "テスト騎手",
+      jockeyChange: "なし",
+      rideStreak: "継続2戦目",
+      trainer: "堀宣行",
+      center: "美浦",
+      owner: "クラブ",
+      gate: 4,
+      runningStyle: "先行",
+      popularity: 5,
+      trackCondition: "良",
+      cushion: 9.2,
+      first3f: 35.0,
+      last3f: 35.5,
+      lapType: "前傾ラップ",
+      pci,
+      pci3: 48.0,
+      rpci: 48.0,
+      finish: 4,
+      winOdds: 12.0,
+      placeOdds: 3.5,
+      winPayout: 0,
+      placePayout: 0,
+    })
+
+    // 過去2走(46.0, 48.0 -> 平均47.0 < 50.0) ＋ 未来走(同日・翌日 60.0 は厳密PITで除外されること)
+    const pitEntries: RaceEntry[] = [
+      makePastPci("20261101-05-01-01", "2026-11-01", 46.0),
+      makePastPci("20261122-05-02-01", "2026-11-22", 48.0),
+      makePastPci("20261219-05-03-01", "2026-12-19", 62.0), // 同日: 未来リーク遮断対象
+      makePastPci("20261220-05-04-01", "2026-12-20", 65.0), // 翌日: 未来リーク遮断対象
+    ]
+    const heavyTokyoRace = {
+      venue: "東京" as const,
+      surface: "芝" as const,
+      meetingDate: "2026-12-19",
+      raceName: "テスト特別",
+      raceCondition: "3歳以上2勝クラス",
+      goingTurf: "重" as const,
+      trackCondition: "重" as const,
+    }
+    const modalGood = { pureScore: 8, hotCount: 2, coldCount: 0 }
+    const hitRes = evaluateHeavyTurfPciFilter(pitEntries, baseHorse, heavyTokyoRace, modalGood)
+    if (!hitRes.eligible || !hitRes.isMatch || hitRes.validRuns !== 2 || hitRes.recentPciAvg3 !== 47.0) {
+      c17Failures.push(
+        `本州8場・芝道悪 消耗戦耐性ヒット判定異常 (eligible=${hitRes.eligible}, isMatch=${hitRes.isMatch}, runs=${hitRes.validRuns}, avg=${hitRes.recentPciAvg3})`
+      )
+    }
+    // 良馬場除外
+    const goodGoingRes = evaluateHeavyTurfPciFilter(
+      pitEntries,
+      baseHorse,
+      { ...heavyTokyoRace, goingTurf: "良", trackCondition: "良" },
+      modalGood
+    )
+    if (goodGoingRes.eligible || goodGoingRes.isMatch) {
+      c17Failures.push("良馬場が道悪消耗戦フィルターから除外されていない")
+    }
+    // 洋芝2場（札幌・函館）除外
+    for (const westernVenue of ["札幌", "函館"] as const) {
+      const wRes = evaluateHeavyTurfPciFilter(
+        pitEntries,
+        baseHorse,
+        { ...heavyTokyoRace, venue: westernVenue },
+        modalGood
+      )
+      if (wRes.eligible || wRes.isMatch) {
+        c17Failures.push(`洋芝場(${westernVenue})が道悪消耗戦フィルターから除外されていない`)
+      }
+    }
+    // ダート・新馬・有効走1走のみ除外
+    const dirtRes = evaluateHeavyTurfPciFilter(
+      pitEntries,
+      baseHorse,
+      { ...heavyTokyoRace, surface: "ダート" },
+      modalGood
+    )
+    const maidenRes = evaluateHeavyTurfPciFilter(
+      pitEntries,
+      baseHorse,
+      { ...heavyTokyoRace, raceName: "2歳新馬", raceCondition: "2歳新馬" },
+      modalGood
+    )
+    const oneRunRes = evaluateHeavyTurfPciFilter([pitEntries[0]!], baseHorse, heavyTokyoRace, modalGood)
+    if (dirtRes.isMatch || maidenRes.isMatch || oneRunRes.isMatch) {
+      c17Failures.push("ダート・新馬・有効1走のみの除外条件が破られている")
+    }
+    // 超お宝穴連動（▲/☆ × 純粋15軸+6以上・注意0軸 × 7人気以下10〜99.9倍）
+    if (
+      !isHeavyTurfPciSuperHoleHit(hitRes, baseHorse, "▲", false) ||
+      !isHeavyTurfPciSuperHoleHit(hitRes, baseHorse, "☆", false) ||
+      isHeavyTurfPciSuperHoleHit(hitRes, baseHorse, "◎", false) ||
+      isHeavyTurfPciSuperHoleHit(hitRes, baseHorse, "▲", true) ||
+      isHeavyTurfPciSuperHoleHit(hitRes, { ...baseHorse, popularity: 4 }, "▲", false)
+    ) {
+      c17Failures.push("道悪消耗戦特注の超お宝ゾーン連動判定(isHeavyTurfPciSuperHoleHit)が仕様と不一致")
+    }
+    if (HEAVY_TURF_PCI_BADGE_LABEL !== "道悪消耗戦特注") {
+      c17Failures.push("HEAVY_TURF_PCI_BADGE_LABEL が「道悪消耗戦特注」と不一致")
+    }
+    c17Details.push("src/lib/heavy-turf-pci-filter.ts [LOCKED CORE LOGIC] 宣言確認済み")
+    c17Details.push("本州8場・芝道悪(稍重/重/不良)限定・良馬場/札幌函館/ダート/新馬/1走のみ除外・厳密PIT未来走遮断すべてOK")
+    c17Details.push("超お宝ゾーン連動（エンジンB ▲☆ × 純粋15軸+6以上・注意0軸 × 7人気以下10〜99.9倍）OK")
+  }
+  results.push({
+    id: "17",
+    title: "本州8場・芝道悪 消耗戦耐性（PCI）独立フィルターのロック・除外条件・厳密PIT検証",
+    passed: c17Failures.length === 0,
+    details: c17Details,
+    failures: c17Failures,
   })
 
   // --- 結果出力 ---
