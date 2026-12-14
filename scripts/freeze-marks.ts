@@ -137,26 +137,65 @@ async function cleanupLegacyMarkLogs() {
   return legacyIds.length
 }
 
+const RETRYABLE_HTTP_STATUS = new Set([408, 429, 500, 502, 503, 504])
+const REST_MAX_ATTEMPTS = 4
+const REST_BASE_DELAY_MS = 2_000
+const REST_TIMEOUT_MS = 45_000
+
+async function sleepMs(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 async function rest(path: string, init?: RequestInit) {
   const url = envValue("NEXT_PUBLIC_SUPABASE_URL").replace(/\/$/, "")
   const key = envValue("SUPABASE_SERVICE_ROLE_KEY") || envValue("SUPABASE_SECRET_KEY")
   if (!url || !key) throw new Error("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。")
-  const response = await fetch(`${url}/rest/v1/${path}`, {
-    ...init,
-    headers: {
-      apikey: key,
-      Authorization: `Bearer ${key}`,
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  })
-  if (!response.ok) {
-    const detail = (await response.text()).slice(0, 300)
-    throw new Error(`${path} が失敗しました（HTTP ${response.status}）。${detail}`)
+  let lastError: unknown = null
+  for (let attempt = 1; attempt <= REST_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const response = await fetch(`${url}/rest/v1/${path}`, {
+        ...init,
+        signal: init?.signal ?? AbortSignal.timeout(REST_TIMEOUT_MS),
+        headers: {
+          apikey: key,
+          Authorization: `Bearer ${key}`,
+          "Content-Type": "application/json",
+          ...(init?.headers ?? {}),
+        },
+      })
+      if (!response.ok) {
+        const detail = (await response.text()).slice(0, 300)
+        if (RETRYABLE_HTTP_STATUS.has(response.status) && attempt < REST_MAX_ATTEMPTS) {
+          const delayMs = REST_BASE_DELAY_MS * 2 ** (attempt - 1)
+          console.log(
+            `Supabase 一時エラー（HTTP ${response.status}）。${Math.round(delayMs / 1000)}秒待機して再試行します（${attempt}/${REST_MAX_ATTEMPTS - 1}）...`
+          )
+          await sleepMs(delayMs)
+          continue
+        }
+        throw new Error(`${path} が失敗しました（HTTP ${response.status}）。${detail}`)
+      }
+      if (response.status === 204) return null
+      const text = await response.text()
+      return text ? JSON.parse(text) : null
+    } catch (error) {
+      lastError = error
+      if (attempt < REST_MAX_ATTEMPTS) {
+        const msg = error instanceof Error ? error.message : String(error)
+        const isHttpNonRetryable = /（HTTP 40[0-79]|（HTTP 4[1-9]\d/.test(msg)
+        if (!isHttpNonRetryable) {
+          const delayMs = REST_BASE_DELAY_MS * 2 ** (attempt - 1)
+          console.log(
+            `Supabase 通信タイムアウト・一時障害（${msg.slice(0, 120)}）。${Math.round(delayMs / 1000)}秒待機して再試行します（${attempt}/${REST_MAX_ATTEMPTS - 1}）...`
+          )
+          await sleepMs(delayMs)
+          continue
+        }
+      }
+      throw error
+    }
   }
-  if (response.status === 204) return null
-  const text = await response.text()
-  return text ? JSON.parse(text) : null
+  throw lastError instanceof Error ? lastError : new Error(`${path} の通信に失敗しました。`)
 }
 
 function asEntry(row: Record<string, unknown>): RaceEntry {

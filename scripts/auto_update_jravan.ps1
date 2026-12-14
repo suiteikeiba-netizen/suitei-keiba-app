@@ -99,6 +99,30 @@ $env:PYTHONIOENCODING = "utf-8"
 $logDir = Join-Path $env:LOCALAPPDATA "suitei-keiba"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir "jvlink.log"
+$lockFile = Join-Path $logDir "jvlink.lock"
+
+# 10分間隔の速報更新が前回実行と重複して JV-Link COM 競合を起こすのを防ぐ排他ロック
+if ($Mode -eq "weights" -or $Mode -eq "preview-odds") {
+  if (Test-Path $lockFile) {
+    try {
+      $lockInfo = Get-Content -Path $lockFile -Raw -ErrorAction SilentlyContinue
+      $lockPid = 0
+      if ($lockInfo -match "PID=(\d+)") { $lockPid = [int]$Matches[1] }
+      $lockAgeMin = ((Get-Date) - (Get-Item $lockFile).LastWriteTime).TotalMinutes
+      $alive = ($lockPid -gt 0) -and ($null -ne (Get-Process -Id $lockPid -ErrorAction SilentlyContinue))
+      if ($alive -and $lockAgeMin -lt 15) {
+        $skipMsg = "---- {0:yyyy-MM-dd HH:mm:ss} {1} ----`r`n前回の更新処理（PID={2}・経過{3:N1}分）が稼働中のため重複実行をスキップしました。`r`n" -f (Get-Date), $Mode, $lockPid, $lockAgeMin
+        Write-Host $skipMsg.Trim()
+        [System.IO.File]::AppendAllText($log, $skipMsg, [System.Text.UTF8Encoding]::new($false))
+        exit 0
+      }
+    } catch {
+      # 古いロックファイルは無視して上書き取得する
+    }
+  }
+  Set-Content -Path $lockFile -Value ("PID={0};MODE={1};AT={2:yyyy-MM-dd HH:mm:ss}" -f $PID, $Mode, (Get-Date)) -Encoding UTF8 -ErrorAction SilentlyContinue
+}
+
 $stamp = "---- {0:yyyy-MM-dd HH:mm:ss} {1} ----`r`n{2}`r`n" -f (Get-Date), $Mode, ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
 [System.IO.File]::AppendAllText($log, $stamp, [System.Text.UTF8Encoding]::new($false))
 
@@ -328,6 +352,10 @@ function Invoke-CardWarmup {
 }
 
 Invoke-CardWarmup
+
+if (($Mode -eq "weights" -or $Mode -eq "preview-odds") -and (Test-Path $lockFile)) {
+  Remove-Item -Path $lockFile -Force -ErrorAction SilentlyContinue
+}
 
 Write-Host "ログ: $log"
 exit $code

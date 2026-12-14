@@ -2019,12 +2019,142 @@ def race_keys_from_upcoming(rows: list[dict]) -> list[str]:
     return sorted(keys)
 
 
+JV_BUSY_CODES = frozenset({-202, -301, -302, -303, -401, -402, -403, -504})
+SUPABASE_RETRY_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
+SUPABASE_UPSERT_CHUNK_SIZE = 80
+
+
+def urlopen_with_retry(
+    request: urllib.request.Request,
+    *,
+    timeout: int = 45,
+    max_attempts: int = 4,
+    base_delay: float = 2.0,
+    label: str = "Supabase",
+) -> bytes:
+    """一時的なネットワーク障害・502/504・タイムアウトに対し指数バックオフ（2s→4s→8s）で自動リトライする。"""
+    last_error: Exception | None = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code in SUPABASE_RETRY_HTTP_CODES and attempt < max_attempts:
+                delay = base_delay * (2 ** (attempt - 1))
+                print(
+                    f"{label} が一時エラー（HTTP {error.code}）を返しました。"
+                    f"{delay:.0f}秒待機して再試行します（{attempt}/{max_attempts - 1}）..."
+                )
+                try:
+                    error.read()
+                except Exception:
+                    pass
+                time.sleep(delay)
+                last_error = error
+                continue
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionResetError, OSError) as error:
+            last_error = error
+            if attempt < max_attempts:
+                delay = base_delay * (2 ** (attempt - 1))
+                print(
+                    f"{label} 通信タイムアウト・一時障害（{error}）。"
+                    f"{delay:.0f}秒待機して再試行します（{attempt}/{max_attempts - 1}）..."
+                )
+                time.sleep(delay)
+                continue
+            raise
+    if last_error is not None:
+        raise last_error
+    raise RuntimeError(f"{label} のリクエストに失敗しました。")
+
+
+def jv_rt_open_with_retry(
+    jv: object,
+    dataspec: str,
+    key: str,
+    *,
+    max_attempts: int = 3,
+    base_delay: float = 2.0,
+) -> int:
+    """JV-Link JVRTOpen の一時ビジー・準備中エラーに対し安全に待機・再試行する。"""
+    opened = -1
+    for attempt in range(1, max_attempts + 1):
+        try:
+            opened = jv.JVRTOpen(dataspec, key)  # type: ignore[attr-defined]
+        except Exception as error:
+            try:
+                jv.JVClose()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            if attempt < max_attempts:
+                delay = base_delay * (2 ** (attempt - 1))
+                print(f"JVRTOpen({dataspec}, {key}) COM一時ビジー（{error}）。{delay:.0f}秒後に再試行します...")
+                time.sleep(delay)
+                continue
+            return -999
+        if opened in JV_BUSY_CODES and attempt < max_attempts:
+            try:
+                jv.JVClose()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            delay = base_delay * (2 ** (attempt - 1))
+            print(f"JVRTOpen({dataspec}, {key}) 一時ビジー（コード {opened}）。{delay:.0f}秒後に再試行します...")
+            time.sleep(delay)
+            continue
+        return opened
+    return opened
+
+
+def jv_open_with_retry(
+    jv: object,
+    dataspec: str,
+    from_time: str,
+    option: int,
+    *,
+    max_attempts: int = 3,
+    base_delay: float = 2.0,
+) -> tuple[int, int, int]:
+    """JV-Link JVOpen の一時ビジー・準備中エラーに対し安全に待機・再試行する。"""
+    opened = -1
+    read_count = 0
+    download_count = 0
+    for attempt in range(1, max_attempts + 1):
+        try:
+            res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")  # type: ignore[attr-defined]
+            opened = res[0] if isinstance(res, tuple) else res
+            read_count = res[1] if isinstance(res, tuple) and len(res) > 1 else 0
+            download_count = res[2] if isinstance(res, tuple) and len(res) > 2 else 0
+        except Exception as error:
+            try:
+                jv.JVClose()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            if attempt < max_attempts:
+                delay = base_delay * (2 ** (attempt - 1))
+                print(f"JVOpen({dataspec}) COM一時ビジー（{error}）。{delay:.0f}秒後に再試行します...")
+                time.sleep(delay)
+                continue
+            raise
+        if opened in JV_BUSY_CODES and attempt < max_attempts:
+            try:
+                jv.JVClose()  # type: ignore[attr-defined]
+            except Exception:
+                pass
+            delay = base_delay * (2 ** (attempt - 1))
+            print(f"JVOpen({dataspec}) 一時ビジー（コード {opened}）。{delay:.0f}秒後に再試行します...")
+            time.sleep(delay)
+            continue
+        return opened, read_count, download_count
+    return opened, read_count, download_count
+
+
 def fetch_realtime_o1_odds(jv: object, bundle: Bundle, race_keys: list[str]) -> int:
     """JV-Link 0B31 (単複オッズ O1) をレース単位で取得し bundle.odds へ格納する。"""
     loaded_races = 0
     for rkey in race_keys:
         try:
-            opened = jv.JVRTOpen("0B31", rkey)
+            opened = jv_rt_open_with_retry(jv, "0B31", rkey)
             if opened != 0:
                 jv.JVClose()
                 continue
@@ -2097,7 +2227,7 @@ def read_jvlink(
         is_rt = dataspec.startswith("0B")
         if is_rt:
             for day in race_days:
-                opened = jv.JVRTOpen(dataspec, day)
+                opened = jv_rt_open_with_retry(jv, dataspec, day)
                 if opened == -1:
                     jv.JVClose()
                     continue
@@ -2139,10 +2269,7 @@ def read_jvlink(
                 jv.JVClose()
                 print(f"{dataspec} ({day}): {kept} レコードを読みました。")
         else:
-            res = jv.JVOpen(dataspec, from_time, option, 0, 0, "")
-            opened = res[0] if isinstance(res, tuple) else res
-            read_count = res[1] if isinstance(res, tuple) and len(res) > 1 else 0
-            download_count = res[2] if isinstance(res, tuple) and len(res) > 2 else 0
+            opened, read_count, download_count = jv_open_with_retry(jv, dataspec, from_time, option)
             if opened == -1:
                 print(f"JVOpen({dataspec}) に該当データはありません。")
                 jv.JVClose()
@@ -2513,8 +2640,7 @@ def patch_payouts(
         method="PATCH",
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            response.read()
+        urlopen_with_retry(request, timeout=45, label=f"payouts({race_id})")
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"{race_id} の払戻更新に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -2550,8 +2676,8 @@ def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
     endpoint = f"{url}/rest/v1/race_payouts?on_conflict=id"
-    for start in range(0, len(rows), 200):
-        chunk = rows[start : start + 200]
+    for start in range(0, len(rows), SUPABASE_UPSERT_CHUNK_SIZE):
+        chunk = rows[start : start + SUPABASE_UPSERT_CHUNK_SIZE]
         request = urllib.request.Request(
             endpoint,
             data=json.dumps(chunk, ensure_ascii=False).encode("utf-8"),
@@ -2564,8 +2690,7 @@ def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                response.read()
+            urlopen_with_retry(request, timeout=45, label="race_payouts")
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
@@ -2586,7 +2711,7 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
     endpoint = f"{url}/rest/v1/{table}?on_conflict=id"
     start = 0
     while start < len(rows):
-        chunk = rows[start : start + 200]
+        chunk = rows[start : start + SUPABASE_UPSERT_CHUNK_SIZE]
         # PostgREST の一括 upsert はキーセットが同一である必要があるため揃える
         all_keys: set[str] = set()
         for item in chunk:
@@ -2604,8 +2729,7 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
             method="POST",
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                response.read()
+            urlopen_with_retry(request, timeout=45, label=f"upsert({table})")
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
@@ -2619,7 +2743,7 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
                 continue
             raise RuntimeError(f"{table} への登録に失敗しました（HTTP {error.code}）。{detail}") from error
         print(f"{label} {start + len(chunk)} / {len(rows)}")
-        start += 200
+        start += SUPABASE_UPSERT_CHUNK_SIZE
 
 
 def sync_upcoming_rows(upcoming: list[dict], env: dict[str, str]) -> list[dict]:
@@ -2957,8 +3081,8 @@ def fetch_saved_card(env: dict[str, str], start: str, end: str) -> list[dict]:
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            raw_body = urlopen_with_retry(request, timeout=45, label="upcoming_races(day)")
+            payload = json.loads(raw_body.decode("utf-8"))
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:200]
             print(f"登録済み出馬表を読めませんでした（HTTP {error.code}）。{detail}")
@@ -2991,8 +3115,8 @@ def fetch_upcoming_day(env: dict[str, str], start: str, end: str) -> list[dict]:
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(request, timeout=60) as response:
-                payload = json.loads(response.read().decode("utf-8"))
+            raw_body = urlopen_with_retry(request, timeout=45, label="upcoming_races(day)")
+            payload = json.loads(raw_body.decode("utf-8"))
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
