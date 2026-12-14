@@ -15,6 +15,8 @@ import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { FIRST_TIME_TREASURE_BADGE_LABEL, isFirstTimeTreasureHit } from "@/lib/first-time-treasure"
 import {
+  buildCautionRescueContext,
+  formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
@@ -22,6 +24,7 @@ import {
   isDangerPopularHorse,
   isModalHotCluster,
   isModalMinefield,
+  isPopularCaution2Rescued,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
   modalHotHitCount,
@@ -185,16 +188,18 @@ export function HorseDetailModal({
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
   const hasJockeyGateDanger = statBadges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)
+  const rescueCtx = buildCautionRescueContext(evaluation)
   const overpopular = overpopularNotice({
     scratched: horse.scratched,
     popularity: horse.popularity,
     hasPopularity,
     expectedRoi,
-    lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger, horse.winOdds),
+    lowRoi: isRecoveryOrMeasuredDanger(recoveryHitCount(evaluation), hasJockeyGateDanger, horse.winOdds, rescueCtx),
   })
   const modalCold = recoveryHitCount(evaluation)
   const modalHot = modalHotHitCount(evaluation)
-  const modalDangerPop = !horse.scratched && isDangerPopularHorse(horse.popularity, modalCold, hasJockeyGateDanger, horse.winOdds)
+  const modalDangerPop = !horse.scratched && isDangerPopularHorse(horse.popularity, modalCold, hasJockeyGateDanger, horse.winOdds, rescueCtx)
+  const modalCaution2Rescued = !horse.scratched && !modalDangerPop && isPopularCaution2Rescued(modalCold, hasJockeyGateDanger, horse.winOdds, horse.popularity, rescueCtx)
   const modalMinefield = !horse.scratched && !modalDangerPop && isModalMinefield(modalCold)
   const modalHotCluster = !horse.scratched && isModalHotCluster(modalHot, modalCold)
 
@@ -447,6 +452,11 @@ export function HorseDetailModal({
                             {formatModalDangerPopularBadge(modalCold, hasJockeyGateDanger)}
                           </span>
                         ) : null}
+                        {modalCaution2Rescued ? (
+                          <span className="rounded-full bg-[#FFFBEB] px-2 py-0.5 text-[10px] font-semibold text-[#92400E] ring-1 ring-[#FCD34D]">
+                            {formatModalCaution2RescuedBadge()}
+                          </span>
+                        ) : null}
                         {modalMinefield ? (
                           <span className="rounded-full bg-[#FFF7ED] px-2 py-0.5 text-[10px] font-bold text-[#9A3412] ring-1 ring-[#FDBA74]">
                             {formatModalMinefieldBadge(modalCold)}
@@ -493,7 +503,7 @@ export function HorseDetailModal({
                 const treasure = evaluation.firstTimeTreasure
                 const effectiveMark = systemMark !== undefined ? systemMark : mark
                 const coldCnt = recoveryHitCount(evaluation)
-                const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds)
+                const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds, rescueCtx)
                 if (!isFirstTimeTreasureHit(treasure, horse, effectiveMark, isDangerPop) || !treasure) return null
                 const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
                 return (

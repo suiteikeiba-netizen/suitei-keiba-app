@@ -36,12 +36,15 @@ import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
 import {
+  buildCautionRescueContext,
+  formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
   isDangerPopularHorse,
   isModalHotCluster,
   isModalMinefield,
+  isPopularCaution2Rescued,
   JOCKEY_GATE_DANGER_LABEL,
   modalHotHitCount,
   recoveryHitCount,
@@ -2071,7 +2074,9 @@ function pushRaceHistory(id: string) {
                       {(() => {
                         const coldCnt = recoveryHitCount(evaluation)
                         const hotCnt = modalHotHitCount(evaluation)
-                        const isDangerPop = isDangerPopularHorse(displayPopularity, coldCnt, hasJockeyGateDanger, displayWinOdds)
+                        const rescueCtx = buildCautionRescueContext(evaluation)
+                        const isDangerPop = isDangerPopularHorse(displayPopularity, coldCnt, hasJockeyGateDanger, displayWinOdds, rescueCtx)
+                        const isCaution2Rescued = !isDangerPop && isPopularCaution2Rescued(coldCnt, hasJockeyGateDanger, displayWinOdds, displayPopularity, rescueCtx)
                         const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                         const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                         const pedTurf = evaluation.pedigreeTurf
@@ -2097,6 +2102,11 @@ function pushRaceHistory(id: string) {
                             {isDangerPop ? (
                               <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
                                 {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
+                              </span>
+                            ) : null}
+                            {isCaution2Rescued ? (
+                              <span className="rounded-full bg-[#FFFBEB] px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-[#92400E] ring-1 ring-[#FCD34D]">
+                                {formatModalCaution2RescuedBadge()}
                               </span>
                             ) : null}
                             {isMinefield ? (
@@ -2436,7 +2446,9 @@ function pushRaceHistory(id: string) {
                           {(() => {
                             const coldCnt = recoveryHitCount(evaluation)
                             const hotCnt = modalHotHitCount(evaluation)
-                            const isDangerPop = isDangerPopularHorse(rowOdds.popularity, coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds)
+                            const rescueCtx = buildCautionRescueContext(evaluation)
+                            const isDangerPop = isDangerPopularHorse(rowOdds.popularity, coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds, rescueCtx)
+                            const isCaution2Rescued = !isDangerPop && isPopularCaution2Rescued(coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds, rowOdds.popularity, rescueCtx)
                             const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
                             const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                             const pedTurf = evaluation.pedigreeTurf
@@ -2463,6 +2475,11 @@ function pushRaceHistory(id: string) {
                                 {isDangerPop ? (
                                   <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
                                     {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
+                                  </span>
+                                ) : null}
+                                {isCaution2Rescued ? (
+                                  <span data-reason-tag className="rounded-full bg-[#FFFBEB] px-1 py-0.5 text-[9px] leading-tight font-semibold whitespace-nowrap text-[#92400E] ring-1 ring-[#FCD34D]">
+                                    {formatModalCaution2RescuedBadge()}
                                   </span>
                                 ) : null}
                                 {isMinefield ? (

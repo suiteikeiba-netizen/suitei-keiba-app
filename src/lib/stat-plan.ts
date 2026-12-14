@@ -13,7 +13,14 @@ import {
   type FirstTimeTreasureSummary,
 } from "@/lib/first-time-treasure"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
-import { isDangerPopularHorse, isRecoveryOrMeasuredDanger } from "@/lib/recovery-judgment"
+import {
+  isDangerPopularHorse,
+  isDirtHoleCaution3RouteCException,
+  isHoleCaution2Rescued,
+  isPopularCaution2Rescued,
+  isRecoveryOrMeasuredDanger,
+  type CautionRescueContext,
+} from "@/lib/recovery-judgment"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { resolveGraded } from "@/lib/race-grade"
 import { formatStatTicketLines } from "@/lib/ticket-lines"
@@ -139,6 +146,7 @@ type EvalSnap = {
   pureModalScore?: number
   modalHotCount?: number
   modalColdCount?: number
+  modalColdAxes?: string[]
   pedigreeTurf?: PedigreeTurfSummary
   cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
@@ -163,6 +171,9 @@ type Signal = {
   mark: ForecastMark | null
   measuredDanger: boolean
   dangerPopular: boolean
+  popularCaution2Rescued: boolean
+  holeCaution2Rescued: boolean
+  dirtCaution3RouteC: boolean
   hotBadgeCount: number
   aiProb: number
   pureModalScore: number
@@ -830,8 +841,41 @@ export function buildStatBoard(
     const familiar = familiarKind === "continue" || familiarKind === "return"
     const mark = findMark(horse)
     const unifiedCold = evalSnap.modalColdCount ?? evalSnap.lowRoiCount
-    const measuredDanger = isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds)
-    const dangerPopular = isDangerPopularHorse(horse.popularity, unifiedCold, jockeyDanger, horse.winOdds)
+    const unifiedHot = evalSnap.modalHotCount ?? evalSnap.highRoiCount
+    const hasTreasureFilter = Boolean(
+      evalSnap.pedigreeTurf?.isSpecial ||
+        (evalSnap.cushionPedigree?.isCushionPedigreeGood && !evalSnap.cushionPedigree?.isCushionMine) ||
+        evalSnap.firstTimeTreasure?.baseQualified ||
+        evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch
+    )
+    const rescueCtx: CautionRescueContext | undefined = evalSnap.modalColdAxes
+      ? { coldAxes: evalSnap.modalColdAxes, hotCount: unifiedHot, hasTreasureFilter }
+      : undefined
+    const popularCaution2Rescued = isPopularCaution2Rescued(
+      unifiedCold,
+      jockeyDanger,
+      horse.winOdds,
+      horse.popularity,
+      rescueCtx
+    )
+    const measuredDanger = isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
+    const dangerPopular = isDangerPopularHorse(horse.popularity, unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
+    const holeCaution2Rescued = isHoleCaution2Rescued({
+      coldCount: unifiedCold,
+      jockeyGateDanger: jockeyDanger,
+      winOdds: horse.winOdds,
+      surface: race.surface,
+      ev,
+      pedigreeTurfSpecial: evalSnap.pedigreeTurf?.isSpecial,
+      firstTimeJockeyHot: evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch,
+    })
+    const dirtCaution3RouteC = isDirtHoleCaution3RouteCException({
+      coldCount: unifiedCold,
+      jockeyGateDanger: jockeyDanger,
+      surface: race.surface,
+      winOdds: horse.winOdds,
+      ev,
+    })
     const badges: StatBadge[] = []
     if (plus3) {
       badges.push({
@@ -937,6 +981,9 @@ export function buildStatBoard(
       mark,
       measuredDanger,
       dangerPopular,
+      popularCaution2Rescued,
+      holeCaution2Rescued,
+      dirtCaution3RouteC,
       hotBadgeCount,
       aiProb: prob,
       pureModalScore,
@@ -978,11 +1025,7 @@ export function buildStatBoard(
         (item) =>
           item.horse.popularity >= 1 &&
           item.horse.popularity <= 2 &&
-          isRecoveryOrMeasuredDanger(
-            evalByKey[item.key]?.modalColdCount ?? evalByKey[item.key]?.lowRoiCount ?? 0,
-            item.jockeyDanger,
-            item.horse.winOdds
-          )
+          item.measuredDanger
       )
       const valueHoles = signals.filter((item) => item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
       if (dangerTop && valueHoles >= 2) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の穴馬候補が2頭以上")
@@ -1020,7 +1063,11 @@ export function buildStatBoard(
       !item.cushionPedigree?.isCushionMine &&
       ((item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (usable(item) &&
+        (item.holeCaution2Rescued && inHoleOdds(item.horse.winOdds)) ||
+        (item.dirtCaution3RouteC && inHoleOdds(item.horse.winOdds)) ||
+        (!item.measuredDanger &&
+          item.modalColdCount <= 1 &&
+          usable(item) &&
           item.ev !== null &&
           item.ev >= 100 &&
           inHoleOdds(item.horse.winOdds) &&
@@ -1037,6 +1084,8 @@ export function buildStatBoard(
       if (item.isFirstTimeTreasure) return 0
       if (item.isCushionKenkonPriority && item.cushionPedigree?.isStrongGood) return 1
       if (item.isCushionKenkonPriority) return 2
+      if (item.holeCaution2Rescued) return 3
+      if (item.dirtCaution3RouteC) return 4
       return 3
     }
     const prioDiff = priorityRank(a) - priorityRank(b)
@@ -1060,7 +1109,14 @@ export function buildStatBoard(
     const axes = kenkonPool.slice(0, axisCount)
     const axisKeys = new Set(axes.map((item) => item.key))
     const fillers = signals
-      .filter((item) => !axisKeys.has(item.key) && usable(item) && item.horse.winOdds >= 5 && !(item.horse.popularity === 1 && item.horse.winOdds < 3.5))
+      .filter(
+        (item) =>
+          !axisKeys.has(item.key) &&
+          (!item.measuredDanger || item.dirtCaution3RouteC) &&
+          usable(item) &&
+          item.horse.winOdds >= 5 &&
+          !(item.horse.popularity === 1 && item.horse.winOdds < 3.5)
+      )
       .sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
     const partnerPool = [...kenkonPool.filter((item) => !axisKeys.has(item.key)), ...fillers.filter((item) => !kenkonPool.some((hole) => hole.key === item.key))]
     const tickets = fitTickets(axes, partnerPool, kenkonTarget, false).filter((ticket) => ticket.horses.length > 0)
@@ -1080,6 +1136,12 @@ export function buildStatBoard(
       const detail = cp?.detailText || `${cp?.bandLabel || "本州芝"}血統好相性`
       summaryParts.push(
         `${CUSHION_KENKON_TAG}${item.horse.number}番${item.horse.name}（クッション値${cVal}・${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    const dirtRouteCAxes = axes.filter((item) => item.dirtCaution3RouteC)
+    for (const item of dirtRouteCAxes) {
+      summaryParts.push(
+        `【ダート一発穴ルートC例外】${item.horse.number}番${item.horse.name}（ダート×注意${item.modalColdCount}軸×EV${item.ev}%・単勝${item.horse.winOdds.toFixed(1)}倍・OOS単勝139%〜141%帯）を乾坤一擲候補に選出`
       )
     }
     const kenkonSummary = summaryParts.join(" ／ ")
@@ -1169,14 +1231,20 @@ export function buildStatBoard(
     (sig.horse.popularity === 0 || sig.horse.popularity >= 7) &&
     (sig.pureModalScore >= 6 || sig.mark === "▲" || sig.mark === "☆")
 
+  const isHoleCaution2Zone = (sig: Signal) =>
+    !sig.measuredDanger &&
+    sig.holeCaution2Rescued &&
+    sig.mark !== null &&
+    AXIS_MARKS.includes(sig.mark)
+
   const pure15Candidates = signals
-    .filter((sig) => isPure15ZoneA(sig) || isPure15ZoneB(sig) || isTurfPedigreeZone(sig))
+    .filter((sig) => isPure15ZoneA(sig) || isPure15ZoneB(sig) || isTurfPedigreeZone(sig) || isHoleCaution2Zone(sig))
     .sort((a, b) => {
       const holeMarkA = a.mark === "▲" || a.mark === "☆" ? 0 : 1
       const holeMarkB = b.mark === "▲" || b.mark === "☆" ? 0 : 1
       if (holeMarkA !== holeMarkB) return holeMarkA - holeMarkB
-      const zoneA = isPure15ZoneA(a) || isTurfPedigreeZone(a) ? 0 : 1
-      const zoneB = isPure15ZoneA(b) || isTurfPedigreeZone(b) ? 0 : 1
+      const zoneA = isPure15ZoneA(a) || isTurfPedigreeZone(a) ? 0 : isPure15ZoneB(a) ? 1 : 2
+      const zoneB = isPure15ZoneA(b) || isTurfPedigreeZone(b) ? 0 : isPure15ZoneB(b) ? 1 : 2
       if (zoneA !== zoneB) return zoneA - zoneB
       return b.pureModalScore - a.pureModalScore || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number
     })
@@ -1185,12 +1253,16 @@ export function buildStatBoard(
     if (!pure15WinPick) return ""
     const hitPure15 = isPure15ZoneA(pure15WinPick) || isPure15ZoneB(pure15WinPick)
     const hitTurfPed = isTurfPedigreeZone(pure15WinPick)
+    const hitHoleCaution2 = isHoleCaution2Zone(pure15WinPick)
     const ped = pure15WinPick.pedigreeTurf
     if (hitPure15 && hitTurfPed && ped) {
       return `【純粋15軸・単勝100%超えゾーン合致】【芝血統特注・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・芝血統+${ped.pureScore}点/注0・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
     }
     if (hitTurfPed && ped) {
       return `【芝血統特注・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（芝厳選血統+${ped.pureScore}点・注意0・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
+    }
+    if (hitHoleCaution2 && !hitPure15) {
+      return `【注意2軸救済・穴単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（注意2軸救済・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev ?? "-"}%）`
     }
     return `【純粋15軸・単勝100%超えゾーン合致】${pure15WinPick.horse.number}番${pure15WinPick.horse.name}（純粋15軸+${pure15WinPick.pureModalScore}点・狙${pure15WinPick.modalHotCount}/注${pure15WinPick.modalColdCount}・単勝${pure15WinPick.horse.winOdds.toFixed(1)}倍・EV${pure15WinPick.ev}%）`
   })()

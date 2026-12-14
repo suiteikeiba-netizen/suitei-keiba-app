@@ -11,6 +11,7 @@ import type { RaceEntry } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { isValueExcludedHorse } from "@/lib/value-alerts"
 import {
+  buildCautionRescueContext,
   isDangerPopularHorse,
   isModalMinefield,
   isRecoveryBadge,
@@ -1575,6 +1576,9 @@ function buildTransparentScore(args: {
   isTopEv: boolean
   statBadges: readonly StatBadgeLike[]
   modal15?: Modal15Summary
+  pedigreeTurf?: PedigreeTurfSummary
+  cushionPedigree?: CushionPedigreeSummary
+  firstTimeTreasure?: FirstTimeTreasureSummary
 }): {
   score: number
   jockeyGateDanger: boolean
@@ -1700,8 +1704,18 @@ function buildTransparentScore(args: {
 
   // --- 実測地雷減点（モーダル15軸注意2軸以上の危険人気馬・騎手枠脚質危険・5年OOS赤字確定項目） ---
   const coldCount = modal15 ? modal15.coldCount : (legacy.lowRoiCount ?? 0)
-  const hasDangerPop = coldCount >= MODAL15_DANGER_POP_COLD_HITS && (winOdds === 0 || (winOdds >= 1.5 && winOdds <= 9.9))
   const jockeyGateDanger = badgeLabels.has("騎手枠脚質危険")
+  const rescueCtx = buildCautionRescueContext({
+    modal15,
+    pedigreeTurf: args.pedigreeTurf,
+    cushionPedigree: args.cushionPedigree,
+    firstTimeTreasure: args.firstTimeTreasure,
+  })
+  const hasDangerPop =
+    coldCount >= MODAL15_DANGER_POP_COLD_HITS &&
+    (winOdds === 0
+      ? true
+      : isDangerPopularHorse(horse.popularity, coldCount, false, winOdds, rescueCtx))
   if (hasDangerPop) {
     minusItems.push({
       label: `危険人気馬（注意${coldCount}軸）`,
@@ -1808,12 +1822,21 @@ export function applyStatBadgesToEvaluated(
       isTopEv: topEvKeys.has(key),
       statBadges,
       modal15: entry.evaluation.modal15,
+      pedigreeTurf: entry.evaluation.pedigreeTurf,
+      cushionPedigree: entry.evaluation.cushionPedigree,
+      firstTimeTreasure: entry.evaluation.firstTimeTreasure,
     })
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     const m15 = entry.evaluation.modal15
     const unifiedColdCount = m15 ? m15.coldCount : (entry.evaluation.lowRoiCount ?? 0)
+    const rescueCtx = buildCautionRescueContext({
+      modal15: m15,
+      pedigreeTurf: entry.evaluation.pedigreeTurf,
+      cushionPedigree: entry.evaluation.cushionPedigree,
+      firstTimeTreasure: entry.evaluation.firstTimeTreasure,
+    })
     const unifiedLowRoi =
-      isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds) ||
+      isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds, rescueCtx) ||
       isModalMinefield(unifiedColdCount)
     return {
       ...entry,
@@ -1880,6 +1903,9 @@ export function evaluateRace(
       isTopEv: topEvKeys.has(key),
       statBadges,
       modal15,
+      pedigreeTurf,
+      cushionPedigree,
+      firstTimeTreasure,
     })
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
@@ -1888,8 +1914,9 @@ export function evaluateRace(
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
 
     const unifiedColdReasons = modal15.items.filter((i) => i.kind === "cold").map((i) => i.label)
+    const rescueCtx = buildCautionRescueContext({ modal15, pedigreeTurf, cushionPedigree, firstTimeTreasure })
     const unifiedLowRoi =
-      isDangerPopularHorse(horse.popularity, modal15.coldCount, jockeyGateDanger, horse.winOdds) ||
+      isDangerPopularHorse(horse.popularity, modal15.coldCount, jockeyGateDanger, horse.winOdds, rescueCtx) ||
       isModalMinefield(modal15.coldCount)
 
     return {

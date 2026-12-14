@@ -2,6 +2,7 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { MAX_HONMEI_ODDS, MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import {
+  buildCautionRescueContext,
   isRecoveryHonmeiBlock,
   isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
@@ -192,13 +193,14 @@ function excludedByDanger(row: ScoredHorse) {
   return isRecoveryMarkExclude(recoveryHitCount(row.evaluation))
 }
 
-/** 危険人気馬（単勝1.5〜9.9倍×注意2軸以上 or 騎手枠脚質危険）・地雷帯（注意3軸以上）・単勝100倍以上は ◎・○・▲ から完全除外する。 */
+/** 危険人気馬（救済条件未達の注意2軸・注意3軸以上・騎手枠脚質危険）・地雷帯（注意3軸以上）・単勝100倍以上は ◎・○・▲ から完全除外する。 */
 function excludedFromTopThree(row: ScoredHorse) {
   return (
     isRecoveryOrMeasuredDanger(
       recoveryHitCount(row.evaluation),
       Boolean(row.evaluation.jockeyGateDanger),
-      row.horse.winOdds
+      row.horse.winOdds,
+      buildCautionRescueContext(row.evaluation)
     ) ||
     (Number.isFinite(row.horse.winOdds) && row.horse.winOdds >= MAX_TOP3_ODDS)
   )

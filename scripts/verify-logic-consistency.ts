@@ -10,12 +10,19 @@ import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/foreca
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
 import {
+  formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
+  hasHazardWorstAxis,
+  HAZARD_WORST_AXES,
   isDangerPopularHorse,
+  isDirtHoleCaution3RouteCException,
+  isHoleCaution2Rescued,
   isModalHotCluster,
   isModalMinefield,
+  isPopularCaution2Rescued,
+  isRecoveryHonmeiBlock,
   isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
@@ -192,7 +199,9 @@ function makeJockeyDangerMaterials(jockeyName: string, gate: number, runningStyl
   return materials
 }
 
-function extractAxisNumbers(tickets: { horses: number[] }[]): number[] {
+function extractAxisNumbers(tickets: { kind?: string; horses: number[] }[]): number[] {
+  const nonWin = tickets.filter((t) => t.horses.length > 0 && t.kind !== "単勝").map((t) => t.horses[0]!)
+  if (nonWin.length > 0) return [...new Set(nonWin)]
   return [...new Set(tickets.filter((t) => t.horses.length > 0).map((t) => t.horses[0]!))]
 }
 
@@ -320,9 +329,11 @@ async function fetchRecentRealRaces(): Promise<{
         )
 
         const axes = extractAxisNumbers(board.aiPlan.tickets)
-        if (axes.length !== 1 || !AXIS_MARKS.has(markByNumber.get(axes[0]!) as ForecastMark)) {
+        const winAxes = [...new Set(board.aiPlan.tickets.filter((t) => t.kind === "単勝" && t.horses.length > 0).map((t) => t.horses[0]!))]
+        const allWinMarked = winAxes.every((num) => AXIS_MARKS.has(markByNumber.get(num) as ForecastMark))
+        if (axes.length !== 1 || !AXIS_MARKS.has(markByNumber.get(axes[0]!) as ForecastMark) || !allWinMarked) {
           unmarkedAxisCount += 1
-          failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")} が印(◎〜☆)に一致しない`)
+          failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(◎〜☆)に一致しない`)
         }
 
         for (const num of extractAllNumbers(board.aiPlan.tickets)) {
@@ -1712,6 +1723,96 @@ async function main() {
     passed: c15Failures.length === 0,
     details: c15Details,
     failures: c15Failures,
+  })
+
+  // --- チェック⑯：8.2万走OOS統計に基づく注意2軸条件付き救済 ＋ 注意3軸以上厳格除外ロック ---
+  const c16Failures: string[] = []
+  const c16Details: string[] = []
+  {
+    if (HAZARD_WORST_AXES.length !== 5) {
+      c16Failures.push(`HAZARD_WORST_AXES の軸数が5軸でない: ${HAZARD_WORST_AXES.length}`)
+    }
+    if (
+      !hasHazardWorstAxis(["騎手×距離変更"]) ||
+      !hasHazardWorstAxis(["騎手×コース替わり"]) ||
+      !hasHazardWorstAxis(["騎手×前走着順"]) ||
+      !hasHazardWorstAxis(["騎手×馬体重"]) ||
+      !hasHazardWorstAxis(["騎手×人気"]) ||
+      hasHazardWorstAxis(["母父×コース", "コース×枠×脚質"])
+    ) {
+      c16Failures.push("HAZARD_WORST_AXES 判定が仕様と不一致")
+    }
+
+    // パート2-1: 人気馬×注意2軸の条件付き救済（ワースト5軸なし かつ 狙い目3軸以上 or お宝点灯）
+    const safeCtxHot = { coldAxes: ["母父×コース", "コース×枠×脚質"], hotCount: 3, hasTreasureFilter: false }
+    const safeCtxTreasure = { coldAxes: ["騎手×脚質", "騎手×ローテ"], hotCount: 1, hasTreasureFilter: true }
+    const worstCtx = { coldAxes: ["母父×コース", "騎手×距離変更"], hotCount: 4, hasTreasureFilter: true }
+    const weakCtx = { coldAxes: ["母父×コース", "コース×枠×脚質"], hotCount: 2, hasTreasureFilter: false }
+
+    if (
+      !isPopularCaution2Rescued(2, false, 3.5, 2, safeCtxHot) ||
+      !isPopularCaution2Rescued(2, false, 4.2, 2, safeCtxTreasure) ||
+      isDangerPopularHorse(2, 2, false, 3.5, safeCtxHot) ||
+      isRecoveryOrMeasuredDanger(2, false, 3.5, safeCtxHot) ||
+      !isRecoveryHonmeiBlock(2) ||
+      formatModalCaution2RescuedBadge() !== "注意2軸（相手まで）"
+    ) {
+      c16Failures.push("人気馬×注意2軸の条件付き救済（危険人気馬解除・◎は引き続きブロック）が仕様と不一致")
+    }
+    if (
+      isPopularCaution2Rescued(2, false, 3.5, 2, worstCtx) ||
+      !isDangerPopularHorse(2, 2, false, 3.5, worstCtx) ||
+      !isRecoveryOrMeasuredDanger(2, false, 3.5, worstCtx) ||
+      isPopularCaution2Rescued(2, false, 3.5, 2, weakCtx) ||
+      !isDangerPopularHorse(2, 2, false, 3.5, weakCtx) ||
+      isPopularCaution2Rescued(2, true, 3.5, 2, safeCtxHot)
+    ) {
+      c16Failures.push("ワースト5軸含有・裏付け不足・騎手枠脚質危険の人気馬×注意2軸が除外されていない")
+    }
+
+    // パート2-2: 穴馬（10.0〜99.9倍）×注意2軸の救済
+    if (
+      !isHoleCaution2Rescued({ coldCount: 2, winOdds: 25.0, surface: "ダート", ev: 112 }) ||
+      !isHoleCaution2Rescued({ coldCount: 2, winOdds: 30.0, surface: "芝", ev: 90, pedigreeTurfSpecial: true }) ||
+      !isHoleCaution2Rescued({ coldCount: 2, winOdds: 20.0, surface: "芝", ev: 90, firstTimeJockeyHot: true }) ||
+      isHoleCaution2Rescued({ coldCount: 2, winOdds: 20.0, surface: "ダート", ev: 135 }) ||
+      isHoleCaution2Rescued({ coldCount: 2, winOdds: 120.0, surface: "芝", ev: 110, pedigreeTurfSpecial: true }) ||
+      isHoleCaution2Rescued({ coldCount: 3, winOdds: 25.0, surface: "芝", ev: 110, pedigreeTurfSpecial: true })
+    ) {
+      c16Failures.push("穴馬×注意2軸救済（EV100〜119% / 芝厳選血統6軸特注 / 芝×騎手得意初条件）が仕様と不一致")
+    }
+
+    // パート3: 注意3軸以上の厳格除外 ＋ ダート穴馬ルートC唯一例外
+    const cold3Ctx = { coldAxes: ["母父×コース", "コース×枠×脚質", "騎手×脚質"], hotCount: 5, hasTreasureFilter: true }
+    if (
+      isPopularCaution2Rescued(3, false, 3.0, 1, cold3Ctx) ||
+      !isDangerPopularHorse(1, 3, false, 3.0, cold3Ctx) ||
+      !isRecoveryOrMeasuredDanger(3, false, 3.0, cold3Ctx) ||
+      !isRecoveryOrMeasuredDanger(3, false, 20.0, cold3Ctx)
+    ) {
+      c16Failures.push("注意3軸以上の無条件厳格除外（人気馬・一般枠）が破られている")
+    }
+    if (
+      !isDirtHoleCaution3RouteCException({ coldCount: 3, surface: "ダート", winOdds: 28.0, ev: 125 }) ||
+      isDirtHoleCaution3RouteCException({ coldCount: 3, surface: "芝", winOdds: 28.0, ev: 125 }) ||
+      isDirtHoleCaution3RouteCException({ coldCount: 3, surface: "ダート", winOdds: 28.0, ev: 95 }) ||
+      isDirtHoleCaution3RouteCException({ coldCount: 3, surface: "ダート", winOdds: 28.0, ev: 155 }) ||
+      isDirtHoleCaution3RouteCException({ coldCount: 3, surface: "ダート", winOdds: 110.0, ev: 125 }) ||
+      isDirtHoleCaution3RouteCException({ coldCount: 3, jockeyGateDanger: true, surface: "ダート", winOdds: 28.0, ev: 125 })
+    ) {
+      c16Failures.push("注意3軸以上のダート穴馬ルートC例外（ダート×10〜99.9倍×EV100〜149%）判定が仕様と不一致")
+    }
+
+    c16Details.push("危険ワースト5軸（距離変更・コース替わり・前走着順・馬体重増減・人気帯）定義＆一致判定OK")
+    c16Details.push("人気馬×注意2軸の条件付き救済（相手まで・◎ブロック維持）＆穴馬×注意2軸救済OK")
+    c16Details.push("注意3軸以上の厳格除外（芝完全カット・人気馬無条件除外・ダート10〜99.9倍×EV100〜149%のみルートC許容）OK")
+  }
+  results.push({
+    id: "16",
+    title: "OOS8.2万走ベース注意2軸条件付き救済・注意3軸以上厳格除外ロック",
+    passed: c16Failures.length === 0,
+    details: c16Details,
+    failures: c16Failures,
   })
 
   // --- 結果出力 ---

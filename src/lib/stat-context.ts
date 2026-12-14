@@ -9,7 +9,7 @@ import type { EvaluatedHorseEntry } from "@/lib/race-analysis"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import type { FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
-import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
+import { extractColdAxes, resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
   buildStatBoard,
@@ -494,6 +494,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pureModalScore?: number
       modalHotCount?: number
       modalColdCount?: number
+      modalColdAxes?: string[]
       pedigreeTurf?: PedigreeTurfSummary
       cushionPedigree?: CushionPedigreeSummary
       firstTimeTreasure?: FirstTimeTreasureSummary
@@ -507,6 +508,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       pureModalScore: row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0,
       modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
       modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
+      modalColdAxes: extractColdAxes(row.evaluation),
       pedigreeTurf: row.evaluation.pedigreeTurf,
       cushionPedigree: row.evaluation.cushionPedigree,
       firstTimeTreasure: row.evaluation.firstTimeTreasure,

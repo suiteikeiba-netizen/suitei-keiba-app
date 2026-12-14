@@ -19,6 +19,69 @@ export const MODAL15_HOT_BADGE_MAX_COLD = 1
 
 export const JOCKEY_GATE_DANGER_LABEL = "騎手枠脚質危険"
 
+/**
+ * 81,967走OOS単体検証で単複回収率ワースト5と判明した真性危険注意軸。
+ * これらを1つでも含む人気馬の注意2軸は救済せず危険人気馬として完全除外する。
+ */
+export const HAZARD_WORST_AXES = [
+  "騎手×距離変更",
+  "騎手×コース替わり",
+  "騎手×前走着順",
+  "騎手×馬体重増減",
+  "騎手×人気帯",
+] as const
+
+const HAZARD_WORST_AXIS_MATCH_SET = new Set<string>([
+  ...HAZARD_WORST_AXES,
+  // evaluateModal15Axes の軸名表記との完全一致用
+  "騎手×馬体重",
+  "騎手×人気",
+])
+
+export type CautionRescueContext = {
+  /** モーダル15軸で注意(-4点)に該当した軸名リスト */
+  coldAxes?: readonly string[]
+  /** モーダル15軸で狙い目(+3点)に該当した軸数 */
+  hotCount?: number
+  /** 3大お宝フィルター（芝厳選血統6軸特注 / 騎手得意×初条件 / 本州芝クッション好相性）いずれか点灯 */
+  hasTreasureFilter?: boolean
+}
+
+export function hasHazardWorstAxis(coldAxes?: readonly string[] | null): boolean {
+  if (!coldAxes || coldAxes.length === 0) return false
+  for (const axis of coldAxes) {
+    const trimmed = axis.trim()
+    if (!trimmed) continue
+    if (HAZARD_WORST_AXIS_MATCH_SET.has(trimmed)) return true
+  }
+  return false
+}
+
+export function extractColdAxes(input: {
+  modal15?: { items?: ReadonlyArray<{ axis: string; kind: string }> } | null
+}): string[] {
+  if (!input.modal15?.items || input.modal15.items.length === 0) return []
+  return input.modal15.items.filter((item) => item.kind === "cold").map((item) => item.axis)
+}
+
+export function buildCautionRescueContext(input: {
+  modal15?: { hotCount?: number; items?: ReadonlyArray<{ axis: string; kind: string }> } | null
+  pedigreeTurf?: { isSpecial?: boolean } | null
+  cushionPedigree?: { isCushionPedigreeGood?: boolean; isCushionMine?: boolean } | null
+  firstTimeTreasure?: { baseQualified?: boolean; hasFirstTimeJockeyMatch?: boolean } | null
+}): CautionRescueContext | undefined {
+  if (!input.modal15) return undefined
+  const coldAxes = extractColdAxes(input)
+  const hotCount = typeof input.modal15.hotCount === "number" && Number.isFinite(input.modal15.hotCount) ? input.modal15.hotCount : 0
+  const hasTreasureFilter = Boolean(
+    input.pedigreeTurf?.isSpecial ||
+      (input.cushionPedigree?.isCushionPedigreeGood && !input.cushionPedigree?.isCushionMine) ||
+      input.firstTimeTreasure?.baseQualified ||
+      input.firstTimeTreasure?.hasFirstTimeJockeyMatch
+  )
+  return { coldAxes, hotCount, hasTreasureFilter }
+}
+
 export function recoveryHitCount(input: {
   modal15?: { coldCount?: number } | null
   lowRoiCount?: number
@@ -51,7 +114,7 @@ export function isRecoveryMarkExclude(hitCount: number) {
   return hitCount >= RECOVERY_EXCLUDE_HITS
 }
 
-/** 注意2軸以上は◎にしない。 */
+/** 注意2軸以上は◎にしない（条件付き救済対象でも本命は避け、相手・ヒモまで）。 */
 export function isRecoveryHonmeiBlock(hitCount: number) {
   return hitCount >= RECOVERY_BADGE_HITS
 }
@@ -64,14 +127,89 @@ export function isPopularOddsZone(winOdds?: number | null, popularity?: number |
   return typeof popularity === "number" && Number.isFinite(popularity) && popularity >= 1 && popularity <= 3
 }
 
-/** (a) 危険人気馬：単勝1.5〜9.9倍（またはオッズ未確定時1〜3番人気）で、モーダル15軸の注意が2軸以上または騎手枠脚質危険。 */
+/**
+ * 人気馬（単勝1.5〜9.9倍）× 注意2軸の条件付き救済判定（OOS複勝83.0%・単勝78.2%）。
+ * 以下のすべてを満たす場合のみ危険人気馬除外を解除し、○・▲・△や買い目相手軸に残せる（◎は引き続きブロック）：
+ * ・注意がちょうど2軸（3軸以上は絶対に救済しない）
+ * ・騎手枠脚質危険に該当しない
+ * ・HAZARD_WORST_AXES（危険ワースト5軸）を1つも含まない
+ * ・狙い目(+3点)3軸以上 または 3大お宝フィルターいずれか点灯
+ */
+export function isPopularCaution2Rescued(
+  hitCount: number,
+  jockeyGateDanger: boolean,
+  winOdds?: number | null,
+  popularity?: number | null,
+  ctx?: CautionRescueContext
+): boolean {
+  if (hitCount !== MODAL15_DANGER_POP_COLD_HITS) return false
+  if (jockeyGateDanger) return false
+  if (!isPopularOddsZone(winOdds, popularity)) return false
+  if (!ctx || !Array.isArray(ctx.coldAxes)) return false
+  if (hasHazardWorstAxis(ctx.coldAxes)) return false
+  const hotOk = typeof ctx.hotCount === "number" && Number.isFinite(ctx.hotCount) && ctx.hotCount >= MODAL15_HOT_BADGE_HITS
+  return hotOk || Boolean(ctx.hasTreasureFilter)
+}
+
+/**
+ * 穴馬（単勝10.0〜99.9倍）× 注意2軸の救済判定（OOS単勝95.7%〜124.7%）。
+ * 以下のいずれかに合致する場合は単勝100%超えゾーンおよび乾坤一擲の候補として救済する：
+ * ・EV 100%〜119% の穴馬（OOS単勝124.7%・複勝87.2%）
+ * ・芝厳選血統6軸特注（+6点以上・血統注意0）点灯
+ * ・芝 × 騎手得意×初条件（+3点一致）点灯
+ */
+export function isHoleCaution2Rescued(input: {
+  coldCount: number
+  jockeyGateDanger?: boolean
+  winOdds: number
+  surface?: string
+  ev?: number | null
+  pedigreeTurfSpecial?: boolean
+  firstTimeJockeyHot?: boolean
+}): boolean {
+  if (input.coldCount !== MODAL15_DANGER_POP_COLD_HITS) return false
+  if (input.jockeyGateDanger) return false
+  if (!Number.isFinite(input.winOdds) || input.winOdds < 10 || input.winOdds >= 100) return false
+  const evOk = typeof input.ev === "number" && Number.isFinite(input.ev) && input.ev >= 100 && input.ev < 120
+  const pedOk = Boolean(input.pedigreeTurfSpecial)
+  const firstTimeTurfOk = input.surface === "芝" && Boolean(input.firstTimeJockeyHot)
+  return evOk || pedOk || firstTimeTurfOk
+}
+
+/**
+ * ダート穴馬（単勝10.0〜99.9倍）× 注意3軸以上の唯一例外許容判定（OOS単勝139.3%〜141.3%・複勝89.1%〜89.3%）。
+ * 「ダート × 単勝10.0〜99.9倍 × EV 100%〜149%」の場合のみ乾坤一擲（ルートC）の一発穴候補として許容し、
+ * それ以外の注意3軸以上（芝全馬・人気馬・ダートEV100%未満/EV150%以上/単勝100倍以上）は完全除外する。
+ */
+export function isDirtHoleCaution3RouteCException(input: {
+  coldCount: number
+  jockeyGateDanger?: boolean
+  surface?: string
+  winOdds: number
+  ev?: number | null
+}): boolean {
+  if (input.coldCount < MODAL15_MINEFIELD_COLD_HITS) return false
+  if (input.jockeyGateDanger) return false
+  if (input.surface !== "ダート") return false
+  if (!Number.isFinite(input.winOdds) || input.winOdds < 10 || input.winOdds >= 100) return false
+  return typeof input.ev === "number" && Number.isFinite(input.ev) && input.ev >= 100 && input.ev < 150
+}
+
+/** (a) 危険人気馬：単勝1.5〜9.9倍（またはオッズ未確定時1〜3番人気）で、注意3軸以上・騎手枠脚質危険・または救済条件未達の注意2軸。 */
 export function isDangerPopularHorse(
   popularity: number,
   hitCount: number,
   jockeyGateDanger: boolean,
-  winOdds?: number | null
+  winOdds?: number | null,
+  ctx?: CautionRescueContext
 ) {
-  return isPopularOddsZone(winOdds, popularity) && (hitCount >= MODAL15_DANGER_POP_COLD_HITS || jockeyGateDanger)
+  if (!isPopularOddsZone(winOdds, popularity)) return false
+  if (jockeyGateDanger) return true
+  if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
+  if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
+    return !isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, popularity, ctx)
+  }
+  return false
 }
 
 /** (b) 地雷注意帯：単勝10倍以上を含む全オッズ帯で、モーダル15軸の注意が3軸以上。 */
@@ -87,25 +225,38 @@ export function isModalHotCluster(hotCount: number, coldCount: number) {
 /**
  * ◎・○・▲除外および買い目混入ガード用の統一危険判定。
  * ・実測の騎手枠脚質危険
- * ・モーダル15軸の注意3軸以上（全オッズ帯の地雷帯）
- * ・単勝1.5〜9.9倍（またはオッズ未指定・未確定）かつ モーダル15軸の注意2軸以上（危険人気馬）
+ * ・モーダル15軸の注意3軸以上（全オッズ帯の地雷帯・人気馬は無条件除外）
+ * ・単勝1.5〜9.9倍（またはオッズ未指定・未確定）かつ 救済条件未達の注意2軸（危険人気馬）
  */
 export function isRecoveryOrMeasuredDanger(
   hitCount: number,
   jockeyGateDanger: boolean,
-  winOdds?: number | null
+  winOdds?: number | null,
+  ctx?: CautionRescueContext
 ) {
   if (jockeyGateDanger) return true
   if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
   const inPopularOrUnknown =
     winOdds === undefined || winOdds === null || !Number.isFinite(winOdds) || winOdds <= 0 || (winOdds >= 1.5 && winOdds <= 9.9)
-  return inPopularOrUnknown && hitCount >= MODAL15_DANGER_POP_COLD_HITS
+  if (!inPopularOrUnknown) return false
+  if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
+    const isKnownPopular = typeof winOdds === "number" && Number.isFinite(winOdds) && winOdds >= 1.5 && winOdds <= 9.9
+    if (isKnownPopular && isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, undefined, ctx)) {
+      return false
+    }
+    return true
+  }
+  return false
 }
 
 export function formatModalDangerPopularBadge(coldCount: number, jockeyGateDanger: boolean) {
   if (coldCount >= MODAL15_DANGER_POP_COLD_HITS) return `危険人気馬（注意${coldCount}軸）`
   if (jockeyGateDanger) return "危険人気馬（騎手枠脚質危険）"
   return ""
+}
+
+export function formatModalCaution2RescuedBadge() {
+  return "注意2軸（相手まで）"
 }
 
 export function formatModalMinefieldBadge(coldCount: number) {

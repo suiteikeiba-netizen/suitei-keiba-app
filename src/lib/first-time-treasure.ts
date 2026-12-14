@@ -54,6 +54,8 @@ export type FirstTimeTreasureSummary = {
   passesModal15: boolean
   /** 条件③：初条件 × 騎手該当得意軸(+3点) の一致明細 */
   matchedItems: FirstTimeMatchItem[]
+  /** 過去履歴あり・リピート除外・初条件×騎手得意軸(+3点)一致（注意2軸の条件付き救済判定用・注意0制限なし） */
+  hasFirstTimeJockeyMatch?: boolean
   /** 条件②・③・④をすべて満たすか（条件①のオッズ・人気・印▲☆は動的/確定値で最終判定） */
   baseQualified: boolean
   /** モーダル・乾坤一擲表示用の詳細テキスト（例: "初距離×騎手距離変更+3点 ／ 注意0軸"） */
@@ -163,6 +165,7 @@ export function emptyFirstTimeTreasureSummary(eligible = false): FirstTimeTreasu
     isRepeat: false,
     passesModal15: false,
     matchedItems: [],
+    hasFirstTimeJockeyMatch: false,
     baseQualified: false,
     detailText: "",
   }
@@ -218,13 +221,14 @@ export function evaluateFirstTimeTreasure(
       modal15.coldCount === 0
   )
 
-  if (!hasHistory || isRepeat || !passesModal15 || !modal15) {
+  if (!hasHistory || isRepeat || !modal15) {
     return {
       eligible: true,
       hasHistory,
       isRepeat,
       passesModal15,
       matchedItems: [],
+      hasFirstTimeJockeyMatch: false,
       baseQualified: false,
       detailText: "",
     }
@@ -294,7 +298,8 @@ export function evaluateFirstTimeTreasure(
     })
   }
 
-  const baseQualified = matchedItems.length > 0
+  const hasFirstTimeJockeyMatch = matchedItems.length > 0
+  const baseQualified = passesModal15 && hasFirstTimeJockeyMatch
   const detailText = baseQualified
     ? `${matchedItems.map((item) => item.label).join("・")} ／ 注意0軸`
     : ""
@@ -305,6 +310,7 @@ export function evaluateFirstTimeTreasure(
     isRepeat,
     passesModal15,
     matchedItems,
+    hasFirstTimeJockeyMatch,
     baseQualified,
     detailText,
   }
