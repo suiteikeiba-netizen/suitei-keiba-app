@@ -1860,84 +1860,54 @@ function pushRaceHistory(id: string) {
 
       {race ? (
       <div className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
-        <div className="flex flex-wrap items-start gap-x-3 gap-y-2 border-b border-[#E2E8E4] px-3 py-3 sm:px-5">
-          <div className="flex min-w-0 max-w-full flex-[1_1_100%] items-start gap-2.5 md:flex-[1_1_auto]">
-            <span aria-hidden className="mt-0.5 h-10 w-1 shrink-0 rounded-full bg-[#B7791F]" />
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <p className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 font-heading text-base leading-snug text-[#1A202C] sm:text-lg">
-                  <span className="shrink-0 font-bold tabular-nums">{race.raceNo}R</span>
-                  <span className="min-w-0 font-bold break-words">{race.raceName}</span>
-                  <GradeBadge race={race} />
-                  {isDataPassRace ? (
-                    <span className="shrink-0 rounded-md border border-[#94A3B8] bg-[#334155] px-2 py-1 text-[11px] leading-none font-bold text-white shadow-xs sm:text-xs">
-                      【データ見送り対象】
+        <div className="flex flex-col gap-2 border-b border-[#E2E8E4] px-3 py-2.5 sm:px-5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-x-3 md:gap-y-2">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            {isDataPassRace ||
+            selectedStatPlan?.mode === "kenkon" ||
+            selectedStatPlan?.mode === "graded-pass" ||
+            selectedStatPlan?.mode === "graded" ||
+            graded ||
+            statBoard?.baseline.value != null ? (
+              <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                {isDataPassRace ? (
+                  <span className="rounded-md border border-[#94A3B8] bg-[#334155] px-2 py-1 text-[11px] leading-none font-bold text-white shadow-xs sm:text-xs">
+                    【データ見送り対象】
+                  </span>
+                ) : selectedStatPlan ? (
+                  selectedStatPlan.mode === "kenkon" ? (
+                    <span className="rounded-md border border-[#B7791F] bg-[#991B1B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] shadow-xs sm:text-xs">
+                      【乾坤一擲対象レース（波乱スイッチON）】
                     </span>
-                  ) : selectedStatPlan ? (
-                    selectedStatPlan.mode === "kenkon" ? (
-                      <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#991B1B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] shadow-xs sm:text-xs">
-                        【乾坤一擲対象レース（波乱スイッチON）】
-                      </span>
-                    ) : selectedStatPlan.mode === "graded-pass" ? (
-                      <span className="shrink-0 rounded-md border border-[#94A3B8] bg-[#1E293B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
-                        【重賞・統計見送り（参考印のみ公開）】
-                      </span>
-                    ) : selectedStatPlan.mode === "graded" ? (
-                      <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
-                        【重賞専用対象】
-                      </span>
-                    ) : null
-                  ) : graded ? (
-                    <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                  ) : selectedStatPlan.mode === "graded-pass" ? (
+                    <span className="rounded-md border border-[#94A3B8] bg-[#1E293B] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                      【重賞・統計見送り（参考印のみ公開）】
+                    </span>
+                  ) : selectedStatPlan.mode === "graded" ? (
+                    <span className="rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
                       【重賞専用対象】
                     </span>
-                  ) : null}
-                  {preDraw ? (
-                    <span className="shrink-0 rounded-md border border-[#B7791F]/45 bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-none font-bold text-[#975A16]">
-                      枠順前
-                    </span>
-                  ) : lockStatus ? (
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-md border px-2 py-0.5 text-[10px] leading-none font-bold tabular-nums",
-                        lockStatus.locked
-                          ? "border-red-300 bg-red-50 text-red-700 font-bold"
-                          : "border-amber-300 bg-amber-50 text-amber-800"
-                      )}
-                    >
-                      {lockStatus.locked ? "10分前基準オッズ（印・買い目固定）" : "ライブオッズ"}
-                    </span>
-                  ) : null}
-                </p>
-                <span className={cn(infoBadgeClass, "shrink-0")}>{race.horses.length}頭</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs leading-4 text-[#4A5568]">
-                {race.raceCondition ? (
-                  <span className="font-semibold text-[#975A16]">{race.raceCondition}</span>
+                  ) : null
+                ) : graded ? (
+                  <span className="rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
+                    【重賞専用対象】
+                  </span>
                 ) : null}
-                <span>
-                  {formatCourseWithTurn(race)}
-                  {race.postTime ? ` / 発走 ${race.postTime}` : ""}
-                </span>
-                <span className="text-muted-foreground">{formatWeatherAndTrack(race)}</span>
                 {statBoard?.baseline.value != null ? (
-                  <span className="font-bold text-[#1B4332]" title={statBoard.baseline.label}>
+                  <span
+                    className="shrink-0 rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-2 py-1 text-[11px] leading-none font-bold tabular-nums text-[#1B4332] sm:text-xs"
+                    title={statBoard.baseline.label}
+                  >
                     基準指数：{statBoard.baseline.value}
                   </span>
                 ) : null}
               </div>
-              {preDraw ? (
-                <p className="mt-1 rounded-lg border border-[#B7791F]/40 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
-                  枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
-            <p className="max-w-full text-xs leading-relaxed whitespace-normal text-[#4A5568] md:whitespace-nowrap">
+            ) : null}
+            <p className="max-w-full text-[11px] leading-4 text-[#4A5568] sm:text-xs">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
-            <div className="flex w-full min-w-0 flex-wrap items-center gap-1">
+          </div>
+          <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
+            <div className="flex w-full min-w-0 flex-wrap items-center gap-1 md:w-auto">
               <div
                 role="radiogroup"
                 aria-label="出馬表並び替え"
