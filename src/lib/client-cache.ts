@@ -11,7 +11,7 @@ if (LIVE_TTL_MS > 120 * 1000) {
 const CARD_LIVE_CACHE_VERSION = "3"
 const STATIC_TTL_MS = 15 * 60 * 1000
 const FAST_FETCH_TIMEOUT_MS = 6_000
-const DEFAULT_FETCH_TIMEOUT_MS = 8_000
+const DEFAULT_FETCH_TIMEOUT_MS = 15_000
 
 function defaultTtlFor(url: string): number {
   if (url.startsWith("/api/card") || url.startsWith("/api/ai-predictions")) {
@@ -47,7 +47,8 @@ export function cachedJson<T>(
   url: string,
   priority?: "high" | "low" | "auto",
   ttlMs?: number,
-  timeoutMs?: number
+  timeoutMs?: number,
+  shouldCache?: (data: T) => boolean
 ): Promise<T> {
   const requestUrl = liveCardUrl(url)
   const ttl = ttlMs ?? defaultTtlFor(url)
@@ -80,7 +81,9 @@ export function cachedJson<T>(
       return (await response.json()) as T
     })
     .then((data) => {
-      memory.set(requestUrl, { at: Date.now(), data })
+      if (!shouldCache || shouldCache(data)) {
+        memory.set(requestUrl, { at: Date.now(), data })
+      }
       return data
     })
     .catch((error) => {

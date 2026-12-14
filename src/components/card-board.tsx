@@ -13,7 +13,7 @@ import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, resolveCourseProfile, rideDisplayLabel, type CardRank } from "@/lib/card"
+import { evaluateRace, rideDisplayLabel, type CardRank } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
@@ -857,12 +857,38 @@ function pushRaceHistory(id: string) {
     }
   }
 
+  const statRetryCountRef = useRef<Map<string, number>>(new Map())
+  const isMissingRequiredStatBoard = (data: RaceApiPayload) =>
+    Boolean(data.race && !isMaidenOrJumpRace(data.race) && !data.statBoard)
+
   function startFullRaceFetch(id: string) {
     if (fullFetchStartedRef.current.has(id)) return
     fullFetchStartedRef.current.add(id)
-    cachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(id)}`, "low")
+    cachedJson<RaceApiPayload>(
+      `/api/card?part=race&race=${encodeURIComponent(id)}`,
+      "low",
+      undefined,
+      undefined,
+      (data) => !isMissingRequiredStatBoard(data)
+    )
       .then((data) => {
-        if (!data.race || data.partial) return
+        if (!data.race || data.partial) {
+          fullFetchStartedRef.current.delete(id)
+          return
+        }
+        if (isMissingRequiredStatBoard(data)) {
+          writeRacePayload(data, true)
+          fullFetchStartedRef.current.delete(id)
+          const attempts = statRetryCountRef.current.get(id) ?? 0
+          if (attempts < 3) {
+            statRetryCountRef.current.set(id, attempts + 1)
+            window.setTimeout(() => {
+              startFullRaceFetch(id)
+            }, 2500)
+          }
+          return
+        }
+        statRetryCountRef.current.delete(id)
         setPartialRaceIds((prev) => {
           if (!prev.has(id)) return prev
           const next = new Set(prev)
@@ -954,15 +980,23 @@ function pushRaceHistory(id: string) {
   function prefetchRaceById(id: string): Promise<void> {
     if (!id || (racesCache.has(id) && analysisCache.has(id) && !partialRaceIds.has(id))) return Promise.resolve()
     const url = `/api/card?part=race&race=${encodeURIComponent(id)}`
-    return cachedJson<RaceApiPayload>(url, "low")
+    return cachedJson<RaceApiPayload>(
+      url,
+      "low",
+      undefined,
+      undefined,
+      (data) => !isMissingRequiredStatBoard(data)
+    )
       .then((data) => {
         if (!data.race || data.partial) return
-        setPartialRaceIds((prev) => {
-          if (!prev.has(id)) return prev
-          const next = new Set(prev)
-          next.delete(id)
-          return next
-        })
+        if (!isMissingRequiredStatBoard(data)) {
+          setPartialRaceIds((prev) => {
+            if (!prev.has(id)) return prev
+            const next = new Set(prev)
+            next.delete(id)
+            return next
+          })
+        }
         writeRacePayload(data, true)
       })
       .catch(() => {})
@@ -1002,13 +1036,30 @@ function pushRaceHistory(id: string) {
   useEffect(() => {
     if (!raceId) return
     let cancel = false
+    let retryTimer: number | null = null
     const refreshLive = () => {
       cachedJson<RaceApiPayload>(
         `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
-        "high"
+        "high",
+        undefined,
+        undefined,
+        (data) => !isMissingRequiredStatBoard(data)
       )
         .then((data) => {
           if (cancel || !data.race || data.partial) return
+          if (isMissingRequiredStatBoard(data)) {
+            writeRacePayload(data, true)
+            const attempts = statRetryCountRef.current.get(raceId) ?? 0
+            if (attempts < 3) {
+              statRetryCountRef.current.set(raceId, attempts + 1)
+              if (retryTimer !== null) window.clearTimeout(retryTimer)
+              retryTimer = window.setTimeout(() => {
+                if (!cancel) refreshLive()
+              }, 2500)
+            }
+            return
+          }
+          statRetryCountRef.current.delete(raceId)
           setPartialRaceIds((prev) => {
             if (!prev.has(raceId)) return prev
             const next = new Set(prev)
@@ -1062,11 +1113,13 @@ function pushRaceHistory(id: string) {
         return () => {
           cancel = true
           cancelAi = true
+          if (retryTimer !== null) window.clearTimeout(retryTimer)
           window.clearInterval(timer)
         }
       }
       return () => {
         cancel = true
+        if (retryTimer !== null) window.clearTimeout(retryTimer)
         window.clearInterval(timer)
       }
     }
@@ -1107,6 +1160,7 @@ function pushRaceHistory(id: string) {
       })
     return () => {
       cancel = true
+      if (retryTimer !== null) window.clearTimeout(retryTimer)
       window.clearInterval(timer)
     }
   }, [raceId, raceRetryTick])
@@ -1262,7 +1316,6 @@ function pushRaceHistory(id: string) {
           : (currentAiBundle?.racePrediction?.predictedAt ?? null),
     })
   }, [currentAiBundle, currentAnalysis, preDraw, race])
-  const referenceCount = currentAnalysis?.referenceCount ?? recent.length
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null
   useEffect(() => {
@@ -1501,7 +1554,6 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchFastRaceById}
             label="レース番号（上部）"
-            kenkonRaceIds={kenkonRaceIds}
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <div className="min-w-0 space-y-1">
@@ -1544,11 +1596,7 @@ function pushRaceHistory(id: string) {
                 <span aria-hidden className="text-[#CBD5CE]">/</span>
                 <span>{formatWeatherAndTrack(race)}</span>
                 {!race.raceCondition ? <span>{` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭`}</span> : null}
-                <span>
-                  {source === "database"
-                    ? ` · 過去データ参照 ${referenceCount} 走`
-                    : ` · デモ出馬表 · 参照 ${referenceCount} 走`}
-                </span>
+                {source !== "database" ? <span> · デモ出馬表</span> : null}
               </p>
               {preDraw ? (
                 <p className="mt-1.5 inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
@@ -1624,7 +1672,6 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchFastRaceById}
             label="レース番号（上部）"
-            kenkonRaceIds={kenkonRaceIds}
           />
           {raceLoadError ? (
             <div className="my-8 flex flex-col items-center justify-center gap-3 text-center">
@@ -1766,39 +1813,7 @@ function pushRaceHistory(id: string) {
                 <ChaosBadge level={diagnosis.level} />
               </div>
               {forecast?.strategy ? <StrategyBadge strategy={forecast.strategy} gradeLabel={gradeInfo?.label} /> : null}
-              {isDataPassRace ? (
-                <span className="inline-flex items-center rounded-md border border-[#94A3B8] bg-[#334155] px-2.5 py-1 text-xs leading-none font-bold text-white shadow-xs">
-                  【データ見送り対象】
-                </span>
-              ) : selectedStatPlan ? (
-                selectedStatPlan.mode === "kenkon" ? (
-                  <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#991B1B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7] shadow-xs">
-                    【乾坤一擲対象レース（波乱スイッチON）】
-                  </span>
-                ) : selectedStatPlan.mode === "graded-pass" ? (
-                  <span className="inline-flex items-center rounded-md border border-[#94A3B8] bg-[#1E293B] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
-                    【重賞・統計見送り（参考印のみ公開）】
-                  </span>
-                ) : selectedStatPlan.mode === "graded" ? (
-                  <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#1B4332] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
-                    【重賞専用対象】
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center rounded-md border border-[#1B4332]/30 bg-[#E8F1EC] px-2.5 py-1 text-xs leading-none font-bold text-[#1B4332]">
-                    【AI推奨（通常）対象】
-                  </span>
-                )
-              ) : graded ? (
-                <span className="inline-flex items-center rounded-md border border-[#B7791F] bg-[#1B4332] px-2.5 py-1 text-xs leading-none font-bold text-[#FEF3C7]">
-                  【重賞専用対象】
-                </span>
-              ) : null}
             </div>
-            {selectedStatPlan && (selectedStatPlan.mode === "kenkon" || selectedStatPlan.mode === "kenkon-pass") && selectedStatPlan.upsetReasons.length > 0 ? (
-              <p className="mt-2 rounded-lg border border-[#B7791F]/45 bg-[#FEF2F2] px-2.5 py-1.5 text-xs leading-5 font-bold text-[#991B1B]">
-                波乱スイッチON根拠：{selectedStatPlan.upsetReasons.join(" ／ ")}
-              </p>
-            ) : null}
             {forecast?.strategy ? (
               <p className="mt-2 text-xs leading-5 font-semibold text-[#1B4332]">{forecast.strategy.summary}</p>
             ) : null}
@@ -1835,11 +1850,7 @@ function pushRaceHistory(id: string) {
                       <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
                         【重賞専用対象】
                       </span>
-                    ) : (
-                      <span className="shrink-0 rounded-md border border-[#1B4332]/30 bg-[#E8F1EC] px-2 py-1 text-[11px] leading-none font-bold text-[#1B4332] sm:text-xs">
-                        【AI推奨（通常）対象】
-                      </span>
-                    )
+                    ) : null
                   ) : graded ? (
                     <span className="shrink-0 rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
                       【重賞専用対象】
@@ -1887,9 +1898,6 @@ function pushRaceHistory(id: string) {
             </div>
           </div>
           <div className="flex w-full min-w-0 flex-col items-stretch gap-2 md:ml-auto md:w-auto md:flex-row md:items-center md:justify-end">
-            <p className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-snug font-bold text-[#744210]">
-              {resolveCourseProfile(race).label}
-            </p>
             <p className="max-w-full text-xs leading-relaxed whitespace-normal text-[#4A5568] md:whitespace-nowrap">
               ※馬名タップで詳細・印欄タップで予想印を変更できます
             </p>
@@ -2796,7 +2804,6 @@ function pushRaceHistory(id: string) {
             onSelect={openRace}
             onPrefetch={prefetchFastRaceById}
             label="レース番号（下部）"
-            kenkonRaceIds={kenkonRaceIds}
           />
         </div>
       ) : null}

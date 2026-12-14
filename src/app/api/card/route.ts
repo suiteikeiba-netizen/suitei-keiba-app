@@ -710,7 +710,7 @@ function fastRaceBody(payload: RacePayload) {
   }
 }
 
-const STAT_BOARD_OVERLAY_TIMEOUT_MS = 5_500
+const STAT_BOARD_OVERLAY_TIMEOUT_MS = 12_000
 
 async function overlayRacePayload(payload: RacePayload): Promise<RacePayload> {
   let finished = payload

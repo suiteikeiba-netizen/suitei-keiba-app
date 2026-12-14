@@ -125,6 +125,132 @@ export function formatMobileBodyWeight(kg: number | null, diff: number | null, s
   return `馬体重: ${kg}kg (${signed})`
 }
 
+type FactorNoteRow = {
+  text: string
+  delta: number | null
+}
+
+function stripSampleRunCounts(raw: string): string {
+  return raw
+    .replace(/\s*\d[\d,]*\s*走(?:\s*[・／/])?\s*/g, " ")
+    .replace(/（\s+/g, "（")
+    .replace(/\s+）/g, "）")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+}
+
+function splitOutsideParens(input: string, delimiter: string): string[] {
+  const parts: string[] = []
+  let depth = 0
+  let start = 0
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i]
+    if (ch === "（" || ch === "(") depth += 1
+    else if ((ch === "）" || ch === ")") && depth > 0) depth -= 1
+    else if (depth === 0 && input.startsWith(delimiter, i)) {
+      parts.push(input.slice(start, i))
+      i += delimiter.length - 1
+      start = i + 1
+    }
+  }
+  parts.push(input.slice(start))
+  return parts.map((part) => part.trim()).filter(Boolean)
+}
+
+function parseFactorNoteRow(segment: string): FactorNoteRow {
+  let text = stripSampleRunCounts(segment)
+  let delta: number | null = null
+
+  // 馬体重 482kg（+2、-3）のように増減と加減点が併記されているケース
+  const weightMatch = /（([+-]?\d+(?:\.\d+)?)、([+-]\d+)）$/.exec(text)
+  if (weightMatch) {
+    delta = Number(weightMatch[2])
+    text = text.replace(/（([+-]?\d+(?:\.\d+)?)、([+-]\d+)）$/, `（${weightMatch[1]}）`).trim()
+    return { text, delta: Number.isFinite(delta) ? delta : null }
+  }
+
+  // 末尾の括弧付き加減点：（+6） / （-3） / （+0） / （±0）
+  const parenDeltaMatch = /[（(]([+-]\d+|±0)[）)]$/.exec(text)
+  if (parenDeltaMatch) {
+    const token = parenDeltaMatch[1]
+    delta = token === "±0" ? 0 : Number(token)
+    text = text.slice(0, parenDeltaMatch.index).trim()
+    return { text, delta: Number.isFinite(delta) ? delta : null }
+  }
+
+  // 末尾のスペース区切り加減点：完全初騎乗 -2 / 鞍上強化 +4 など
+  const trailingDeltaMatch = /\s+([+-]\d+)$/.exec(text)
+  if (trailingDeltaMatch) {
+    delta = Number(trailingDeltaMatch[1])
+    text = text.slice(0, trailingDeltaMatch.index).trim()
+    return { text, delta: Number.isFinite(delta) ? delta : null }
+  }
+
+  return { text, delta }
+}
+
+function parseFactorNoteItems(note: string): FactorNoteRow[] {
+  const slashParts = splitOutsideParens(note, " / ")
+  const clauses: string[] = []
+  for (const part of slashParts) {
+    const dotParts = splitOutsideParens(part, "。")
+    for (const dotPart of dotParts) {
+      // PCI項目の2文目（「前走PCI ...」）は直前のPCI行に統合する
+      if (dotPart.startsWith("前走PCI") && clauses.length > 0 && clauses[clauses.length - 1]!.startsWith("PCI")) {
+        clauses[clauses.length - 1] = `${clauses[clauses.length - 1]}・${dotPart}`
+        continue
+      }
+      // 「完全初騎乗 -2、鞍上強化 +4」のように読点で複数加減点が並ぶケースを分割
+      if (dotPart.includes("、") && /[+-]\d+\s*、/.test(dotPart)) {
+        for (const sub of dotPart.split("、").map((s) => s.trim()).filter(Boolean)) {
+          clauses.push(sub)
+        }
+      } else {
+        clauses.push(dotPart)
+      }
+    }
+  }
+  return clauses.map(parseFactorNoteRow).filter((row) => row.text.length > 0)
+}
+
+function isRotationPrepRow(text: string): boolean {
+  return (
+    text.startsWith("前走") ||
+    text.startsWith("間隔") ||
+    text.startsWith("距離変化") ||
+    text.startsWith("休み明け")
+  )
+}
+
+function ScoreDeltaBadge({ delta }: { delta: number | null }) {
+  if (delta === null || delta === 0) return null
+  if (delta > 0) {
+    return (
+      <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-emerald-700">
+        +{delta}
+      </span>
+    )
+  }
+  return (
+    <span className="shrink-0 rounded-full border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-rose-700">
+      {delta}
+    </span>
+  )
+}
+
+function FactorNoteList({ rows }: { rows: FactorNoteRow[] }) {
+  return (
+    <ul className="space-y-1 text-xs leading-relaxed text-[#4A5568]">
+      {rows.map((row, idx) => (
+        <li key={`${row.text}-${idx}`} className="flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1 break-words">・{row.text}</span>
+          <ScoreDeltaBadge delta={row.delta} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 export function HorseDetailModal({
   race,
   horse,
@@ -749,21 +875,50 @@ export function HorseDetailModal({
           <div>
             <p className="mb-2 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
             <div className="grid gap-2 sm:grid-cols-2">
-              {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => (
-                <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
-                  <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
-                    <span>{item.label}</span>
-                    <span className="tabular-nums text-[#975A16]">{item.score}点</span>
+              {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => {
+                const rows = parseFactorNoteItems(item.note)
+                const isRotation = item.label === "ローテ点"
+                const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
+                const conditionRows = isRotation ? rows.filter((row) => !isRotationPrepRow(row.text)) : []
+                return (
+                  <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
+                    <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
+                      <span>{item.label}</span>
+                      <span className="tabular-nums text-[#975A16]">{item.score}点</span>
+                    </div>
+                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                        style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
+                      />
+                    </div>
+                    {isRotation && (prepRows.length > 0 || conditionRows.length > 0) ? (
+                      <div className="mt-2 space-y-2">
+                        {prepRows.length > 0 ? (
+                          <div>
+                            <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                              ローテ・臨戦
+                            </p>
+                            <FactorNoteList rows={prepRows} />
+                          </div>
+                        ) : null}
+                        {conditionRows.length > 0 ? (
+                          <div>
+                            <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                              指数・調教・馬体
+                            </p>
+                            <FactorNoteList rows={conditionRows} />
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="mt-2">
+                        <FactorNoteList rows={rows} />
+                      </div>
+                    )}
                   </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
-                      style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
-                    />
-                  </div>
-                  <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">{item.note}</p>
-                </div>
-              ))}
+                )
+              })}
             </div>
           </div>
 

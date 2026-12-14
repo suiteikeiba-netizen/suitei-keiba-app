@@ -43,14 +43,20 @@ function remember<T>(key: string, value: T, empty: boolean) {
   return value
 }
 
-async function cached<T>(key: string, load: () => Promise<T>, empty: (value: T) => boolean, fallback: T): Promise<T> {
+async function cached<T>(
+  key: string,
+  load: () => Promise<T>,
+  empty: (value: T) => boolean,
+  fallback: T,
+  cacheOnError = true
+): Promise<T> {
   const hit = cache.get(key) as CacheHit<T> | undefined
   if (hit && Date.now() - hit.at < hit.ttl) return hit.value
   const inflight = pending.get(key) as Promise<T> | undefined
   if (inflight) return inflight
   const task = load()
     .then((value) => remember(key, value, empty(value)))
-    .catch(() => remember(key, fallback, true))
+    .catch(() => (cacheOnError ? remember(key, fallback, true) : fallback))
   pending.set(key, task)
   try {
     return await task
@@ -243,7 +249,8 @@ async function loadPodium(day: string, from: string, venue: string, surface: str
       return toPodium(rows)
     },
     (rows) => rows.length === 0,
-    []
+    [],
+    false
   )
 }
 
@@ -270,7 +277,8 @@ async function loadPodiumBand(day: string, from: string, surface: string, distan
       return toPodium(rows)
     },
     (rows) => rows.length === 0,
-    []
+    [],
+    false
   )
 }
 
@@ -611,8 +619,9 @@ export async function loadStatBoardForRace(
         startsByHorse: startsResult.startsByHorse.byHorse,
       }
     },
-    (value) => !value.startsLoaded,
-    emptyMaterials()
+    (value) => !value.startsLoaded || (value.podiumExact.length === 0 && value.podiumBand.length === 0),
+    emptyMaterials(),
+    false
   )
   return buildStatBoard(viewed, evalMap(evaluated), ai, materials, marks)
 }
