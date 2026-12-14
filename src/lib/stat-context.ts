@@ -14,7 +14,7 @@ import type { SpeedIndexTreasureSummary } from "@/lib/speed-index-filter"
 import type { HeavyTurfPciSummary } from "@/lib/heavy-turf-pci-filter"
 import type { PaceTreasureSummary } from "@/lib/pace-treasure-filter"
 import type { ReboundFrontRunnerSummary } from "@/lib/rebound-front-runner-filter"
-import { extractColdAxes, resolveEffectiveOdds } from "@/lib/recovery-judgment"
+import { extractColdAxes, extractCourseHotCount, resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
   buildStatBoard,
@@ -528,6 +528,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       modalHotCount?: number
       modalColdCount?: number
       modalColdAxes?: string[]
+      modalCourseHotCount?: number
       pedigreeTurf?: PedigreeTurfSummary
       cushionPedigree?: CushionPedigreeSummary
       firstTimeTreasure?: FirstTimeTreasureSummary
@@ -546,6 +547,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
       modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
       modalColdAxes: extractColdAxes(row.evaluation),
+      modalCourseHotCount: extractCourseHotCount(row.evaluation),
       pedigreeTurf: row.evaluation.pedigreeTurf,
       cushionPedigree: row.evaluation.cushionPedigree,
       firstTimeTreasure: row.evaluation.firstTimeTreasure,

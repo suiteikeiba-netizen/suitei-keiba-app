@@ -168,6 +168,7 @@ type EvalSnap = {
   modalHotCount?: number
   modalColdCount?: number
   modalColdAxes?: string[]
+  modalCourseHotCount?: number
   pedigreeTurf?: PedigreeTurfSummary
   cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
@@ -890,9 +891,15 @@ export function buildStatBoard(
         evalSnap.firstTimeTreasure?.baseQualified ||
         evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch
     )
-    const rescueCtx: CautionRescueContext | undefined = evalSnap.modalColdAxes
-      ? { coldAxes: evalSnap.modalColdAxes, hotCount: unifiedHot, hasTreasureFilter }
-      : undefined
+    const rescueCtx: CautionRescueContext | undefined =
+      evalSnap.modalColdAxes || typeof evalSnap.modalCourseHotCount === "number"
+        ? {
+            coldAxes: evalSnap.modalColdAxes,
+            hotCount: unifiedHot,
+            courseHotCount: evalSnap.modalCourseHotCount,
+            hasTreasureFilter,
+          }
+        : undefined
     const popularCaution2Rescued = isPopularCaution2Rescued(
       unifiedCold,
       jockeyDanger,

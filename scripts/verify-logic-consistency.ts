@@ -32,13 +32,16 @@ import {
 } from "../src/lib/rebound-front-runner-filter"
 import {
   buildCautionRescueContext,
+  COURSE_HOT_EXEMPT_MIN_AXES,
   extractColdAxes,
+  extractCourseHotCount,
   formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
   formatModalMinefieldBadge,
   hasHazardWorstAxis,
   HAZARD_WORST_AXES,
+  isCourseHotCautionExempt,
   isDangerPopularHorse,
   isDirtHoleCaution3RouteCException,
   isHoleCaution2Rescued,
@@ -53,6 +56,7 @@ import {
   MODAL15_HOT_BADGE_HITS,
   MODAL15_MINEFIELD_COLD_HITS,
   MODAL15_TOTAL_AXES,
+  PINPOINT_COURSE_AXES,
   RECOVERY_BADGE_HITS,
   RECOVERY_EXCLUDE_HITS,
   RECOVERY_ITEM_TOTAL,
@@ -2427,6 +2431,90 @@ async function main() {
     passed: c20Failures.length === 0,
     details: c20Details,
     failures: c20Failures,
+  })
+
+  // --- 21. ピンポイントコース5軸・100%超え2軸以上による注意免除（パターンC）整合性検証 ---
+  const c21Details: string[] = []
+  const c21Failures: string[] = []
+  {
+    if (PINPOINT_COURSE_AXES.length !== 5) {
+      c21Failures.push(`PINPOINT_COURSE_AXES の軸数が5ではない (${PINPOINT_COURSE_AXES.length})`)
+    }
+    if (COURSE_HOT_EXEMPT_MIN_AXES !== 2) {
+      c21Failures.push(`COURSE_HOT_EXEMPT_MIN_AXES が2ではない (${COURSE_HOT_EXEMPT_MIN_AXES})`)
+    }
+
+    // コース5軸のうち2軸がhot + コース外3軸がcold -> courseHotCount=2 -> 完全免除
+    const exemptEval = {
+      modal15: {
+        hotCount: 2,
+        coldCount: 3,
+        items: [
+          { axis: "騎手×コース", kind: "hot" },
+          { axis: "種牡馬×コース", kind: "hot" },
+          { axis: "騎手×枠順", kind: "cold" },
+          { axis: "騎手×人気", kind: "cold" },
+          { axis: "騎手×前走着順", kind: "cold" },
+        ],
+      },
+    }
+    const exemptCount = extractCourseHotCount(exemptEval)
+    const exemptCtx = buildCautionRescueContext(exemptEval)
+    if (exemptCount !== 2 || !isCourseHotCautionExempt(exemptCtx)) {
+      c21Failures.push(`コース100%超え2軸の免除判定が不正 (count=${exemptCount})`)
+    }
+    if (isDangerPopularHorse(1, 3, true, 2.5, exemptCtx)) {
+      c21Failures.push("コース100%超え2軸以上でも危険人気馬が免除されていない")
+    }
+    if (isModalMinefield(3, exemptCtx)) {
+      c21Failures.push("コース100%超え2軸以上でも地雷帯（注意3軸）が免除されていない")
+    }
+    if (isRecoveryOrMeasuredDanger(3, true, 2.5, exemptCtx)) {
+      c21Failures.push("コース100%超え2軸以上でも統一危険判定（軸除外）が免除されていない")
+    }
+    if (isRecoveryHonmeiBlock(3, exemptCtx) || isRecoveryMarkExclude(3, exemptCtx)) {
+      c21Failures.push("コース100%超え2軸以上でも◎ブロック／印除外が免除されていない")
+    }
+
+    // コース5軸のうち1軸のみhot + コース外2軸がhot（合計hot=3）+ ワースト軸含むcold=3 -> courseHotCount=1 -> 従来通り免除されない
+    const nonExemptEval = {
+      modal15: {
+        hotCount: 3,
+        coldCount: 3,
+        items: [
+          { axis: "母父×コース", kind: "hot" },
+          { axis: "騎手×枠順", kind: "hot" },
+          { axis: "騎手×脚質", kind: "hot" },
+          { axis: "騎手×人気", kind: "cold" },
+          { axis: "騎手×前走着順", kind: "cold" },
+          { axis: "騎手×馬体重", kind: "cold" },
+        ],
+      },
+    }
+    const nonExemptCount = extractCourseHotCount(nonExemptEval)
+    const nonExemptCtx = buildCautionRescueContext(nonExemptEval)
+    if (nonExemptCount !== 1 || isCourseHotCautionExempt(nonExemptCtx)) {
+      c21Failures.push(`コース100%超え1軸の非免除判定が不正 (count=${nonExemptCount})`)
+    }
+    if (!isDangerPopularHorse(2, 3, false, 3.2, nonExemptCtx)) {
+      c21Failures.push("コース100%超え1軸以下なのに危険人気馬が誤免除された")
+    }
+    if (!isModalMinefield(3, nonExemptCtx)) {
+      c21Failures.push("コース100%超え1軸以下なのに地雷帯（注意3軸）が誤免除された")
+    }
+    if (!isRecoveryOrMeasuredDanger(3, false, 3.2, nonExemptCtx)) {
+      c21Failures.push("コース100%超え1軸以下なのに統一危険判定が誤免除された")
+    }
+
+    c21Details.push("ピンポイントコース5軸の100%超え2軸以上で危険人気馬・地雷帯・◎ブロック・軸除外が完全免除されることを確認")
+    c21Details.push("コース100%超え1軸以下（コース外軸の狙い目加算を含む）では従来通り注意判定が維持されることを確認")
+  }
+  results.push({
+    id: "21",
+    title: "ピンポイントコース100%超え2軸以上による注意免除（パターンC）整合性検証",
+    passed: c21Failures.length === 0,
+    details: c21Details,
+    failures: c21Failures,
   })
 
   // --- 結果出力 ---

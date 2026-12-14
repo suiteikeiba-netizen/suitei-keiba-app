@@ -348,7 +348,7 @@ export function HorseDetailModal({
   const modalHot = modalHotHitCount(evaluation)
   const modalDangerPop = !horse.scratched && isDangerPopularHorse(horse.popularity, modalCold, hasJockeyGateDanger, horse.winOdds, rescueCtx)
   const modalCaution2Rescued = !horse.scratched && !modalDangerPop && isPopularCaution2Rescued(modalCold, hasJockeyGateDanger, horse.winOdds, horse.popularity, rescueCtx)
-  const modalMinefield = !horse.scratched && !modalDangerPop && isModalMinefield(modalCold)
+  const modalMinefield = !horse.scratched && !modalDangerPop && isModalMinefield(modalCold, rescueCtx)
   const modalHotCluster = !horse.scratched && isModalHotCluster(modalHot, modalCold)
 
   const watchlist = useWatchlist()

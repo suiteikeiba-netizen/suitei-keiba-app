@@ -2187,7 +2187,7 @@ function pushRaceHistory(id: string) {
                         const rescueCtx = buildCautionRescueContext(evaluation)
                         const isDangerPop = isDangerPopularHorse(displayPopularity, coldCnt, hasJockeyGateDanger, displayWinOdds, rescueCtx)
                         const isCaution2Rescued = !isDangerPop && isPopularCaution2Rescued(coldCnt, hasJockeyGateDanger, displayWinOdds, displayPopularity, rescueCtx)
-                        const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
+                        const isMinefield = !isDangerPop && isModalMinefield(coldCnt, rescueCtx)
                         const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                         const pedTurf = evaluation.pedigreeTurf
                         const systemMark = isDataPassRace ? "" : (aiMarkByNumber[hKey] ?? "")
@@ -2631,7 +2631,7 @@ function pushRaceHistory(id: string) {
                             const rescueCtx = buildCautionRescueContext(evaluation)
                             const isDangerPop = isDangerPopularHorse(rowOdds.popularity, coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds, rescueCtx)
                             const isCaution2Rescued = !isDangerPop && isPopularCaution2Rescued(coldCnt, rowHasJockeyGateDanger, rowOdds.winOdds, rowOdds.popularity, rescueCtx)
-                            const isMinefield = !isDangerPop && isModalMinefield(coldCnt)
+                            const isMinefield = !isDangerPop && isModalMinefield(coldCnt, rescueCtx)
                             const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
                             const pedTurf = evaluation.pedigreeTurf
                             const rowMark = raceMarks[hKey] ?? ""

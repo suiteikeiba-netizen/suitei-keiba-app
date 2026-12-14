@@ -176,9 +176,9 @@ function affinityCount(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
   return high + good + expected
 }
 
-/** 印から外すのは危険4/14以上だけ。3/14は lowRoi バッジの対象だが印には残す。 */
+/** 印から外すのは地雷帯（注意3軸以上・コース100%超え2軸以上は免除）だけ。 */
 function excludedByDanger(row: ScoredHorse) {
-  return isRecoveryMarkExclude(recoveryHitCount(row.evaluation))
+  return isRecoveryMarkExclude(recoveryHitCount(row.evaluation), buildCautionRescueContext(row.evaluation))
 }
 
 /** 危険人気馬（救済条件未達の注意2軸・注意3軸以上・騎手枠脚質危険）・地雷帯（注意3軸以上）・単勝100倍以上は ◎・○・▲ から完全除外する。 */
@@ -255,7 +255,7 @@ export function selectMarks(
 
   const honmeiEligible = (row: ScoredHorse) =>
     !excludedFromTopThree(row) &&
-    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation)) &&
+    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation), buildCautionRescueContext(row.evaluation)) &&
     !(row.horse.winOdds >= MAX_TOP3_ODDS)
   const chosen: ScoredHorse[] = []
 

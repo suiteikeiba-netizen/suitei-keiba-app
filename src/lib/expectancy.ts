@@ -3,7 +3,7 @@ import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
 import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection } from "@/lib/stat-plan"
 import { selectMarks } from "@/lib/forecast"
-import { buildCautionRescueContext, extractColdAxes } from "@/lib/recovery-judgment"
+import { buildCautionRescueContext, extractColdAxes, extractCourseHotCount } from "@/lib/recovery-judgment"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 
@@ -119,6 +119,7 @@ export function topExpectancyByRace(
         modalHotCount?: number
         modalColdCount?: number
         modalColdAxes?: string[]
+        modalCourseHotCount?: number
         pureModalScore?: number
         cautionRescue?: ReturnType<typeof buildCautionRescueContext>
       }> = {}
@@ -130,6 +131,7 @@ export function topExpectancyByRace(
           modalHotCount: row.evaluation.modal15?.hotCount,
           modalColdCount: row.evaluation.modal15?.coldCount,
           modalColdAxes: extractColdAxes(row.evaluation),
+          modalCourseHotCount: extractCourseHotCount(row.evaluation),
           pureModalScore: row.evaluation.modal15?.pureScore,
           cautionRescue: buildCautionRescueContext(row.evaluation),
         }
