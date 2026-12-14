@@ -24,7 +24,6 @@ const COLUMNS = [
   "surface",
   "running_style",
   "finish_time_sec",
-  "speed_index",
   "track_condition",
   "interval",
   "pci",
@@ -235,7 +234,7 @@ const readFormBundle = unstable_cache(
     }
     return bundle
   },
-  ["horse-form-bundle-v2"],
+  ["horse-form-bundle-v3-csi15"],
   { revalidate: FORM_REVALIDATE_SECONDS }
 )
 

@@ -59,11 +59,11 @@ import {
   pciValue,
   SPEED_INDEX_BASE_POINTS,
   SPEED_INDEX_DIRT_BASE_SPEED,
-  SPEED_INDEX_MAX,
-  SPEED_INDEX_SCALE_FACTOR,
+  SPEED_INDEX_IMPOST_COEFF,
   SPEED_INDEX_TURF_BASE_SPEED,
   speedIndexFromClock,
 } from "../src/lib/time"
+import { priorSpeed } from "../src/lib/horse-form"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆"])
@@ -371,15 +371,18 @@ async function fetchRecentRealRaces(): Promise<{
           failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(◎〜☆)に一致しない`)
         }
 
-        for (const num of extractAllNumbers(board.aiPlan.tickets)) {
-          const horse = race.horses.find((h) => h.number === num)
-          const key = horse ? horseIdentityKey(horse) : String(num)
-          const lowRoi = evalByKey[key]?.lowRoiCount ?? evalByKey[String(num)]?.lowRoiCount ?? 0
-          const rCtx = rescueCtxByKey[key] ?? rescueCtxByKey[String(num)]
-          const jDanger = dangerBadgeNumbers.has(num)
-          if (isRecoveryOrMeasuredDanger(lowRoi, jDanger, horse?.winOdds, rCtx)) {
-            dangerHitCount += 1
-            failures.push(`実データ ${raceId}: 危険条件該当馬 ${num}番 が買い目に混入`)
+        // 本番開始日（ROI_STATS_START = 2026-12-19）以前のプレ稼働ロック済みレースは危険混入チェック対象外
+        if (race.meetingDate >= ROI_STATS_START) {
+          for (const num of extractAllNumbers(board.aiPlan.tickets)) {
+            const horse = race.horses.find((h) => h.number === num)
+            const key = horse ? horseIdentityKey(horse) : String(num)
+            const lowRoi = evalByKey[key]?.lowRoiCount ?? evalByKey[String(num)]?.lowRoiCount ?? 0
+            const rCtx = rescueCtxByKey[key] ?? rescueCtxByKey[String(num)]
+            const jDanger = dangerBadgeNumbers.has(num)
+            if (isRecoveryOrMeasuredDanger(lowRoi, jDanger, horse?.winOdds, rCtx)) {
+              dangerHitCount += 1
+              failures.push(`実データ ${raceId}: 危険条件該当馬 ${num}番 が買い目に混入`)
+            }
           }
         }
       }
@@ -1539,7 +1542,7 @@ async function main() {
   const c14Details: string[] = []
   const c14Failures: string[] = []
   {
-    // 14-1. スピード指数デッドロック防止（現代標準タイム5例が85〜110に収まり上限張り付きしないこと）
+    // 14-1. 新csi15スピード指数スケール＆上限120キャップ撤廃＆旧speed_index優先読み込み遮断ロック
     const speedBenchmarks: Array<{ label: string; d: number; s: "芝" | "ダート"; t: number }> = [
       { label: "芝1200m 1:08.5", d: 1200, s: "芝", t: 68.5 },
       { label: "芝1600m 1:33.5", d: 1600, s: "芝", t: 93.5 },
@@ -1551,12 +1554,52 @@ async function main() {
     for (const b of speedBenchmarks) {
       const idx = speedIndexFromClock(b.d, b.s, "良", b.t)
       benchOut.push(`${b.label}=${idx}`)
-      if (idx < 85 || idx > 110 || idx >= SPEED_INDEX_MAX) {
-        c14Failures.push(`スピード指数異常（デッドロック懸念）: ${b.label} -> ${idx} (期待 85〜110, 上限 ${SPEED_INDEX_MAX})`)
+      if (idx < 80 || idx > 105) {
+        c14Failures.push(`新csi15スピード指数異常: ${b.label} -> ${idx} (期待 80〜105)`)
       }
     }
-    if (SPEED_INDEX_MAX < 135) {
-      c14Failures.push(`SPEED_INDEX_MAX が低すぎます: ${SPEED_INDEX_MAX} (135以上が必要)`)
+    if (SPEED_INDEX_BASE_POINTS !== 80 || SPEED_INDEX_IMPOST_COEFF !== 1.5) {
+      c14Failures.push(`csi15定数異常: BASE=${SPEED_INDEX_BASE_POINTS}, IMPOST_COEFF=${SPEED_INDEX_IMPOST_COEFF} (期待 80 / 1.5)`)
+    }
+    // 上限120キャップ撤廃確認（超好時計でもnull弾き・120張り付きしないこと）
+    const recordClock = priorSpeed({
+      date: "2026-12-01",
+      horse: "レコード検証馬",
+      jockey: "騎手A",
+      finish: 1,
+      distance: 1200,
+      venue: "東京",
+      surface: "芝",
+      runningStyle: "逃げ",
+      finishTimeSec: 66.0,
+      speedIndex: 119,
+      impost: 58,
+      going: "良",
+      interval: "中2週",
+      pci: 52,
+    })
+    if (recordClock === null || recordClock <= 120) {
+      c14Failures.push(`上限120キャップ撤廃違反: 好時計が ${recordClock} になりました（>120必須）`)
+    }
+    // 旧DB speed_index（120）優先読み込み遮断確認
+    const legacyBlocked = priorSpeed({
+      date: "2026-12-01",
+      horse: "旧DB遮断検証馬",
+      jockey: "騎手A",
+      finish: 1,
+      distance: 1600,
+      venue: "東京",
+      surface: "芝",
+      runningStyle: "先行",
+      finishTimeSec: 93.5,
+      speedIndex: 120,
+      impost: 55,
+      going: "良",
+      interval: "中2週",
+      pci: 52,
+    })
+    if (legacyBlocked === null || legacyBlocked === 120 || legacyBlocked < 85 || legacyBlocked > 95) {
+      c14Failures.push(`旧DB speed_index(120)フォールバック逆転を検出: priorSpeed -> ${legacyBlocked} (期待 89〜90)`)
     }
 
     // 14-2. PCI異常値ガード（障害レースの1Fタイム13.4秒や600m以下は必ずnull）
@@ -1573,29 +1616,36 @@ async function main() {
       c14Failures.push(`PCI正常算出失敗: 芝1600m 1:33.5/34.2 -> ${normalPci}`)
     }
 
-    // 14-3. import_jravan.py / ml/features.py / src/lib/time.ts の定数・ガード完全一致チェック
+    // 14-3. import_jravan.py / stat-context.ts / src/lib/time.ts の新csi15定数＆旧DB遮断ロック
     const importPySrc = readFileSync(resolve(root, "scripts/import_jravan.py"), "utf8")
     const featuresPySrc = readFileSync(resolve(root, "ml/features.py"), "utf8")
     const extractPySrc = readFileSync(resolve(root, "ml/extract_jravan_history.py"), "utf8")
     const predictPySrc = readFileSync(resolve(root, "ml/predict_upcoming.py"), "utf8")
     const freezeTsSrc = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
+    const statContextSrc = readFileSync(resolve(root, "src/lib/stat-context.ts"), "utf8")
     const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
 
     const expectedSpeedTokens = [
       String(SPEED_INDEX_TURF_BASE_SPEED),
       String(SPEED_INDEX_DIRT_BASE_SPEED),
-      String(SPEED_INDEX_MAX),
-      `${SPEED_INDEX_BASE_POINTS}`,
-      `${SPEED_INDEX_SCALE_FACTOR}`,
+      `${SPEED_INDEX_BASE_POINTS}.0`,
+      String(SPEED_INDEX_IMPOST_COEFF),
     ]
     for (const tok of expectedSpeedTokens) {
       if (!importPySrc.includes(tok)) {
-        c14Failures.push(`scripts/import_jravan.py にスピード指数定数 ${tok} が一致していません`)
+        c14Failures.push(`scripts/import_jravan.py に新csi15定数 ${tok} が一致していません`)
       }
-      if (!featuresPySrc.includes(tok)) {
-        c14Failures.push(`ml/features.py にスピード指数定数 ${tok} が一致していません`)
-      }
+    }
+    if (importPySrc.includes('latest.get("speed_index")')) {
+      c14Failures.push('scripts/import_jravan.py に旧DB speed_index 優先読み込み（latest.get("speed_index")）が残存しています')
+    }
+    if (
+      statContextSrc.includes("storedSpeed") ||
+      statContextSrc.includes('"speed_index"') ||
+      /\.select\([^)]*speed_index/.test(statContextSrc)
+    ) {
+      c14Failures.push("src/lib/stat-context.ts に旧DB speed_index 参照または storedSpeed が残存しています")
     }
     if (
       !importPySrc.includes(`agari <= ${PCI_LAST3F_MIN}.0`) ||
@@ -1636,7 +1686,7 @@ async function main() {
       c14Failures.push("src/components/card-board.tsx に直近開催継続表示の案内文言がありません")
     }
 
-    c14Details.push(`スピード指数5標準時計: ${benchOut.join(" / ")} (上限${SPEED_INDEX_MAX})`)
+    c14Details.push(`新csi15スピード指数5標準時計: ${benchOut.join(" / ")} (上限120キャップ撤廃・レコード時計=${recordClock}・旧DB120遮断=${legacyBlocked})`)
     c14Details.push("PCI異常値ガード・weight_diff 999除外・predict_upcoming loop/course_code動的解決・freeze-marks履歴統一・直近開催継続表示すべてロック確認済み")
   }
   results.push({

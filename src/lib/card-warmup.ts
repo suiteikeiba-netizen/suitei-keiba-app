@@ -5,7 +5,7 @@ import { todayInTokyo } from "@/lib/window"
 /** 事前計算の索引を電話側が参照できる時間。同期のたびに書き換える。オッズ自体の再検証秒数ではない。 */
 export const WARM_HOLD_SECONDS = 72 * 60 * 60
 const WARM_HOLD_MS = WARM_HOLD_SECONDS * 1000
-const INDEX_ID = "warm|index"
+const INDEX_ID = "warm|index-v2-csi15"
 const INDEX_KIND = "warmup"
 const MEMORY_MS = 15_000
 
@@ -130,7 +130,7 @@ export async function markWarmSpotlight(rev: string) {
   await writeWarmIndex({ ...current, spotlight: true, at: Date.now() })
 }
 
-const CARD_CACHE_KIND = "card-cache"
+const CARD_CACHE_KIND = "card-cache-v2-csi15"
 const LOCKED_HISTORY_THROUGH = "2026-12-12"
 
 export function cardCacheId(raceId: string) {

@@ -4,6 +4,7 @@ import { jockeyCanonicalKey, jockeyQueryVariants } from "@/lib/jockey-name"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import { summarize, type Summary } from "@/lib/stats"
+import { isPlausibleClock, speedIndexFromClock } from "@/lib/time"
 import { canonicalGoing, canonicalSex, RIDE_STREAKS, type CourseLoop, type RaceEntry, type RideStreak } from "@/lib/types"
 import { addIsoDays, recentMeetingSpan, yearsAgo } from "@/lib/window"
 
@@ -27,14 +28,24 @@ function optionalNumber(row: RaceRow, key: string) {
 
 export function raceEntryFromRow(row: RaceRow): RaceEntry {
   const loop = text(row, "loop")
+  const surface = text(row, "surface") as RaceEntry["surface"]
+  const distance = number(row, "distance")
+  const finishTimeSec = optionalNumber(row, "finish_time_sec")
+  const impost = optionalNumber(row, "impost")
+  const trackCondition = canonicalGoing(text(row, "track_condition"))
+  // 旧DB speed_index 列（120張り付き）は一切読まず、常に新 csi15 式で算出する。
+  const computedCsi15 =
+    (surface === "芝" || surface === "ダート" || surface === "障害") && isPlausibleClock(distance, finishTimeSec)
+      ? speedIndexFromClock(distance, surface, trackCondition, finishTimeSec, impost)
+      : null
   return {
     id: text(row, "id"),
     date: text(row, "date").slice(0, 10),
     raceName: text(row, "race_name"),
     horse: text(row, "horse"),
     venue: text(row, "venue") as RaceEntry["venue"],
-    surface: text(row, "surface") as RaceEntry["surface"],
-    distance: number(row, "distance"),
+    surface,
+    distance,
     direction: text(row, "direction") as RaceEntry["direction"],
     loop: loop === "内" || loop === "外" ? (loop as CourseLoop) : null,
     courseCode: text(row, "course_code") as RaceEntry["courseCode"],
@@ -51,14 +62,14 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     bodyWeight: number(row, "body_weight"),
     weightDiff: number(row, "weight_diff"),
     prevFinish: optionalNumber(row, "prev_finish"),
-    finishTimeSec: optionalNumber(row, "finish_time_sec"),
+    finishTimeSec,
     bestCourseTimeSec: optionalNumber(row, "best_course_time_sec"),
     bestCourseGoing: text(row, "best_course_going") ? canonicalGoing(text(row, "best_course_going")) : null,
     prevMarginSec: optionalNumber(row, "prev_margin_sec"),
     prevMarginLabel: text(row, "prev_margin_label") || null,
     distanceChange: text(row, "distance_change") as RaceEntry["distanceChange"],
     interval: text(row, "interval") as RaceEntry["interval"],
-    speedIndex: optionalNumber(row, "speed_index"),
+    speedIndex: computedCsi15,
     jockey: text(row, "jockey"),
     jockeyChange: text(row, "jockey_change") as RaceEntry["jockeyChange"],
     rideStreak: rideStreakOf(text(row, "ride_streak")),
@@ -66,10 +77,10 @@ export function raceEntryFromRow(row: RaceRow): RaceEntry {
     center: text(row, "center") as RaceEntry["center"],
     owner: text(row, "owner") as RaceEntry["owner"],
     gate: number(row, "gate"),
-    impost: optionalNumber(row, "impost"),
+    impost,
     runningStyle: text(row, "running_style") as RaceEntry["runningStyle"],
     popularity: number(row, "popularity"),
-    trackCondition: canonicalGoing(text(row, "track_condition")),
+    trackCondition,
     cushion: optionalNumber(row, "cushion"),
     first3f: number(row, "first_3f"),
     last3f: number(row, "last_3f"),
@@ -140,7 +151,6 @@ const RACE_ENTRY_COLUMNS = [
   "prev_margin_label",
   "distance_change",
   "interval",
-  "speed_index",
   "jockey",
   "jockey_change",
   "ride_streak",

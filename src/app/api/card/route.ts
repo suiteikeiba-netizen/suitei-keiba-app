@@ -537,7 +537,7 @@ const getCachedBoard = unstable_cache(
     if (body.races.length === 0) throw new Error("EMPTY_BOARD")
     return body
   },
-  ["card-board-v1"],
+  ["card-board-v2-csi15"],
   { revalidate: LIVE_REVALIDATE_SECONDS }
 )
 
@@ -552,7 +552,7 @@ const getCachedRace = unstable_cache(
     return payloadFromHeavy(heavy, applyLiveRacePatch(raw, patches.get(raceId)), asOf)
   },
   // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-  ["card-race-v2"],
+  ["card-race-v3-csi15"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -572,7 +572,7 @@ const getCachedMeeting = unstable_cache(
     return items
   },
   // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-  ["card-meeting-v2"],
+  ["card-meeting-v3-csi15"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -582,7 +582,7 @@ const getSharedRace = unstable_cache(
     if (!raw) throw new Error("EMPTY_RACE")
     return computeSingleRacePayload(raw, asOf)
   },
-  ["card-shared-race-v1"],
+  ["card-shared-race-v2-csi15"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -592,7 +592,7 @@ const getSharedMeeting = unstable_cache(
     if (items.length === 0) throw new Error("EMPTY_MEETING")
     return items
   },
-  ["card-shared-meeting-v1"],
+  ["card-shared-meeting-v2-csi15"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -796,7 +796,7 @@ function cachedPreparedRace(raceId: string, rev: string) {
       if (prepared) return prepared
       throw new Error("WARM_MISS")
     },
-    ["card-warm-race-v1", raceId, rev],
+    ["card-warm-race-v2-csi15", raceId, rev],
     { revalidate: WARM_HOLD_SECONDS }
   )
 }
@@ -807,7 +807,7 @@ function cachedPreparedSpotlight(rev: string) {
       if (preparedSpotlight?.rev === rev) return preparedSpotlight.value
       throw new Error("WARM_MISS")
     },
-    ["card-warm-spotlight-v1", rev],
+    ["card-warm-spotlight-v2-csi15", rev],
     { revalidate: WARM_HOLD_SECONDS }
   )
 }

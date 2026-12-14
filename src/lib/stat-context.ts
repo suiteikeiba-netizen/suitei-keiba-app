@@ -111,18 +111,36 @@ async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promi
   return results
 }
 
-function storedSpeed(row: Row) {
-  const value = num(row, "speed_index")
-  if (value === null || value <= 1 || value > 120) return null
-  return Math.round(value)
+function computeRowCsi15(row: Row) {
+  const distance = num(row, "distance") ?? 0
+  const finishTimeSec = num(row, "finish_time_sec")
+  const surface = text(row, "surface")
+  const going = text(row, "track_condition") || "良"
+  return priorSpeed({
+    date: text(row, "date").slice(0, 10),
+    horse: "",
+    jockey: "",
+    finish: num(row, "finish") ?? 0,
+    distance,
+    venue: text(row, "venue"),
+    surface,
+    runningStyle: "",
+    finishTimeSec,
+    speedIndex: null,
+    impost: num(row, "impost"),
+    going,
+    interval: "",
+    pci: null,
+  })
 }
 
 function toPodium(rows: Row[]): PodiumSnap[] {
   const snaps: PodiumSnap[] = []
   for (const row of rows) {
-    const speed = storedSpeed(row)
     const finish = num(row, "finish")
-    if (speed === null || finish === null || finish < 1 || finish > 3) continue
+    if (finish === null || finish < 1 || finish > 3) continue
+    const speed = computeRowCsi15(row)
+    if (speed === null) continue
     snaps.push({ raceKey: raceKeyOf(text(row, "id")), speed })
   }
   return snaps
@@ -183,7 +201,9 @@ function toStart(row: Row): { horse: string; start: HorseStartSnap } | null {
     surface: text(row, "surface"),
     runningStyle: "",
     finishTimeSec: num(row, "finish_time_sec"),
-    speedIndex: num(row, "speed_index"),
+    // 旧DB speed_index 列は一切読まず、常に新 csi15 ロジックで算出する。
+    speedIndex: null,
+    impost: num(row, "impost"),
     going: text(row, "track_condition"),
     interval: "",
     pci: pciRaw !== null && pciRaw > 5 && pciRaw < 100 ? pciRaw : null,
@@ -202,13 +222,13 @@ function toStart(row: Row): { horse: string; start: HorseStartSnap } | null {
 }
 
 async function loadPodium(day: string, from: string, venue: string, surface: string, distance: number, raceClass: string) {
-  const key = `podium|${day}|${from}|${venue}|${surface}|${distance}|${raceClass}`
+  const key = `podium-csi15|${day}|${from}|${venue}|${surface}|${distance}|${raceClass}`
   return cached(
     key,
     async () => {
       const rows = await readRows((table) =>
         table
-          .select("id,finish,speed_index")
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
           .eq("venue", venue)
           .eq("surface", surface)
           .eq("distance", distance)
@@ -217,7 +237,7 @@ async function loadPodium(day: string, from: string, venue: string, surface: str
           .lt("date", day)
           .gte("finish", 1)
           .lte("finish", 3)
-          .not("speed_index", "is", null)
+          .not("finish_time_sec", "is", null)
           .limit(900)
       )
       return toPodium(rows)
@@ -229,13 +249,13 @@ async function loadPodium(day: string, from: string, venue: string, surface: str
 
 async function loadPodiumBand(day: string, from: string, surface: string, distance: number, raceClass: string) {
   const [lo, hi] = bandRange(distance)
-  const key = `podium-band|${day}|${from}|${surface}|${lo}|${hi}|${raceClass}`
+  const key = `podium-band-csi15|${day}|${from}|${surface}|${lo}|${hi}|${raceClass}`
   return cached(
     key,
     async () => {
       const rows = await readRows((table) =>
         table
-          .select("id,finish,speed_index")
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
           .eq("surface", surface)
           .eq("race_class", raceClass)
           .gte("distance", lo)
@@ -244,7 +264,7 @@ async function loadPodiumBand(day: string, from: string, surface: string, distan
           .lt("date", day)
           .gte("finish", 1)
           .lte("finish", 3)
-          .not("speed_index", "is", null)
+          .not("finish_time_sec", "is", null)
           .limit(900)
       )
       return toPodium(rows)
@@ -436,13 +456,13 @@ async function loadStarts(day: string, names: string[]) {
   const unique = [...new Set(names.map((name) => name.trim()).filter(Boolean))].sort()
   const empty = { ok: false, byHorse: {} as Record<string, HorseStartSnap[]> }
   if (unique.length === 0) return { ok: true, byHorse: {} as Record<string, HorseStartSnap[]> }
-  const key = `starts|${day}|${unique.join("\n")}`
+  const key = `starts-csi15|${day}|${unique.join("\n")}`
   return cached(
     key,
     async () => {
       const rows = await readRows((table) =>
         table
-          .select("date,horse,surface,finish,distance,finish_time_sec,speed_index,track_condition,pci,broodmare_sire,venue")
+          .select("date,horse,surface,finish,distance,finish_time_sec,track_condition,pci,broodmare_sire,venue")
           .in("horse", unique)
           .lt("date", day)
           .gt("finish", 0)
@@ -541,7 +561,7 @@ export async function loadStatBoardForRace(
   const trainers = [...new Set(viewed.horses.map((horse) => horse.trainer.trim()).filter(Boolean))]
   const sires = [...new Set(viewed.horses.map((horse) => horse.sire.trim()).filter(Boolean))]
 
-  const materialsKey = `materials|${viewed.id}|${from}|${viewed.distance}|${classKey}|${jockeys.join(",")}|${trainers.join(",")}|${sires.join(",")}`
+  const materialsKey = `materials-csi15|${viewed.id}|${from}|${viewed.distance}|${classKey}|${jockeys.join(",")}|${trainers.join(",")}|${sires.join(",")}`
   const materials = await cached<StatMaterials>(
     materialsKey,
     async () => {

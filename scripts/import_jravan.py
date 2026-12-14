@@ -493,17 +493,18 @@ def pci_value(finish_time: object, last_3f: object, distance: object) -> float |
 
 
 GOING_ADD = {"良": 0.0, "稍重": 0.7, "重": 1.5, "不良": 2.4}
+SPEED_INDEX_GOING_BIAS = {"良": 0.0, "稍重": 5.0, "重": 11.0, "不良": 17.0}
 SPEED_INDEX_TURF_BASE_SPEED = 16.95
 SPEED_INDEX_DIRT_BASE_SPEED = 16.05
 SPEED_INDEX_JUMP_BASE_SPEED = 14.0
-SPEED_INDEX_BASE_POINTS = 95.0
-SPEED_INDEX_SCALE_FACTOR = 7.0
+SPEED_INDEX_BASE_POINTS = 80.0
+SPEED_INDEX_IMPOST_COEFF = 1.5
+SPEED_INDEX_DEFAULT_IMPOST = 55.0
 SPEED_INDEX_MIN = 1
-SPEED_INDEX_MAX = 140
 
 
-def plausible_clock(distance: object, seconds: object) -> bool:
-    """秒速 11〜20.5m だけを走破タイムとして使う。1桁ずれたタイムはここから外れる。"""
+def plausible_clock(distance: object, seconds: object, surface: object = None) -> bool:
+    """物理的に妥当な走破時計か判定する（DB破損時計を確実に遮断）。"""
     try:
         metres = int(distance)  # type: ignore[arg-type]
         clock = float(seconds)  # type: ignore[arg-type]
@@ -512,26 +513,44 @@ def plausible_clock(distance: object, seconds: object) -> bool:
     if metres <= 0 or clock <= 0:
         return False
     pace = metres / clock
-    return 14.2 <= pace <= 18.2
+    if surface == "障害":
+        return 11.0 <= pace <= 16.0
+    max_pace = 18.8 if metres <= 1000 else 18.2
+    return 13.5 <= pace <= max_pace
 
 
-def speed_index_of(distance: object, surface: object, going: object, seconds: object) -> int | None:
-    """画面の speedIndexFromClock と完全同一。現代標準時計で95〜107前後、上限140。"""
-    if not plausible_clock(distance, seconds):
+def speed_index_of(
+    distance: object,
+    surface: object,
+    going: object,
+    seconds: object,
+    impost: object = None,
+) -> int | None:
+    """画面の speedIndexFromClock（csi15）と完全同一。基準値80・馬場差＆斤量補正・上限120キャップ撤廃。"""
+    if not plausible_clock(distance, seconds, surface):
         return None
     metres = int(distance)  # type: ignore[arg-type]
     clock = float(seconds)  # type: ignore[arg-type]
-    ground = GOING_ADD.get(str(going or "良"), 0.0)
+    bias_pts = SPEED_INDEX_GOING_BIAS.get(str(going or "良"), 0.0)
     if surface == "芝":
         base = max(16.0, min(17.7, SPEED_INDEX_TURF_BASE_SPEED + (1600.0 - metres) * 0.00075))
     elif surface == "ダート":
         base = max(15.1, min(16.9, SPEED_INDEX_DIRT_BASE_SPEED + (1600.0 - metres) * 0.00125))
     else:
         base = SPEED_INDEX_JUMP_BASE_SPEED
-    par = metres / base + ground
-    scale = (2000.0 / metres) * SPEED_INDEX_SCALE_FACTOR
-    raw = SPEED_INDEX_BASE_POINTS - (clock - par) * scale
-    return int(max(SPEED_INDEX_MIN, min(SPEED_INDEX_MAX, round(raw))))
+    base_time = metres / base
+    dist_idx = 1000.0 / base_time
+    try:
+        imp = float(impost) if impost is not None else SPEED_INDEX_DEFAULT_IMPOST
+    except (TypeError, ValueError):
+        imp = SPEED_INDEX_DEFAULT_IMPOST
+    raw = (
+        (base_time - clock) * dist_idx
+        + bias_pts
+        + (imp - SPEED_INDEX_DEFAULT_IMPOST) * SPEED_INDEX_IMPOST_COEFF
+        + SPEED_INDEX_BASE_POINTS
+    )
+    return int(max(SPEED_INDEX_MIN, round(raw)))
 
 
 def apply_pci(rows: list[dict]) -> None:
@@ -3309,7 +3328,7 @@ def form_history(url: str, key: str, day: str, names: list[str]) -> dict[str, li
     pending = [name for name in dict.fromkeys(names) if name]
     found: dict[str, list[dict]] = {name: [] for name in pending}
     cursor = day
-    select = "date,horse,sire,jockey,finish,distance,venue,surface,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
+    select = "date,horse,sire,jockey,finish,distance,venue,surface,running_style,finish_time_sec,track_condition,interval,pci"
     for _step in range(4):
         if not pending:
             break
@@ -3381,23 +3400,27 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             )
             if named and str(row.get("sire") or "") in {"", "不明"}:
                 row["sire"] = named
-            stored_speed = latest.get("speed_index")
-            if isinstance(stored_speed, (int, float)) and 1 < int(stored_speed) <= SPEED_INDEX_MAX:
-                row["prev_speed_index"] = int(stored_speed)
+            # 旧DB speed_index 列（120張り付き）は一切読まず、常に新 csi15 式で算出する。
+            computed_prev_speed = speed_index_of(
+                latest.get("distance"),
+                latest.get("surface"),
+                latest.get("track_condition"),
+                latest.get("finish_time_sec"),
+            )
+            row["prev_speed_index"] = computed_prev_speed
             same = [
                 item
                 for item in starts
                 if item.get("venue") == row.get("venue")
                 and item.get("surface") == row.get("surface")
                 and item.get("distance") == row.get("distance")
-                and 25
-                <= (
+                and (
                     speed_index_of(
                         item.get("distance"), item.get("surface"), item.get("track_condition"), item.get("finish_time_sec")
                     )
                     or 0
                 )
-                <= SPEED_INDEX_MAX
+                >= SPEED_INDEX_MIN
             ]
             if same:
                 best = min(same, key=lambda item: float(item["finish_time_sec"]))

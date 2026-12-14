@@ -680,7 +680,7 @@ def predict_upcoming_races(
         for rk_g, grp in feat_up.groupby("race_key", sort=False):
             rk_str_g = str(rk_g)
             r_date_g = str(grp["date"].iloc[0])[:10]
-            scored_g: list[tuple[int, str, float]] = []
+            scored_g: list[tuple[int, str, float, float]] = []
             for _, fh_g in grp.iterrows():
                 h_orig = str(fh_g.get("horse") or "").strip()
                 h_norm = norm_horse_name(h_orig)
@@ -691,17 +691,18 @@ def predict_upcoming_races(
                 prior_vals = [x[2] for x in hist_list if x[0] < r_date_g and np.isfinite(x[2])]
                 if not prior_vals:
                     continue
+                prev1 = round(float(prior_vals[-1]), 1)
                 l3 = prior_vals[-3:]
                 avg3 = round(float(sum(l3) / len(l3)), 1)
-                scored_g.append((h_no, h_orig, avg3))
+                scored_g.append((h_no, h_orig, avg3, prev1))
             scored_g.sort(key=lambda item: (-item[2], item[0], item[1]))
             cur_rk = 0
             prev_v = None
-            for idx_g, (h_no, h_orig, avg3) in enumerate(scored_g):
+            for idx_g, (h_no, h_orig, avg3, prev1) in enumerate(scored_g):
                 if avg3 != prev_v:
                     cur_rk = idx_g + 1
                     prev_v = avg3
-                entry_obj = {"avg3": avg3, "rank": cur_rk}
+                entry_obj = {"avg3": avg3, "prev1": prev1, "rank": cur_rk}
                 if h_no > 0:
                     pit_csi_by_race.setdefault(rk_str_g, {})[str(h_no)] = entry_obj
                 if h_orig:

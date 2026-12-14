@@ -315,7 +315,15 @@ function sameBand(distance: number, target: number) {
 }
 
 function horsePast(starts: HorseStartSnap[] | undefined, surface: string, known: boolean) {
-  if (!known) return { career: null as number | null, trackSpeed: null as number | null, goodPci: [] as PciBand[], broodmare: "" }
+  if (!known) {
+    return {
+      career: null as number | null,
+      trackSpeed: null as number | null,
+      prevSpeed: null as number | null,
+      goodPci: [] as PciBand[],
+      broodmare: "",
+    }
+  }
   const ordered = [...(starts ?? [])].sort((a, b) => b.date.localeCompare(a.date))
   const recent = ordered.slice(0, 5)
   let trackSpeed: number | null = null
@@ -323,6 +331,7 @@ function horsePast(starts: HorseStartSnap[] | undefined, surface: string, known:
     if (start.surface !== surface || start.speed === null) continue
     if (trackSpeed === null || start.speed > trackSpeed) trackSpeed = start.speed
   }
+  const prevSpeed = ordered[0]?.speed ?? null
   const bands = new Map<PciBand, number>()
   for (const start of ordered) {
     if (start.finish < 1 || start.finish > 3) continue
@@ -332,7 +341,7 @@ function horsePast(starts: HorseStartSnap[] | undefined, surface: string, known:
   }
   const goodPci = [...bands.entries()].filter(([, count]) => count >= PCI_GOOD_MIN).map(([band]) => band)
   const broodmare = ordered.find((start) => start.broodmareSire.trim())?.broodmareSire.trim() ?? ""
-  return { career: ordered.length as number | null, trackSpeed, goodPci, broodmare }
+  return { career: ordered.length as number | null, trackSpeed, prevSpeed, goodPci, broodmare }
 }
 
 function bestRpciBand(runs: PedigreeRunSnap[]) {
@@ -795,7 +804,7 @@ export function buildStatBoard(
     const plus3 = baseline.value !== null && trackSpeed !== null && trackSpeed >= baseline.value + 3
     const over = baseline.value !== null && trackSpeed !== null && trackSpeed >= baseline.value
     const speedPlace = speedRank.get(key) ?? null
-    const prevSpeed = horse.prevSpeedIndex
+    const prevSpeed = past?.prevSpeed ?? horse.prevSpeedIndex
     const gap = trackSpeed !== null && prevSpeed !== null ? trackSpeed - prevSpeed : null
     const reboundCore = speedPlace !== null && speedPlace <= 3 && (horse.prevFinish ?? 0) >= 6 && gap !== null && gap >= 10
     const rebound = reboundCore && inHoleOdds(horse.winOdds)

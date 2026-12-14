@@ -9,7 +9,7 @@ const PAGE_SIZE = 1000
 const PAGE_CAP = 20
 const TTL_MS = 10 * 60 * 1000
 const LOOKBACK_DAYS = 400
-const COLUMNS = "horse, date, finish, finish_time_sec, speed_index, distance, surface, track_condition"
+const COLUMNS = "horse, date, finish, finish_time_sec, distance, surface, track_condition"
 
 type PriorRow = { horse: string; date: string; speed: number | null }
 type MonthCache = { at: number; rows: PriorRow[] }

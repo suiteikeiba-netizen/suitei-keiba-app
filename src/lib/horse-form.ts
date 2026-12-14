@@ -1,5 +1,5 @@
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
-import { speedIndexFromClock } from "@/lib/time"
+import { isPlausibleClock, speedIndexFromClock } from "@/lib/time"
 import { canonicalGoing, RUNNING_STYLES, type DistanceChange, type Interval, type RideStreak, type RunningStyle, type Surface, type TrackCondition } from "@/lib/types"
 import { addIsoDays } from "@/lib/window"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
@@ -22,6 +22,7 @@ export type PriorStart = {
   runningStyle: string
   finishTimeSec: number | null
   speedIndex: number | null
+  impost?: number | null
   going: string
   interval: string
   pci: number | null
@@ -71,7 +72,9 @@ export function priorFromRow(row: Record<string, unknown>): PriorStart | null {
     surface: text(row, "surface"),
     runningStyle: text(row, "running_style"),
     finishTimeSec: optionalNum(row, "finish_time_sec"),
-    speedIndex: optionalNum(row, "speed_index"),
+    // 旧DB speed_index 列（上限120張り付き）は一切読まず、常に新 csi15 ロジックで算出する。
+    speedIndex: null,
+    impost: optionalNum(row, "impost"),
     going: text(row, "track_condition"),
     interval: text(row, "interval"),
     pci: rawPci !== null && rawPci > 5 && rawPci < 100 ? rawPci : null,
@@ -134,19 +137,16 @@ function asStyle(value: string): RunningStyle | null {
   return (RUNNING_STYLES as readonly string[]).includes(value) ? (value as RunningStyle) : null
 }
 
-function plausibleClock(distance: number, seconds: number | null) {
-  if (seconds === null || distance <= 0 || seconds <= 0) return false
-  const pace = distance / seconds
-  return pace >= 14.2 && pace <= 18.2
-}
-
+/**
+ * 厳密PIT独自スピード指数（csi15）で過去走指数を算出する。
+ * 旧DB `speed_index` 列（120張り付き）は一切参照せず、上限120キャップも撤廃。
+ */
 export function priorSpeed(start: PriorStart) {
-  if (start.speedIndex !== null && start.speedIndex > 1 && start.speedIndex <= 120) return Math.round(start.speedIndex)
   const surface = asSurface(start.surface)
   const going = asGoing(start.going)
-  if (!surface || !going || start.finishTimeSec === null || !plausibleClock(start.distance, start.finishTimeSec)) return null
-  const index = speedIndexFromClock(start.distance, surface, going, start.finishTimeSec)
-  if (index <= 25 || index > 120) return null
+  if (!surface || !going || !isPlausibleClock(start.distance, start.finishTimeSec, surface)) return null
+  const index = speedIndexFromClock(start.distance, surface, going, start.finishTimeSec, start.impost ?? null)
+  if (!Number.isFinite(index) || index < 1) return null
   return index
 }
 
@@ -189,7 +189,7 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
   const sameCourse = history.filter((start) => {
     if (start.venue !== race.venue || start.surface !== race.surface || start.distance !== race.distance) return false
     const indexed = priorSpeed(start)
-    return start.finishTimeSec !== null && indexed !== null && indexed > 1 && indexed <= 120
+    return start.finishTimeSec !== null && indexed !== null && indexed > 1
   })
   const best = sameCourse.reduce<PriorStart | null>((picked, start) => {
     if (!picked || (start.finishTimeSec ?? Infinity) < (picked.finishTimeSec ?? Infinity)) return start
@@ -212,7 +212,8 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
     isOverseasReturn: horse.isOverseasReturn ?? isOverseasReturn,
     distanceChange: distanceChangeOf(latest.distance, race.distance),
     runningStyle: style ?? horse.runningStyle,
-    prevSpeedIndex: speed ?? horse.prevSpeedIndex,
+    // 常に新 csi15 算出値で上書きし、旧 upcoming_races.prev_speed_index へのフォールバック逆転を遮断する。
+    prevSpeedIndex: speed,
     prevPci: latest.pci ?? horse.prevPci,
     bestCourseTimeSec: best?.finishTimeSec ?? horse.bestCourseTimeSec,
     bestCourseGoing: best ? (asGoing(best.going) ?? horse.bestCourseGoing) : horse.bestCourseGoing,

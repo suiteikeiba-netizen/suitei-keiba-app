@@ -216,8 +216,8 @@ export function computeRacePitSpeedIndexAvg3(
       Number.isFinite(tSec) &&
       tSec > 0 &&
       dist > 0 &&
-      dist / tSec >= 10.0 &&
-      dist / tSec <= 20.0
+      dist / tSec >= 13.5 &&
+      dist / tSec <= (dist <= 1000 ? 18.8 : 18.2)
 
     const cls = normalizeClassLabel(entry.raceClass)
     if (validClock && tSec !== null && entry.finish <= 3) {

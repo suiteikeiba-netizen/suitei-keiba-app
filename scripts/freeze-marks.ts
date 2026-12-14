@@ -16,7 +16,8 @@ import { buildForecast } from "../src/lib/forecast"
 import { topExpectancy } from "../src/lib/expectancy"
 import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis"
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
-import type { RaceEntry } from "../src/lib/types"
+import { isPlausibleClock, speedIndexFromClock } from "../src/lib/time"
+import { canonicalGoing, type RaceEntry, type Surface } from "../src/lib/types"
 import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
 const LOG_START = "2026-12-12"
@@ -183,14 +184,21 @@ function asEntry(row: Record<string, unknown>): RaceEntry {
     bodyWeight: Number(row.body_weight ?? 0),
     weightDiff: Number(row.weight_diff ?? 0),
     prevFinish: row.prev_finish === null || row.prev_finish === undefined ? null : Number(row.prev_finish),
-    finishTimeSec: null,
+    finishTimeSec: row.finish_time_sec === null || row.finish_time_sec === undefined ? null : Number(row.finish_time_sec),
     bestCourseTimeSec: null,
     bestCourseGoing: null,
     prevMarginSec: null,
     prevMarginLabel: null,
     distanceChange: row.distance_change || "同距離",
     interval: row.interval || "休み明け",
-    speedIndex: row.speed_index === null || row.speed_index === undefined ? null : Number(row.speed_index),
+    // 旧DB speed_index 列（120張り付き）は一切読まず、常に新 csi15 式で算出する。
+    speedIndex: (() => {
+      const surface = String(row.surface ?? "") as Surface
+      const distance = Number(row.distance ?? 0)
+      const ft = row.finish_time_sec === null || row.finish_time_sec === undefined ? null : Number(row.finish_time_sec)
+      if ((surface !== "芝" && surface !== "ダート" && surface !== "障害") || !isPlausibleClock(distance, ft)) return null
+      return speedIndexFromClock(distance, surface, canonicalGoing(String(row.track_condition ?? "")), ft, null)
+    })(),
     jockey: String(row.jockey ?? ""),
     jockeyChange: row.jockey_change || "なし",
     rideStreak: row.ride_streak || "テン乗り",
@@ -224,7 +232,7 @@ async function loadEntries(before: string, races: UpcomingRace[]) {
     "id", "date", "race_name", "horse", "venue", "surface", "distance", "direction", "loop",
     "course_code", "meeting_day", "race_class", "field_size", "sire", "sire_line", "broodmare_sire",
     "broodmare_sire_line", "farm", "sex", "age", "body_weight", "weight_diff", "prev_finish",
-    "distance_change", "interval", "speed_index", "jockey", "jockey_change", "ride_streak", "trainer",
+    "distance_change", "interval", "finish_time_sec", "jockey", "jockey_change", "ride_streak", "trainer",
     "center", "owner", "gate", "running_style", "popularity", "track_condition", "cushion", "first_3f", "last_3f",
     "lap_type", "pci", "pci3", "rpci", "finish", "win_odds", "place_odds", "win_payout", "place_payout",
   ].join(",")
@@ -617,7 +625,7 @@ async function main() {
   const cacheDir = localCacheDir()
   pruneOldCacheFiles(cacheDir, runDay)
 
-  const priorsCachePath = join(cacheDir, `freeze-priors-${runDay}.json`)
+  const priorsCachePath = join(cacheDir, `freeze-priors-v2-csi15-${runDay}.json`)
   const priorsCache = readJsonCache<Record<string, Record<string, unknown>[]>>(priorsCachePath) ?? {}
   let priorsDirty = false
 
@@ -631,7 +639,7 @@ async function main() {
     }
     const list = names.map((name) => encodeURIComponent(name)).join(",")
     const columns =
-      "date,horse,jockey,finish,distance,venue,surface,direction,running_style,finish_time_sec,speed_index,track_condition,interval,pci"
+      "date,horse,jockey,finish,distance,venue,surface,direction,running_style,finish_time_sec,track_condition,interval,pci"
     const rows = (await rest(
       `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&horse=in.(${list})&finish=gt.0&order=date.desc&limit=1000`
     )) as Record<string, unknown>[] | null
@@ -657,7 +665,7 @@ async function main() {
     )
     .digest("hex")
     .slice(0, 12)
-  const entriesCachePath = join(cacheDir, `freeze-entries-${runDay}-${entriesFingerprint}.json`)
+  const entriesCachePath = join(cacheDir, `freeze-entries-v2-csi15-${runDay}-${entriesFingerprint}.json`)
   const cachedEntries = readJsonCache<RaceEntry[]>(entriesCachePath)
 
   const [entries, aiByRaceId] = await Promise.all([
