@@ -3690,6 +3690,18 @@ def main() -> int:
             delete_old_roi_logs(env)
         except RuntimeError as error:
             print(f"古い出走の削除中にエラーが発生したためスキップしました（成績・払戻の登録は完了しています）: {error}")
+        try:
+            scripts_dir = str(Path(__file__).resolve().parent)
+            if scripts_dir not in sys.path:
+                sys.path.insert(0, scripts_dir)
+            from cleanup_db import run_cleanup as run_safe_db_cleanup
+
+            run_safe_db_cleanup(env=env, dry_run=False)
+        except Exception as error:
+            print(
+                f"一時キャッシュ・期限切れ予測の自動クリーンアップでエラーが発生したためスキップしました"
+                f"（メイン取り込みは正常完了）: {error}"
+            )
     else:
         print("古い出走の削除はしていません。日曜の自動実行が --cleanup を付けます。")
     if args.test:
