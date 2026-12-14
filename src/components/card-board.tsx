@@ -706,10 +706,10 @@ function formatDiagnosisReasons(comment: string, strategySummary?: string): stri
     }
     merged.push(part)
   }
-  const hasLowRoiSummary = Boolean(strategySummary && /回収率/.test(strategySummary))
+  const summary = (strategySummary ?? "").trim()
   return merged.filter((item) => {
-    if (item === "人気馬に回収率が低い傾向の条件あり") return false
-    if (hasLowRoiSummary && /回収率が低|回収率が伸びにくい/.test(item)) return false
+    if (/回収率が低|回収率が伸びにくい/.test(item)) return false
+    if (summary && summary.includes(item)) return false
     return true
   })
 }

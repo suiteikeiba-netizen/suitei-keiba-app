@@ -161,11 +161,18 @@ function parseFactorNoteRow(segment: string): FactorNoteRow {
   let text = stripSampleRunCounts(segment)
   let delta: number | null = null
 
-  // 馬体重 482kg（+2、-3）のように増減と加減点が併記されているケース
-  const weightMatch = /（([+-]?\d+(?:\.\d+)?)、([+-]\d+)）$/.exec(text)
+  // 馬体重 492kg（+4、+2） / 馬体重 492kg (+4、+2) のように増減と加減点が併記されているケース
+  const weightMatch = /[（(]\s*([+-]?\d+(?:\.\d+)?)(?:kg)?\s*[、,]\s*([+-]\d+|±0)\s*[）)]$/.exec(text)
   if (weightMatch) {
-    delta = Number(weightMatch[2])
-    text = text.replace(/（([+-]?\d+(?:\.\d+)?)、([+-]\d+)）$/, `（${weightMatch[1]}）`).trim()
+    const diffToken = weightMatch[1]
+    const deltaToken = weightMatch[2]
+    delta = deltaToken === "±0" ? 0 : Number(deltaToken)
+    text = text
+      .replace(
+        /[（(]\s*([+-]?\d+(?:\.\d+)?)(?:kg)?\s*[、,]\s*([+-]\d+|±0)\s*[）)]$/,
+        ` (${diffToken}kg)`
+      )
+      .trim()
     return { text, delta: Number.isFinite(delta) ? delta : null }
   }
 
@@ -175,6 +182,16 @@ function parseFactorNoteRow(segment: string): FactorNoteRow {
     const token = parenDeltaMatch[1]
     delta = token === "±0" ? 0 : Number(token)
     text = text.slice(0, parenDeltaMatch.index).trim()
+    return { text, delta: Number.isFinite(delta) ? delta : null }
+  }
+
+  // 末尾の括弧内にラベル＋加減点があるケース：（調教良好 +2） / （調教平凡 -2） / （調教標準 +0）
+  const labeledParenDeltaMatch = /[（(]([^（）()]+?)\s+([+-]\d+|±0)[）)]$/.exec(text)
+  if (labeledParenDeltaMatch) {
+    const innerLabel = labeledParenDeltaMatch[1].trim()
+    const deltaToken = labeledParenDeltaMatch[2]
+    delta = deltaToken === "±0" ? 0 : Number(deltaToken)
+    text = `${text.slice(0, labeledParenDeltaMatch.index).trim()}（${innerLabel}）`
     return { text, delta: Number.isFinite(delta) ? delta : null }
   }
 
@@ -200,9 +217,10 @@ function parseFactorNoteItems(note: string): FactorNoteRow[] {
         clauses[clauses.length - 1] = `${clauses[clauses.length - 1]}・${dotPart}`
         continue
       }
-      // 「完全初騎乗 -2、鞍上強化 +4」のように読点で複数加減点が並ぶケースを分割
-      if (dotPart.includes("、") && /[+-]\d+\s*、/.test(dotPart)) {
-        for (const sub of dotPart.split("、").map((s) => s.trim()).filter(Boolean)) {
+      // 括弧外の読点で複数加減点が並ぶケース（「完全初騎乗 -2、鞍上強化 +4」等）のみ分割し、括弧内の「、」は分割しない
+      const commaParts = splitOutsideParens(dotPart, "、")
+      if (commaParts.length > 1 && commaParts.every((sub) => /[+-]\d+$/.test(sub))) {
+        for (const sub of commaParts) {
           clauses.push(sub)
         }
       } else {
