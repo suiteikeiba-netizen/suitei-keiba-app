@@ -693,6 +693,27 @@ export function CardBoard({
     }
   }, [initialAiPrediction, initialAnalysis, initialRace])
 
+function formatDiagnosisReasons(comment: string, strategySummary?: string): string[] {
+  const rawParts = comment
+    .split("・")
+    .map((item) => item.trim())
+    .filter(Boolean)
+  const merged: string[] = []
+  for (const part of rawParts) {
+    if (part === "荒れ傾向あり" && merged.length > 0 && merged[merged.length - 1]!.includes("1番人気勝率")) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]}（${part}）`
+      continue
+    }
+    merged.push(part)
+  }
+  const hasLowRoiSummary = Boolean(strategySummary && /回収率/.test(strategySummary))
+  return merged.filter((item) => {
+    if (item === "人気馬に回収率が低い傾向の条件あり") return false
+    if (hasLowRoiSummary && /回収率が低|回収率が伸びにくい/.test(item)) return false
+    return true
+  })
+}
+
 const LAST_RACE_STORAGE_KEY = "suitei:lastRaceId"
 
 function readSavedRaceId(): string | null {
@@ -1817,7 +1838,19 @@ function pushRaceHistory(id: string) {
             {forecast?.strategy ? (
               <p className="mt-2 text-xs leading-5 font-semibold text-[#1B4332]">{forecast.strategy.summary}</p>
             ) : null}
-            <p className="mt-1.5 text-sm leading-6 text-[#1A202C]">{diagnosis.comment}</p>
+            {(() => {
+              const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment, forecast?.strategy?.summary)
+              return diagnosisReasons.length > 0 ? (
+                <ul className="mt-2 space-y-1 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
+                  {diagnosisReasons.map((reason, idx) => (
+                    <li key={`${reason}-${idx}`} className="flex items-start gap-1.5">
+                      <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-[#B7791F]" />
+                      <span className="min-w-0 flex-1">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null
+            })()}
           </div>
         </div>
       ) : null}
