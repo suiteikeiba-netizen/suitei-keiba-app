@@ -22,6 +22,12 @@ import {
   isHeavyTurfPciSuperHoleHit,
   type HeavyTurfPciSummary,
 } from "@/lib/heavy-turf-pci-filter"
+import {
+  PACE_TREASURE_KENKON_TAG,
+  formatPaceTreasureBadge,
+  isPaceTreasureSuperHoleHit,
+  type PaceTreasureSummary,
+} from "@/lib/pace-treasure-filter"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import {
   isDangerPopularHorse,
@@ -162,6 +168,7 @@ type EvalSnap = {
   firstTimeTreasure?: FirstTimeTreasureSummary
   speedIndexTreasure?: SpeedIndexTreasureSummary
   heavyTurfPci?: HeavyTurfPciSummary
+  paceTreasure?: PaceTreasureSummary
 }
 
 type Signal = {
@@ -199,6 +206,8 @@ type Signal = {
   isSpeedIndexTreasure: boolean
   heavyTurfPci?: HeavyTurfPciSummary
   isHeavyTurfPciSuperHole: boolean
+  paceTreasure?: PaceTreasureSummary
+  isPaceTreasureSuperHole: boolean
   isCushionKenkonPriority: boolean
 }
 
@@ -1028,6 +1037,10 @@ export function buildStatBoard(
       isHeavyTurfPciSuperHole:
         !measuredDanger &&
         isHeavyTurfPciSuperHoleHit(modalEvalSnap?.heavyTurfPci, horse, mark, dangerPopular),
+      paceTreasure: modalEvalSnap?.paceTreasure,
+      isPaceTreasureSuperHole:
+        !measuredDanger &&
+        isPaceTreasureSuperHoleHit(modalEvalSnap?.paceTreasure, horse, mark, dangerPopular),
       isCushionKenkonPriority:
         !measuredDanger &&
         isCushionKenkonPriorityHit(modalEvalSnap?.cushionPedigree, horse, dangerPopular),
@@ -1094,6 +1107,13 @@ export function buildStatBoard(
           !item.measuredDanger &&
           inHoleOdds(item.horse.winOdds)
       )
+      const hasTreasureRoutePace = signals.some(
+        (item) =>
+          !item.cushionPedigree?.isCushionMine &&
+          item.isPaceTreasureSuperHole &&
+          !item.measuredDanger &&
+          inHoleOdds(item.horse.winOdds)
+      )
       if (hasTreasureRouteA && hasTreasureRouteB) {
         reasons.push("お宝穴ルートA（厳密初条件）＋ルートB（クッション値血統特注）該当馬あり（優先発動）")
       } else if (hasTreasureRouteA) {
@@ -1107,6 +1127,9 @@ export function buildStatBoard(
       if (hasTreasureRouteHeavyTurfPci) {
         reasons.push("お宝穴第5フィルター（道悪消耗戦特注）該当馬あり（優先発動）")
       }
+      if (hasTreasureRoutePace) {
+        reasons.push("お宝穴第6フィルター（展開特注）該当馬あり（優先発動）")
+      }
     }
   }
 
@@ -1117,6 +1140,7 @@ export function buildStatBoard(
       ((item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isSpeedIndexTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isHeavyTurfPciSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (item.isPaceTreasureSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.holeCaution2Rescued && inHoleOdds(item.horse.winOdds)) ||
         (item.dirtCaution3RouteC && inHoleOdds(item.horse.winOdds)) ||
@@ -1136,7 +1160,7 @@ export function buildStatBoard(
   )
   kenkonPool.sort((a, b) => {
     const priorityRank = (item: Signal) => {
-      if (item.isFirstTimeTreasure || item.isSpeedIndexTreasure || item.isHeavyTurfPciSuperHole) return 0
+      if (item.isFirstTimeTreasure || item.isSpeedIndexTreasure || item.isHeavyTurfPciSuperHole || item.isPaceTreasureSuperHole) return 0
       if (item.isCushionKenkonPriority && item.cushionPedigree?.isStrongGood) return 1
       if (item.isCushionKenkonPriority) return 2
       if (item.holeCaution2Rescued) return 3
@@ -1179,6 +1203,7 @@ export function buildStatBoard(
     const treasureAxes = axes.filter((item) => item.isFirstTimeTreasure)
     const speedTreasureAxes = axes.filter((item) => item.isSpeedIndexTreasure)
     const heavyTurfPciAxes = axes.filter((item) => item.isHeavyTurfPciSuperHole)
+    const paceTreasureAxes = axes.filter((item) => item.isPaceTreasureSuperHole)
     const cushionAxes = axes.filter((item) => item.isCushionKenkonPriority)
     const summaryParts: string[] = []
     for (const item of treasureAxes) {
@@ -1197,6 +1222,13 @@ export function buildStatBoard(
       const detail = item.heavyTurfPci?.detailText || "本州8場・芝道悪×近3走平均PCI<50.0消耗戦適性合致"
       summaryParts.push(
         `${HEAVY_TURF_PCI_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    for (const item of paceTreasureAxes) {
+      const match = formatPaceTreasureBadge(item.paceTreasure, item.horse, item.mark, item.dangerPopular)
+      const detail = match?.detailText || "展開お宝条件合致"
+      summaryParts.push(
+        `${PACE_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
       )
     }
     for (const item of cushionAxes) {

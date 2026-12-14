@@ -16,6 +16,15 @@ import {
   isHeavyTurfPciSuperHoleHit,
 } from "../src/lib/heavy-turf-pci-filter"
 import {
+  evaluateRacePaceTreasureFilter,
+  formatPaceTreasureBadge,
+  isPaceTreasureSuperHoleHit,
+  PACE_TREASURE_DIRT_LONE_SPEED_LABEL,
+  PACE_TREASURE_FAST_CLOSER_LABEL,
+  PACE_TREASURE_LONE_SPEED_LABEL,
+  type PaceTreasureModal15Input,
+} from "../src/lib/pace-treasure-filter"
+import {
   buildCautionRescueContext,
   extractColdAxes,
   formatModalCaution2RescuedBadge,
@@ -2057,6 +2066,156 @@ async function main() {
     passed: c17Failures.length === 0,
     details: c17Details,
     failures: c17Failures,
+  })
+
+  // --- チェック⑱：展開予測刷新（fieldMeanPci+nige3Count）＆ 展開お宝フィルター全3条件・厳密PIT・超お宝連動検証 ---
+  const c18Details: string[] = []
+  const c18Failures: string[] = []
+  {
+    const ptSrc = readFileSync(resolve(root, "src/lib/pace-treasure-filter.ts"), "utf8")
+    const fcSrc = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    if (!ptSrc.includes("[LOCKED CORE LOGIC]")) {
+      c18Failures.push("src/lib/pace-treasure-filter.ts に [LOCKED CORE LOGIC] ロック宣言がありません")
+    }
+    if (!fcSrc.includes("fieldMeanPci") || !fcSrc.includes("nige3Count") || fcSrc.includes("if (esc.length >= 3")) {
+      c18Failures.push("src/lib/forecast.ts の paceAnalysisNote が新ハイブリッド判定（fieldMeanPci+nige3Count）へ刷新されていない")
+    }
+
+    const mkEntry = (
+      id: string,
+      date: string,
+      horse: string,
+      runningStyle: "逃げ" | "先行" | "差し" | "追込",
+      last3f: number
+    ): RaceEntry => ({
+      id,
+      date,
+      raceName: "過去テスト",
+      horse,
+      venue: "東京",
+      surface: "芝",
+      distance: 1800,
+      direction: "左",
+      loop: null,
+      courseCode: "A",
+      meetingDay: 1,
+      raceClass: "2勝",
+      fieldSize: 16,
+      sire: "キズナ",
+      sireLine: "サンデー系",
+      broodmareSire: "ディープインパクト",
+      broodmareSireLine: "サンデー系",
+      farm: "ノーザンF",
+      sex: "牡",
+      age: 4,
+      bodyWeight: 480,
+      weightDiff: 0,
+      prevFinish: 3,
+      finishTimeSec: 108.0,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: 0.3,
+      prevMarginLabel: null,
+      distanceChange: "同距離",
+      interval: "中3週",
+      speedIndex: null,
+      jockey: "テスト騎手",
+      jockeyChange: "なし",
+      rideStreak: "継続2戦目",
+      trainer: "堀宣行",
+      center: "美浦",
+      owner: "クラブ",
+      gate: 4,
+      runningStyle,
+      popularity: 5,
+      trackCondition: "良",
+      cushion: 9.2,
+      first3f: 35.0,
+      last3f,
+      lapType: "ミドルペース",
+      pci: 50.0,
+      pci3: 50.0,
+      rpci: 50.0,
+      finish: 4,
+      winOdds: 12.0,
+      placeOdds: 3.5,
+      winPayout: 0,
+      placePayout: 0,
+    })
+
+    const m15Good: PaceTreasureModal15Input = { pureScore: 8, hotCount: 2, coldCount: 0 }
+
+    // 検証1: ダート厳密単騎逃げ（条件1+2同時該当時は「ダート単騎逃げ特注」に統合、未来日の逃げ走は厳密PITで無視）
+    const hEsc = makeHorse({ number: 1, name: "単騎逃げ馬", runningStyle: "逃げ", popularity: 8, winOdds: 18.0 })
+    const hPeer = makeHorse({ number: 2, name: "先行相手馬", runningStyle: "先行", popularity: 2, winOdds: 3.5 })
+    const dirtRace = makeRace([hEsc, hPeer], { surface: "ダート", meetingDate: "2026-12-19" })
+    const dirtEntries: RaceEntry[] = [
+      mkEntry("20261110-05-01-01", "2026-11-10", "単騎逃げ馬", "逃げ", 36.5),
+      mkEntry("20261110-05-01-02", "2026-11-10", "先行相手馬", "先行", 36.2),
+      mkEntry("20261219-05-01-02", "2026-12-19", "先行相手馬", "逃げ", 36.0), // 同日未来データ: 無視されるべき
+    ]
+    const m15Map1 = new Map<string, PaceTreasureModal15Input>([
+      ["1", m15Good],
+      ["2", m15Good],
+    ])
+    const dirtRes = evaluateRacePaceTreasureFilter(dirtEntries, dirtRace, m15Map1)
+    const dirtBadge = formatPaceTreasureBadge(dirtRes.get("1"), hEsc, "▲", false)
+    if (
+      !dirtBadge ||
+      dirtBadge.label !== PACE_TREASURE_DIRT_LONE_SPEED_LABEL ||
+      !dirtBadge.isSuperHole ||
+      !isPaceTreasureSuperHoleHit(dirtRes.get("1"), hEsc, "▲", false)
+    ) {
+      c18Failures.push(`ダート厳密単騎逃げ統合・超お宝連動異常 (${JSON.stringify(dirtBadge)})`)
+    }
+
+    // 検証2: 芝の単騎逃げ×中穴（「単騎逃げ特注」）
+    const turfLoneRace = makeRace([hEsc, hPeer], { surface: "芝", meetingDate: "2026-12-19" })
+    const turfLoneRes = evaluateRacePaceTreasureFilter(dirtEntries, turfLoneRace, m15Map1)
+    const turfLoneBadge = formatPaceTreasureBadge(turfLoneRes.get("1"), hEsc, "☆", false)
+    const turfFavBadge = formatPaceTreasureBadge(turfLoneRes.get("1"), { ...hEsc, popularity: 2, winOdds: 3.2 }, "☆", false)
+    if (!turfLoneBadge || turfLoneBadge.label !== PACE_TREASURE_LONE_SPEED_LABEL || !turfLoneBadge.isSuperHole || turfFavBadge !== null) {
+      c18Failures.push(`芝単騎逃げ×中穴判定異常 (${JSON.stringify(turfLoneBadge)})`)
+    }
+
+    // 検証3: 近3走逃げ実績3頭以上のHペース構成 × 差し・追込 × 上がり3F 1〜3位 × 中穴（「Hペース差し特注」）
+    const hN1 = makeHorse({ number: 1, name: "逃げ馬1", runningStyle: "逃げ", popularity: 3, winOdds: 5.5 })
+    const hN2 = makeHorse({ number: 2, name: "逃げ馬2", runningStyle: "先行", popularity: 4, winOdds: 7.2 })
+    const hN3 = makeHorse({ number: 3, name: "逃げ馬3", runningStyle: "先行", popularity: 5, winOdds: 9.0 })
+    const hCloser = makeHorse({ number: 4, name: "差し逆転馬", runningStyle: "差し", popularity: 9, winOdds: 28.0 })
+    const fastRace = makeRace([hN1, hN2, hN3, hCloser], { surface: "芝", meetingDate: "2026-12-19" })
+    const fastEntries: RaceEntry[] = [
+      mkEntry("20261101-05-01-01", "2026-11-01", "逃げ馬1", "逃げ", 35.8),
+      mkEntry("20261101-05-02-01", "2026-11-01", "逃げ馬2", "逃げ", 35.9),
+      mkEntry("20261101-05-03-01", "2026-11-01", "逃げ馬3", "逃げ", 36.0),
+      mkEntry("20261115-05-04-01", "2026-11-15", "差し逆転馬", "差し", 33.4), // 上がり1位
+      mkEntry("20261115-05-04-02", "2026-11-15", "比較馬A", "先行", 34.2),
+      mkEntry("20261115-05-04-03", "2026-11-15", "比較馬B", "差し", 34.5),
+      mkEntry("20261115-05-04-04", "2026-11-15", "比較馬C", "追込", 34.8),
+    ]
+    const m15Map3 = new Map<string, PaceTreasureModal15Input>([["4", m15Good]])
+    const fastRes = evaluateRacePaceTreasureFilter(fastEntries, fastRace, m15Map3)
+    const closerBadge = formatPaceTreasureBadge(fastRes.get("4"), hCloser, "▲", false)
+    if (
+      !closerBadge ||
+      closerBadge.label !== PACE_TREASURE_FAST_CLOSER_LABEL ||
+      !closerBadge.isSuperHole ||
+      isPaceTreasureSuperHoleHit(fastRes.get("4"), hCloser, "◎", false) ||
+      isPaceTreasureSuperHoleHit(fastRes.get("4"), hCloser, "▲", true)
+    ) {
+      c18Failures.push(`Hペース差し逆転・超お宝連動異常 (${JSON.stringify(closerBadge)})`)
+    }
+
+    c18Details.push("src/lib/pace-treasure-filter.ts [LOCKED CORE LOGIC] 宣言＆forecast.ts 新ハイブリッド判定刷新確認済み")
+    c18Details.push("条件1(単騎逃げ特注)・条件2(ダート単騎逃げ特注統合)・条件3(Hペース差し特注)＆厳密PIT未来走遮断すべてOK")
+    c18Details.push("超お宝ゾーン連動（エンジンB ▲☆ × 純粋15軸+6以上・注意0軸 × 7人気以下10〜99.9倍）OK")
+  }
+  results.push({
+    id: "18",
+    title: "展開予測刷新（fieldMeanPci+nige3Count）＆ 展開お宝フィルター全3条件・厳密PIT・超お宝連動ロック",
+    passed: c18Failures.length === 0,
+    details: c18Details,
+    failures: c18Failures,
   })
 
   // --- 結果出力 ---

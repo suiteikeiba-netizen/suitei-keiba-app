@@ -10,6 +10,7 @@ import {
   type SpeedIndexTreasureSummary,
 } from "@/lib/speed-index-filter"
 import { evaluateHeavyTurfPciFilter, type HeavyTurfPciSummary } from "@/lib/heavy-turf-pci-filter"
+import { evaluateRacePaceTreasureFilter, type PaceTreasureSummary } from "@/lib/pace-treasure-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -218,6 +219,8 @@ export type HorseEvaluation = {
   speedIndexTreasure?: SpeedIndexTreasureSummary
   /** 第5のお宝フィルター（本州8場・芝道悪×近3走平均PCI<50.0消耗戦耐性・独立診断） */
   heavyTurfPci?: HeavyTurfPciSummary
+  /** 第6のお宝フィルター（展開お宝：単騎逃げ・ダート単騎逃げ・Hペース差し逆転・独立診断） */
+  paceTreasure?: PaceTreasureSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1869,6 +1872,7 @@ export function applyStatBadgesToEvaluated(
         firstTimeTreasure: entry.evaluation.firstTimeTreasure,
         speedIndexTreasure: entry.evaluation.speedIndexTreasure,
         heavyTurfPci: entry.evaluation.heavyTurfPci,
+        paceTreasure: entry.evaluation.paceTreasure,
       },
     }
   })
@@ -1919,6 +1923,7 @@ export function evaluateRace(
     return m15
   })
   const speedIndexByKey = evaluateRaceSpeedIndexFilter(entries, race, modal15ByKey, precomputedPitCsi)
+  const paceTreasureByKey = evaluateRacePaceTreasureFilter(entries, race, modal15ByKey)
 
   const rows = race.horses.map((horse, horseIdx) => {
     const legacy = evaluateHorse(horse, race, entries)
@@ -1938,6 +1943,7 @@ export function evaluateRace(
     const firstTimeTreasure = evaluateFirstTimeTreasure(entries, horse, race, modal15)
     const speedIndexTreasure = speedIndexByKey.get(key)
     const heavyTurfPci = evaluateHeavyTurfPciFilter(entries, horse, race, modal15)
+    const paceTreasure = paceTreasureByKey.get(key)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -1983,6 +1989,7 @@ export function evaluateRace(
         firstTimeTreasure,
         speedIndexTreasure,
         heavyTurfPci,
+        paceTreasure,
         jockey: nextJockey,
       },
     }

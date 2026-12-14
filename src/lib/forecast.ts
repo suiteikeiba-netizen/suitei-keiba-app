@@ -13,6 +13,7 @@ import { summarize } from "@/lib/stats"
 import { resolveGraded } from "@/lib/race-grade"
 import type { RaceEntry } from "@/lib/types"
 import { formatFixedPlan } from "@/lib/ticket-lines"
+import { pciValue } from "@/lib/time"
 import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
@@ -640,45 +641,161 @@ function courseCharacterNote(race: UpcomingRace, entries: RaceEntry[]): string {
   return `${race.venue}${race.surface}${race.distance}mは${insights.join("。")}。`
 }
 
-function paceAnalysisNote(race: UpcomingRace, active: ScoredHorse[]): { text: string; pace: "fast" | "middle" | "slow" } {
-  const esc = active.filter((r) => r.horse.runningStyle === "逃げ")
-  const stalk = active.filter((r) => r.horse.runningStyle === "先行")
-  const mid = active.filter((r) => r.horse.runningStyle === "差し")
-  const close = active.filter((r) => r.horse.runningStyle === "追込")
+const PACE_MIN_VALID_PCI_HORSES = 4
+
+function compactHorseName(value: string): string {
+  return value.replace(/[\s\u3000]+/g, "").trim()
+}
+
+function validPciOf(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value >= 15 && value <= 95 ? value : null
+}
+
+/**
+ * 厳密PIT（対象レース開催日より前の確定走のみ参照）で
+ * 1) 出走メンバーの前走PCI平均（fieldMeanPci）
+ * 2) 近3走以内の逃げ実績馬頭数（nige3Count）
+ * 3) 先行勢割合（frontRatio）
+ * を算出し、芝／ダート別の基準帯域で H / M / S ペースを判定する。
+ */
+function paceAnalysisNote(
+  race: UpcomingRace,
+  active: ScoredHorse[],
+  entries: RaceEntry[]
+): { text: string; pace: "fast" | "middle" | "slow" } {
   const total = active.length || 1
-  const frontRatio = (esc.length + stalk.length) / total
-  const escNames = esc
+  const cutoffDate = (race.meetingDate ?? "").slice(0, 10)
+  const activeNameSet = new Set(active.map((r) => compactHorseName(r.horse.name)).filter(Boolean))
+
+  // 厳密PIT: 対象レース開催日より前の確定走のみを馬別に抽出
+  const pastByHorse = new Map<string, Array<{ date: string; id: string; style: string; pci: number | null; dedupeKey: string }>>()
+  for (const entry of entries) {
+    if (!entry || entry.finish <= 0) continue
+    const hKey = compactHorseName(entry.horse)
+    if (!hKey || !activeNameSet.has(hKey)) continue
+    const eDate = (entry.date ?? "").slice(0, 10)
+    if (cutoffDate.length === 10 && eDate.length === 10 && eDate >= cutoffDate) continue
+    const pci = validPciOf(entry.pci) ?? validPciOf(pciValue(entry.finishTimeSec, entry.last3f, entry.distance))
+    const row = {
+      date: eDate,
+      id: entry.id ?? "",
+      style: (entry.runningStyle ?? "").trim(),
+      pci,
+      dedupeKey: `${eDate}|${entry.venue}|${entry.distance}|${entry.finish}`,
+    }
+    const list = pastByHorse.get(hKey)
+    if (list) list.push(row)
+    else pastByHorse.set(hKey, [row])
+  }
+
+  const nige3Horses: ScoredHorse[] = []
+  const prevPcis: number[] = []
+  let frontCount = 0
+  let backCount = 0
+
+  for (const row of active) {
+    const hKey = compactHorseName(row.horse.name)
+    const rawPast = pastByHorse.get(hKey)
+    let hasNige3 = false
+    let horsePrevPci = validPciOf(row.horse.prevPci)
+
+    if (rawPast && rawPast.length > 0) {
+      rawPast.sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+      const seen = new Set<string>()
+      let taken = 0
+      for (const p of rawPast) {
+        if (seen.has(p.dedupeKey)) continue
+        seen.add(p.dedupeKey)
+        if (taken === 0 && horsePrevPci === null && p.pci !== null) {
+          horsePrevPci = p.pci
+        }
+        if (p.style === "逃げ") hasNige3 = true
+        taken += 1
+        if (taken >= 3) break
+      }
+    } else if (row.horse.runningStyle === "逃げ") {
+      hasNige3 = true
+    }
+
+    if (hasNige3) nige3Horses.push(row)
+    if (horsePrevPci !== null) prevPcis.push(horsePrevPci)
+    if (row.horse.runningStyle === "逃げ" || row.horse.runningStyle === "先行") frontCount += 1
+    else if (row.horse.runningStyle === "差し" || row.horse.runningStyle === "追込") backCount += 1
+  }
+
+  const nige3Count = nige3Horses.length
+  const frontRatio = frontCount / total
+  const nige3Names = nige3Horses
     .slice(0, 3)
     .map((r) => horseRef(r.horse.number, r.horse.name))
     .join("・")
+  const hasEnoughPci = prevPcis.length >= PACE_MIN_VALID_PCI_HORSES
+  const fieldMeanPci = hasEnoughPci
+    ? Math.round((prevPcis.reduce((sum, v) => sum + v, 0) / prevPcis.length) * 10) / 10
+    : null
 
-  if (esc.length >= 3 || (esc.length >= 2 && frontRatio >= 0.55)) {
-    return {
-      pace: "fast",
-      text: `展開面は${escNames}らハナ主張が複数揃い、前半からハイペース必至の構図。先行勢の消耗戦になれば差し・追込勢（${mid.length + close.length}頭）の台頭に警戒したい。`,
+  // 芝・ダート別の持ちPCI平均基準帯域（OOS 5,961レース検証ベース）
+  const isTurf = race.surface === "芝"
+  const fastBase = isTurf ? 50.0 : 47.8
+  const fastSub = isTurf ? 50.8 : 48.8
+  const slowBase = isTurf ? 52.5 : 50.0
+  const slowSub = isTurf ? 51.8 : 49.0
+
+  if (fieldMeanPci !== null) {
+    if (fieldMeanPci <= fastBase || (fieldMeanPci <= fastSub && (nige3Count >= 4 || frontRatio >= 0.55))) {
+      const leadNote =
+        nige3Count >= 2
+          ? `${nige3Names}ら近3走逃げ実績馬が${nige3Count}頭揃い、`
+          : `先行勢も${frontCount}頭と多く、`
+      return {
+        pace: "fast",
+        text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と低く（ハイペース型揃い）、${leadNote}前半から締まったハイペース想定。消耗戦になれば差し・追込勢（${backCount}頭）の台頭に警戒したい。`,
+      }
     }
-  }
-  if (esc.length === 2) {
+    if (fieldMeanPci >= slowBase || (fieldMeanPci >= slowSub && nige3Count <= 1)) {
+      if (nige3Count === 1) {
+        return {
+          pace: "slow",
+          text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で、${nige3Names}の単騎逃げ濃厚。序盤はマイペースのスロー寄りから直線での瞬発力勝負になりやすく、前残りと好位抜け出しに注意したい。`,
+        }
+      }
+      if (nige3Count === 0) {
+        return {
+          pace: "slow",
+          text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で近3走の逃げ実績馬も不在。前半はスローペースが濃厚で、位置取りの利を活かせる先行勢（${frontCount}頭）と上がり性能に優れた馬の決め手比べを想定したい。`,
+        }
+      }
+      return {
+        pace: "slow",
+        text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で序盤は落ち着きやすい構図。無理な競り合いがなければ直線勝負になりやすく、好位からの抜け出しと瞬発力型を重視したい。`,
+      }
+    }
+    const midLeadNote =
+      nige3Count >= 2
+        ? `${nige3Names}ら近3走逃げ実績馬（${nige3Count}頭）がレースを先導し、`
+        : `先行勢（${frontCount}頭）が無理なく隊列を作り、`
     return {
       pace: "middle",
-      text: `展開面は${escNames}の2頭が先行争いの中心。無理に競り合わなければ締まったミドルペースに落ち着きやすく、好位で脚を溜められる先行〜差しタイプに展開が向きやすい。`,
+      text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と標準域。${midLeadNote}淀みないミドルペースで流れる見立てのため、道中の立ち回りと直線の持続力を兼ね備えた先行〜差しタイプに向きやすい。`,
     }
   }
-  if (esc.length === 1) {
+
+  // 新馬戦など有効PCIデータが少ないレースの安全フォールバック
+  if (nige3Count >= 4 || (nige3Count >= 3 && frontRatio >= 0.5)) {
     return {
-      pace: "slow",
-      text: `展開面は${escNames}の単騎逃げ濃厚。序盤はマイペースのスロー寄りから直線での瞬発力勝負になりやすく、前残りと好位抜け出しに注意を払いたい。`,
+      pace: "fast",
+      text: `展開面は過去PCIデータが限られるものの、${nige3Names}ら逃げ実績馬が${nige3Count}頭揃い前半から速めの流れを想定。先行争いが激化すれば差し・追込勢（${backCount}頭）の浮上に注意したい。`,
     }
   }
-  if (frontRatio <= 0.35) {
+  if (nige3Count <= 1 && frontRatio <= 0.4) {
     return {
       pace: "slow",
-      text: `明確な逃げ馬不在のメンバー構成で、前半はスローペースが濃厚。位置取りの利を活かせる先行勢（${stalk.length}頭）の押し切りと、上がり性能に優れた馬の決め手比べを想定したい。`,
+      text: `展開面は過去PCIデータが限られるメンバー構成ながら先行勢が少なく（${frontCount}頭）、序盤は落ち着いたスローペース想定。位置取りの利を活かせる先行タイプと瞬発力勝負に警戒したい。`,
     }
   }
   return {
     pace: "middle",
-    text: `明確な逃げ馬は不在ながら先行勢が${stalk.length}頭と厚く、淀みない平均ペースで流れる見立て。道中の立ち回りと直線の持続力を兼ね備えたタイプが浮上しやすい。`,
+    text: "展開面は初出走馬を含むなど過去PCIデータが限られるため、当日の隊列と立ち回りを重視した標準ペース想定で組み立てたい。",
   }
 }
 
@@ -742,7 +859,7 @@ function commentary(
 ) {
   const active = rows.filter((row) => !row.horse.scratched)
   const preDraw = isPreDrawRace(race)
-  const { text: paceText, pace } = paceAnalysisNote(race, active)
+  const { text: paceText, pace } = paceAnalysisNote(race, active, entries)
   const courseText = courseCharacterNote(race, entries)
 
   const top = marks[0]

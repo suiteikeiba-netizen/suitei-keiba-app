@@ -37,6 +37,7 @@ import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
 import { formatFirstTimeTreasureBadge } from "@/lib/first-time-treasure"
 import { formatSpeedIndexTreasureBadge } from "@/lib/speed-index-filter"
 import { formatHeavyTurfPciBadge } from "@/lib/heavy-turf-pci-filter"
+import { formatPaceTreasureBadge } from "@/lib/pace-treasure-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -2152,6 +2153,12 @@ function pushRaceHistory(id: string) {
                           systemMark,
                           isDangerPop
                         )
+                        const paceTreasureBadge = formatPaceTreasureBadge(
+                          evaluation.paceTreasure,
+                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
+                          systemMark,
+                          isDangerPop
+                        )
                         const cushionPed = evaluation.cushionPedigree
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
@@ -2222,6 +2229,19 @@ function pushRaceHistory(id: string) {
                                 )}
                               >
                                 {heavyTurfPciBadge.label}
+                              </span>
+                            ) : null}
+                            {paceTreasureBadge ? (
+                              <span
+                                title={`${paceTreasureBadge.label}：${paceTreasureBadge.detailText}`}
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
+                                  paceTreasureBadge.isSuperHole
+                                    ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                    : "bg-[#ECFDF5] text-[#14532D] ring-[#6EE7B7]"
+                                )}
+                              >
+                                {paceTreasureBadge.label}
                               </span>
                             ) : null}
                             {cushionBadge && cushionBadge.tone !== "mine" ? (
@@ -2560,6 +2580,12 @@ function pushRaceHistory(id: string) {
                               systemMark,
                               isDangerPop
                             )
+                            const paceTreasureBadge = formatPaceTreasureBadge(
+                              evaluation.paceTreasure,
+                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
+                              systemMark,
+                              isDangerPop
+                            )
                             const cushionPed = evaluation.cushionPedigree
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
@@ -2647,6 +2673,20 @@ function pushRaceHistory(id: string) {
                                     )}
                                   >
                                     {heavyTurfPciBadge.label}
+                                  </span>
+                                ) : null}
+                                {paceTreasureBadge ? (
+                                  <span
+                                    data-reason-tag
+                                    title={`${paceTreasureBadge.label}：${paceTreasureBadge.detailText}`}
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      paceTreasureBadge.isSuperHole
+                                        ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                        : "bg-[#ECFDF5] text-[#14532D] ring-[#6EE7B7]"
+                                    )}
+                                  >
+                                    {paceTreasureBadge.label}
                                   </span>
                                 ) : null}
                                 {cushionBadge && cushionBadge.tone !== "mine" ? (
