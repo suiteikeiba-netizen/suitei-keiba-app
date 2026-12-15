@@ -2,6 +2,24 @@ import { type RaceLockStatus } from "@/lib/race-lock"
 import { isCompletePassSelection, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { cn } from "@/lib/utils"
 
+type ParsedBetLine = {
+  title: string
+  body: string
+  points: string
+}
+
+const BET_LINE_PATTERN = /^【([^】]+)】\s*(.+?)\s*[（(](\d+点)[）)]$/
+
+function parseBetLine(line: string): ParsedBetLine | null {
+  const match = BET_LINE_PATTERN.exec(line.trim())
+  if (!match) return null
+  return {
+    title: `【${match[1]}】`,
+    body: match[2].trim(),
+    points: `（${match[3]}）`,
+  }
+}
+
 export function StatPlanPanel({
   board,
   loading = false,
@@ -143,18 +161,55 @@ export function StatPlanPanel({
           ) : null}
 
           {!isDataPass && !isGradedPass && selected.plan.active ? (
-            <ul className="mt-2.5 space-y-1.5">
-              {selected.plan.lines.map((line) => (
-                <li
-                  key={line}
-                  className={cn(
-                    "text-sm leading-6 font-bold",
-                    isKenkonHit ? "text-[#7F1D1D]" : "text-[#1B4332]",
-                  )}
-                >
-                  {line}
-                </li>
-              ))}
+            <ul className="mt-3 space-y-2.5">
+              {selected.plan.lines.map((line) => {
+                const parsed = parseBetLine(line)
+                if (!parsed) {
+                  return (
+                    <li
+                      key={line}
+                      className={cn(
+                        "border-t pt-2 text-xs leading-5 font-bold tabular-nums",
+                        isKenkonHit
+                          ? "border-[#B7791F]/25 text-[#7F1D1D]"
+                          : "border-[#E2E8E4]/80 text-[#1B4332]",
+                      )}
+                    >
+                      {line}
+                    </li>
+                  )
+                }
+                return (
+                  <li key={line}>
+                    <div className="flex flex-wrap items-baseline gap-x-1">
+                      <span
+                        className={cn(
+                          "text-sm leading-snug font-bold",
+                          isKenkonHit ? "text-[#7F1D1D]" : "text-[#1B4332]",
+                        )}
+                      >
+                        {parsed.title}
+                      </span>
+                      <span
+                        className={cn(
+                          "text-xs leading-snug font-medium tabular-nums",
+                          isKenkonHit ? "text-[#991B1B]/80" : "text-[#4A5568]",
+                        )}
+                      >
+                        {parsed.points}
+                      </span>
+                    </div>
+                    <p
+                      className={cn(
+                        "mt-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight tabular-nums break-words",
+                        isKenkonHit ? "text-[#7F1D1D]" : "text-[#1A202C]",
+                      )}
+                    >
+                      {parsed.body}
+                    </p>
+                  </li>
+                )
+              })}
             </ul>
           ) : null}
 
