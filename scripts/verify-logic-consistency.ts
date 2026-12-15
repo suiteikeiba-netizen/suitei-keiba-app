@@ -3369,14 +3369,36 @@ async function main() {
     }
 
     const ticketRoiChartSrc = readFileSync(resolve(root, "src/components/ticket-roi-chart.tsx"), "utf8")
+    const roiChartSrc = readFileSync(resolve(root, "src/components/roi-chart.tsx"), "utf8")
+    const expectancyTenSrc = readFileSync(resolve(root, "src/components/expectancy-ten.tsx"), "utf8")
     if (
       !ticketRoiChartSrc.includes('id: "trifecta"') ||
       !ticketRoiChartSrc.includes('label: "3連単"') ||
       !ticketRoiChartSrc.includes("grid-cols-2 gap-1 sm:grid-cols-4") ||
       !ticketRoiChartSrc.includes("総投資額：") ||
-      !ticketRoiChartSrc.includes("総払戻金：")
+      !ticketRoiChartSrc.includes("総払戻金：") ||
+      !ticketRoiChartSrc.includes('label: "AI推奨"') ||
+      !ticketRoiChartSrc.includes('label: "乾坤一擲"') ||
+      !ticketRoiChartSrc.includes('label: "重賞専用"') ||
+      !ticketRoiChartSrc.includes("説明を見る") ||
+      !ticketRoiChartSrc.includes("説明を閉じる")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx の4タブ構成（3連単タブ）・総投資額・総払戻金表示が不足している")
+      c26Failures.push("ticket-roi-chart.tsx のシンプル3区分・説明を見る集約・4タブ構成（3連単）・総投資額/総払戻金表示が不足している")
+    }
+    if (
+      ticketRoiChartSrc.includes("AI推奨（通常）") ||
+      ticketRoiChartSrc.includes("乾坤一擲（穴馬）") ||
+      ticketRoiChartSrc.includes("回収率の算出ルール")
+    ) {
+      c26Failures.push("ticket-roi-chart.tsx に旧カッコ付き表記または旧ルールボタン残骸が残存している")
+    }
+    if (
+      !roiChartSrc.includes("説明を見る") ||
+      !roiChartSrc.includes("説明を閉じる") ||
+      roiChartSrc.includes("こちらも2026年12月13日") ||
+      expectancyTenSrc.includes("こちらも2026年12月13日")
+    ) {
+      c26Failures.push("roi-chart.tsx / expectancy-ten.tsx の説明を見る集約または旧長文削除が不完全")
     }
 
     c26Details.push("平地重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")

@@ -69,6 +69,7 @@ export function RoiChart({
   const [selectedYear, setSelectedYear] = useState<string | null>(null)
   const [month, setMonth] = useState(0)
   const [selectedMonth, setSelectedMonth] = useState<number | null>(null)
+  const [descOpen, setDescOpen] = useState(false)
   const today = useSyncExternalStore(subscribeNoop, getClientToday, getServerToday)
   const defaultYear = today && (YEARS as readonly string[]).includes(today.slice(0, 4)) ? today.slice(0, 4) : YEARS[0]
   const parsedMonth = today ? Number(today.slice(5, 7)) : 0
@@ -84,13 +85,32 @@ export function RoiChart({
 
   return (
     <section className="relative mt-4 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
-      <div className="mb-3 flex flex-col gap-1.5 sm:mb-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-        <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-tight font-bold tracking-[0.08em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
-          高期待値・注目馬10選の回収率実績
-        </h2>
-        <p className="text-sm leading-relaxed font-medium text-[#4A5568]">
-          集計開始時期：こちらも2026年12月13日の新ロジック刷新後の純粋な実測統計を正確に把握するため、2026年12月19日（土）開催分より新規集計スタートとしています（12月12日〜13日分は集計対象外）。各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
-        </p>
+      <div className="mb-3 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-tight font-bold tracking-[0.08em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
+            高期待値・注目馬10選の回収率実績
+          </h2>
+          <button
+            type="button"
+            aria-expanded={descOpen}
+            onClick={() => setDescOpen((open) => !open)}
+            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+          >
+            {descOpen ? "説明を閉じる" : "説明を見る"}
+          </button>
+        </div>
+        {descOpen ? (
+          <div className="space-y-1.5 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
+            <p>
+              <span className="font-bold text-[#1B4332]">集計開始時期：</span>
+              2026年12月19日（土）開催分より新規集計スタート（プレ稼働期間の12月12日〜13日分は集計対象外）。
+            </p>
+            <p>
+              <span className="font-bold text-[#1B4332]">集計方法：</span>
+              各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
+            </p>
+          </div>
+        ) : null}
       </div>
       <div className="space-y-4">
         <div className="flex flex-nowrap items-center gap-2" aria-label="期間フィルター">

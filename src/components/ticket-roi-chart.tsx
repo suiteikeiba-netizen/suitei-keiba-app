@@ -14,8 +14,8 @@ const getClientToday = () => todayInTokyo()
 const getServerToday = () => null
 
 const CATEGORIES: { id: PlanRoiCategory; label: string }[] = [
-  { id: "ai-normal", label: "AI推奨（通常）" },
-  { id: "kenkon", label: "乾坤一擲（穴馬）" },
+  { id: "ai-normal", label: "AI推奨" },
+  { id: "kenkon", label: "乾坤一擲" },
   { id: "graded", label: "重賞専用" },
 ]
 
@@ -184,7 +184,7 @@ export function TicketRoiChart({
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("ai-normal")
   const activePlanGroups = planGroupsForCategory(category)
   const [planGroupId, setPlanGroupId] = useState("single")
-  const [rulesOpen, setRulesOpen] = useState(false)
+  const [descOpen, setDescOpen] = useState(false)
   const planGroup = activePlanGroups.find((item) => item.id === planGroupId) ?? activePlanGroups[0]
   const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
   const planStats = useMemo(() => {
@@ -197,10 +197,20 @@ export function TicketRoiChart({
 
   return (
     <section aria-label="3区分回収率統計" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
-      <div className="mb-3 flex flex-col gap-1.5">
-        <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-snug font-bold tracking-[0.06em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
-          3区分回収率統計
-        </h2>
+      <div className="mb-3 flex flex-col gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-snug font-bold tracking-[0.06em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
+            3区分回収率統計
+          </h2>
+          <button
+            type="button"
+            aria-expanded={descOpen}
+            onClick={() => setDescOpen((open) => !open)}
+            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+          >
+            {descOpen ? "説明を閉じる" : "説明を見る"}
+          </button>
+        </div>
         <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="回収率の区分">
           {CATEGORIES.map((item) => (
             <button
@@ -212,7 +222,7 @@ export function TicketRoiChart({
                 setCategory(item.id)
               }}
               className={cn(
-                "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-xs",
+                "min-h-10 cursor-pointer rounded-lg px-1 py-1.5 text-xs leading-tight font-semibold sm:text-sm",
                 category === item.id ? "bg-[#1B4332] text-white shadow-sm" : "bg-[#F4F6F3] text-[#1A202C] hover:bg-[#E7EFEA]"
               )}
             >
@@ -220,53 +230,31 @@ export function TicketRoiChart({
             </button>
           ))}
         </div>
-        <div className="space-y-1.5 text-sm leading-relaxed text-[#4A5568]">
-          <p>
-            集計開始時期：2026年12月19日（土）開催分より新規集計スタート（2026年12月13日実施の「21.9万走実測ロジック大刷新・オッズ連動完全化」後の純粋な新ロジック成績を正確に検証するため、プレ稼働期間の12月12日〜13日分は統計から除外しています）。
-          </p>
-          <p>
-            方針改善（3区分への一本化）：オッズや期待値を考慮しない機械的な「基本の固定買い目」は廃止し、単勝オッズ・期待回収率・実測データ条件をすべて反映した「AI推奨（通常）」「乾坤一擲（穴馬）」「重賞専用」の3区分のみを、各買い目1点あたり100円均等購入の「総払戻金 ÷ 総投資額 × 100」で自動集計します。
-          </p>
-        </div>
-        <div>
-          <button
-            type="button"
-            aria-expanded={rulesOpen}
-            onClick={() => setRulesOpen((open) => !open)}
-            className="inline-flex min-h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1.5 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
-          >
-            <span>{rulesOpen ? "回収率の算出ルールを閉じる ▲" : "回収率の算出ルールを見る"}</span>
-          </button>
-          {rulesOpen ? (
-            <div className="mt-2 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
-              <p>
-                <span className="font-bold text-[#1B4332]">集計開始時期：</span>
-                2026年12月19日（土）開催分より新規集計スタート（2026年12月13日実施の「21.9万走実測ロジック大刷新・オッズ連動完全化」後の純粋な新ロジック成績を正確に検証するため、プレ稼働期間の12月12日〜13日分は統計から除外しています）。
-              </p>
-              <p>
-                <span className="font-bold text-[#1B4332]">方針改善（3区分への一本化）：</span>
-                オッズや期待値を考慮しない機械的な「基本の固定買い目」は廃止し、単勝オッズ・期待回収率・実測データ条件をすべて反映した「AI推奨（通常）」「乾坤一擲（穴馬）」「重賞専用」の3区分のみを、各買い目1点あたり100円均等購入の「総払戻金 ÷ 総投資額 × 100」で自動集計します。
-              </p>
-              <div>
-                <p className="font-bold text-[#1B4332]">3区分の対象内訳</p>
-                <dl className="mt-1 divide-y divide-[#E2E8E4]">
-                  <div className="py-1.5">
-                    <dt className="font-semibold text-[#975A16]">【AI推奨（通常）】</dt>
-                    <dd>波乱判定外の通常レースにおけるAI最適買い目プランの回収率</dd>
-                  </div>
-                  <div className="py-1.5">
-                    <dt className="font-semibold text-[#975A16]">【乾坤一擲（穴馬）】</dt>
-                    <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の15点構成（3連複7点・3連単8点）回収率</dd>
-                  </div>
-                  <div className="py-1.5">
-                    <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                    <dd>平地重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
-                  </div>
-                </dl>
-              </div>
+        {descOpen ? (
+          <div className="space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
+            <p>
+              <span className="font-bold text-[#1B4332]">集計ルール：</span>
+              2026年12月19日（土）開催分より新規集計スタート（プレ稼働期間の12月12日〜13日分は集計対象外）。発走10分前に確定ロックされた各区分の買い目を1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。
+            </p>
+            <div>
+              <p className="font-bold text-[#1B4332]">各区分の特徴・狙い</p>
+              <dl className="mt-1 divide-y divide-[#E2E8E4]">
+                <div className="py-1.5">
+                  <dt className="font-semibold text-[#975A16]">【AI推奨】</dt>
+                  <dd>波乱判定外の通常レースにおけるAI最適買い目プランの回収率</dd>
+                </div>
+                <div className="py-1.5">
+                  <dt className="font-semibold text-[#975A16]">【乾坤一擲】</dt>
+                  <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の15点構成（3連複7点・3連単8点）回収率</dd>
+                </div>
+                <div className="py-1.5">
+                  <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
+                  <dd>平地重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
+                </div>
+              </dl>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
       <div className="space-y-4">
         <div className="flex flex-nowrap items-center gap-2" aria-label="期間フィルター">
