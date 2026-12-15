@@ -31,6 +31,20 @@ import {
   REBOUND_FRONT_RUNNER_BADGE_LABEL,
 } from "../src/lib/rebound-front-runner-filter"
 import {
+  evaluateRaceGradedPaceTreasureFilter,
+  formatGradedPaceTreasureBadge,
+  GRADED_PACE_TREASURE_BADGE_LABEL,
+  GRADED_PACE_TREASURE_SUPER_BADGE_LABEL,
+  isGradedPaceTreasure,
+  type GradedPaceModal15Input,
+} from "../src/lib/graded-pace-treasure-filter"
+import {
+  DIRT_OUTER_DEBUT_BADGE_LABEL,
+  evaluateDirtOuterDebutFilter,
+  formatDirtOuterDebutBadge,
+  isDirtOuterDebutTreasure,
+} from "../src/lib/dirt-outer-debut-filter"
+import {
   buildCautionRescueContext,
   COURSE_HOT_EXEMPT_MIN_AXES,
   extractColdAxes,
@@ -2640,6 +2654,273 @@ async function main() {
     passed: c22Failures.length === 0,
     details: c22Details,
     failures: c22Failures,
+  })
+
+  // --- チェック㉓：平地重賞「重賞展開特注」＆ ダート「外枠初ダート特注」PIT特注フィルター整合性検証 ---
+  const c23Failures: string[] = []
+  const c23Details: string[] = []
+  {
+    const mkHistEntry = (
+      id: string,
+      horse: string,
+      date: string,
+      surface: "芝" | "ダート",
+      runningStyle: "逃げ" | "先行" | "差し" | "追込"
+    ): RaceEntry => ({
+      id,
+      date,
+      raceName: "過去テスト戦",
+      horse,
+      venue: "東京",
+      surface,
+      distance: 1600,
+      direction: "左",
+      loop: null,
+      courseCode: "A",
+      meetingDay: 1,
+      raceClass: "重賞",
+      fieldSize: 16,
+      sire: "キズナ",
+      sireLine: "サンデー系",
+      broodmareSire: "ディープインパクト",
+      broodmareSireLine: "サンデー系",
+      farm: "ノーザンF",
+      sex: "牡",
+      age: 4,
+      bodyWeight: 480,
+      weightDiff: 0,
+      prevFinish: 3,
+      finishTimeSec: 94.0,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: 0.3,
+      prevMarginLabel: null,
+      distanceChange: "同距離",
+      interval: "中3週",
+      speedIndex: null,
+      jockey: "テスト騎手",
+      jockeyChange: "なし",
+      rideStreak: "継続2戦目",
+      trainer: "堀宣行",
+      center: "美浦",
+      owner: "クラブ",
+      gate: 4,
+      runningStyle,
+      popularity: 5,
+      trackCondition: "良",
+      cushion: 9.2,
+      first3f: 35.0,
+      last3f: 34.5,
+      lapType: "ミドルペース",
+      pci: 51.0,
+      pci3: 51.0,
+      rpci: 50.0,
+      finish: 4,
+      winOdds: 10.0,
+      placeOdds: 3.0,
+      winPayout: 0,
+      placePayout: 0,
+    })
+
+    // (1) 重賞展開特注：ハイペース(前走逃げ3頭以上)×7〜9番人気 ＆ ミドル(逃げ2頭)×前走先行×4〜11番人気
+    const gFav = makeHorse({ number: 1, name: "重賞人気馬", popularity: 1, winOdds: 2.8, gate: 1 })
+    const gHole = makeHorse({ number: 2, name: "重賞展開穴馬", popularity: 8, winOdds: 22.0, gate: 3 })
+    const gRunner1 = makeHorse({ number: 3, name: "逃げ馬1", popularity: 4, winOdds: 8.0, gate: 4 })
+    const gRunner2 = makeHorse({ number: 4, name: "逃げ馬2", popularity: 5, winOdds: 11.0, gate: 5 })
+    const gRunner3 = makeHorse({ number: 5, name: "逃げ馬3", popularity: 6, winOdds: 14.0, gate: 6 })
+    const gSenko = makeHorse({ number: 6, name: "ミドル先行馬", popularity: 5, winOdds: 12.0, gate: 7 })
+    const gPeersFast = [gFav, gHole, gRunner1, gRunner2, gRunner3]
+    const gRace = makeRace(gPeersFast, {
+      id: "2026-12-19|中山|11",
+      meetingDate: "2026-12-19",
+      venue: "中山",
+      surface: "芝",
+      distance: 1600,
+      raceName: "ターコイズS",
+      raceCondition: "オープン",
+      gradeCode: "G3",
+    })
+    const gEntries: RaceEntry[] = [
+      mkHistEntry("20261101-05-01-01", "逃げ馬1", "2026-11-01", "芝", "逃げ"),
+      mkHistEntry("20261101-05-01-02", "逃げ馬2", "2026-11-01", "芝", "逃げ"),
+      mkHistEntry("20261101-05-01-03", "逃げ馬3", "2026-11-01", "芝", "逃げ"),
+      mkHistEntry("20261101-05-01-04", "重賞展開穴馬", "2026-11-01", "芝", "差し"),
+      mkHistEntry("20261101-05-01-05", "ミドル先行馬", "2026-11-01", "芝", "先行"),
+      mkHistEntry("20261219-05-02-01", "重賞展開穴馬", "2026-12-19", "芝", "逃げ"), // 同日未来走は厳密PIT除外
+    ]
+    const mkModalMap = (pureScore: number, coldCount: number, courseHotCount: number): ReadonlyMap<string, GradedPaceModal15Input> =>
+      new Map([
+        [String(gHole.number), { pureScore, coldCount, courseHotCount }],
+        [String(gSenko.number), { pureScore, coldCount, courseHotCount }],
+      ])
+
+    const gMapFast = evaluateRaceGradedPaceTreasureFilter(gEntries, gRace, mkModalMap(4, 1, 1))
+    const gHoleSummary = gMapFast.get(String(gHole.number))
+    const gFastMatch = formatGradedPaceTreasureBadge({
+      summary: gHoleSummary,
+      horse: gHole,
+      peers: gPeersFast,
+      aiWinProb: 0.05, // EV = 0.05 * 22 * 100 = 110% >= 80%
+    })
+    if (!gFastMatch || gFastMatch.label !== GRADED_PACE_TREASURE_BADGE_LABEL || gFastMatch.isSuperTreasure) {
+      c23Failures.push(`重賞展開特注(ハイ×8番人気×1番人気2.8倍)が通常バッジとして発動しない (${gFastMatch?.label ?? "null"})`)
+    }
+
+    // 1番人気 4.0倍以上 × 純粋15軸+3点以上 -> 「重賞展開特注【超】」昇格
+    const gPeersSuper = [{ ...gFav, winOdds: 4.3 }, gHole, gRunner1, gRunner2, gRunner3]
+    const gSuperMatch = formatGradedPaceTreasureBadge({
+      summary: gHoleSummary,
+      horse: gHole,
+      peers: gPeersSuper,
+      aiWinProb: 0.05,
+    })
+    if (!gSuperMatch || !gSuperMatch.isSuperTreasure || gSuperMatch.label !== GRADED_PACE_TREASURE_SUPER_BADGE_LABEL) {
+      c23Failures.push(`重賞展開特注【超】(1番人気4.3倍×15軸+4点)が【超】にならない (${gSuperMatch?.label ?? "null"})`)
+    }
+
+    // 1番人気 2.0倍未満除外・EV80%未満除外・コース100%超え0軸除外・注意2軸免除検証
+    const gPeersUnder2 = [{ ...gFav, winOdds: 1.8 }, gHole, gRunner1, gRunner2, gRunner3]
+    if (isGradedPaceTreasure({ summary: gHoleSummary, horse: gHole, peers: gPeersUnder2, aiWinProb: 0.05 })) {
+      c23Failures.push("重賞展開特注が1番人気1.8倍(2.0倍未満)で誤発動")
+    }
+    if (isGradedPaceTreasure({ summary: gHoleSummary, horse: gHole, peers: gPeersFast, aiWinProb: 0.03 })) {
+      c23Failures.push("重賞展開特注がEV66%(80%未満)で誤発動")
+    }
+    const gNoCourseMap = evaluateRaceGradedPaceTreasureFilter(gEntries, gRace, mkModalMap(4, 0, 0))
+    if (isGradedPaceTreasure({ summary: gNoCourseMap.get(String(gHole.number)), horse: gHole, peers: gPeersFast, aiWinProb: 0.05 })) {
+      c23Failures.push("重賞展開特注がコース100%超え0軸で誤発動")
+    }
+    const gCold2Unrescued = evaluateRaceGradedPaceTreasureFilter(gEntries, gRace, mkModalMap(2, 2, 1))
+    if (isGradedPaceTreasure({ summary: gCold2Unrescued.get(String(gHole.number)), horse: gHole, peers: gPeersFast, aiWinProb: 0.05 })) {
+      c23Failures.push("重賞展開特注が注意2軸(コース1軸のみ・免除なし)で誤発動")
+    }
+    const gCold2Rescued = evaluateRaceGradedPaceTreasureFilter(gEntries, gRace, mkModalMap(5, 2, 2))
+    if (!isGradedPaceTreasure({ summary: gCold2Rescued.get(String(gHole.number)), horse: gHole, peers: gPeersFast, aiWinProb: 0.05 })) {
+      c23Failures.push("重賞展開特注がコース2軸以上注意免除適用後に発動しない")
+    }
+
+    // ミドル(逃げ2頭)×前走先行×4〜11番人気 / 平場・障害重賞の除外
+    const gPeersMid = [gFav, gSenko, gRunner1, gRunner2]
+    const gMidRace = { ...gRace, horses: gPeersMid }
+    const gMapMid = evaluateRaceGradedPaceTreasureFilter(gEntries, gMidRace, mkModalMap(3, 0, 1))
+    const gMidSummary = gMapMid.get(String(gSenko.number))
+    if (!isGradedPaceTreasure({ summary: gMidSummary, horse: gSenko, peers: gPeersMid, aiWinProb: 0.09 })) {
+      c23Failures.push("重賞展開特注(ミドル逃げ2頭×前走先行×5番人気×EV108%)が発動しない")
+    }
+    const flatNonGraded = evaluateRaceGradedPaceTreasureFilter(gEntries, { ...gRace, gradeCode: "", raceName: "3勝クラス特別" }, mkModalMap(4, 0, 1))
+    if (flatNonGraded.get(String(gHole.number))?.eligible) {
+      c23Failures.push("重賞展開特注が平場レース(gradeCode空)を除外できていない")
+    }
+    const jumpGraded = evaluateRaceGradedPaceTreasureFilter(gEntries, { ...gRace, surface: "障害", gradeCode: "JG1" }, mkModalMap(4, 0, 1))
+    if (jumpGraded.get(String(gHole.number))?.eligible) {
+      c23Failures.push("重賞展開特注が障害重賞を除外できていない")
+    }
+
+    // (2) 外枠初ダート特注：7〜8枠 × 初ダート(前走芝) × 差しor追込 × EV100%以上 × 非地雷/非危険人気
+    const dOuterCloser = makeHorse({ number: 14, gate: 7, name: "外枠初ダート差し", popularity: 8, winOdds: 25.0 })
+    const dOuterSenko = makeHorse({ number: 15, gate: 8, name: "外枠初ダート先行", popularity: 7, winOdds: 20.0 })
+    const dInnerCloser = makeHorse({ number: 4, gate: 3, name: "内枠初ダート差し", popularity: 8, winOdds: 25.0 })
+    const dPrevDirtCloser = makeHorse({ number: 16, gate: 8, name: "ダート経験馬", popularity: 8, winOdds: 25.0 })
+    const dRace = makeRace([dOuterCloser, dOuterSenko, dInnerCloser, dPrevDirtCloser], {
+      id: "2026-12-19|中山|10",
+      meetingDate: "2026-12-19",
+      venue: "中山",
+      surface: "ダート",
+      distance: 1800,
+      raceName: "ダート特別テスト",
+      raceCondition: "3歳以上2勝クラス",
+      gradeCode: "",
+    })
+    const dEntries: RaceEntry[] = [
+      mkHistEntry("20261110-05-01-01", "外枠初ダート差し", "2026-11-10", "芝", "差し"),
+      mkHistEntry("20261219-05-01-99", "外枠初ダート差し", "2026-12-19", "ダート", "差し"), // 同日未来走: PIT除外
+      mkHistEntry("20261110-05-01-02", "外枠初ダート先行", "2026-11-10", "芝", "先行"),
+      mkHistEntry("20261110-05-01-03", "内枠初ダート差し", "2026-11-10", "芝", "差し"),
+      mkHistEntry("20261001-05-01-04", "ダート経験馬", "2026-10-01", "ダート", "差し"),
+      mkHistEntry("20261110-05-01-04", "ダート経験馬", "2026-11-10", "芝", "差し"),
+    ]
+    const dSumOk = evaluateDirtOuterDebutFilter(dEntries, dOuterCloser, dRace)
+    const dMatchOk = formatDirtOuterDebutBadge({
+      summary: dSumOk,
+      horse: dOuterCloser,
+      aiWinProb: 0.045, // EV = 112.5% >= 100%
+      isDangerPopular: false,
+      isMinefield: false,
+    })
+    if (!dMatchOk || dMatchOk.label !== DIRT_OUTER_DEBUT_BADGE_LABEL) {
+      c23Failures.push(`外枠初ダート特注(7枠×初ダート前走芝差し×EV112.5%)が発動しない`)
+    }
+    if (isDirtOuterDebutTreasure({ summary: dSumOk, horse: dOuterCloser, aiWinProb: 0.035, isDangerPopular: false, isMinefield: false })) {
+      c23Failures.push("外枠初ダート特注がEV87.5%(100%未満)で誤発動")
+    }
+    if (isDirtOuterDebutTreasure({ summary: dSumOk, horse: dOuterCloser, aiWinProb: 0.05, isDangerPopular: true, isMinefield: false })) {
+      c23Failures.push("外枠初ダート特注が危険人気馬で誤発動")
+    }
+    if (isDirtOuterDebutTreasure({ summary: dSumOk, horse: dOuterCloser, aiWinProb: 0.05, isDangerPopular: false, isMinefield: true })) {
+      c23Failures.push("外枠初ダート特注が地雷注意3軸以上で誤発動")
+    }
+    const dSumSenko = evaluateDirtOuterDebutFilter(dEntries, dOuterSenko, dRace)
+    if (dSumSenko.passesBaseConditions) {
+      c23Failures.push("外枠初ダート特注が前走芝先行で誤発動")
+    }
+    const dSumInner = evaluateDirtOuterDebutFilter(dEntries, dInnerCloser, dRace)
+    if (dSumInner.passesBaseConditions) {
+      c23Failures.push("外枠初ダート特注が内中枠(3枠)で誤発動")
+    }
+    const dSumPrevDirt = evaluateDirtOuterDebutFilter(dEntries, dPrevDirtCloser, dRace)
+    if (dSumPrevDirt.passesBaseConditions) {
+      c23Failures.push("外枠初ダート特注が過去ダート経験馬で誤発動")
+    }
+    const dSumMaiden = evaluateDirtOuterDebutFilter(dEntries, dOuterCloser, { ...dRace, raceName: "2歳新馬", raceCondition: "新馬" })
+    if (dSumMaiden.eligible) {
+      c23Failures.push("外枠初ダート特注が新馬戦を除外できていない")
+    }
+
+    // (3) UI・買い目プラン・注目馬10選・絵文字ゼロ横断整合性
+    const touchFiles = [
+      "src/lib/graded-pace-treasure-filter.ts",
+      "src/lib/dirt-outer-debut-filter.ts",
+      "src/lib/card.ts",
+      "src/lib/stat-context.ts",
+      "src/lib/stat-plan.ts",
+      "src/lib/expectancy.ts",
+      "src/components/card-board.tsx",
+      "src/components/horse-detail-modal.tsx",
+    ]
+    const emojiRegex = /\p{Extended_Pictographic}/u
+    for (const relPath of touchFiles) {
+      const content = readFileSync(resolve(root, relPath), "utf8")
+      if (emojiRegex.test(content)) {
+        c23Failures.push(`${relPath} に絵文字文字が混入している`)
+      }
+    }
+    const modalSrc = readFileSync(resolve(root, "src/components/horse-detail-modal.tsx"), "utf8")
+    const cardBoardSrc23 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const statPlanSrc23 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const expectancySrc23 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    if (!cardBoardSrc23.includes("formatGradedPaceTreasureBadge") || !cardBoardSrc23.includes("formatDirtOuterDebutBadge")) {
+      c23Failures.push("card-board.tsx に新2大お宝バッジ描画が組み込まれていない")
+    }
+    if (!modalSrc.includes("formatGradedPaceTreasureBadge") || !modalSrc.includes("formatDirtOuterDebutBadge")) {
+      c23Failures.push("horse-detail-modal.tsx に新2大お宝詳細表示・注目根拠が組み込まれていない")
+    }
+    if (!statPlanSrc23.includes("isGradedPaceTreasure") || !statPlanSrc23.includes("isDirtOuterDebutTreasure")) {
+      c23Failures.push("stat-plan.ts の買い目プラン優先組み込みが欠落している")
+    }
+    if (!expectancySrc23.includes("isGradedPaceTreasure") || !expectancySrc23.includes("isDirtOuterDebutTreasure")) {
+      c23Failures.push("expectancy.ts の注目馬10選優先加点が欠落している")
+    }
+
+    c23Details.push("平地重賞「重賞展開特注」（1番人気2.0倍+ / 4.0倍+【超】 / コース1軸+ / 注意0〜1軸・2軸+免除 / EV80%+ / 展開2パターン / PIT遮断）を確認")
+    c23Details.push("ダート戦「外枠初ダート特注」（7〜8枠 / 初ダート前走芝差し追込 / EV100%+ / 危険馬除外 / 新馬障害除外 / PIT遮断）を確認")
+    c23Details.push("出走表・詳細モーダル・買い目プラン・注目馬10選への連動、および実装ファイル内の絵文字0文字を確認")
+  }
+  results.push({
+    id: "23",
+    title: "新2大お宝（重賞展開特注・外枠初ダート特注）PIT判定・UI・プラン連動整合性検証",
+    passed: c23Failures.length === 0,
+    details: c23Details,
+    failures: c23Failures,
   })
 
   // --- 結果出力 ---

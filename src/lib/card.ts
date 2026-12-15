@@ -15,6 +15,15 @@ import {
   evaluateReboundFrontRunnerFilter,
   type ReboundFrontRunnerSummary,
 } from "@/lib/rebound-front-runner-filter"
+import {
+  evaluateRaceGradedPaceTreasureFilter,
+  type GradedPaceModal15Input,
+  type GradedPaceTreasureSummary,
+} from "@/lib/graded-pace-treasure-filter"
+import {
+  evaluateDirtOuterDebutFilter,
+  type DirtOuterDebutSummary,
+} from "@/lib/dirt-outer-debut-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
@@ -23,6 +32,7 @@ import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingR
 import { isValueExcludedHorse } from "@/lib/value-alerts"
 import {
   buildCautionRescueContext,
+  extractCourseHotCount,
   isCourseHotCautionExempt,
   isDangerPopularHorse,
   isModalMinefield,
@@ -228,6 +238,10 @@ export type HorseEvaluation = {
   paceTreasure?: PaceTreasureSummary
   /** 第7のお宝フィルター（出遅れ・後方一変巻き返し：2〜3走前連続先行→前走追込6着以下・独立診断） */
   reboundFrontRunner?: ReboundFrontRunnerSummary
+  /** 平地重賞専用お宝フィルター（重賞展開特注：1番人気2.0倍以上×展開バイアス×コース適性×EV80%以上） */
+  gradedPaceTreasure?: GradedPaceTreasureSummary
+  /** ダート戦専用お宝フィルター（外枠初ダート特注：7〜8枠×初ダート(前走芝差し追込)×EV100%以上） */
+  dirtOuterDebut?: DirtOuterDebutSummary
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1883,6 +1897,8 @@ export function applyStatBadgesToEvaluated(
         heavyTurfPci: entry.evaluation.heavyTurfPci,
         paceTreasure: entry.evaluation.paceTreasure,
         reboundFrontRunner: entry.evaluation.reboundFrontRunner,
+        gradedPaceTreasure: entry.evaluation.gradedPaceTreasure,
+        dirtOuterDebut: entry.evaluation.dirtOuterDebut,
       },
     }
   })
@@ -1926,14 +1942,22 @@ export function evaluateRace(
   }
 
   const modal15ByKey = new Map<string, SpeedIndexModal15Input>()
+  const gradedPaceModal15ByKey = new Map<string, GradedPaceModal15Input>()
   const modal15PerHorse = race.horses.map((horse) => {
     if (horse.scratched) return null
     const m15 = evaluateModal15Axes(entries, horse, race)
-    modal15ByKey.set(horseIdentityKey(horse), m15)
+    const key = horseIdentityKey(horse)
+    modal15ByKey.set(key, m15)
+    gradedPaceModal15ByKey.set(key, {
+      pureScore: m15.pureScore,
+      coldCount: m15.coldCount,
+      courseHotCount: extractCourseHotCount({ modal15: m15 }),
+    })
     return m15
   })
   const speedIndexByKey = evaluateRaceSpeedIndexFilter(entries, race, modal15ByKey, precomputedPitCsi)
   const paceTreasureByKey = evaluateRacePaceTreasureFilter(entries, race, modal15ByKey)
+  const gradedPaceByKey = evaluateRaceGradedPaceTreasureFilter(entries, race, gradedPaceModal15ByKey)
 
   const rows = race.horses.map((horse, horseIdx) => {
     const legacy = evaluateHorse(horse, race, entries)
@@ -1955,6 +1979,8 @@ export function evaluateRace(
     const heavyTurfPci = evaluateHeavyTurfPciFilter(entries, horse, race, modal15)
     const paceTreasure = paceTreasureByKey.get(key)
     const reboundFrontRunner = evaluateReboundFrontRunnerFilter(entries, horse, race)
+    const gradedPaceTreasure = gradedPaceByKey.get(key)
+    const dirtOuterDebut = evaluateDirtOuterDebutFilter(entries, horse, race)
 
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
@@ -2002,6 +2028,8 @@ export function evaluateRace(
         heavyTurfPci,
         paceTreasure,
         reboundFrontRunner,
+        gradedPaceTreasure,
+        dirtOuterDebut,
         jockey: nextJockey,
       },
     }

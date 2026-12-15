@@ -33,11 +33,22 @@ import {
   isReboundFrontRunnerSuperHoleHit,
   type ReboundFrontRunnerSummary,
 } from "@/lib/rebound-front-runner-filter"
+import {
+  GRADED_PACE_TREASURE_KENKON_TAG,
+  isGradedPaceTreasureHit,
+  type GradedPaceTreasureSummary,
+} from "@/lib/graded-pace-treasure-filter"
+import {
+  DIRT_OUTER_DEBUT_KENKON_TAG,
+  isDirtOuterDebutTreasureHit,
+  type DirtOuterDebutSummary,
+} from "@/lib/dirt-outer-debut-filter"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import {
   isDangerPopularHorse,
   isDirtHoleCaution3RouteCException,
   isHoleCaution2Rescued,
+  isModalMinefield,
   isPopularCaution2Rescued,
   isRecoveryOrMeasuredDanger,
   type CautionRescueContext,
@@ -176,6 +187,8 @@ type EvalSnap = {
   heavyTurfPci?: HeavyTurfPciSummary
   paceTreasure?: PaceTreasureSummary
   reboundFrontRunner?: ReboundFrontRunnerSummary
+  gradedPaceTreasure?: GradedPaceTreasureSummary
+  dirtOuterDebut?: DirtOuterDebutSummary
 }
 
 type Signal = {
@@ -217,6 +230,10 @@ type Signal = {
   isPaceTreasureSuperHole: boolean
   reboundFrontRunner?: ReboundFrontRunnerSummary
   isReboundFrontRunnerSuperHole: boolean
+  gradedPaceTreasure?: GradedPaceTreasureSummary
+  isGradedPaceTreasure: boolean
+  dirtOuterDebut?: DirtOuterDebutSummary
+  isDirtOuterDebutTreasure: boolean
   isCushionKenkonPriority: boolean
 }
 
@@ -443,6 +460,7 @@ function selectAiAxis(signals: Signal[]): Signal | null {
 }
 
 function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
+  const isNewTreasure = (item: Signal) => item.isGradedPaceTreasure || item.isDirtOuterDebutTreasure
   const markedPartners = signals
     .filter(
       (item) =>
@@ -451,13 +469,21 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
         item.mark !== null &&
         PARTNER_MARKS.includes(item.mark)
     )
-    .sort(
-      (a, b) =>
+    .sort((a, b) => {
+      const aTop = a.mark === "◎" || a.mark === "○" ? 0 : 1
+      const bTop = b.mark === "◎" || b.mark === "○" ? 0 : 1
+      if (aTop !== bTop) return aTop - bTop
+      if (aTop === 1) {
+        const tDiff = Number(isNewTreasure(b)) - Number(isNewTreasure(a))
+        if (tDiff !== 0) return tDiff
+      }
+      return (
         PARTNER_MARKS.indexOf(a.mark!) - PARTNER_MARKS.indexOf(b.mark!) ||
         b.aiProb - a.aiProb ||
         b.hotBadgeCount - a.hotBadgeCount ||
         a.horse.number - b.horse.number
-    )
+      )
+    })
   const markedKeys = new Set(markedPartners.map((item) => item.key))
   const statPartners = signals
     .filter(
@@ -465,12 +491,12 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
         item.key !== head.key &&
         !markedKeys.has(item.key) &&
         !item.measuredDanger &&
-        item.hotBadgeCount > 0 &&
-        !item.belowBaseline &&
-        !(item.horse.winOdds >= HOLE_ODDS_MAX)
+        !(item.horse.winOdds >= HOLE_ODDS_MAX) &&
+        (isNewTreasure(item) || (item.hotBadgeCount > 0 && !item.belowBaseline))
     )
     .sort(
       (a, b) =>
+        Number(isNewTreasure(b)) - Number(isNewTreasure(a)) ||
         b.aiProb - a.aiProb ||
         b.hotBadgeCount - a.hotBadgeCount ||
         (b.ev ?? 0) - (a.ev ?? 0) ||
@@ -512,12 +538,21 @@ function buildAiPlanFromAxis(
     const tickets = prependPure15Win(baseTickets)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
-      const evLabel =
+      const treasureNotes: string[] = []
+      for (const sig of [head, ...topTwoPartners]) {
+        if (sig.isGradedPaceTreasure) {
+          treasureNotes.push(`${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`)
+        } else if (sig.isDirtOuterDebutTreasure) {
+          treasureNotes.push(`${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`)
+        }
+      }
+      const baseLabel =
         pocketNote
           ? pocketNote
           : head.ev !== null && head.ev >= 100
             ? "【重賞EV100%超・単勝期待値特化軸】厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
             : "厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+      const evLabel = treasureNotes.length > 0 ? `${treasureNotes.join(" ／ ")} ／ ${baseLabel}` : baseLabel
       return {
         id: "ai",
         title: aiTitle,
@@ -539,11 +574,23 @@ function buildAiPlanFromAxis(
   const tickets = prependPure15Win(baseTickets)
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
+    const includedNums = new Set(tickets.flatMap((t) => t.horses))
+    const treasureNotes = signals
+      .filter((sig) => includedNums.has(sig.horse.number) && (sig.isGradedPaceTreasure || sig.isDirtOuterDebutTreasure))
+      .map((sig) =>
+        sig.isDirtOuterDebutTreasure
+          ? `${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
+          : `${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
+      )
+    const summaryText =
+      treasureNotes.length > 0
+        ? [treasureNotes.join(" ／ "), pocketNote].filter(Boolean).join(" ／ ")
+        : pocketNote
     return {
       id: "ai",
       title: aiTitle,
       active: true,
-      summary: pocketNote,
+      summary: summaryText,
       lines,
       tickets,
       pointCount: tickets.length,
@@ -909,6 +956,7 @@ export function buildStatBoard(
     )
     const measuredDanger = isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
     const dangerPopular = isDangerPopularHorse(horse.popularity, unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
+    const minefield = isModalMinefield(unifiedCold, rescueCtx)
     const holeCaution2Rescued = isHoleCaution2Rescued({
       coldCount: unifiedCold,
       jockeyGateDanger: jockeyDanger,
@@ -1060,6 +1108,27 @@ export function buildStatBoard(
       isReboundFrontRunnerSuperHole:
         !measuredDanger &&
         isReboundFrontRunnerSuperHoleHit(modalEvalSnap?.reboundFrontRunner, horse, dangerPopular),
+      gradedPaceTreasure: modalEvalSnap?.gradedPaceTreasure,
+      isGradedPaceTreasure:
+        !measuredDanger &&
+        isGradedPaceTreasureHit({
+          summary: modalEvalSnap?.gradedPaceTreasure,
+          horse,
+          peers: active,
+          aiWinProb: prob,
+          expectedRoi: ev,
+        }),
+      dirtOuterDebut: modalEvalSnap?.dirtOuterDebut,
+      isDirtOuterDebutTreasure:
+        !measuredDanger &&
+        isDirtOuterDebutTreasureHit({
+          summary: modalEvalSnap?.dirtOuterDebut,
+          horse,
+          aiWinProb: prob,
+          expectedRoi: ev,
+          isDangerPopular: dangerPopular,
+          isMinefield: minefield,
+        }),
       isCushionKenkonPriority:
         !measuredDanger &&
         isCushionKenkonPriorityHit(modalEvalSnap?.cushionPedigree, horse, dangerPopular),
@@ -1140,6 +1209,13 @@ export function buildStatBoard(
           !item.measuredDanger &&
           inHoleOdds(item.horse.winOdds)
       )
+      const hasTreasureRouteDirtOuterDebut = signals.some(
+        (item) =>
+          !item.cushionPedigree?.isCushionMine &&
+          item.isDirtOuterDebutTreasure &&
+          !item.measuredDanger &&
+          inHoleOdds(item.horse.winOdds)
+      )
       if (hasTreasureRouteA && hasTreasureRouteB) {
         reasons.push("お宝穴ルートA（厳密初条件）＋ルートB（クッション値血統特注）該当馬あり（優先発動）")
       } else if (hasTreasureRouteA) {
@@ -1159,6 +1235,9 @@ export function buildStatBoard(
       if (hasTreasureRouteRebound) {
         reasons.push("お宝穴第7フィルター（出遅れ巻き返し特注）該当馬あり（優先発動）")
       }
+      if (hasTreasureRouteDirtOuterDebut) {
+        reasons.push("お宝穴フィルター（外枠初ダート特注）該当馬あり（優先発動）")
+      }
     }
   }
 
@@ -1171,6 +1250,8 @@ export function buildStatBoard(
         (item.isHeavyTurfPciSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isPaceTreasureSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isReboundFrontRunnerSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (item.isDirtOuterDebutTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
+        (item.isGradedPaceTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
         (item.holeCaution2Rescued && inHoleOdds(item.horse.winOdds)) ||
         (item.dirtCaution3RouteC && inHoleOdds(item.horse.winOdds)) ||
@@ -1195,7 +1276,9 @@ export function buildStatBoard(
         item.isSpeedIndexTreasure ||
         item.isHeavyTurfPciSuperHole ||
         item.isPaceTreasureSuperHole ||
-        item.isReboundFrontRunnerSuperHole
+        item.isReboundFrontRunnerSuperHole ||
+        item.isDirtOuterDebutTreasure ||
+        item.isGradedPaceTreasure
       ) {
         return 0
       }
@@ -1243,6 +1326,8 @@ export function buildStatBoard(
     const heavyTurfPciAxes = axes.filter((item) => item.isHeavyTurfPciSuperHole)
     const paceTreasureAxes = axes.filter((item) => item.isPaceTreasureSuperHole)
     const reboundAxes = axes.filter((item) => item.isReboundFrontRunnerSuperHole)
+    const dirtOuterAxes = axes.filter((item) => item.isDirtOuterDebutTreasure)
+    const gradedPaceAxes = axes.filter((item) => item.isGradedPaceTreasure)
     const cushionAxes = axes.filter((item) => item.isCushionKenkonPriority)
     const summaryParts: string[] = []
     for (const item of treasureAxes) {
@@ -1274,6 +1359,18 @@ export function buildStatBoard(
       const detail = item.reboundFrontRunner?.detailText || "2〜3走前連続先行→前走追込6着以下からの先行力巻き返し"
       summaryParts.push(
         `${REBOUND_FRONT_RUNNER_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    for (const item of dirtOuterAxes) {
+      const detail = item.dirtOuterDebut?.detailText || "外枠(7〜8枠)×初ダート(前走芝差し追込)×EV100%超"
+      summaryParts.push(
+        `${DIRT_OUTER_DEBUT_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
+      )
+    }
+    for (const item of gradedPaceAxes) {
+      const detail = item.gradedPaceTreasure?.detailText || "重賞展開バイアス×コース100%超×EV80%超"
+      summaryParts.push(
+        `${GRADED_PACE_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
       )
     }
     for (const item of cushionAxes) {
@@ -1437,7 +1534,8 @@ export function buildStatBoard(
     }
   } else if (graded) {
     // 平地重賞ハイブリッド見送り：印（◎〜×）は必ず公開し、期待値不足の重賞のみ3区分統計から除外する
-    if (head && !pure15WinPick && !pocketB && !pocketA) {
+    const hasNewTreasureInRace = signals.some((sig) => sig.isGradedPaceTreasure || sig.isDirtOuterDebutTreasure)
+    if (head && !pure15WinPick && !pocketB && !pocketA && !hasNewTreasureInRace) {
       const lowEvReason = flatLowEvPassReason({
         ev: head.ev,
         winOdds: head.horse.winOdds,

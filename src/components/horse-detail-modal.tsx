@@ -18,6 +18,8 @@ import { SPEED_INDEX_TREASURE_BADGE_LABEL, isSpeedIndexTreasureHit } from "@/lib
 import { HEAVY_TURF_PCI_BADGE_LABEL, isHeavyTurfPciSuperHoleHit } from "@/lib/heavy-turf-pci-filter"
 import { formatPaceTreasureBadge } from "@/lib/pace-treasure-filter"
 import { formatReboundFrontRunnerBadge } from "@/lib/rebound-front-runner-filter"
+import { formatGradedPaceTreasureBadge } from "@/lib/graded-pace-treasure-filter"
+import { formatDirtOuterDebutBadge } from "@/lib/dirt-outer-debut-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -349,6 +351,21 @@ export function HorseDetailModal({
   const modalCaution2Rescued = !horse.scratched && !modalDangerPop && isPopularCaution2Rescued(modalCold, hasJockeyGateDanger, horse.winOdds, horse.popularity, rescueCtx)
   const modalMinefield = !horse.scratched && !modalDangerPop && isModalMinefield(modalCold, rescueCtx)
   const modalHotCluster = !horse.scratched && isModalHotCluster(modalHot, modalCold)
+  const gradedPaceMatch = formatGradedPaceTreasureBadge({
+    summary: evaluation.gradedPaceTreasure,
+    horse,
+    peers: race.horses,
+    aiWinProb: aiHorse?.aiWinProb,
+    expectedRoi,
+  })
+  const dirtOuterMatch = formatDirtOuterDebutBadge({
+    summary: evaluation.dirtOuterDebut,
+    horse,
+    aiWinProb: aiHorse?.aiWinProb,
+    expectedRoi,
+    isDangerPopular: modalDangerPop,
+    isMinefield: modalMinefield,
+  })
 
   const watchlist = useWatchlist()
   const watched = watchlist.get(horse.name)
@@ -835,6 +852,62 @@ export function HorseDetailModal({
                   </div>
                 )
               })()}
+              {gradedPaceMatch ? (
+                <div
+                  className={cn(
+                    "mt-2 rounded-lg border p-2.5 text-xs",
+                    gradedPaceMatch.isSuperTreasure
+                      ? "border-[#B7791F] bg-[#FEF2F2]"
+                      : "border-[#B7791F]/60 bg-[#FDF6E7]"
+                  )}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={cn(
+                          "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                          gradedPaceMatch.isSuperTreasure
+                            ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                            : "bg-[#975A16] text-[#FEF3C7] ring-[#B7791F]"
+                        )}
+                      >
+                        {gradedPaceMatch.label}
+                      </span>
+                      <span className={cn("font-bold", gradedPaceMatch.isSuperTreasure ? "text-[#7F1D1D]" : "text-[#78350F]")}>
+                        {gradedPaceMatch.isSuperTreasure
+                          ? "重賞展開特注【超】合致（1番人気4.0倍以上 × 15軸+3点以上）"
+                          : "平地重賞専用・重賞展開特注フィルター合致"}
+                      </span>
+                    </div>
+                    <span className={cn("text-[11px] font-semibold tabular-nums", gradedPaceMatch.isSuperTreasure ? "text-[#991B1B]" : "text-[#975A16]")}>
+                      1番人気 {gradedPaceMatch.favWinOdds.toFixed(1)}倍 ／ EV {Math.round(gradedPaceMatch.ev)}%
+                    </span>
+                  </div>
+                  <p className={cn("mt-1.5 text-[11px] font-medium", gradedPaceMatch.isSuperTreasure ? "text-[#7F1D1D]" : "text-[#78350F]")}>
+                    根拠：{gradedPaceMatch.detailText}
+                  </p>
+                </div>
+              ) : null}
+              {dirtOuterMatch ? (
+                <div className="mt-2 rounded-lg border border-[#B7791F]/60 bg-[#FDF6E7] p-2.5 text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-full bg-[#975A16] px-2 py-0.5 text-[10px] font-bold text-[#FEF3C7] ring-1 ring-[#B7791F]">
+                        {dirtOuterMatch.label}
+                      </span>
+                      <span className="font-bold text-[#78350F]">
+                        ダート戦専用・外枠初ダート特注フィルター合致
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-semibold tabular-nums text-[#975A16]">
+                      {horse.gate}枠 ／ EV {Math.round(dirtOuterMatch.ev)}%
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] font-medium text-[#78350F]">
+                    根拠：{dirtOuterMatch.detailText}
+                  </p>
+                </div>
+              ) : null}
               {(() => {
                 const cp = evaluation.cushionPedigree
                 if (!cp || !cp.eligible) return null
@@ -1121,6 +1194,16 @@ export function HorseDetailModal({
             <div className="flex flex-wrap gap-1.5">
               <Badge className={cn("whitespace-normal", BADGE_CLASS[evaluation.badge])}>{evaluation.badge}</Badge>
             </div>
+            {gradedPaceMatch ? (
+              <p className="rounded-lg border border-[#B7791F]/55 bg-[#FDF6E7] px-2.5 py-1.5 text-xs font-bold text-[#78350F]">
+                {gradedPaceMatch.reasonLine}
+              </p>
+            ) : null}
+            {dirtOuterMatch ? (
+              <p className="rounded-lg border border-[#B7791F]/55 bg-[#FDF6E7] px-2.5 py-1.5 text-xs font-bold text-[#78350F]">
+                {dirtOuterMatch.reasonLine}
+              </p>
+            ) : null}
             {alerts.length > 0 ? (
               <div className="flex flex-col gap-1.5 pt-1">
                 {alerts.map((badge, idx) => (

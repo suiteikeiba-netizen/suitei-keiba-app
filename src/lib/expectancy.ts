@@ -3,7 +3,21 @@ import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
 import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection } from "@/lib/stat-plan"
 import { selectMarks } from "@/lib/forecast"
-import { buildCautionRescueContext, extractColdAxes, extractCourseHotCount } from "@/lib/recovery-judgment"
+import {
+  buildCautionRescueContext,
+  extractColdAxes,
+  extractCourseHotCount,
+  isDangerPopularHorse,
+  isModalMinefield,
+} from "@/lib/recovery-judgment"
+import {
+  GRADED_PACE_TREASURE_BADGE_LABEL,
+  isGradedPaceTreasureHit,
+} from "@/lib/graded-pace-treasure-filter"
+import {
+  DIRT_OUTER_DEBUT_BADGE_LABEL,
+  isDirtOuterDebutTreasureHit,
+} from "@/lib/dirt-outer-debut-filter"
 import type { RaceEntry } from "@/lib/types"
 import type { UpcomingRace } from "@/lib/upcoming"
 
@@ -79,6 +93,8 @@ export function topExpectancyByRace(
     winOdds: number
     popularity: number
     pureModalScore: number
+    treasureBoost: number
+    hasNewTreasure: boolean
     hasBaselinePlus3: boolean
     safeRank: number
     isDanger: boolean
@@ -176,6 +192,38 @@ export function topExpectancyByRace(
       )
       const safeRank = safeRankByName.get(row.horse.name) ?? 99
       const pureModalScore = row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0
+      const coldCnt = row.evaluation.modal15?.coldCount ?? row.evaluation.lowRoiCount ?? 0
+      const rescueCtx = buildCautionRescueContext(row.evaluation)
+      const isDangerPop = isDangerPopularHorse(
+        row.horse.popularity,
+        coldCnt,
+        Boolean(row.evaluation.jockeyGateDanger),
+        row.horse.winOdds,
+        rescueCtx
+      )
+      const isMinefield = isModalMinefield(coldCnt, rescueCtx)
+      const hitGradedPace = isGradedPaceTreasureHit({
+        summary: row.evaluation.gradedPaceTreasure,
+        horse: row.horse,
+        peers: race.horses,
+        aiWinProb: winProb,
+        expectedRoi: ev > 0 ? ev : null,
+      })
+      const hitDirtOuterDebut = isDirtOuterDebutTreasureHit({
+        summary: row.evaluation.dirtOuterDebut,
+        horse: row.horse,
+        aiWinProb: winProb,
+        expectedRoi: ev > 0 ? ev : null,
+        isDangerPopular: isDangerPop,
+        isMinefield,
+      })
+      const hasNewTreasure = hitGradedPace || hitDirtOuterDebut
+      const treasureBoost = (hitGradedPace ? 6 : 0) + (hitDirtOuterDebut ? 6 : 0)
+      const extraTags = [
+        hitGradedPace ? GRADED_PACE_TREASURE_BADGE_LABEL : "",
+        hitDirtOuterDebut ? DIRT_OUTER_DEBUT_BADGE_LABEL : "",
+        ...row.evaluation.tags,
+      ].filter(Boolean)
       allCandidates.push({
         place: 0,
         venue: race.venue,
@@ -185,12 +233,14 @@ export function topExpectancyByRace(
         name: row.horse.name,
         rank: row.evaluation.rank,
         score: row.evaluation.score,
-        reasons: reasonLine(row.evaluation.tags, row.horse.rideStreak, winProb > 0 ? winProb : null),
+        reasons: reasonLine(extraTags, row.horse.rideStreak, winProb > 0 ? winProb : null),
         winProb,
         ev,
         winOdds,
         popularity: Number.isFinite(row.horse.popularity) ? row.horse.popularity : 0,
         pureModalScore,
+        treasureBoost,
+        hasNewTreasure,
         hasBaselinePlus3,
         safeRank,
         isDanger,
@@ -267,16 +317,17 @@ export function topExpectancyByRace(
     const isMidHoleBand =
       (cand.popularity >= 6 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0) ||
       (cand.popularity === 0 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0)
-    if (cand.pureModalScore >= 6 && isMidHoleBand) {
+    const boostedScore = cand.pureModalScore + cand.treasureBoost
+    if ((cand.pureModalScore >= 6 || cand.hasNewTreasure) && (isMidHoleBand || (cand.hasNewTreasure && cand.winOdds >= 6.0 && cand.winOdds <= 50.0))) {
       const prev = primaryPureMap.get(cand.name)
-      if (!prev || cand.pureModalScore > prev.pureModalScore || (cand.pureModalScore === prev.pureModalScore && cand.ev > prev.ev)) {
+      if (!prev || boostedScore > prev.pureModalScore + prev.treasureBoost || (boostedScore === prev.pureModalScore + prev.treasureBoost && cand.ev > prev.ev)) {
         primaryPureMap.set(cand.name, cand)
       }
       continue
     }
-    if (cand.pureModalScore > 0 && cand.winOdds >= 6.0 && cand.winOdds <= 50.0) {
+    if ((cand.pureModalScore > 0 || cand.hasNewTreasure) && cand.winOdds >= 6.0 && cand.winOdds <= 50.0) {
       const prev = fallbackPureMap.get(cand.name)
-      if (!prev || cand.pureModalScore > prev.pureModalScore || (cand.pureModalScore === prev.pureModalScore && cand.ev > prev.ev)) {
+      if (!prev || boostedScore > prev.pureModalScore + prev.treasureBoost || (boostedScore === prev.pureModalScore + prev.treasureBoost && cand.ev > prev.ev)) {
         fallbackPureMap.set(cand.name, cand)
       }
     }
@@ -289,7 +340,8 @@ export function topExpectancyByRace(
   }
 
   const sortByPure = (a: Candidate, b: Candidate) =>
-    b.pureModalScore - a.pureModalScore ||
+    (b.pureModalScore + b.treasureBoost) - (a.pureModalScore + a.treasureBoost) ||
+    Number(b.hasNewTreasure) - Number(a.hasNewTreasure) ||
     b.ev - a.ev ||
     b.score - a.score ||
     a.raceNo - b.raceNo ||

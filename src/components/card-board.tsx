@@ -38,6 +38,8 @@ import { formatSpeedIndexTreasureBadge } from "@/lib/speed-index-filter"
 import { formatHeavyTurfPciBadge } from "@/lib/heavy-turf-pci-filter"
 import { formatPaceTreasureBadge } from "@/lib/pace-treasure-filter"
 import { formatReboundFrontRunnerBadge } from "@/lib/rebound-front-runner-filter"
+import { formatGradedPaceTreasureBadge } from "@/lib/graded-pace-treasure-filter"
+import { formatDirtOuterDebutBadge } from "@/lib/dirt-outer-debut-filter"
 import {
   buildCautionRescueContext,
   formatModalCaution2RescuedBadge,
@@ -1505,6 +1507,19 @@ function pushRaceHistory(id: string) {
     })
   }
 
+  function resolveEffectivePeers() {
+    if (!race) return []
+    return race.horses.map((item) => {
+      const odds = resolveDisplayOdds(item, aiLookup(item))
+      return {
+        number: item.number,
+        popularity: odds.popularity,
+        winOdds: odds.winOdds,
+        scratched: item.scratched,
+      }
+    })
+  }
+
   function resolveHorseAlerts(horse: UpcomingRace["horses"][number]) {
     if (!race) return []
     const cached = alertsByNumber?.[horseIdentityKey(horse)]
@@ -2045,7 +2060,9 @@ function pushRaceHistory(id: string) {
         </div>
         {/* スマホ表示: JRA公式スマホサイト風の縦並びカードレイアウト（横スクロールなし） */}
         <div className="divide-y divide-border overflow-x-hidden md:hidden">
-          {rows.map(({ horse, evaluation }) => {
+          {(() => {
+            const effectivePeers = resolveEffectivePeers()
+            return rows.map(({ horse, evaluation }) => {
             const hKey = horseIdentityKey(horse)
             const horsePreDraw = isPreDrawHorse(horse)
             const aiHorse = aiLookup(horse)
@@ -2250,6 +2267,26 @@ function pushRaceHistory(id: string) {
                           { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
                           isDangerPop
                         )
+                        const gradedPaceBadge = formatGradedPaceTreasureBadge({
+                          summary: evaluation.gradedPaceTreasure,
+                          horse: {
+                            number: horse.number,
+                            popularity: displayPopularity,
+                            winOdds: displayWinOdds,
+                            scratched: horse.scratched,
+                          },
+                          peers: effectivePeers,
+                          aiWinProb: aiHorse?.aiWinProb,
+                          expectedRoi: displayedRoi,
+                        })
+                        const dirtOuterBadge = formatDirtOuterDebutBadge({
+                          summary: evaluation.dirtOuterDebut,
+                          horse: { winOdds: displayWinOdds, scratched: horse.scratched },
+                          aiWinProb: aiHorse?.aiWinProb,
+                          expectedRoi: displayedRoi,
+                          isDangerPopular: isDangerPop,
+                          isMinefield,
+                        })
                         const cushionPed = evaluation.cushionPedigree
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                         return (
@@ -2348,6 +2385,27 @@ function pushRaceHistory(id: string) {
                                 {reboundBadge.label}
                               </span>
                             ) : null}
+                            {gradedPaceBadge ? (
+                              <span
+                                title={`${gradedPaceBadge.label}：${gradedPaceBadge.detailText}`}
+                                className={cn(
+                                  "rounded-full px-1.5 py-0.5 text-[10px] leading-tight font-bold ring-1",
+                                  gradedPaceBadge.isSuperTreasure
+                                    ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                    : "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                )}
+                              >
+                                {gradedPaceBadge.label}
+                              </span>
+                            ) : null}
+                            {dirtOuterBadge ? (
+                              <span
+                                title={`${dirtOuterBadge.label}：${dirtOuterBadge.detailText}`}
+                                className="rounded-full bg-[#FDF6E7] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#975A16] ring-1 ring-[#B7791F]"
+                              >
+                                {dirtOuterBadge.label}
+                              </span>
+                            ) : null}
                             {cushionBadge && cushionBadge.tone !== "mine" ? (
                               <span
                                 title={
@@ -2379,7 +2437,8 @@ function pushRaceHistory(id: string) {
                 </div>
               </div>
             )
-          })}
+          })
+          })()}
         </div>
         {/* デスクトップ表示: 標準PC画面幅（1280px〜）に全列が収まるコンパクトテーブル */}
         <div ref={tableScrollRef} className="hidden overflow-x-auto md:block">
@@ -2409,7 +2468,9 @@ function pushRaceHistory(id: string) {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ horse, evaluation }) => {
+              {(() => {
+                const effectivePeers = resolveEffectivePeers()
+                return rows.map(({ horse, evaluation }) => {
                 const hKey = horseIdentityKey(horse)
                 const horsePreDraw = isPreDrawHorse(horse)
                 const open = openKey === hKey
@@ -2695,6 +2756,26 @@ function pushRaceHistory(id: string) {
                               { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
                               isDangerPop
                             )
+                            const gradedPaceBadge = formatGradedPaceTreasureBadge({
+                              summary: evaluation.gradedPaceTreasure,
+                              horse: {
+                                number: horse.number,
+                                popularity: rowOdds.popularity,
+                                winOdds: rowOdds.winOdds,
+                                scratched: horse.scratched,
+                              },
+                              peers: effectivePeers,
+                              aiWinProb: rowAi?.aiWinProb,
+                              expectedRoi: rowRoi,
+                            })
+                            const dirtOuterBadge = formatDirtOuterDebutBadge({
+                              summary: evaluation.dirtOuterDebut,
+                              horse: { winOdds: rowOdds.winOdds, scratched: horse.scratched },
+                              aiWinProb: rowAi?.aiWinProb,
+                              expectedRoi: rowRoi,
+                              isDangerPopular: isDangerPop,
+                              isMinefield,
+                            })
                             const cushionPed = evaluation.cushionPedigree
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
                             return (
@@ -2810,6 +2891,29 @@ function pushRaceHistory(id: string) {
                                     )}
                                   >
                                     {reboundBadge.label}
+                                  </span>
+                                ) : null}
+                                {gradedPaceBadge ? (
+                                  <span
+                                    data-reason-tag
+                                    title={`${gradedPaceBadge.label}：${gradedPaceBadge.detailText}`}
+                                    className={cn(
+                                      "rounded-full px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap ring-1",
+                                      gradedPaceBadge.isSuperTreasure
+                                        ? "bg-[#991B1B] text-[#FEF3C7] ring-[#B7791F]"
+                                        : "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                    )}
+                                  >
+                                    {gradedPaceBadge.label}
+                                  </span>
+                                ) : null}
+                                {dirtOuterBadge ? (
+                                  <span
+                                    data-reason-tag
+                                    title={`${dirtOuterBadge.label}：${dirtOuterBadge.detailText}`}
+                                    className="rounded-full bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#975A16] ring-1 ring-[#B7791F]"
+                                  >
+                                    {dirtOuterBadge.label}
                                   </span>
                                 ) : null}
                                 {cushionBadge && cushionBadge.tone !== "mine" ? (
@@ -2972,7 +3076,8 @@ function pushRaceHistory(id: string) {
                     ) : null}
                   </Fragment>
                 )
-              })}
+              })
+              })()}
             </tbody>
           </table>
         </div>
