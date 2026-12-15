@@ -156,12 +156,12 @@ export function StatPlanPanel({
                 ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
               </p>
             </div>
-          ) : selected.plan.summary ? (
+          ) : !isGraded && selected.plan.summary ? (
             <p className="mt-1.5 text-sm leading-6 font-semibold text-[#1A202C]">{selected.plan.summary}</p>
           ) : null}
 
           {!isDataPass && !isGradedPass && selected.plan.active ? (
-            <ul className="mt-3 space-y-2.5">
+            <ul className={cn("space-y-2.5", !isGraded && "mt-3")}>
               {selected.plan.lines.map((line) => {
                 const parsed = parseBetLine(line)
                 if (!parsed) {
@@ -213,14 +213,6 @@ export function StatPlanPanel({
             </ul>
           ) : null}
 
-          {board.baseline.value !== null ? (
-            <p
-              className="mt-2.5 border-t border-[#E2E8E4]/80 pt-1.5 text-[11px] leading-5 text-[#4A5568]"
-              title={board.baseline.label}
-            >
-              基準指数：{board.baseline.value}（{board.baseline.label}）
-            </p>
-          ) : null}
         </div>
       </div>
     </section>
