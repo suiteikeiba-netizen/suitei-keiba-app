@@ -131,6 +131,15 @@ export function formatMobileBodyWeight(kg: number | null, diff: number | null, s
   return `馬体重: ${kg}kg (${signed})`
 }
 
+const RUNNING_STYLE_LABELS = new Set<string>(["逃げ", "先行", "差し", "追込"])
+
+/** 出走表表示用。過去走が無い新馬や、逃げ・先行・差し・追込に確定していない馬は全角ハイフン。 */
+export function formatRunningStyleLabel(horse: Pick<UpcomingHorse, "runningStyle" | "prevFinish">): string {
+  if (horse.prevFinish === null) return "－"
+  const style = String(horse.runningStyle ?? "").trim()
+  return RUNNING_STYLE_LABELS.has(style) ? style : "－"
+}
+
 type FactorNoteRow = {
   text: string
   delta: number | null
@@ -460,6 +469,7 @@ export function HorseDetailModal({
               >
                 {horse.jockey}
               </button>
+              <span> ／ {formatRunningStyleLabel(horse)}</span>
             </p>
           </div>
           <button

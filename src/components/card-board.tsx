@@ -6,7 +6,7 @@ import { actionButtonClass, infoBadgeClass } from "@/components/chrome"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { HorseDetailModal, displayedExpectedRoi, formatMobileBodyWeight } from "@/components/horse-detail-modal"
+import { HorseDetailModal, displayedExpectedRoi, formatMobileBodyWeight, formatRunningStyleLabel } from "@/components/horse-detail-modal"
 import { WatchlistModal } from "@/components/watchlist-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceForecastPanel } from "@/components/race-forecast"
@@ -2267,7 +2267,7 @@ function pushRaceHistory(id: string) {
                     })() : null}
                   </div>
 
-                  {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
+                  {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) / 脚質 */}
                   {watchedEntry && watchedEntry.memo ? (
                     <p className="truncate rounded-md border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-0.5 text-[11px] leading-4 font-semibold text-[#975A16]">
                       [注目] {watchedEntry.memo}
@@ -2295,6 +2295,8 @@ function pushRaceHistory(id: string) {
                       </button>
                       <span className="tabular-nums">({horse.impost}kg)</span>
                     </span>
+                    <span aria-hidden className="text-[#CBD5CE]">／</span>
+                    <span>{formatRunningStyleLabel(horse)}</span>
                   </p>
 
                   {/* 3行目: 回収率・地雷回避直結の精鋭バッジのみ表示 */}
@@ -2542,7 +2544,10 @@ function pushRaceHistory(id: string) {
                 <th className={cn(headCell, "w-7 px-0.5 text-center")}>馬番</th>
                 <th className={cn(headCell, "w-8 px-0.5 text-center")}>印</th>
                 <th className={cn(headCell, "w-[160px] max-w-[168px] px-1.5")}>馬名</th>
-                <th className={cn(headCell, "w-9 text-center")}>性齢</th>
+                <th className={cn(headCell, "w-9 text-center")}>
+                  <span className="block">性齢</span>
+                  <span className="block">脚質</span>
+                </th>
                 <th className={cn(headCell, "max-w-[78px]")}>騎手</th>
                 <th className={cn(headCell)}>継続／間隔</th>
                 <th className={cn(headCell, "text-right")}>斤量</th>
@@ -2655,7 +2660,10 @@ function pushRaceHistory(id: string) {
                         </div>
                       </td>
                       <td className={cn(bodyCell, "w-9 text-center text-[11px] whitespace-nowrap text-[#4A5568]")}>
-                        {horse.sex}{horse.age}
+                        <div className="flex flex-col items-center leading-tight">
+                          <span>{horse.sex}{horse.age}</span>
+                          <span>{formatRunningStyleLabel(horse)}</span>
+                        </div>
                       </td>
                       <td className={cn(bodyCell, "max-w-[78px] whitespace-nowrap")}>
                         <button
