@@ -399,13 +399,14 @@ function formatWeatherAndTrack(
   return race.weather ? `天候:${race.weather} / ${trackLabel}` : trackLabel
 }
 
-function ExpectedRoiBadge({ roi }: { roi: number | null }) {
+function ExpectedRoiBadge({ roi, className }: { roi: number | null; className?: string }) {
   const hot = roi !== null && roi >= 100
   return (
     <span
       className={cn(
         "rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
-        hot ? "bg-[#ECFDF5] text-[#14532D] ring-[#B7791F]" : "bg-[#F4F6F3] text-[#4A5568] ring-[#DCE4DE]"
+        hot ? "bg-[#ECFDF5] text-[#14532D] ring-[#B7791F]" : "bg-[#F4F6F3] text-[#4A5568] ring-[#DCE4DE]",
+        className
       )}
     >
       {roi !== null ? `期待${roi}%` : "期待—"}
@@ -2155,6 +2156,7 @@ function pushRaceHistory(id: string) {
             const { winOdds: displayWinOdds, popularity: displayPopularity } = resolveDisplayOdds(horse, aiHorse)
             const hasValidOdds = displayWinOdds > 0
             const displayedRoi = displayedExpectedRoi(aiHorse?.aiWinProb, displayWinOdds)
+            const runningStyleLabel = formatRunningStyleLabel(horse)
             const mobileStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
             const hasJockeyGateDanger = mobileStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
             return (
@@ -2235,15 +2237,15 @@ function pushRaceHistory(id: string) {
                           : "オッズ未確定"}
                     </p>
                   </div>
-                  {/* 中段: 勝率・期待値・スコア・スピード指数。馬名の行とは別段 */}
-                  <div className="flex flex-wrap items-center gap-1">
+                  {/* 中段: 勝率・期待値・スコア・スピード指数・脚質。馬名の行とは別段 */}
+                  <div className="flex flex-nowrap items-center gap-0.5">
                     {aiHorse && !horse.scratched ? (
-                      <span className="rounded bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap text-[#14532D] tabular-nums ring-1 ring-[#86EFAC]">
+                      <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#ECFDF5] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#14532D] tabular-nums ring-1 ring-[#86EFAC]">
                         勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%
                       </span>
                     ) : null}
-                    <ExpectedRoiBadge roi={displayedRoi} />
-                    <Badge className={cn("h-4 px-1.5 text-[10px] whitespace-nowrap", RANK_CLASS[evaluation.rank])}>
+                    <ExpectedRoiBadge roi={displayedRoi} className="inline-flex h-4 shrink-0 items-center px-1 py-0 leading-none" />
+                    <Badge className={cn("h-4 shrink-0 px-1 text-[10px] leading-none whitespace-nowrap", RANK_CLASS[evaluation.rank])}>
                       {evaluation.rank} {horse.scratched ? "－" : `${evaluation.score}点`}
                     </Badge>
                     {!horse.scratched ? (() => {
@@ -2253,7 +2255,7 @@ function pushRaceHistory(id: string) {
                       return (
                         <span
                           className={cn(
-                            "rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
+                            "inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none whitespace-nowrap tabular-nums ring-1",
                             isOverBaseline
                               ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]/50"
                               : spVal !== null
@@ -2265,9 +2267,19 @@ function pushRaceHistory(id: string) {
                         </span>
                       )
                     })() : null}
+                    <span
+                      className={cn(
+                        "ml-auto inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none whitespace-nowrap ring-1",
+                        runningStyleLabel === "－"
+                          ? "bg-[#F8FAFC] text-[#64748B] ring-[#CBD5E1]"
+                          : "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                      )}
+                    >
+                      {runningStyleLabel}
+                    </span>
                   </div>
 
-                  {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) / 脚質 */}
+                  {/* 2行目: 性齢 / 馬体重(増減) / 騎手名(斤量) */}
                   {watchedEntry && watchedEntry.memo ? (
                     <p className="truncate rounded-md border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-0.5 text-[11px] leading-4 font-semibold text-[#975A16]">
                       [注目] {watchedEntry.memo}
@@ -2295,8 +2307,6 @@ function pushRaceHistory(id: string) {
                       </button>
                       <span className="tabular-nums">({horse.impost}kg)</span>
                     </span>
-                    <span aria-hidden className="text-[#CBD5CE]">／</span>
-                    <span>{formatRunningStyleLabel(horse)}</span>
                   </p>
 
                   {/* 3行目: 回収率・地雷回避直結の精鋭バッジのみ表示 */}
