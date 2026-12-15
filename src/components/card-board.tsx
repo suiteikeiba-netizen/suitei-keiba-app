@@ -312,20 +312,11 @@ function MarkButton({
   onCycle: () => void
   passMode?: boolean
 }) {
-  if (passMode) {
-    return (
-      <span
-        aria-label={`${number > 0 ? `${number}番` : ""}${name}の予想印。見送りレースのため印なし`}
-        className="mx-auto flex size-7 items-center justify-center rounded-md border border-[#E2E8E4] bg-[#F8FAFC] text-xs font-bold leading-none text-[#94A3B8]"
-      >
-        －
-      </span>
-    )
-  }
+  const shown = passMode && !mark ? "－" : mark
   return (
     <button
       type="button"
-      aria-label={`${number > 0 ? `${number}番` : ""}${name}の予想印。現在は${mark || "無印"}。タップで切り替え`}
+      aria-label={`${number > 0 ? `${number}番` : ""}${name}の予想印。現在は${shown || "無印"}。タップで切り替え`}
       onClick={(event) => {
         event.stopPropagation()
         onCycle()
@@ -337,7 +328,7 @@ function MarkButton({
           : "border-[#CBD5CE] text-xs font-medium text-[#4A5568]"
       )}
     >
-      {mark || "印"}
+      {shown || "印"}
     </button>
   )
 }
@@ -929,7 +920,7 @@ function pushRaceHistory(id: string) {
 
   const statRetryCountRef = useRef<Map<string, number>>(new Map())
   const isMissingRequiredStatBoard = (data: RaceApiPayload) =>
-    Boolean(data.race && !isMaidenOrJumpRace(data.race) && !data.statBoard)
+    Boolean(data.race && !data.statBoard)
 
   function markStatFailed(id: string) {
     setStatFailedRaceIds((prev) => {
@@ -1413,9 +1404,9 @@ function pushRaceHistory(id: string) {
     }
     return map
   }, [currentAiBundle, evaluated, forecast, isDataPassRace, race])
-  // 未編集のレースは常に上部の「推奨印（forecast.marks）」と100%自動一致させる。見送りレースは全馬印なし。
+  // 未編集は推奨印に合わせる。見送りのAI印は空（画面は－）。ユーザーが保存した印だけ手動表示する。
   const raceMarks = useMemo(
-    () => (isDataPassRace ? {} : hasCustomMarks ? customRaceMarks : aiMarkByNumber),
+    () => (hasCustomMarks ? customRaceMarks : isDataPassRace ? {} : aiMarkByNumber),
     [aiMarkByNumber, customRaceMarks, hasCustomMarks, isDataPassRace]
   )
   const rows = useMemo(
@@ -2146,12 +2137,12 @@ function pushRaceHistory(id: string) {
                     【重賞専用対象】
                   </span>
                 ) : null}
-                {statBoard?.baseline.value != null ? (
+                {isDataPassRace || statBoard?.baseline.value != null ? (
                   <span
                     className="shrink-0 rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-2 py-1 text-[11px] leading-none font-bold tabular-nums text-[#1B4332] sm:text-xs"
-                    title={statBoard.baseline.label}
+                    title={statBoard?.baseline.label}
                   >
-                    基準指数：{statBoard.baseline.value}
+                    基準指数：{statBoard?.baseline.value != null ? statBoard.baseline.value : "－"}
                   </span>
                 ) : null}
               </div>
@@ -2298,7 +2289,7 @@ function pushRaceHistory(id: string) {
                     </p>
                   </div>
                   {/* 中段: 勝率・期待値・スコア・スピード指数・脚質。馬名の行とは別段 */}
-                  <div className="flex flex-nowrap items-center gap-0.5">
+                  <div className="flex flex-wrap items-center gap-0.5">
                     {aiHorse && !horse.scratched ? (
                       <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#ECFDF5] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#14532D] tabular-nums ring-1 ring-[#86EFAC]">
                         勝率{(aiHorse.aiWinProb * 100).toFixed(1)}%

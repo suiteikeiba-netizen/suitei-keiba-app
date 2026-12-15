@@ -2970,6 +2970,19 @@ async function main() {
     if (!cardBoardSrc24.includes("resolveDisplaySpeedIndex")) {
       c24Failures.push("card-board.tsx に resolveDisplaySpeedIndex が組み込まれていない")
     }
+    const mobileSpeedStart = cardBoardSrc24.indexOf("中段: 勝率")
+    const mobileSpeedEnd = cardBoardSrc24.indexOf("指数 {spVal !== null ? spVal : \"－\"}", mobileSpeedStart)
+    const mobileSpeedBadge = mobileSpeedStart >= 0 && mobileSpeedEnd > mobileSpeedStart
+      ? cardBoardSrc24.slice(mobileSpeedStart, mobileSpeedEnd)
+      : ""
+    if (!mobileSpeedBadge) {
+      c24Failures.push("card-board.tsx の出走表カードにスピード指数表示（指数 {値}）が存在しない")
+    } else if (mobileSpeedBadge.includes("flex-nowrap")) {
+      c24Failures.push("card-board.tsx の指数バッジ行が flex-nowrap のため、狭い画面ではみ出した指数が欠ける")
+    }
+    if (!cardBoardSrc24.includes("指数 {resolveDisplaySpeedIndex(horse, evaluation, statBoard)")) {
+      c24Failures.push("card-board.tsx のデスクトップ出走表に resolveDisplaySpeedIndex の表示要素がない")
+    }
     if (!cardRouteSrc.includes("applySpeedIndexFromStatBoard")) {
       c24Failures.push("api/card/route.ts の overlayRacePayload に statBoard 由来スピード指数補完がない")
     }
