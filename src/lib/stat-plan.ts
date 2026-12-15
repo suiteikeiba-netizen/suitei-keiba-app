@@ -88,7 +88,7 @@ export type StatHorseView = {
   prevSpeedIndex?: number | null
 }
 
-export type StatTicketKind = "単勝" | "複勝" | "ワイド" | "馬連" | "3連複"
+export type StatTicketKind = "単勝" | "複勝" | "ワイド" | "馬連" | "馬単" | "3連複" | "3連単"
 
 export type StatTicket = {
   kind: StatTicketKind
@@ -507,6 +507,84 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
   return [...markedPartners, ...statPartners]
 }
 
+function buildFormationTrioTickets(axis: Signal, partners: Signal[]): StatTicket[] {
+  const tickets: StatTicket[] = []
+  const validPartners = partners.filter((p) => p.horse.number > 0 && p.horse.number !== axis.horse.number).slice(0, 5)
+  if (axis.horse.number <= 0 || validPartners.length < 2) return tickets
+  const secondRow = validPartners.slice(0, 2)
+  const thirdRow = validPartners
+
+  // 3連複フォーメーション：◎ － ○, ▲ － ○, ▲, ☆, △, ×（最大7点）
+  const seenTrio = new Set<string>()
+  for (const s of secondRow) {
+    for (const t of thirdRow) {
+      if (s.horse.number === t.horse.number) continue
+      const key = [axis.horse.number, s.horse.number, t.horse.number].sort((a, b) => a - b).join("-")
+      if (seenTrio.has(key)) continue
+      seenTrio.add(key)
+      tickets.push({
+        kind: "3連複",
+        horses: [axis.horse.number, s.horse.number, t.horse.number],
+        text: `3連複 ${axis.label}-${s.label}-${t.label}`,
+      })
+    }
+  }
+
+  // 3連単フォーメーション：◎ → ○, ▲ → ○, ▲, ☆, △, ×（最大8点）
+  for (const s of secondRow) {
+    for (const t of thirdRow) {
+      if (s.horse.number === t.horse.number) continue
+      tickets.push({
+        kind: "3連単",
+        horses: [axis.horse.number, s.horse.number, t.horse.number],
+        text: `3連単 ${axis.label}→${s.label}→${t.label}`,
+      })
+    }
+  }
+
+  return tickets
+}
+
+function buildGraded27Tickets(head: Signal, partnerPool: Signal[]): StatTicket[] {
+  if (head.horse.number <= 0) return []
+  const partners = partnerPool.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number).slice(0, 5)
+  if (partners.length === 0) return []
+  const tickets: StatTicket[] = []
+
+  // 単勝：◎（1点）
+  tickets.push({
+    kind: "単勝",
+    horses: [head.horse.number],
+    text: `単勝 ${head.label}`,
+  })
+  // 複勝：○（1点）
+  const taikou = partners[0]!
+  tickets.push({
+    kind: "複勝",
+    horses: [taikou.horse.number],
+    text: `複勝 ${taikou.label}`,
+  })
+  // 馬連流し：◎ － ○, ▲, ☆, △, ×（最大5点）
+  for (const p of partners) {
+    tickets.push({
+      kind: "馬連",
+      horses: [head.horse.number, p.horse.number],
+      text: `馬連 ${head.label}-${p.label}`,
+    })
+  }
+  // 馬単流し：◎ → ○, ▲, ☆, △, ×（最大5点）
+  for (const p of partners) {
+    tickets.push({
+      kind: "馬単",
+      horses: [head.horse.number, p.horse.number],
+      text: `馬単 ${head.label}→${p.label}`,
+    })
+  }
+  // 3連複フォーメーション（7点）＋ 3連単フォーメーション（8点）
+  tickets.push(...buildFormationTrioTickets(head, partners))
+  return tickets
+}
+
 function buildAiPlanFromAxis(
   head: Signal | null,
   signals: Signal[],
@@ -534,14 +612,33 @@ function buildAiPlanFromAxis(
   }
   const partnerPool = selectAiPartners(head, signals)
   if (graded) {
-    // 重賞厳選6点構成：◎軸の単勝1・複勝1・馬連流し2(○▲)・ワイド流し2(○▲)＝600円/R
-    const topTwoPartners = partnerPool.slice(0, 2)
-    const baseTickets = fitTickets([head], topTwoPartners, 6, false).filter((ticket) => ticket.horses.length > 0)
-    const tickets = prependPure15Win(baseTickets)
+    // 平地重賞（GI・GII・GIII）専用27点構成：単勝1・複勝1・馬連流し5・馬単流し5・3連複フォーメーション7・3連単フォーメーション8＝27点
+    const gradedPartners: Signal[] = []
+    const usedKeys = new Set<string>([head.key])
+    const addCandidate = (sig: Signal) => {
+      if (gradedPartners.length >= 5) return
+      if (usedKeys.has(sig.key) || sig.measuredDanger || sig.horse.number <= 0) return
+      usedKeys.add(sig.key)
+      gradedPartners.push(sig)
+    }
+    for (const sig of partnerPool) addCandidate(sig)
+    // 6番手印「×」の安全馬を優先追加
+    for (const sig of signals) {
+      if (sig.mark === "×") addCandidate(sig)
+    }
+    // 危険馬除外等で5頭未満の場合は残りの安全馬からAI勝率・期待値順に補充（危険馬は厳格除外）
+    if (gradedPartners.length < 5) {
+      const safeRest = signals
+        .filter((sig) => !usedKeys.has(sig.key) && !sig.measuredDanger && sig.horse.number > 0)
+        .sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
+      for (const sig of safeRest) addCandidate(sig)
+    }
+    const topFivePartners = gradedPartners.slice(0, 5)
+    const tickets = buildGraded27Tickets(head, topFivePartners)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
       const treasureNotes: string[] = []
-      for (const sig of [head, ...topTwoPartners]) {
+      for (const sig of [head, ...topFivePartners]) {
         if (sig.isGradedPaceTreasure) {
           treasureNotes.push(`${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`)
         } else if (sig.isDirtOuterDebutTreasure) {
@@ -552,8 +649,8 @@ function buildAiPlanFromAxis(
         pocketNote
           ? pocketNote
           : head.ev !== null && head.ev >= 100
-            ? "【重賞EV100%超・単勝期待値特化軸】厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
-            : "厳選6点構成（単勝1・複勝1・馬連2・ワイド2＝600円/R）"
+            ? "【重賞EV100%超・単勝期待値特化軸】平地重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
+            : "平地重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
       const evLabel = treasureNotes.length > 0 ? `${treasureNotes.join(" ／ ")} ／ ${baseLabel}` : baseLabel
       return {
         id: "ai",
@@ -654,8 +751,8 @@ function guardStatBoardOutput(
     const axisNumbers = new Set<number>()
     const allNumbers = new Set<number>()
     for (const ticket of aiPlan.tickets) {
-      // 純粋15軸単勝特注の追加単勝チケットは別馬番の単独単勝として許可（軸チェックは連系・複勝または◎軸で行う）
-      if (ticket.horses.length > 0 && ticket.kind !== "単勝") {
+      // 純粋15軸単勝特注の追加単勝や平地重賞の複勝○は別馬番の単発券として許可（軸チェックは連系馬券で行う）
+      if (ticket.horses.length > 0 && ticket.kind !== "単勝" && ticket.kind !== "複勝") {
         axisNumbers.add(ticket.horses[0]!)
       }
       for (const num of ticket.horses) allNumbers.add(num)
@@ -1307,24 +1404,37 @@ export function buildStatBoard(
   })
 
   const upsetOn = reasons.length > 0
-  const kenkonTarget = pointTarget(field, "kenkon")
   let kenkon = emptyPlan("kenkon", "【乾坤一擲プラン】", upsetOn ? "条件を満たす穴馬がいないため見送り" : "波乱スイッチがオフのため見送り")
   if (upsetOn && kenkonPool.length > 0) {
-    const axisCount = kenkonTarget >= 10 && kenkonPool.length >= 2 ? 2 : 1
-    const axes = kenkonPool.slice(0, axisCount)
-    const axisKeys = new Set(axes.map((item) => item.key))
+    // 乾坤一擲（穴馬）専用15点構成：3連複フォーメーション7点＋3連単フォーメーション8点＝15点（単複ワイド等は廃止）
+    const primaryAxis = kenkonPool[0]!
+    const axes = [primaryAxis]
+    const axisKey = primaryAxis.key
     const fillers = signals
       .filter(
         (item) =>
-          !axisKeys.has(item.key) &&
+          item.key !== axisKey &&
           (!item.measuredDanger || item.dirtCaution3RouteC) &&
           usable(item) &&
           item.horse.winOdds >= 5 &&
           !(item.horse.popularity === 1 && item.horse.winOdds < 3.5)
       )
       .sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
-    const partnerPool = [...kenkonPool.filter((item) => !axisKeys.has(item.key)), ...fillers.filter((item) => !kenkonPool.some((hole) => hole.key === item.key))]
-    const tickets = fitTickets(axes, partnerPool, kenkonTarget, false).filter((ticket) => ticket.horses.length > 0)
+    const fallbackPartners = signals
+      .filter((item) => item.key !== axisKey && !item.measuredDanger && item.horse.number > 0)
+      .sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
+    const seenKeys = new Set<string>([axisKey])
+    const partnerPool: Signal[] = []
+    for (const list of [kenkonPool, fillers, fallbackPartners]) {
+      for (const item of list) {
+        if (seenKeys.has(item.key) || item.horse.number <= 0) continue
+        seenKeys.add(item.key)
+        partnerPool.push(item)
+        if (partnerPool.length >= 5) break
+      }
+      if (partnerPool.length >= 5) break
+    }
+    const tickets = buildFormationTrioTickets(primaryAxis, partnerPool)
     const lines = planLines(tickets)
     const treasureAxes = axes.filter((item) => item.isFirstTimeTreasure)
     const speedTreasureAxes = axes.filter((item) => item.isSpeedIndexTreasure)
@@ -1719,12 +1829,21 @@ function sameCombo(left: number[], right: number[]) {
   return a.every((num, index) => num === b[index])
 }
 
+function sameOrderedCombo(left: number[], right: number[]) {
+  if (left.length !== right.length || left.length === 0) return false
+  return left.every((num, index) => num === right[index])
+}
+
 function ticketReturn(payouts: ConfirmedPayout[], ticket: StatTicket) {
   if (ticket.horses.length === 0) return 0
+  const ordered = ticket.kind === "馬単" || ticket.kind === "3連単"
   let total = 0
   for (const item of payouts) {
     if (item.type !== ticket.kind || !Number.isFinite(item.payout) || item.payout <= 0) continue
-    if (sameCombo(ticket.horses, comboNumbers(item.combo))) total += item.payout
+    const matched = ordered
+      ? sameOrderedCombo(ticket.horses, comboNumbers(item.combo))
+      : sameCombo(ticket.horses, comboNumbers(item.combo))
+    if (matched) total += item.payout
   }
   return total
 }

@@ -16,17 +16,60 @@ function wheelLine(title: string, combos: number[][], ordered: boolean) {
     new Set(combos.map((combo) => combo[1])).size === combos.length
   if (wheeled && axis !== undefined) {
     const partners = combos.map((combo) => combo[1]).join(", ")
-    const name = !ordered && combos.length >= 2 ? `${title}流し` : title
-    const joiner = ordered ? "・2着" : " － "
-    if (ordered) return `【${name}】1着${axis}・2着${partners}（${combos.length}点）`
-    return `【${name}】${axis}${joiner}${partners}（${combos.length}点）`
+    const name = combos.length >= 2 ? `${title}流し` : title
+    if (ordered) return `【${name}】${axis} → ${partners}（${combos.length}点）`
+    return `【${name}】${axis} － ${partners}（${combos.length}点）`
   }
-  const dash = "－"
-  const body = combos.map((combo) => combo.join(dash)).join(", ")
+  const sep = ordered ? "→" : "－"
+  const body = combos.map((combo) => combo.join(sep)).join(", ")
   return `【${title}】${body}（${combos.length}点）`
 }
 
+function formation3Line(title: string, combos: number[][], ordered: boolean): string | null {
+  if (combos.length === 0 || !combos.every((c) => c.length === 3)) return null
+  const axis = combos[0]![0]!
+  if (!combos.every((c) => c[0] === axis)) return null
+
+  const secondSet: number[] = []
+  const thirdSet: number[] = []
+  for (const [, s, t] of combos) {
+    if (!secondSet.includes(s!)) secondSet.push(s!)
+    if (!thirdSet.includes(t!)) thirdSet.push(t!)
+  }
+  // 2頭目に含まれる馬も3頭目列の先頭に揃える（◎ － ○,▲ － ○,▲,☆,△,× 形式）
+  const mergedThird: number[] = []
+  for (const n of secondSet) {
+    if (!mergedThird.includes(n)) mergedThird.push(n)
+  }
+  for (const n of thirdSet) {
+    if (!mergedThird.includes(n)) mergedThird.push(n)
+  }
+
+  // 実際にこのフォーメーション展開と完全一致するか確認
+  const expectedKeys = new Set<string>()
+  for (const s of secondSet) {
+    for (const t of mergedThird) {
+      if (s === t || s === axis || t === axis) continue
+      const key = ordered ? `${axis}-${s}-${t}` : [axis, s, t].sort((a, b) => a - b).join("-")
+      expectedKeys.add(key)
+    }
+  }
+  const actualKeys = new Set(
+    combos.map((c) => (ordered ? c.join("-") : [...c].sort((a, b) => a - b).join("-")))
+  )
+  if (expectedKeys.size === actualKeys.size && [...expectedKeys].every((k) => actualKeys.has(k))) {
+    const joiner = ordered ? " → " : " － "
+    return `【${title}フォーメーション】${axis}${joiner}${secondSet.join(", ")}${joiner}${mergedThird.join(", ")}（${combos.length}点）`
+  }
+  return null
+}
+
 function orderedGroups(title: string, combos: number[][]) {
+  if (title === "馬単") return wheelLine("馬単", combos, true)
+  if (title === "3連単") {
+    const formed = formation3Line("3連単", combos, true)
+    if (formed) return formed
+  }
   const groups: { prefix: number[]; tails: number[] }[] = []
   for (const combo of combos) {
     const prefix = combo.slice(0, -1)
@@ -49,6 +92,10 @@ function kindLine(kind: string, combos: number[][]) {
   }
   if (kind === "馬単" || kind === "3連単") return orderedGroups(kind, combos)
   if (kind === "馬連" || kind === "ワイド") return wheelLine(kind, combos, false)
+  if (kind === "3連複") {
+    const formed = formation3Line("3連複", combos, false)
+    if (formed) return formed
+  }
   const body = combos.map((combo) => combo.join("－")).join(", ")
   return `【${kind}】${body}（${combos.length}点）`
 }
@@ -57,7 +104,7 @@ function kindLine(kind: string, combos: number[][]) {
 export function formatStatTicketLines(tickets: LineTicket[]): string[] {
   const ready = tickets.filter((ticket) => ticket.horses.length > 0 && ticket.horses.every((num) => num > 0))
   if (ready.length === 0) return []
-  const order = ["単勝", "複勝", "ワイド", "馬連", "3連複", "馬単", "3連単"]
+  const order = ["単勝", "複勝", "ワイド", "馬連", "馬単", "3連複", "3連単"]
   const lines: string[] = []
   for (const kind of order) {
     const combos = ready.filter((ticket) => ticket.kind === kind).map((ticket) => ticket.horses)

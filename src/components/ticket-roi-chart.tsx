@@ -21,11 +21,13 @@ const CATEGORIES: { id: PlanRoiCategory; label: string }[] = [
 
 const EMPTY_RACES = "0レース（2026年12月19日開催より集計開始）"
 
-const PLAN_GROUPS: {
+type PlanGroup = {
   id: string
   label: string
   tickets: { name: StatTicketKind; tone: "win" | "place"; betLabel: string }[]
-}[] = [
+}
+
+const NORMAL_PLAN_GROUPS: PlanGroup[] = [
   {
     id: "single",
     label: "単勝・複勝",
@@ -48,6 +50,50 @@ const PLAN_GROUPS: {
     tickets: [{ name: "3連複", tone: "win", betLabel: "3連複（1点100円）" }],
   },
 ]
+
+const GRADED_PLAN_GROUPS: PlanGroup[] = [
+  {
+    id: "single",
+    label: "単勝・複勝",
+    tickets: [
+      { name: "単勝", tone: "win", betLabel: "単勝（1点100円）" },
+      { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
+    ],
+  },
+  {
+    id: "pair",
+    label: "馬連・馬単",
+    tickets: [
+      { name: "馬連", tone: "place", betLabel: "馬連流し（1点100円）" },
+      { name: "馬単", tone: "win", betLabel: "馬単流し（1点100円）" },
+    ],
+  },
+  {
+    id: "trio",
+    label: "3連複・3連単",
+    tickets: [
+      { name: "3連複", tone: "place", betLabel: "3連複フォーメーション（1点100円）" },
+      { name: "3連単", tone: "win", betLabel: "3連単フォーメーション（1点100円）" },
+    ],
+  },
+]
+
+const KENKON_PLAN_GROUPS: PlanGroup[] = [
+  {
+    id: "trio",
+    label: "3連複・3連単（15点）",
+    tickets: [
+      { name: "3連複", tone: "place", betLabel: "3連複フォーメーション（7点・1点100円）" },
+      { name: "3連単", tone: "win", betLabel: "3連単フォーメーション（8点・1点100円）" },
+    ],
+  },
+]
+
+function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
+  if (category === "graded") return GRADED_PLAN_GROUPS
+  if (category === "kenkon") return KENKON_PLAN_GROUPS
+  return NORMAL_PLAN_GROUPS
+}
 
 function arcColor(value: number, tone: "win" | "place") {
   if (value >= 100) return tone === "win" ? "#B7791F" : "#1B4332"
@@ -160,10 +206,11 @@ export function TicketRoiChart({
   const displayYear = selectedYear ?? defaultYear
   const displayMonth = selectedMonth ?? defaultMonth
   const isAllPeriod = year === "all" && month === 0
-  const [planGroupId, setPlanGroupId] = useState(PLAN_GROUPS[0].id)
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("ai-normal")
+  const activePlanGroups = planGroupsForCategory(category)
+  const [planGroupId, setPlanGroupId] = useState(NORMAL_PLAN_GROUPS[0].id)
   const [rulesOpen, setRulesOpen] = useState(false)
-  const planGroup = PLAN_GROUPS.find((item) => item.id === planGroupId) ?? PLAN_GROUPS[0]
+  const planGroup = activePlanGroups.find((item) => item.id === planGroupId) ?? activePlanGroups[0]
   const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
   const planStats = useMemo(() => {
     return planGroup.tickets.map((ticket) => ({
@@ -186,7 +233,10 @@ export function TicketRoiChart({
               type="button"
               role="tab"
               aria-selected={category === item.id}
-              onClick={() => setCategory(item.id)}
+              onClick={() => {
+                setCategory(item.id)
+                setPlanGroupId(planGroupsForCategory(item.id)[0].id)
+              }}
               className={cn(
                 "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-xs",
                 category === item.id ? "bg-[#1B4332] text-white shadow-sm" : "bg-[#F4F6F3] text-[#1A202C] hover:bg-[#E7EFEA]"
@@ -232,11 +282,11 @@ export function TicketRoiChart({
                   </div>
                   <div className="py-1.5">
                     <dt className="font-semibold text-[#975A16]">【乾坤一擲（穴馬）】</dt>
-                    <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の特別買い目回収率</dd>
+                    <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の15点構成（3連複7点・3連単8点）回収率</dd>
                   </div>
                   <div className="py-1.5">
                     <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                    <dd>G1・G2・G3重賞レース専用の買い目プラン回収率</dd>
+                    <dd>平地重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
                   </div>
                 </dl>
               </div>
@@ -321,8 +371,12 @@ export function TicketRoiChart({
             </span>
           </label>
         </div>
-        <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="券種">
-          {PLAN_GROUPS.map((item) => (
+        <div
+          className={cn("grid gap-1", activePlanGroups.length === 1 ? "grid-cols-1" : "grid-cols-3")}
+          role="tablist"
+          aria-label="券種"
+        >
+          {activePlanGroups.map((item) => (
             <button
               key={item.id}
               type="button"

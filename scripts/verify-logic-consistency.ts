@@ -84,6 +84,7 @@ import {
   isCompletePassSelection,
   isMaidenOrJumpRace,
   resolveStatPlanSelection,
+  settleStatPlan,
   type StatMaterials,
 } from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
@@ -246,8 +247,8 @@ function makeJockeyDangerMaterials(jockeyName: string, gate: number, runningStyl
 }
 
 function extractAxisNumbers(tickets: { kind?: string; horses: number[] }[]): number[] {
-  const nonWin = tickets.filter((t) => t.horses.length > 0 && t.kind !== "単勝").map((t) => t.horses[0]!)
-  if (nonWin.length > 0) return [...new Set(nonWin)]
+  const nonSingle = tickets.filter((t) => t.horses.length > 0 && t.kind !== "単勝" && t.kind !== "複勝").map((t) => t.horses[0]!)
+  if (nonSingle.length > 0) return [...new Set(nonSingle)]
   return [...new Set(tickets.filter((t) => t.horses.length > 0).map((t) => t.horses[0]!))]
 }
 
@@ -670,8 +671,24 @@ async function main() {
     if (!board.aiPlan.active || axes.length !== 1 || axes[0] !== 1) {
       c1Failures.push(`ケース1E失敗: 重賞の軸が◎(1番)と一致しない (axes=${axes.join(",")})`)
     }
-    if (board.aiPlan.pointCount > 6 || board.aiPlan.tickets.some((t) => t.kind === "3連複")) {
-      c1Failures.push(`ケース1E失敗: 重賞厳選6点構成ではない (points=${board.aiPlan.pointCount})`)
+    const gWin = board.aiPlan.tickets.filter((t) => t.kind === "単勝").length
+    const gPlace = board.aiPlan.tickets.filter((t) => t.kind === "複勝").length
+    const gUmaren = board.aiPlan.tickets.filter((t) => t.kind === "馬連").length
+    const gUmatan = board.aiPlan.tickets.filter((t) => t.kind === "馬単").length
+    const gTrio = board.aiPlan.tickets.filter((t) => t.kind === "3連複").length
+    const gTrifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単").length
+    if (
+      board.aiPlan.pointCount !== 27 ||
+      gWin !== 1 ||
+      gPlace !== 1 ||
+      gUmaren !== 5 ||
+      gUmatan !== 5 ||
+      gTrio !== 7 ||
+      gTrifecta !== 8
+    ) {
+      c1Failures.push(
+        `ケース1E失敗: 平地重賞専用27点構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
+      )
     }
     if (all.includes(5)) {
       c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
@@ -3249,6 +3266,117 @@ async function main() {
     passed: c25Failures.length === 0,
     details: c25Details,
     failures: c25Failures,
+  })
+
+  // --- チェック㉖：平地重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション1行表示・3区分回収率統計連動 ---
+  const c26Failures: string[] = []
+  const c26Details: string[] = []
+  {
+    const gHorses = Array.from({ length: 16 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `統一重賞馬${num}`,
+        winOdds: num === 1 ? 3.8 : num === 10 ? 18.0 : 4.5 + num * 1.4,
+        popularity: num,
+        rideStreak: "継続2戦目",
+      })
+    })
+    const gRace = makeRace(gHorses, {
+      raceName: "有馬記念",
+      raceCondition: "オープン・ハンデ",
+      gradeCode: "G1",
+    })
+    const gEval: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+    for (const h of gHorses) {
+      gEval[String(h.number)] = { lowRoiCount: 0, highRoiCount: h.number === 10 ? 3 : 1, goodFactorCount: 2 }
+    }
+    const gAi = makeAiBundle(
+      gRace.id,
+      gHorses.map((h) => ({
+        number: h.number,
+        name: h.name,
+        prob: h.number === 1 ? 0.28 : h.number === 2 ? 0.22 : h.number === 3 ? 0.14 : h.number === 10 ? 0.08 : 0.03,
+        odds: h.winOdds,
+      }))
+    )
+    const gMarks = makeMarks([
+      { mark: "◎", number: 1, name: "統一重賞馬1" },
+      { mark: "○", number: 2, name: "統一重賞馬2" },
+      { mark: "▲", number: 3, name: "統一重賞馬3" },
+      { mark: "☆", number: 4, name: "統一重賞馬4" },
+      { mark: "△", number: 5, name: "統一重賞馬5" },
+      { mark: "×", number: 6, name: "統一重賞馬6" },
+    ])
+    const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
+    const gPlaceTicket = gBoard.aiPlan.tickets.find((t) => t.kind === "複勝")
+    if (gBoard.aiPlan.pointCount !== 27 || gPlaceTicket?.horses[0] !== 2) {
+      c26Failures.push(`平地重賞27点構成または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
+    }
+    const gLinesJoined = gBoard.aiPlan.lines.join("\n")
+    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "合計：27点"]) {
+      if (!gLinesJoined.includes(required)) {
+        c26Failures.push(`平地重賞フォーメーション1行表示に ${required} が欠落`)
+      }
+    }
+
+    // 乾坤一擲15点構成検証（3連複7点＋3連単8点＝15点、単複ワイド馬連なし）
+    if (!gBoard.kenkon.active) {
+      c26Failures.push("乾坤一擲テストケースで乾坤一擲プランが発火していない")
+    } else {
+      const kTrio = gBoard.kenkon.tickets.filter((t) => t.kind === "3連複").length
+      const kTrifecta = gBoard.kenkon.tickets.filter((t) => t.kind === "3連単").length
+      const kOther = gBoard.kenkon.tickets.filter((t) => t.kind !== "3連複" && t.kind !== "3連単").length
+      if (gBoard.kenkon.pointCount !== 15 || kTrio !== 7 || kTrifecta !== 8 || kOther !== 0) {
+        c26Failures.push(`乾坤一擲15点構成不一致 (total=${gBoard.kenkon.pointCount}, 3複=${kTrio}, 3単=${kTrifecta}, 他=${kOther})`)
+      }
+      const kLinesJoined = gBoard.kenkon.lines.join("\n")
+      for (const required of ["【3連複フォーメーション】", "【3連単フォーメーション】", "合計：15点"]) {
+        if (!kLinesJoined.includes(required)) {
+          c26Failures.push(`乾坤一擲フォーメーション1行表示に ${required} が欠落`)
+        }
+      }
+    }
+
+    // 3区分回収率統計 settleStatPlan の馬単・3連単着順厳密一致検証
+    const exactHit = settleStatPlan(gBoard.aiPlan, [
+      { type: "単勝", combo: "1", payout: 340, popularity: 1 },
+      { type: "複勝", combo: "2", payout: 180, popularity: 2 },
+      { type: "馬連", combo: "1-2", payout: 920, popularity: 1 },
+      { type: "馬単", combo: "1-2", payout: 1550, popularity: 1 },
+      { type: "3連複", combo: "1-2-3", payout: 2400, popularity: 2 },
+      { type: "3連単", combo: "1-2-3", payout: 8800, popularity: 3 },
+    ])
+    const reverseMiss = settleStatPlan(gBoard.aiPlan, [
+      { type: "馬単", combo: "2-1", payout: 2200, popularity: 3 },
+      { type: "3連単", combo: "2-1-3", payout: 12000, popularity: 5 },
+    ])
+    if (
+      !exactHit ||
+      exactHit["単勝"]?.stake !== 100 ||
+      exactHit["複勝"]?.stake !== 100 ||
+      exactHit["馬連"]?.stake !== 500 ||
+      exactHit["馬単"]?.stake !== 500 ||
+      exactHit["3連複"]?.stake !== 700 ||
+      exactHit["3連単"]?.stake !== 800 ||
+      exactHit["馬単"]?.returned !== 1550 ||
+      exactHit["3連単"]?.returned !== 8800
+    ) {
+      c26Failures.push(`重賞27点の3区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
+    }
+    if (!reverseMiss || (reverseMiss["馬単"]?.returned ?? 0) !== 0 || (reverseMiss["3連単"]?.returned ?? 0) !== 0) {
+      c26Failures.push(`馬単・3連単の逆順払戻が誤って的中扱いになっている (${JSON.stringify(reverseMiss)})`)
+    }
+
+    c26Details.push("平地重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
+    c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（馬単・3連単着順厳密一致）連動OK")
+  }
+  results.push({
+    id: "26",
+    title: "平地重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション表示・3区分統計連動検証",
+    passed: c26Failures.length === 0,
+    details: c26Details,
+    failures: c26Failures,
   })
 
   // --- 結果出力 ---

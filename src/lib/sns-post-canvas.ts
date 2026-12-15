@@ -1585,15 +1585,18 @@ function drawIgSlide6HonmeiPlan(ctx: CanvasRenderingContext2D, b: GradedSnsBundl
   ctx.font = `700 21px ${FONT_SANS}`
   ctx.fillText("AI推奨買い目プラン", padX + 44, planY + 16)
   ctx.fillStyle = C.ink
-  ctx.font = `600 18px ${FONT_SANS}`
   const planWidth = IG_WIDTH - padX * 2 - 88
   const planLines = scrubUnsetHorseNumber(b.plan)
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-  const maxPlanLines = Math.max(1, Math.floor((planH - 52) / 22))
+  const densePlan = planLines.length >= 5
+  const planFontSize = densePlan ? 15 : 18
+  const planStep = densePlan ? 19 : 22
+  ctx.font = `600 ${planFontSize}px ${FONT_SANS}`
+  const maxPlanLines = Math.max(1, Math.floor((planH - 46) / planStep))
   planLines.slice(0, maxPlanLines).forEach((line, i) => {
-    ctx.fillText(wrapLines(ctx, line, planWidth, 1)[0] ?? "", padX + 44, planY + 46 + i * 22)
+    ctx.fillText(wrapLines(ctx, line, planWidth, 1)[0] ?? "", padX + 44, planY + 42 + i * planStep)
   })
 
   drawLightFooter(ctx, IG_WIDTH, IG_HEIGHT, b, 6, 7)
@@ -1861,19 +1864,21 @@ function drawXPlanBlock(
   ctx.fillText(truncateText(ctx, "AI推奨買い目プラン", w), x, textY)
   textY += 28
 
-  ctx.fillStyle = X_WHITE
-  ctx.font = `500 18px ${FONT_SANS}`
   const plan = scrubUnsetHorseNumber((bundle.plan || bundle.strategy.summary || "").trim())
-  const lines = plan
+  const rawLines = plan
     .split("\n")
     .map((line) => line.trim())
     .filter(Boolean)
-    .slice(0, 4)
-    .map((line) => wrapLines(ctx, line, w, 1)[0] ?? "")
+    .slice(0, 7)
+  const compact = rawLines.length >= 5
+  ctx.fillStyle = X_WHITE
+  ctx.font = `500 ${compact ? 16 : 18}px ${FONT_SANS}`
+  const step = compact ? 20 : 22
+  const lines = rawLines.map((line) => wrapLines(ctx, line, w, 1)[0] ?? "")
   lines.forEach((line, index) => {
-    ctx.fillText(line, x, textY + index * 22)
+    ctx.fillText(line, x, textY + index * step)
   })
-  return textY + Math.max(1, lines.length) * 22
+  return textY + Math.max(1, lines.length) * step
 }
 
 /** X向け 3:4 1枚。白カードは使わず、深いグリーン地にゴールドと白文字を直接置く。 */
@@ -1934,7 +1939,8 @@ function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   const marks = b.marks.slice(0, 6)
   const markRowH = marks.length >= 6 ? 56 : 62
   const ticketCount = Math.max(1, Math.min(6, b.tickets.length))
-  const reservedBelowCommentary = 48 + ticketCount * 36 + 16 + 156
+  const planLineCount = Math.min(7, Math.max(1, (b.plan || "").split("\n").filter((l) => l.trim()).length))
+  const reservedBelowCommentary = 48 + ticketCount * 36 + 16 + (planLineCount >= 5 ? 216 : 156)
   const commentaryTop = y + 48 + (marks.length === 0 ? 36 : marks.length * markRowH) + 10 + 48
   const commentaryRoom = footerTop - commentaryTop - reservedBelowCommentary
   const commentaryLines = commentaryRoom >= 96 ? 3 : commentaryRoom >= 64 ? 2 : 1
