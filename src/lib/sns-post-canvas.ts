@@ -701,7 +701,7 @@ function drawIgSlide1Cover(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   ctx.textAlign = "left"
   ctx.fillStyle = C.gold
   ctx.font = `700 24px ${FONT_SANS}`
-  ctx.fillText("SUITEI TURF LAB  ·  DATA REPORT", padX, 56)
+  ctx.fillText(`SUITEI TURF LAB  ·  ${b.phaseLabel}`, padX, 56)
 
   ctx.textAlign = "right"
   ctx.fillStyle = C.softWhiteMuted
@@ -1894,12 +1894,16 @@ function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   let y = 36
   ctx.fillStyle = X_GOLD
   ctx.font = `700 20px ${FONT_SANS}`
-  ctx.fillText("SUITEI TURF LAB", pad, y)
+  ctx.fillText(`SUITEI TURF LAB ｜ 【${b.phaseLabel}】`, pad, y)
   y += 30
 
   ctx.fillStyle = X_WHITE
   ctx.font = `700 36px ${FONT_SANS}`
-  ctx.fillText(truncateText(ctx, "AIデータ予想・券種別回収率レポート", inner), pad, y)
+  const xHeadline =
+    b.phase === "entries"
+      ? "出走馬確定・AIデータ暫定レポート"
+      : "AIデータ予想・券種別回収率レポート"
+  ctx.fillText(truncateText(ctx, xHeadline, inner), pad, y)
   y += 50
 
   ctx.fillStyle = X_PALE
@@ -1935,7 +1939,7 @@ function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   const commentaryRoom = footerTop - commentaryTop - reservedBelowCommentary
   const commentaryLines = commentaryRoom >= 96 ? 3 : commentaryRoom >= 64 ? 2 : 1
 
-  y = drawGoldHeading(ctx, "推奨印", pad, y, inner)
+  y = drawGoldHeading(ctx, b.phase === "entries" ? "注目馬（枠順確定前・暫定）" : "推奨印", pad, y, inner)
   y = drawXMarkRows(ctx, marks, pad, y, inner)
   y += 10
   y = drawGoldHeading(ctx, "データ分析見解", pad, y, inner)
@@ -2033,7 +2037,21 @@ export function renderInstagramSlides(bundle: GradedSnsBundle): RenderedSnsSlide
     filename: `suitei-ig-${slug}-${String(idx + 1).padStart(2, "0")}.png`,
     width: IG_WIDTH,
     height: IG_HEIGHT,
-    dataUrl: renderToDataUrl(IG_WIDTH, IG_HEIGHT, spec.draw),
+    dataUrl: renderToDataUrl(IG_WIDTH, IG_HEIGHT, (ctx) => {
+      try {
+        spec.draw(ctx)
+      } catch {
+        drawDarkBase(ctx, IG_WIDTH, IG_HEIGHT)
+        ctx.textAlign = "left"
+        ctx.textBaseline = "top"
+        ctx.fillStyle = C.gold
+        ctx.font = `700 24px ${FONT_SANS}`
+        ctx.fillText(`SUITEI TURF LAB ｜ 【${bundle.phaseLabel}】`, 64, 64)
+        ctx.fillStyle = C.white
+        ctx.font = `700 44px ${FONT_SANS}`
+        ctx.fillText(bundle.raceName || "重賞", 64, 120)
+      }
+    }),
   }))
 }
 

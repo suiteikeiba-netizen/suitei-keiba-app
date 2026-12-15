@@ -7,7 +7,7 @@ import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast } from "@/lib/forecast"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
-import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
+import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
@@ -35,13 +35,15 @@ export function RaceForecastPanel({
   const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
+  const snsPhase = snsSource ? resolveSnsRacePhase(snsSource.race) : null
+  const snsPhaseInfo = snsPhase ? snsPhaseLabels(snsPhase) : null
   const showResultImages = Boolean(
     snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
   )
   const gradedCaption = useMemo(() => {
     if (!snsSource || !showResultImages) return null
     const confirmed = raceHasConfirmedResult(snsSource.race)
-    const lockedMarks = confirmed && snsSource.lockStatus?.locked
+    const lockedMarks = confirmed
       ? gradedMarksFromForecast(forecast.marks, snsSource.race.horses)
       : []
     if (lockedMarks.length > 0) {
@@ -50,6 +52,7 @@ export function RaceForecastPanel({
         marks: lockedMarks,
         results: snsSource.race.results ?? [],
         horses: snsSource.race.horses,
+        payouts: snsSource.race.payouts,
       })
     }
     if (snsSource.race.raceName.includes("中日新聞杯")) return chunichiLockedCaption(snsSource.race)
@@ -83,7 +86,9 @@ export function RaceForecastPanel({
               onClick={() => setSnsModalOpen(true)}
               className="gold-shimmer cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-sm"
             >
-              重賞SNS投稿セット作成（Instagram / X）
+              {snsPhaseInfo
+                ? `重賞SNS投稿セット作成（${snsPhaseInfo.full}・Instagram / X）`
+                : "重賞SNS投稿セット作成（Instagram / X）"}
             </button>
           ) : null}
           {showResultImages ? (
@@ -91,34 +96,34 @@ export function RaceForecastPanel({
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
-                  onClick={() => downloadChunichiResultInstagram()}
+                  onClick={() => downloadChunichiResultX()}
                   className="cursor-pointer rounded-full bg-[#14382F] px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] ring-1 ring-[#E4C56A]/60"
                 >
-                  中日新聞杯G3結果（Instagram）
+                  中日新聞杯G3結果（X縦長 1080×1350）
                 </button>
                 <button
                   type="button"
-                  onClick={() => downloadChunichiResultX()}
+                  onClick={() => downloadChunichiResultInstagram()}
                   className="cursor-pointer rounded-full border border-[#C6A15A] bg-[#FDF6E7] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
                 >
-                  中日新聞杯G3結果（X）
+                  中日新聞杯G3結果（Instagram縦長 1080×1350）
                 </button>
               </div>
               {gradedCaption ? (
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
+                    onClick={() => void copyText(gradedCaption.x)}
+                    className="cursor-pointer rounded-full border border-[#14382F]/35 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
+                  >
+                    結果投稿文をコピー（X・URLなし1回完結）
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void copyText(gradedCaption.instagram)}
                     className="cursor-pointer rounded-full border border-[#14382F]/35 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
                   >
                     結果キャプションをコピー（Instagram用）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(gradedCaption.x)}
-                    className="cursor-pointer rounded-full border border-[#14382F]/35 bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-                  >
-                    結果投稿文をコピー（X・140文字以内）
                   </button>
                 </div>
               ) : null}

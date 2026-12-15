@@ -16,10 +16,34 @@ import {
 } from "@/lib/recovery-judgment"
 import { SITE_URL } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
+import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
+import { chunichiLockedCaption, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { raceGradeLabel } from "@/lib/stakes"
 import { resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
-import { formatTrack, hasPopularityData, horseIdentityKey, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { formatTrack, hasPopularityData, horseIdentityKey, isPreDrawRace, meetingDateLabel, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { ValueAlertBadge } from "@/lib/value-alerts"
+
+export type SnsRacePhase = "entries" | "drawn" | "result"
+
+export function resolveSnsRacePhase(
+  race: Pick<UpcomingRace, "raceName" | "meetingDate" | "horses" | "results" | "preDraw">
+): SnsRacePhase {
+  if (raceHasConfirmedResult(race) || showChunichiResultButtons(race.raceName, race.meetingDate)) {
+    return "result"
+  }
+  if (isPreDrawRace(race)) {
+    return "entries"
+  }
+  return "drawn"
+}
+
+export function snsPhaseLabels(phase: SnsRacePhase): { full: string; short: string } {
+  if (phase === "result") return { full: "結果報告版", short: "結果報告" }
+  if (phase === "entries") return { full: "出走馬確定版", short: "出走馬確定" }
+  return { full: "枠番確定版", short: "枠番確定" }
+}
+
+export const X_THREAD_REPLY_TEXT = `▼ 全頭スコア・最新オッズ・買い目プランはこちら\n${SITE_URL}`
 
 export type GradedSnsSourceInput = {
   race: UpcomingRace
@@ -116,6 +140,9 @@ export type SnsPlanStatus = {
 }
 
 export type GradedSnsBundle = {
+  phase: SnsRacePhase
+  phaseLabel: string
+  phaseShortLabel: string
   raceId: string
   fileDate: string
   dateLabel: string
@@ -161,6 +188,7 @@ export type GradedSnsBundle = {
   plan: string
   commentary: string
   xPostText: string
+  xReplyText: string
   igCaptionText: string
 }
 
@@ -426,6 +454,7 @@ function snsHorseSeat(number: number, name: string): string {
 }
 
 function buildXPostText(args: {
+  phase: SnsRacePhase
   raceName: string
   gradeBadge: string
   courseSummary: string
@@ -434,7 +463,13 @@ function buildXPostText(args: {
   marks: SnsMarkRow[]
   dangerCount: number
   popularDangerNames: string[]
+  resultXText?: string | null
 }): string {
+  // フェーズ3（結果報告時）：URLなし・1回完結の投稿文
+  if (args.phase === "result" && args.resultXText) {
+    return args.resultXText
+  }
+
   const tag = cleanRaceHashtag(args.raceName)
   const fullTags = ["#競馬予想", "#データ競馬", tag ? `#${tag}` : "", "#翠蹄"].filter(Boolean).join(" ")
   const compactTags = ["#競馬予想", tag ? `#${tag}` : "", "#翠蹄"].filter(Boolean).join(" ")
@@ -445,11 +480,39 @@ function buildXPostText(args: {
   const tanana = args.marks[2]
 
   const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `(${args.gradeBadge})` : ""
-  const header = `【${args.raceName}${gradeSuffix} AIデータ予想】`
-  const shortHeader = `【${args.raceName}${gradeSuffix}】`
-  const metaLine = `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
-  const shortMeta = `波乱度：${args.chaosLevel}（${args.strategyShort}）`
+  const phaseTag = args.phase === "entries" ? "出走馬確定" : "枠番確定"
+  const header = `【${args.raceName}${gradeSuffix}｜${phaseTag}】`
+  const shortHeader = `【${args.raceName}${gradeSuffix}｜${phaseTag}】`
+  const metaLine =
+    args.phase === "entries"
+      ? `${args.courseSummary}｜波乱度：${args.chaosLevel}（枠順確定前・暫定評価）`
+      : `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
+  const shortMeta = `波乱度：${args.chaosLevel}`
 
+  // フェーズ1（出走馬確定時）：枠番未確定のため馬名ベースの注目馬＋ハッシュタグのみ（URL・誘導文完全削除）
+  if (args.phase === "entries") {
+    const pickNames = args.marks.slice(0, 3).map((m) => m.name.trim()).filter(Boolean)
+    const watchRich =
+      pickNames.length > 0
+        ? `注目馬：${pickNames.join("・")}`
+        : "出走登録馬のコース適性・過去データを集計中"
+    const honmeiLine = honmei ? `暫定筆頭：${honmei.name}（総合${honmei.score}点）` : ""
+    const taikouLine = taikou ? `対抗候補：${taikou.name}` : ""
+    const tananaLine = tanana ? `単穴候補：${tanana.name}` : ""
+
+    const candidates = [
+      [header, metaLine, honmeiLine, taikouLine, tananaLine, fullTags].filter(Boolean).join("\n"),
+      [header, metaLine, watchRich, fullTags].filter(Boolean).join("\n"),
+      [header, shortMeta, watchRich, compactTags].filter(Boolean).join("\n"),
+      [shortHeader, watchRich, minTags].filter(Boolean).join("\n"),
+    ]
+    for (const text of candidates) {
+      if (countXWeight(text, "") <= 278) return text
+    }
+    return candidates[candidates.length - 1] ?? `${shortHeader}\n${minTags}`
+  }
+
+  // フェーズ2（枠番確定時）：1投稿目はURL・誘導文を完全削除し、レース名・枠番確定・推奨印・ハッシュタグのみ
   const seat = (mark: SnsMarkRow) => snsHorseSeat(mark.number, mark.name)
   const honmeiRich = honmei
     ? honmei.winProb && honmei.winProb > 0
@@ -462,26 +525,24 @@ function buildXPostText(args: {
 
   const dangerLine =
     args.popularDangerNames.length > 0
-      ? `注意: 人気でも低回収条件に該当（${args.popularDangerNames.slice(0, 2).join("・")}）`
+      ? `注意：人気でも低回収条件に該当（${args.popularDangerNames.slice(0, 2).join("・")}）`
       : args.dangerCount > 0
-        ? `注意: 低回収条件の該当馬 ${args.dangerCount}頭`
+        ? `注意：低回収条件の該当馬 ${args.dangerCount}頭`
         : ""
 
-  const footer = (tags: string) => `${ODDS_UPDATE_NOTICE}\n${SITE_URL}\n${tags}`
-
   const candidates = [
-    [header, metaLine, honmeiRich, taikouLine, tananaLine, dangerLine, footer(fullTags)].filter(Boolean).join("\n"),
-    [header, metaLine, honmeiRich, taikouLine, tananaLine, footer(fullTags)].filter(Boolean).join("\n"),
-    [header, metaLine, honmeiRich, taikouLine, footer(fullTags)].filter(Boolean).join("\n"),
-    [header, metaLine, honmeiSimple, taikouLine, footer(compactTags)].filter(Boolean).join("\n"),
-    [header, shortMeta, honmeiSimple, footer(compactTags)].filter(Boolean).join("\n"),
-    [shortHeader, shortMeta, honmeiSimple, footer(minTags)].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiRich, taikouLine, tananaLine, dangerLine, fullTags].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiRich, taikouLine, tananaLine, fullTags].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiRich, taikouLine, fullTags].filter(Boolean).join("\n"),
+    [header, metaLine, honmeiSimple, taikouLine, compactTags].filter(Boolean).join("\n"),
+    [header, shortMeta, honmeiSimple, compactTags].filter(Boolean).join("\n"),
+    [shortHeader, shortMeta, honmeiSimple, minTags].filter(Boolean).join("\n"),
   ]
 
   for (const text of candidates) {
-    if (countXWeight(text, SITE_URL) <= 278) return text
+    if (countXWeight(text, "") <= 278) return text
   }
-  return candidates[candidates.length - 1] ?? `${shortHeader}\n${footer(minTags)}`
+  return candidates[candidates.length - 1] ?? `${shortHeader}\n${minTags}`
 }
 
 function buildIgCaptionText(args: {
@@ -670,7 +731,30 @@ export function buildGradedSnsBundle(
     .sort(dangerSort)
     .slice(0, 4)
 
-  const marks: SnsMarkRow[] = forecast.marks.slice(0, 6).map((m) => {
+  const phase = resolveSnsRacePhase(race)
+  const phaseInfo = snsPhaseLabels(phase)
+
+  const fallbackMarkSymbols: ForecastMark[] = ["◎", "○", "▲", "☆", "△", "×"]
+  const rawMarks =
+    forecast.marks.length > 0
+      ? forecast.marks.slice(0, 6)
+      : [...activePairs]
+          .sort((a, b) => (b.evaluation.score ?? 0) - (a.evaluation.score ?? 0))
+          .slice(0, 6)
+          .map((item, idx) => ({
+            mark: fallbackMarkSymbols[idx] ?? "△",
+            number: item.horse.number,
+            name: item.horse.name,
+            score: item.evaluation.score ?? 50,
+            reason: item.evaluation.tags.filter((t) => t !== "突出材料なし").slice(0, 2).join("・") || "コース適性・過去走評価",
+            winProb: item.ai?.aiWinProb ?? null,
+            expectedRoi: item.ai?.evComputable ? item.ai.expectedRoi : null,
+            winOdds: item.winOdds,
+            popularity: item.popularity,
+            valueSpecial: item.evaluation.badge === "妙味特注",
+          }))
+
+  const marks: SnsMarkRow[] = rawMarks.map((m) => {
     const pair = evalByKey.get(horseIdentityKey({ number: m.number, name: m.name }))
     const horse = pair?.horse
     const evaluation = pair?.evaluation
@@ -681,7 +765,7 @@ export function buildGradedSnsBundle(
     return {
       mark: m.mark,
       number: m.number,
-      gate: horse?.gate ?? 1,
+      gate: horse?.gate ?? 0,
       name: m.name,
       jockey: horse?.jockey ?? "",
       sire: horse?.sire ?? "",
@@ -777,7 +861,24 @@ export function buildGradedSnsBundle(
       : selectedPlan.plan.summary || "条件を満たす買い目がないため見送り"
     : "買い目プランを集計中です。"
 
+  const resultCaptionForX = (() => {
+    if (phase !== "result") return null
+    if (showChunichiResultButtons(race.raceName, race.meetingDate)) {
+      return chunichiLockedCaption(race)?.x ?? null
+    }
+    const lockedMarks = gradedMarksFromForecast(forecast.marks, race.horses)
+    const cap = buildGradedResultCaption({
+      raceName: race.raceName,
+      marks: lockedMarks.length > 0 ? lockedMarks : marks.map((m) => ({ mark: m.mark, number: m.number, name: m.name })),
+      results: race.results ?? [],
+      horses: race.horses,
+      payouts: race.payouts,
+    })
+    return cap?.x ?? null
+  })()
+
   const xPostText = buildXPostText({
+    phase,
     raceName: race.raceName,
     gradeBadge,
     courseSummary,
@@ -786,7 +887,9 @@ export function buildGradedSnsBundle(
     marks,
     dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
     popularDangerNames,
+    resultXText: resultCaptionForX,
   })
+  const xReplyText = phase === "result" ? "" : X_THREAD_REPLY_TEXT
 
   const igCaptionText = buildIgCaptionText({
     raceName: race.raceName,
@@ -805,6 +908,9 @@ export function buildGradedSnsBundle(
     : "直近5年"
 
   return {
+    phase,
+    phaseLabel: phaseInfo.full,
+    phaseShortLabel: phaseInfo.short,
     raceId: race.id,
     fileDate: race.meetingDate,
     dateLabel,
@@ -850,6 +956,7 @@ export function buildGradedSnsBundle(
     plan: scrubUnsetHorseNumber(shownPlan),
     commentary: scrubUnsetHorseNumber(forecast.commentary),
     xPostText,
+    xReplyText,
     igCaptionText,
   }
 }

@@ -56,7 +56,7 @@ import {
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
-import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
+import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -66,6 +66,11 @@ function statBadgesFor(board: StatBoard, number: number, name: string) {
     board.horses.find((horse) => horse.name === name)
   return hit?.badges ?? []
 }
+
+const GradedSnsModal = dynamic(
+  () => import("@/components/graded-sns-modal").then((mod) => mod.GradedSnsModal),
+  { ssr: false }
+)
 
 const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) => mod.JockeyLab), {
   loading: () => (
@@ -1466,8 +1471,41 @@ function pushRaceHistory(id: string) {
           : (currentAiBundle?.racePrediction?.predictedAt ?? null),
     })
   }, [currentAiBundle, currentAnalysis, preDraw, race])
+  const [headerSnsModalOpen, setHeaderSnsModalOpen] = useState(false)
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null
+  const isGradedForSns = Boolean(
+    race && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
+  )
+  const gradedSnsSource = useMemo<GradedSnsSourceInput | null>(() => {
+    if (!race || !diagnosis || !forecast || !isGradedForSns) return null
+    return {
+      race,
+      evaluated,
+      diagnosis,
+      forecast,
+      aiPrediction: currentAiBundle,
+      alertsByNumber,
+      lockedOddsByNumber,
+      lockStatus,
+      statBoard,
+    }
+  }, [
+    alertsByNumber,
+    currentAiBundle,
+    diagnosis,
+    evaluated,
+    forecast,
+    isGradedForSns,
+    lockStatus,
+    lockedOddsByNumber,
+    race,
+    statBoard,
+  ])
+  const headerSnsPhaseInfo = useMemo(
+    () => (gradedSnsSource ? snsPhaseLabels(resolveSnsRacePhase(gradedSnsSource.race)) : null),
+    [gradedSnsSource]
+  )
   useEffect(() => {
     if (!race) return
     const params = new URLSearchParams({
@@ -1783,11 +1821,22 @@ function pushRaceHistory(id: string) {
                   </p>
                 )
               })() : null}
-              {graded && shareHref ? (
-                <div className="mt-3 grid w-full grid-cols-1 gap-1.5">
-                  <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
-                    <ShareLink href={shareHref} label="予想をシェア" />
-                  </div>
+              {gradedSnsSource || (graded && shareHref) ? (
+                <div className={cn("mt-3 grid w-full gap-1.5", gradedSnsSource && graded && shareHref ? "grid-cols-2" : "grid-cols-1")}>
+                  {gradedSnsSource ? (
+                    <button
+                      type="button"
+                      onClick={() => setHeaderSnsModalOpen(true)}
+                      className="gold-shimmer inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg px-2 text-[11px] font-bold whitespace-nowrap text-white shadow-xs"
+                    >
+                      {headerSnsPhaseInfo ? `SNS出力（${headerSnsPhaseInfo.full}）` : "SNS出力（Instagram / X）"}
+                    </button>
+                  ) : null}
+                  {graded && shareHref ? (
+                    <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
+                      <ShareLink href={shareHref} label="予想をシェア" />
+                    </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -3160,22 +3209,11 @@ function pushRaceHistory(id: string) {
           lockedOddsByNumber={lockedOddsByNumber}
           isDataPassRace={isDataPassRace}
           passReason={dataPassReason}
-          snsSource={
-            diagnosis && (graded || ["A", "B", "C", "F", "G", "H"].includes((race.gradeCode ?? "").trim().toUpperCase()))
-              ? ({
-                  race,
-                  evaluated,
-                  diagnosis,
-                  forecast,
-                  aiPrediction: currentAiBundle,
-                  alertsByNumber,
-                  lockedOddsByNumber,
-                  lockStatus,
-                  statBoard,
-                } satisfies GradedSnsSourceInput)
-              : null
-          }
+          snsSource={gradedSnsSource}
         />
+      ) : null}
+      {headerSnsModalOpen && gradedSnsSource ? (
+        <GradedSnsModal source={gradedSnsSource} onClose={() => setHeaderSnsModalOpen(false)} />
       ) : null}
       {race ? (
         <ConfirmedPayouts

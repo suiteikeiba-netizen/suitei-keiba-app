@@ -1,12 +1,12 @@
 import type { ExpectancyPick } from "@/lib/expectancy"
-import { buildGradedResultCaption, expectancyResultStats } from "@/lib/result-caption"
+import { buildGradedResultCaption, buildGradedResultReflection, expectancyResultStats } from "@/lib/result-caption"
 import type { UpcomingRace } from "@/lib/upcoming"
 
 /** 結果報告画像。予測・出馬表の計算には関与しない。 */
 const IG_WIDTH = 1080
 const IG_HEIGHT = 1350
-const X_WIDTH = 1200
-const X_HEIGHT = 675
+const X_RESULT_WIDTH = 1080
+const X_RESULT_HEIGHT = 1350
 
 const GREEN = "#14382f"
 const GREEN_DEEP = "#102820"
@@ -358,79 +358,8 @@ function drawChunichiInstagram(canvas: HTMLCanvasElement) {
 }
 
 function drawChunichiX(canvas: HTMLCanvasElement) {
-  canvas.width = X_WIDTH
-  canvas.height = X_HEIGHT
-  const ctx = canvas.getContext("2d")
-  if (!ctx) return
-  paintBackdrop(ctx, X_WIDTH, X_HEIGHT)
-
-  ctx.textBaseline = "top"
-  ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `600 18px ${FONT}`
-  ctx.fillText("G3 RESULT", 64, 42)
-  ctx.fillStyle = IVORY
-  ctx.font = `700 36px ${FONT}`
-  ctx.fillText("中日新聞杯 結果報告", 64, 68)
-  ctx.fillStyle = GOLD
-  ctx.font = `600 20px ${FONT}`
-  ctx.fillText(`${CHUNICHI_DATE}   ${CHUNICHI_MEETING}`, 64, 114)
-
-  ctx.fillStyle = PANEL
-  roundRect(ctx, 56, 152, 560, 292, 16)
-  ctx.fill()
-  ctx.strokeStyle = LINE
-  ctx.lineWidth = 1.5
-  ctx.stroke()
-  ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 20px ${FONT}`
-  ctx.fillText("確定印", 76, 166)
-  CHUNICHI_MARKS.forEach((row, index) => {
-    drawMarkLine(ctx, 80, 214 + index * 36, 510, row, true)
-  })
-
-  ctx.fillStyle = PANEL
-  roundRect(ctx, 632, 152, 512, 292, 16)
-  ctx.fill()
-  ctx.strokeStyle = LINE
-  ctx.stroke()
-  ctx.textBaseline = "top"
-  ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 20px ${FONT}`
-  ctx.fillText("確定着順", 652, 166)
-  CHUNICHI_ORDER.forEach((row, index) => {
-    const y = 206 + index * 74
-    ctx.fillStyle = GOLD_BRIGHT
-    ctx.font = `700 18px ${FONT}`
-    ctx.fillText(`${row.finish}着`, 656, y)
-    ctx.fillStyle = IVORY
-    ctx.font = `700 28px ${FONT}`
-    ctx.fillText(
-      cut(ctx, row.number >= 1 && row.number <= 18 ? `${row.number}番  ${row.name}` : `未定 ${row.name}`, 460),
-      656,
-      y + 26
-    )
-  })
-
-  ctx.fillStyle = GREEN_DEEP
-  roundRect(ctx, 56, 458, X_WIDTH - 112, 140, 16)
-  ctx.fill()
-  ctx.strokeStyle = LINE
-  ctx.stroke()
-  ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 18px ${FONT}`
-  ctx.fillText("反省ポイント", 80, 472)
-  ctx.fillStyle = IVORY
-  ctx.font = `600 22px ${FONT}`
-  const lines = wrapText(ctx, CHUNICHI_REFLECTION, X_WIDTH - 192)
-  lines.slice(0, 3).forEach((line, index) => {
-    ctx.fillText(line, 80, 506 + index * 28)
-  })
-
-  ctx.fillStyle = GOLD
-  ctx.font = `600 16px ${FONT}`
-  ctx.textAlign = "center"
-  ctx.fillText(SITE, X_WIDTH / 2, 616)
-  ctx.textAlign = "left"
+  // X用結果報告カードもスマホタイムラインで見やすい縦長（1080×1350）に統一
+  drawChunichiInstagram(canvas)
 }
 
 function downloadCanvas(canvas: HTMLCanvasElement, filename: string) {
@@ -470,6 +399,7 @@ export function chunichiLockedCaption(race?: UpcomingRace | null) {
     })),
     results,
     horses,
+    payouts: race?.payouts,
   })
 }
 
@@ -546,122 +476,167 @@ function payoutLines(race: UpcomingRace): Array<{ kind: string; text: string }> 
 
 function drawGradedResultX(canvas: HTMLCanvasElement, input: GradedResultCardInput) {
   const { race, marks, gradeLabel } = input
-  canvas.width = X_WIDTH
-  canvas.height = X_HEIGHT
+  const W = X_RESULT_WIDTH
+  const H = X_RESULT_HEIGHT
+  canvas.width = W
+  canvas.height = H
   const ctx = canvas.getContext("2d")
   if (!ctx) return
 
-  paintBackdrop(ctx, X_WIDTH, X_HEIGHT)
+  paintBackdrop(ctx, W, H)
   ctx.textBaseline = "top"
 
   // ヘッダー
   ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 18px ${FONT}`
-  ctx.fillText(`SUITEI TURF LAB ｜ 重賞レース確定結果レポート（${formatDotDate(race.meetingDate)}）`, 56, 44)
-
-  const badgeText = summarizeHitBadge(race, marks)
-  ctx.font = `800 18px ${FONT}`
-  const badgeW = Math.min(420, ctx.measureText(badgeText).width + 32)
-  ctx.fillStyle = GOLD_BRIGHT
-  roundRect(ctx, X_WIDTH - 56 - badgeW, 38, badgeW, 36, 18)
-  ctx.fill()
-  ctx.fillStyle = GREEN_DEEP
-  ctx.textAlign = "center"
-  ctx.fillText(badgeText, X_WIDTH - 56 - badgeW / 2, 46)
-  ctx.textAlign = "left"
+  ctx.font = `700 20px ${FONT}`
+  ctx.fillText(`SUITEI TURF LAB ｜ 重賞レース確定結果レポート（${formatDotDate(race.meetingDate)}）`, 60, 48)
 
   // レース名
   ctx.fillStyle = IVORY
-  ctx.font = `800 38px ${FONT}`
+  ctx.font = `800 44px ${FONT}`
   const raceTitle = `${race.venue}${race.raceNo}R ${race.raceName}${gradeLabel ? `（${gradeLabel}）` : ""}`
-  ctx.fillText(cut(ctx, raceTitle, X_WIDTH - 112), 56, 82)
+  ctx.fillText(cut(ctx, raceTitle, W - 120), 60, 88)
+
   ctx.fillStyle = MUTED
-  ctx.font = `600 18px ${FONT}`
-  ctx.fillText(`${race.surface}${race.distance}m ／ 馬場：${race.trackCondition}`, 56, 130)
+  ctx.font = `600 21px ${FONT}`
+  ctx.fillText(`${race.surface}${race.distance}m ／ 馬場：${race.trackCondition}`, 60, 146)
+
+  // 的中バッジ
+  const badgeText = summarizeHitBadge(race, marks)
+  ctx.fillStyle = GOLD_BRIGHT
+  roundRect(ctx, 60, 184, W - 120, 48, 24)
+  ctx.fill()
+  ctx.fillStyle = GREEN_DEEP
+  ctx.font = `800 24px ${FONT}`
+  ctx.textAlign = "center"
+  ctx.fillText(badgeText, W / 2, 195)
+  ctx.textAlign = "left"
 
   const markByNum = new Map(marks.map((m) => [m.number, m.mark]))
   const top3 = (race.results ?? [])
     .filter((r) => r.finish >= 1 && r.finish <= 3)
     .sort((a, b) => a.finish - b.finish)
 
-  // 左パネル：確定着順（1〜3着）
-  const leftX = 56
-  const topY = 172
-  const leftW = 528
-  const panelH = 414
+  // 確定着順パネル（1〜3着）
+  const orderY = 250
+  const rowStep = 86
+  const rowH = 74
+  const orderH = 60 + Math.max(1, top3.length) * rowStep
   ctx.fillStyle = PANEL
-  roundRect(ctx, leftX, topY, leftW, panelH, 16)
+  roundRect(ctx, 60, orderY, W - 120, orderH, 18)
   ctx.fill()
   ctx.strokeStyle = LINE
+  ctx.lineWidth = 1.5
   ctx.stroke()
 
   ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 20px ${FONT}`
-  ctx.fillText("確定着順（1着〜3着）", leftX + 24, topY + 20)
+  ctx.font = `700 21px ${FONT}`
+  ctx.fillText("確定着順（1着〜3着）", 86, orderY + 18)
 
   top3.forEach((row, idx) => {
-    const y = topY + 64 + idx * 108
+    const y = orderY + 52 + idx * rowStep
     ctx.fillStyle = GREEN_DEEP
-    roundRect(ctx, leftX + 20, y, leftW - 40, 92, 12)
+    roundRect(ctx, 82, y, W - 164, rowH, 12)
     ctx.fill()
     ctx.strokeStyle = idx === 0 ? GOLD_BRIGHT : LINE
     ctx.lineWidth = idx === 0 ? 2 : 1
     ctx.stroke()
-    ctx.lineWidth = 2
+    ctx.lineWidth = 1.5
 
     const mk = markByNum.get(row.number)
     ctx.fillStyle = GOLD_BRIGHT
-    ctx.font = `800 22px ${FONT}`
-    ctx.fillText(`${row.finish}着`, leftX + 36, y + 14)
+    ctx.font = `800 24px ${FONT}`
+    ctx.fillText(`${row.finish}着`, 104, y + 22)
     if (mk) {
       ctx.fillStyle = "#86EFAC"
-      ctx.font = `800 22px ${FONT}`
-      ctx.fillText(mk, leftX + 94, y + 14)
+      ctx.font = `800 24px ${FONT}`
+      ctx.fillText(mk, 174, y + 22)
     }
-
     ctx.fillStyle = IVORY
-    ctx.font = `800 26px ${FONT}`
-    ctx.fillText(cut(ctx, `${row.number}番 ${row.name}`, leftW - 180), leftX + 132, y + 12)
+    ctx.font = `800 28px ${FONT}`
+    ctx.fillText(cut(ctx, `${row.number}番 ${row.name}`, 480), 218, y + 20)
 
     ctx.fillStyle = MUTED
-    ctx.font = `600 17px ${FONT}`
-    const popStr = row.popularity ? `${row.popularity}番人気` : "人気－"
-    const oddsStr = row.winOdds ? `単勝${row.winOdds.toFixed(1)}倍` : ""
-    ctx.fillText(`${popStr}${oddsStr ? ` ／ ${oddsStr}` : ""}`, leftX + 132, y + 52)
+    ctx.font = `600 19px ${FONT}`
+    const popStr = row.popularity ? `${row.popularity}人気` : ""
+    const oddsStr = row.winOdds ? `${row.winOdds.toFixed(1)}倍` : ""
+    const info = [popStr, oddsStr].filter(Boolean).join(" ／ ")
+    ctx.textAlign = "right"
+    ctx.fillText(info, W - 104, y + 25)
+    ctx.textAlign = "left"
   })
 
-  // 右パネル：確定払戻金
-  const rightX = leftX + leftW + 32
-  const rightW = X_WIDTH - rightX - 56
+  // 確定払戻金パネル
+  const payY = orderY + orderH + 20
+  const lines = payoutLines(race)
+  const payRowStep = 56
+  const payH = 58 + Math.max(1, Math.min(5, lines.length)) * payRowStep
   ctx.fillStyle = PANEL
-  roundRect(ctx, rightX, topY, rightW, panelH, 16)
+  roundRect(ctx, 60, payY, W - 120, payH, 18)
   ctx.fill()
   ctx.strokeStyle = LINE
   ctx.stroke()
 
   ctx.fillStyle = GOLD_BRIGHT
-  ctx.font = `700 20px ${FONT}`
-  ctx.fillText("確定払戻金（100円あたり）", rightX + 24, topY + 20)
+  ctx.font = `700 21px ${FONT}`
+  ctx.fillText("確定払戻金（100円あたり）", 86, payY + 16)
 
-  const lines = payoutLines(race)
-  lines.forEach((item, idx) => {
-    const y = topY + 66 + idx * 66
-    ctx.fillStyle = GREEN_DEEP
-    roundRect(ctx, rightX + 20, y, rightW - 40, 54, 10)
-    ctx.fill()
-    ctx.fillStyle = GOLD_BRIGHT
-    ctx.font = `700 18px ${FONT}`
-    ctx.fillText(item.kind, rightX + 34, y + 16)
-    ctx.fillStyle = IVORY
-    ctx.font = `700 18px ${FONT}`
-    ctx.fillText(cut(ctx, item.text, rightW - 148), rightX + 108, y + 16)
+  if (lines.length === 0) {
+    ctx.fillStyle = MUTED
+    ctx.font = `600 20px ${FONT}`
+    ctx.fillText("払戻データ集計中", 90, payY + 62)
+  } else {
+    lines.slice(0, 5).forEach((item, idx) => {
+      const y = payY + 52 + idx * payRowStep
+      ctx.fillStyle = GREEN_DEEP
+      roundRect(ctx, 82, y, W - 164, 46, 10)
+      ctx.fill()
+      ctx.fillStyle = GOLD_BRIGHT
+      ctx.font = `700 19px ${FONT}`
+      ctx.fillText(item.kind, 104, y + 12)
+      ctx.fillStyle = IVORY
+      ctx.font = `700 20px ${FONT}`
+      ctx.fillText(cut(ctx, item.text, W - 304), 196, y + 11)
+    })
+  }
+
+  // AIデータ振り返り・反省セクション（2〜3行）
+  const refY = payY + payH + 20
+  const refH = Math.max(186, H - refY - 82)
+  ctx.fillStyle = GREEN_DEEP
+  roundRect(ctx, 60, refY, W - 120, refH, 18)
+  ctx.fill()
+  ctx.strokeStyle = GOLD
+  ctx.lineWidth = 1.8
+  ctx.stroke()
+
+  ctx.fillStyle = GOLD_BRIGHT
+  ctx.font = `700 22px ${FONT}`
+  ctx.fillText("AIデータ振り返り・反省", 86, refY + 18)
+
+  const reflectionParagraphs = buildGradedResultReflection({
+    marks,
+    results: race.results ?? [],
+    horses: race.horses,
+  })
+  ctx.fillStyle = IVORY
+  ctx.font = `600 22px ${FONT}`
+  const wrappedLines: string[] = []
+  for (const para of reflectionParagraphs) {
+    for (const line of wrapText(ctx, para, W - 172)) {
+      if (wrappedLines.length < 3) wrappedLines.push(line)
+    }
+  }
+  const maxLines = Math.min(3, Math.max(2, Math.floor((refH - 64) / 36)))
+  wrappedLines.slice(0, maxLines).forEach((line, idx) => {
+    ctx.fillText(line, 86, refY + 56 + idx * 38)
   })
 
   // フッター
   ctx.fillStyle = GOLD
-  ctx.font = `600 16px ${FONT}`
+  ctx.font = `600 18px ${FONT}`
   ctx.textAlign = "center"
-  ctx.fillText(RESULT_FOOTER, X_WIDTH / 2, X_HEIGHT - 54)
+  ctx.fillText(RESULT_FOOTER, W / 2, H - 54)
   ctx.textAlign = "left"
 }
 
@@ -793,11 +768,23 @@ function drawGradedResultInstagram(
   ctx.textAlign = "left"
 }
 
+export function renderGradedResultXDataUrl(input: GradedResultCardInput): string {
+  const canvas = document.createElement("canvas")
+  drawGradedResultX(canvas, input)
+  return canvas.toDataURL("image/png")
+}
+
+export function renderChunichiResultXDataUrl(): string {
+  const canvas = document.createElement("canvas")
+  drawChunichiX(canvas)
+  return canvas.toDataURL("image/png")
+}
+
 export function downloadGradedResultX(input: GradedResultCardInput) {
   const canvas = document.createElement("canvas")
   drawGradedResultX(canvas, input)
   const slug = input.race.meetingDate || "graded"
-  downloadCanvas(canvas, `graded-result-${slug}-${input.race.raceNo}r-x.png`)
+  downloadCanvas(canvas, `graded-result-${slug}-${input.race.raceNo}r-x-portrait.png`)
 }
 
 export function downloadGradedResultInstagram(
@@ -805,7 +792,11 @@ export function downloadGradedResultInstagram(
   variant: "portrait" | "square" = "portrait"
 ) {
   const canvas = document.createElement("canvas")
-  drawGradedResultInstagram(canvas, input, variant)
+  if (variant === "portrait") {
+    drawGradedResultX(canvas, input)
+  } else {
+    drawGradedResultInstagram(canvas, input, variant)
+  }
   const slug = input.race.meetingDate || "graded"
   downloadCanvas(canvas, `graded-result-${slug}-${input.race.raceNo}r-ig-${variant}.png`)
 }

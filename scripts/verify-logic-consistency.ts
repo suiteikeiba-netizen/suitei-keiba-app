@@ -105,6 +105,9 @@ import {
   speedIndexFromClock,
 } from "../src/lib/time"
 import { priorSpeed } from "../src/lib/horse-form"
+import { buildGradedSnsBundle, resolveSnsRacePhase } from "../src/lib/sns-post-data"
+import { buildGradedResultCaption, buildGradedResultReflection } from "../src/lib/result-caption"
+import { SITE_URL } from "../src/lib/share"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆"])
@@ -3049,6 +3052,203 @@ async function main() {
     passed: c24Failures.length === 0,
     details: c24Details,
     failures: c24Failures,
+  })
+
+  // --- チェック㉕：全3段階SNSボタン保証・結果カード縦長化・Xツリー2段構成・全src絵文字0文字 ---
+  const c25Failures: string[] = []
+  const c25Details: string[] = []
+  {
+    const emojiRegex25 = /\p{Extended_Pictographic}/u
+    const snsTouchFiles = [
+      "src/lib/result-caption.ts",
+      "src/lib/sns-result-image.ts",
+      "src/lib/sns-post-data.ts",
+      "src/lib/sns-post-canvas.ts",
+      "src/components/graded-sns-modal.tsx",
+      "src/components/race-forecast.tsx",
+      "src/components/card-board.tsx",
+    ]
+    for (const rel of snsTouchFiles) {
+      const content = readFileSync(resolve(root, rel), "utf8")
+      if (emojiRegex25.test(content)) {
+        c25Failures.push(`${rel} に絵文字が混入している`)
+      }
+    }
+
+    const dummyEval = (horse: UpcomingHorse) => ({
+      horse,
+      evaluation: {
+        score: 72,
+        rank: "A" as const,
+        badge: null,
+        lowRoi: false,
+        lowRoiCount: 0,
+        lowRoiReasons: [],
+        highRoiCount: 1,
+        goodFactorCount: 1,
+        blood: { label: "血統", score: 70, note: "テスト" },
+        jockey: { label: "騎手", score: 70, note: "テスト" },
+        course: { label: "コース", score: 70, note: "テスト" },
+        rotation: { label: "ローテ", score: 70, note: "テスト" },
+        tags: ["好相性"],
+      } as unknown as Parameters<typeof buildGradedSnsBundle>[0]["evaluated"][number]["evaluation"],
+    })
+    const dummyDiagnosis = { level: "中波乱" as const, score: 50, comment: "テスト展開" }
+
+    // フェーズ1: 出走馬確定時（枠番・馬番0、オッズ未確定、推奨印空）
+    const preHorses = [
+      makeHorse({ number: 0, gate: 0, name: "未確定馬A", winOdds: 0, popularity: 0 }),
+      makeHorse({ number: 0, gate: 0, name: "未確定馬B", winOdds: 0, popularity: 0 }),
+    ]
+    const preRace = makeRace(preHorses, { raceName: "有馬記念", gradeCode: "G1", preDraw: true })
+    const prePhase = resolveSnsRacePhase(preRace)
+    const preBundle = buildGradedSnsBundle(
+      {
+        race: preRace,
+        evaluated: preHorses.map(dummyEval),
+        diagnosis: dummyDiagnosis,
+        forecast: { marks: [], tickets: [], best: "単勝", commentary: "", basis: "", plan: "" },
+        aiPrediction: null,
+        alertsByNumber: null,
+        lockedOddsByNumber: null,
+        lockStatus: null,
+      },
+      null
+    )
+    if (prePhase !== "entries" || preBundle.phase !== "entries" || preBundle.phaseLabel !== "出走馬確定版") {
+      c25Failures.push(`出走馬確定フェーズ判定不一致 (${prePhase}/${preBundle.phaseLabel})`)
+    }
+    if (preBundle.xPostText.includes(SITE_URL) || preBundle.xPostText.includes("最新データはこちら")) {
+      c25Failures.push("出走馬確定時の1投稿目XテキストにURLまたは誘導文が残存")
+    }
+    if (!preBundle.xReplyText.includes(SITE_URL)) {
+      c25Failures.push("出走馬確定時の2投稿目（ツリー返信文）にURLがない")
+    }
+    if (preBundle.marks.length === 0) {
+      c25Failures.push("出走馬確定時にフォールバック注目馬が生成されていない")
+    }
+
+    // フェーズ2: 枠番確定時
+    const drawnHorses = [
+      makeHorse({ number: 1, gate: 1, name: "確定馬A", winOdds: 3.2, popularity: 1 }),
+      makeHorse({ number: 2, gate: 2, name: "確定馬B", winOdds: 5.4, popularity: 2 }),
+    ]
+    const drawnRace = makeRace(drawnHorses, { raceName: "有馬記念", gradeCode: "G1" })
+    const drawnBundle = buildGradedSnsBundle(
+      {
+        race: drawnRace,
+        evaluated: drawnHorses.map(dummyEval),
+        diagnosis: dummyDiagnosis,
+        forecast: {
+          marks: makeMarks([
+            { mark: "◎", number: 1, name: "確定馬A" },
+            { mark: "○", number: 2, name: "確定馬B" },
+          ]),
+          tickets: [],
+          best: "単勝",
+          commentary: "テスト",
+          basis: "テスト",
+          plan: "単勝 1",
+        },
+        aiPrediction: null,
+        alertsByNumber: null,
+        lockedOddsByNumber: null,
+        lockStatus: null,
+      },
+      null
+    )
+    if (drawnBundle.phase !== "drawn" || drawnBundle.phaseLabel !== "枠番確定版") {
+      c25Failures.push(`枠番確定フェーズ判定不一致 (${drawnBundle.phase}/${drawnBundle.phaseLabel})`)
+    }
+    if (drawnBundle.xPostText.includes(SITE_URL) || drawnBundle.xPostText.includes("最新データはこちら")) {
+      c25Failures.push("枠番確定時の1投稿目XテキストにURLまたは誘導文が残存")
+    }
+    if (!drawnBundle.xReplyText.includes(SITE_URL)) {
+      c25Failures.push("枠番確定時の2投稿目（ツリー返信文）にURLがない")
+    }
+
+    // フェーズ3: 結果報告時
+    const resultRace = makeRace(drawnHorses, {
+      raceName: "有馬記念",
+      gradeCode: "G1",
+      results: [
+        { finish: 1, number: 1, gate: 1, name: "確定馬A", timeSec: 150.1, popularity: 1, winOdds: 3.2 },
+        { finish: 2, number: 2, gate: 2, name: "確定馬B", timeSec: 150.3, popularity: 2, winOdds: 5.4 },
+      ],
+      payouts: [{ type: "単勝", combo: "1", payout: 320, popularity: 1 }],
+    })
+    const resultBundle = buildGradedSnsBundle(
+      {
+        race: resultRace,
+        evaluated: drawnHorses.map(dummyEval),
+        diagnosis: dummyDiagnosis,
+        forecast: {
+          marks: makeMarks([
+            { mark: "◎", number: 1, name: "確定馬A" },
+            { mark: "○", number: 2, name: "確定馬B" },
+          ]),
+          tickets: [],
+          best: "単勝",
+          commentary: "テスト",
+          basis: "テスト",
+          plan: "単勝 1",
+        },
+        aiPrediction: null,
+        alertsByNumber: null,
+        lockedOddsByNumber: null,
+        lockStatus: null,
+      },
+      null
+    )
+    if (resultBundle.phase !== "result" || resultBundle.phaseLabel !== "結果報告版") {
+      c25Failures.push(`結果報告フェーズ判定不一致 (${resultBundle.phase}/${resultBundle.phaseLabel})`)
+    }
+    if (resultBundle.xPostText.includes(SITE_URL) || resultBundle.xPostText.includes("http")) {
+      c25Failures.push("結果報告時のX投稿文にURLが混入している")
+    }
+    if (resultBundle.xReplyText !== "") {
+      c25Failures.push("結果報告時に不要なツリー返信文が生成されている")
+    }
+    const refl = buildGradedResultReflection({
+      marks: [{ mark: "◎", number: 1, name: "確定馬A" }],
+      results: resultRace.results ?? [],
+      horses: drawnHorses,
+    })
+    if (refl.length < 2 || refl.some((line) => emojiRegex25.test(line))) {
+      c25Failures.push("結果カードのAIデータ振り返り・反省コメント生成が不正")
+    }
+    const cap = buildGradedResultCaption({
+      raceName: resultRace.raceName,
+      marks: [{ mark: "◎", number: 1, name: "確定馬A" }],
+      results: resultRace.results ?? [],
+      horses: drawnHorses,
+      payouts: resultRace.payouts,
+    })
+    if (!cap || cap.x.includes("http")) {
+      c25Failures.push("buildGradedResultCaption のX投稿文がURLなし1回完結になっていない")
+    }
+
+    const snsResultImgSrc = readFileSync(resolve(root, "src/lib/sns-result-image.ts"), "utf8")
+    const snsModalSrc = readFileSync(resolve(root, "src/components/graded-sns-modal.tsx"), "utf8")
+    if (!snsResultImgSrc.includes("X_RESULT_WIDTH = 1080") || !snsResultImgSrc.includes("X_RESULT_HEIGHT = 1350")) {
+      c25Failures.push("sns-result-image.ts のX結果カードが縦長（1080x1350）になっていない")
+    }
+    if (!snsResultImgSrc.includes("AIデータ振り返り・反省")) {
+      c25Failures.push("sns-result-image.ts に「AIデータ振り返り・反省」セクションがない")
+    }
+    if (!snsModalSrc.includes("X縦長（1080×1350）") || !snsModalSrc.includes("2投稿目：ツリー・返信欄用コメント")) {
+      c25Failures.push("graded-sns-modal.tsx に縦長ボタン表記または2段ツリーUIがない")
+    }
+
+    c25Details.push(`src配下全${srcFiles.length}ファイルの絵文字0文字を確認`)
+    c25Details.push("出走馬確定・枠番確定・結果報告の全3段階SNS自動切替・縦長結果カード・反省コメント・Xツリー2段構成を確認")
+  }
+  results.push({
+    id: "25",
+    title: "全3段階SNSボタン保証・結果カード縦長化・反省コメント・Xツリー構成・絵文字0文字検証",
+    passed: c25Failures.length === 0,
+    details: c25Details,
+    failures: c25Failures,
   })
 
   // --- 結果出力 ---
