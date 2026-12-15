@@ -415,15 +415,6 @@ function courseLimitedBuyCount(report: JockeyReport, key: string): number {
   return course.buys.filter((item) => item.axis !== "騎手").length
 }
 
-function JockeyBuyBadge({ count }: { count: number }) {
-  if (count <= 0) return null
-  return (
-    <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#ECFDF5] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
-      狙い目
-    </span>
-  )
-}
-
 function ExpectedRoiBadge({ roi, className }: { roi: number | null; className?: string }) {
   const hot = roi !== null && roi >= 100
   return (
@@ -2359,7 +2350,7 @@ function pushRaceHistory(id: string) {
                     <span aria-hidden className="text-[#CBD5CE]">／</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
                     <span aria-hidden className="text-[#CBD5CE]">／</span>
-                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-0.5">
                       <button
                         type="button"
                         className="font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
@@ -2375,7 +2366,6 @@ function pushRaceHistory(id: string) {
                         {horse.jockey}
                       </button>
                       <span className="tabular-nums">({horse.impost}kg)</span>
-                      <JockeyBuyBadge count={jockeyBuyCounts[horse.jockey.trim()] ?? 0} />
                     </span>
                   </p>
 
@@ -2598,10 +2588,10 @@ function pushRaceHistory(id: string) {
                                 {cushionBadge.label}
                               </span>
                             ) : null}
-                            {isHotCluster ? (
+                            {isHotCluster || (jockeyBuyCounts[horse.jockey.trim()] ?? 0) > 0 ? (
                               <span
-                                title={formatModalHotClusterBadge(hotCnt)}
-                                className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#14532D] ring-1 ring-[#86EFAC]"
+                                title={isHotCluster ? formatModalHotClusterBadge(hotCnt) : "狙い目"}
+                                className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]"
                               >
                                 狙い目
                               </span>
@@ -2631,7 +2621,7 @@ function pushRaceHistory(id: string) {
                   <span className="block">性齢</span>
                   <span className="block">脚質</span>
                 </th>
-                <th className={cn(headCell)}>騎手</th>
+                <th className={cn(headCell, "max-w-[78px]")}>騎手</th>
                 <th className={cn(headCell)}>継続／間隔</th>
                 <th className={cn(headCell, "text-right")}>斤量</th>
                 <th className={cn(headCell, "text-right")}>馬体重</th>
@@ -2748,25 +2738,22 @@ function pushRaceHistory(id: string) {
                           <span>{formatRunningStyleLabel(horse)}</span>
                         </div>
                       </td>
-                      <td className={cn(bodyCell, "whitespace-nowrap")}>
-                        <div className="flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            title={horse.jockey}
-                            className="block max-w-[70px] truncate text-left text-[11px] font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
-                            aria-label={`${horse.jockey}の騎手別データ`}
-                            onClick={(event) => {
-                              event.stopPropagation()
-                              const name = horse.jockey.trim()
-                              if (!name) return
-                              setListJockeyCourse(raceCourseKey)
-                              setListJockey(name)
-                            }}
-                          >
-                            {horse.jockey}
-                          </button>
-                          <JockeyBuyBadge count={jockeyBuyCounts[horse.jockey.trim()] ?? 0} />
-                        </div>
+                      <td className={cn(bodyCell, "max-w-[78px] whitespace-nowrap")}>
+                        <button
+                          type="button"
+                          title={horse.jockey}
+                          className="block max-w-[70px] truncate text-left text-[11px] font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
+                          aria-label={`${horse.jockey}の騎手別データ`}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            const name = horse.jockey.trim()
+                            if (!name) return
+                            setListJockeyCourse(raceCourseKey)
+                            setListJockey(name)
+                          }}
+                        >
+                          {horse.jockey}
+                        </button>
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
                         <div className="flex flex-col leading-tight">
@@ -3152,10 +3139,10 @@ function pushRaceHistory(id: string) {
                                     {cushionBadge.label}
                                   </span>
                                 ) : null}
-                                {isHotCluster ? (
+                                {isHotCluster || (jockeyBuyCounts[horse.jockey.trim()] ?? 0) > 0 ? (
                                   <span
                                     data-reason-tag
-                                    title={formatModalHotClusterBadge(hotCnt)}
+                                    title={isHotCluster ? formatModalHotClusterBadge(hotCnt) : "狙い目"}
                                     className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]"
                                   >
                                     狙い目
