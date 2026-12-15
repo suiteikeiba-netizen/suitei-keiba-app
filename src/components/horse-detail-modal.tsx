@@ -83,6 +83,8 @@ const MARK_TONE: Record<string, string> = {
   消: "text-[#4A5568]",
 }
 
+const RESCUED_TOP_MARKS = new Set(["◎", "○", "〇", "▲", "☆"])
+
 /**
  * 画面に出している単勝オッズから期待回収率と市場推定勝率を出す。
  * 期待回収率 = round(AI勝率(%) × 単勝オッズ)。
@@ -604,6 +606,8 @@ export function HorseDetailModal({
                 const pureScore = m15?.pureScore ?? 0
                 const hotCount = m15?.hotCount ?? 0
                 const coldCount = m15?.coldCount ?? 0
+                const badgeEffectiveMark = systemMark !== undefined ? systemMark : mark
+                const modalDangerPopRescued = modalDangerPop && RESCUED_TOP_MARKS.has(badgeEffectiveMark)
                 return (
                   <div className="mt-2 rounded-lg border border-[#1B4332]/25 bg-white p-2.5 text-xs">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -612,8 +616,18 @@ export function HorseDetailModal({
                           純粋モーダル15軸合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
                         </span>
                         {modalDangerPop ? (
-                          <span className="rounded-full bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
-                            {formatModalDangerPopularBadge(modalCold, hasJockeyGateDanger)}
+                          <span
+                            className={
+                              modalDangerPopRescued
+                                ? "rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-700"
+                                : "rounded-full bg-[#FEF2F2] px-2 py-0.5 text-[10px] font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]"
+                            }
+                          >
+                            {modalDangerPopRescued
+                              ? modalCold >= 2
+                                ? `注意${modalCold}軸（実力救済）`
+                                : "騎手枠脚質注意（実力救済）"
+                              : formatModalDangerPopularBadge(modalCold, hasJockeyGateDanger)}
                           </span>
                         ) : null}
                         {modalCaution2Rescued ? (

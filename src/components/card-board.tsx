@@ -96,6 +96,7 @@ const headCell =
 const bodyCell = "px-1 py-1.5 align-middle leading-snug"
 
 const PICK_MARKS = ["◎", "〇", "▲", "☆", "△", "×"] as const
+const RESCUED_TOP_MARKS = new Set(["◎", "○", "〇", "▲", "☆"])
 type PickedMark = (typeof PICK_MARKS)[number] | "消"
 const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
 /** ユーザーが手動で上書きしたマイ印のみを保存するキー（未保存のレースは常にAI推奨印に自動連動） */
@@ -2370,11 +2371,22 @@ function pushRaceHistory(id: string) {
                         })
                         const cushionPed = evaluation.cushionPedigree
                         const cushionBadge = formatCushionPedigreeBadge(cushionPed)
+                        const isDangerPopRescued = isDangerPop && RESCUED_TOP_MARKS.has(systemMark)
                         return (
                           <>
                             {isDangerPop ? (
-                              <span className="rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]">
-                                {formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
+                              <span
+                                className={
+                                  isDangerPopRescued
+                                    ? "rounded-full border border-slate-300 bg-slate-100 px-1.5 py-0.5 text-[10px] leading-tight font-semibold text-slate-700"
+                                    : "rounded-full bg-[#FEF2F2] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#991B1B] ring-1 ring-[#FCA5A5]"
+                                }
+                              >
+                                {isDangerPopRescued
+                                  ? coldCnt >= 2
+                                    ? `注意${coldCnt}軸（実力救済）`
+                                    : "騎手枠脚質注意（実力救済）"
+                                  : formatModalDangerPopularBadge(coldCnt, hasJockeyGateDanger)}
                               </span>
                             ) : null}
                             {isCaution2Rescued ? (
@@ -2878,11 +2890,23 @@ function pushRaceHistory(id: string) {
                             })
                             const cushionPed = evaluation.cushionPedigree
                             const cushionBadge = formatCushionPedigreeBadge(cushionPed)
+                            const isDangerPopRescued = isDangerPop && RESCUED_TOP_MARKS.has(systemMark)
                             return (
                               <>
                                 {isDangerPop ? (
-                                  <span data-reason-tag className="rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]">
-                                    {formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
+                                  <span
+                                    data-reason-tag
+                                    className={
+                                      isDangerPopRescued
+                                        ? "rounded-full border border-slate-300 bg-slate-100 px-1 py-0.5 text-[9px] leading-tight font-semibold whitespace-nowrap text-slate-700"
+                                        : "rounded-full bg-[#FEF2F2] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#991B1B] ring-1 ring-[#FCA5A5]"
+                                    }
+                                  >
+                                    {isDangerPopRescued
+                                      ? coldCnt >= 2
+                                        ? `注意${coldCnt}軸（実力救済）`
+                                        : "騎手枠脚質注意（実力救済）"
+                                      : formatModalDangerPopularBadge(coldCnt, rowHasJockeyGateDanger)}
                                   </span>
                                 ) : null}
                                 {isCaution2Rescued ? (
