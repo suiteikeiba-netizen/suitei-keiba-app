@@ -86,15 +86,15 @@ export function RoiChart({
   return (
     <section className="relative mt-4 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
       <div className="mb-3 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="-mt-7 w-fit max-w-full rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-3 py-1.5 text-xs leading-tight font-bold tracking-[0.08em] text-[#975A16] shadow-xs sm:-mt-8 sm:text-sm">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="min-w-0 truncate whitespace-nowrap rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs leading-tight font-bold tracking-[0.04em] text-[#975A16] shadow-xs sm:px-3 sm:py-1.5 sm:text-sm">
             高期待値・注目馬10選の回収率実績
           </h2>
           <button
             type="button"
             aria-expanded={descOpen}
             onClick={() => setDescOpen((open) => !open)}
-            className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-3 py-1 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+            className="inline-flex min-h-8 shrink-0 cursor-pointer items-center whitespace-nowrap rounded-lg border border-[#1B4332]/25 bg-[#F4F6F3] px-2.5 py-1 text-xs font-semibold text-[#1B4332] transition-colors hover:bg-[#E8F1EC] sm:px-3"
           >
             {descOpen ? "説明を閉じる" : "説明を見る"}
           </button>

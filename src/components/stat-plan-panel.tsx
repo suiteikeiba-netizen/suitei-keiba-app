@@ -58,10 +58,10 @@ export function StatPlanPanel({
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
       : isKenkonHit
-        ? "【乾坤一擲プラン（穴馬狙い・3区分統計対象）】"
+        ? "【乾坤一擲】"
         : isGraded
-          ? "【重賞専用プラン（3区分統計対象）】"
-          : "【AI推奨・最適買い目プラン（3区分統計対象）】"
+          ? "【重賞専用】"
+          : "【AI推奨】"
 
   return (
     <section
@@ -100,11 +100,6 @@ export function StatPlanPanel({
               {gradeLabel}
             </span>
           ) : null}
-          {isKenkonHit ? (
-            <span className="shrink-0 rounded border border-[#FDE68A]/70 bg-[#7F1D1D] px-2 py-0.5 text-[11px] leading-none font-bold text-[#FEF3C7]">
-              乾坤一擲区分
-            </span>
-          ) : null}
           {isDataPass ? (
             <span className="shrink-0 rounded border border-white/30 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-white">
               【データ見送り対象】
@@ -113,14 +108,8 @@ export function StatPlanPanel({
         </div>
 
         <div className="px-3.5 py-3">
-          {isKenkonHit ? (
-            <p className="inline-flex items-center rounded-md border border-[#991B1B]/30 bg-[#FEF2F2] px-2.5 py-1 text-xs font-bold text-[#991B1B]">
-              この買い目は「乾坤一擲」区分の買い目です
-            </p>
-          ) : null}
-
           {selected.upsetReasons.length > 0 ? (
-            <p className={cn("text-xs leading-5 font-bold text-[#7F1D1D]", isKenkonHit && "mt-2")}>
+            <p className="text-xs leading-5 font-bold text-[#7F1D1D]">
               波乱スイッチON根拠：{selected.upsetReasons.join(" ／ ")}
             </p>
           ) : null}

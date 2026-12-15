@@ -3401,6 +3401,31 @@ async function main() {
       c26Failures.push("roi-chart.tsx / expectancy-ten.tsx の説明を見る集約または旧長文削除が不完全")
     }
 
+    const statPlanPanelSrc26 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    if (
+      !statPlanPanelSrc26.includes('"【AI推奨】"') ||
+      !statPlanPanelSrc26.includes('"【乾坤一擲】"') ||
+      !statPlanPanelSrc26.includes('"【重賞専用】"')
+    ) {
+      c26Failures.push("stat-plan-panel.tsx の見出しがシンプル表記（【AI推奨】/【乾坤一擲】/【重賞専用】）に統一されていない")
+    }
+    if (
+      statPlanPanelSrc26.includes("乾坤一擲区分") ||
+      statPlanPanelSrc26.includes("この買い目は「乾坤一擲」区分の買い目です") ||
+      statPlanPanelSrc26.includes("3区分統計対象") ||
+      statPlanPanelSrc26.includes("穴馬狙い・")
+    ) {
+      c26Failures.push("stat-plan-panel.tsx に重複サブバッジ・重複案内ピルまたは旧カッコ表記が残存している")
+    }
+    if (
+      !roiChartSrc.includes("flex items-center justify-between gap-2") ||
+      !roiChartSrc.includes("whitespace-nowrap") ||
+      !ticketRoiChartSrc.includes("flex items-center justify-between gap-2") ||
+      !ticketRoiChartSrc.includes("whitespace-nowrap")
+    ) {
+      c26Failures.push("roi-chart.tsx / ticket-roi-chart.tsx のヘッダー1行横並び（flex items-center justify-between gap-2 / whitespace-nowrap）が不足")
+    }
+
     c26Details.push("平地重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
     c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（4タブ・3連単・総投資額/総払戻金・メーター）連動OK")
   }
