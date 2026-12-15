@@ -419,7 +419,7 @@ function JockeyBuyBadge({ count }: { count: number }) {
   if (count <= 0) return null
   return (
     <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#ECFDF5] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
-      狙い目{count}
+      狙い目
     </span>
   )
 }
@@ -2359,7 +2359,7 @@ function pushRaceHistory(id: string) {
                     <span aria-hidden className="text-[#CBD5CE]">／</span>
                     <span className="tabular-nums">{formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)}</span>
                     <span aria-hidden className="text-[#CBD5CE]">／</span>
-                    <span className="inline-flex items-center gap-0.5">
+                    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap">
                       <button
                         type="button"
                         className="font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
@@ -2599,8 +2599,11 @@ function pushRaceHistory(id: string) {
                               </span>
                             ) : null}
                             {isHotCluster ? (
-                              <span className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#14532D] ring-1 ring-[#86EFAC]">
-                                {formatModalHotClusterBadge(hotCnt)}
+                              <span
+                                title={formatModalHotClusterBadge(hotCnt)}
+                                className="rounded-full bg-[#ECFDF5] px-1.5 py-0.5 text-[10px] leading-tight font-bold text-[#14532D] ring-1 ring-[#86EFAC]"
+                              >
+                                狙い目
                               </span>
                             ) : null}
                           </>
@@ -3150,8 +3153,12 @@ function pushRaceHistory(id: string) {
                                   </span>
                                 ) : null}
                                 {isHotCluster ? (
-                                  <span data-reason-tag className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
-                                    {formatModalHotClusterBadge(hotCnt)}
+                                  <span
+                                    data-reason-tag
+                                    title={formatModalHotClusterBadge(hotCnt)}
+                                    className="rounded-full bg-[#ECFDF5] px-1 py-0.5 text-[9px] leading-tight font-bold whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]"
+                                  >
+                                    狙い目
                                   </span>
                                 ) : null}
                               </>
