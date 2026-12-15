@@ -85,6 +85,7 @@ export type StatHorseView = {
   number: number
   name: string
   badges: StatBadge[]
+  prevSpeedIndex?: number | null
 }
 
 export type StatTicketKind = "単勝" | "複勝" | "ワイド" | "馬連" | "3連複"
@@ -197,6 +198,7 @@ type Signal = {
   label: string
   badges: StatBadge[]
   trackSpeed: number | null
+  prevSpeedIndex: number | null
   belowBaseline: boolean
   rebound: boolean
   plus3Rebound: boolean
@@ -878,6 +880,8 @@ export function buildStatBoard(
     const over = baseline.value !== null && trackSpeed !== null && trackSpeed >= baseline.value
     const speedPlace = speedRank.get(key) ?? null
     const prevSpeed = past?.prevSpeed ?? horse.prevSpeedIndex
+    const prevSpeedIndex =
+      prevSpeed !== null && Number.isFinite(prevSpeed) ? Math.round(prevSpeed) : null
     const gap = trackSpeed !== null && prevSpeed !== null ? trackSpeed - prevSpeed : null
     const reboundCore = speedPlace !== null && speedPlace <= 3 && (horse.prevFinish ?? 0) >= 6 && gap !== null && gap >= 10
     const rebound = reboundCore && inHoleOdds(horse.winOdds)
@@ -1065,6 +1069,7 @@ export function buildStatBoard(
       label: horseLabel(horse),
       badges,
       trackSpeed,
+      prevSpeedIndex,
       belowBaseline,
       rebound,
       plus3Rebound,
@@ -1572,7 +1577,12 @@ export function buildStatBoard(
   const rawBoard: StatBoard = {
     baseline,
     upset: { on: maidenOrJump ? false : upsetOn, guard, reasons: maidenOrJump ? [] : reasons },
-    horses: signals.map((item) => ({ number: item.horse.number, name: item.horse.name, badges: item.badges })),
+    horses: signals.map((item) => ({
+      number: item.horse.number,
+      name: item.horse.name,
+      badges: item.badges,
+      prevSpeedIndex: item.prevSpeedIndex,
+    })),
     kenkon: maidenOrJump ? emptyPlan("kenkon", "【データ見送りレース（印・買い目なし）】", dataPass.reason) : kenkon,
     aiPlan,
     graded,

@@ -26,8 +26,16 @@ import {
 } from "@/lib/dirt-outer-debut-filter"
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
-import { formatBestTime, formatFinishTime, isCloseLoss, pciBand, prevMarginBand } from "@/lib/time"
-import type { RaceEntry } from "@/lib/types"
+import {
+  formatBestTime,
+  formatFinishTime,
+  isCloseLoss,
+  isPlausibleClock,
+  pciBand,
+  prevMarginBand,
+  speedIndexFromClock,
+} from "@/lib/time"
+import { canonicalGoing, TRACK_CONDITIONS, type RaceEntry } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { isValueExcludedHorse } from "@/lib/value-alerts"
 import {
@@ -242,6 +250,8 @@ export type HorseEvaluation = {
   gradedPaceTreasure?: GradedPaceTreasureSummary
   /** ダート戦専用お宝フィルター（外枠初ダート特注：7〜8枠×初ダート(前走芝差し追込)×EV100%以上） */
   dirtOuterDebut?: DirtOuterDebutSummary
+  /** 前走スピード指数（DB未格納・キャッシュ欠損時も過去走時計から算出補完） */
+  prevSpeedIndex?: number | null
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -306,6 +316,40 @@ function rideSample(
     if (entry.finish === 1) wins += 1
   }
   return { starts, winRate: starts ? (wins / starts) * 100 : 0 }
+}
+
+function resolveHorsePrevSpeedIndex(
+  horse: UpcomingHorse,
+  entries: readonly RaceEntry[],
+  meetingDate: string
+): number | null {
+  if (horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex)) {
+    return Math.round(horse.prevSpeedIndex)
+  }
+  const key = horseKey(horse.name)
+  if (!key || entries.length === 0) return null
+  const cutoff = (meetingDate ?? "").slice(0, 10)
+  let latest: RaceEntry | null = null
+  for (const entry of entries) {
+    if (!entry || entry.finish <= 0) continue
+    if (horseKey(entry.horse) !== key) continue
+    const eDate = (entry.date ?? "").slice(0, 10)
+    if (cutoff.length === 10 && eDate.length === 10 && eDate >= cutoff) continue
+    if (
+      !latest ||
+      eDate > (latest.date ?? "").slice(0, 10) ||
+      (eDate === (latest.date ?? "").slice(0, 10) && (entry.id ?? "") > (latest.id ?? ""))
+    ) {
+      latest = entry
+    }
+  }
+  if (!latest) return null
+  const going = canonicalGoing(latest.trackCondition)
+  if (!(TRACK_CONDITIONS as readonly string[]).includes(going)) return null
+  if (latest.surface !== "芝" && latest.surface !== "ダート" && latest.surface !== "障害") return null
+  if (!isPlausibleClock(latest.distance, latest.finishTimeSec, latest.surface)) return null
+  const computed = speedIndexFromClock(latest.distance, latest.surface, going, latest.finishTimeSec, null)
+  return Number.isFinite(computed) && computed >= 1 ? Math.round(computed) : null
 }
 
 /** リストが無いときの前走騎手。継続・リターンの判定には使わない。 */
@@ -1899,6 +1943,7 @@ export function applyStatBadgesToEvaluated(
         reboundFrontRunner: entry.evaluation.reboundFrontRunner,
         gradedPaceTreasure: entry.evaluation.gradedPaceTreasure,
         dirtOuterDebut: entry.evaluation.dirtOuterDebut,
+        prevSpeedIndex: entry.evaluation.prevSpeedIndex,
       },
     }
   })
@@ -1959,8 +2004,18 @@ export function evaluateRace(
   const paceTreasureByKey = evaluateRacePaceTreasureFilter(entries, race, modal15ByKey)
   const gradedPaceByKey = evaluateRaceGradedPaceTreasureFilter(entries, race, gradedPaceModal15ByKey)
 
-  const rows = race.horses.map((horse, horseIdx) => {
-    const legacy = evaluateHorse(horse, race, entries)
+  const resolvedPrevSpeedByKey = new Map<string, number | null>()
+  const effectivePeers = race.horses.map((horse) => {
+    const key = horseIdentityKey(horse)
+    const resolved = horse.scratched ? null : resolveHorsePrevSpeedIndex(horse, entries, race.meetingDate)
+    resolvedPrevSpeedByKey.set(key, resolved)
+    if (horse.prevSpeedIndex !== null || resolved === null) return horse
+    return { ...horse, prevSpeedIndex: resolved }
+  })
+  const effectiveRace = { ...race, horses: effectivePeers }
+
+  const rows = effectivePeers.map((horse, horseIdx) => {
+    const legacy = evaluateHorse(horse, effectiveRace, entries)
     if (horse.scratched) {
       return { horse, evaluation: legacy }
     }
@@ -2030,6 +2085,7 @@ export function evaluateRace(
         reboundFrontRunner,
         gradedPaceTreasure,
         dirtOuterDebut,
+        prevSpeedIndex: resolvedPrevSpeedByKey.get(key) ?? null,
         jockey: nextJockey,
       },
     }

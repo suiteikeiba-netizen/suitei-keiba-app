@@ -13,7 +13,7 @@ import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, rideDisplayLabel, type CardRank } from "@/lib/card"
+import { evaluateRace, rideDisplayLabel, type CardRank, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
 import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
@@ -55,7 +55,7 @@ import {
   recoveryHitCount,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
-import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingRace } from "@/lib/upcoming"
+import { formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -243,6 +243,39 @@ function compareLow(a: number | null, b: number | null, fallback: () => number) 
   if (a === null) return 1
   if (b === null) return -1
   return a - b || fallback()
+}
+
+function extractSpeedIndexFromNote(note: string | null | undefined): number | null {
+  if (!note) return null
+  const match = /^(\d{1,3})（/.exec(note.trim())
+  if (!match) return null
+  const parsed = Number(match[1])
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : null
+}
+
+function resolveDisplaySpeedIndex(
+  horse: Pick<UpcomingHorse, "number" | "name" | "scratched" | "prevSpeedIndex">,
+  evaluation: Pick<HorseEvaluation, "prevSpeedIndex" | "speedTrain">,
+  statBoard: StatBoard | null
+): number | null {
+  if (horse.scratched) return null
+  if (horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex)) {
+    return Math.round(horse.prevSpeedIndex)
+  }
+  const statHorse = statBoard?.horses.find((item) =>
+    horse.number > 0 ? item.number === horse.number : item.name.trim() === horse.name.trim()
+  )
+  if (
+    statHorse?.prevSpeedIndex !== undefined &&
+    statHorse.prevSpeedIndex !== null &&
+    Number.isFinite(statHorse.prevSpeedIndex)
+  ) {
+    return Math.round(statHorse.prevSpeedIndex)
+  }
+  if (evaluation.prevSpeedIndex !== undefined && evaluation.prevSpeedIndex !== null && Number.isFinite(evaluation.prevSpeedIndex)) {
+    return Math.round(evaluation.prevSpeedIndex)
+  }
+  return extractSpeedIndexFromNote(evaluation.speedTrain?.note)
 }
 
 const CHAOS_CLASS: Record<ChaosLevel, string> = {
@@ -1738,15 +1771,15 @@ function pushRaceHistory(id: string) {
                 return (
                   <p
                     className={cn(
-                      "mt-2 inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border px-3 py-1.5 text-xs leading-5 font-bold tabular-nums shadow-xs",
+                      "mt-2 inline-flex max-w-full items-center whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-bold tabular-nums shadow-xs sm:px-3 sm:py-1.5 sm:text-xs sm:leading-5",
                       lockStatus.locked
-                        ? "border-red-300 bg-red-50 text-red-700 font-bold"
+                        ? "border-red-300 bg-red-50 text-red-700"
                         : "border-amber-300 bg-amber-50 text-amber-800"
                     )}
                   >
                     {lockStatus.locked
-                      ? `【印・買い目固定済】${lockedTime ? `${lockedTime}確定` : "確定"}（発走10分前オッズ基準・以降変更なし）`
-                      : `【仮オッズ連動中】発走10分前（${cutoffTime}）に最終ロック`}
+                      ? `【確定ロック済】${lockedTime || "確定"}（発走10分前）`
+                      : `【仮オッズ連動中】${cutoffTime}に最終確定`}
                   </p>
                 )
               })() : null}
@@ -2164,10 +2197,7 @@ function pushRaceHistory(id: string) {
                       {evaluation.rank} {horse.scratched ? "－" : `${evaluation.score}点`}
                     </Badge>
                     {!horse.scratched ? (() => {
-                      const spVal =
-                        horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex)
-                          ? Math.round(horse.prevSpeedIndex)
-                          : null
+                      const spVal = resolveDisplaySpeedIndex(horse, evaluation, statBoard)
                       const baseVal = statBoard?.baseline.value ?? null
                       const isOverBaseline = spVal !== null && baseVal !== null && spVal >= baseVal
                       return (
@@ -2176,7 +2206,9 @@ function pushRaceHistory(id: string) {
                             "rounded px-1.5 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
                             isOverBaseline
                               ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]/50"
-                              : "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                              : spVal !== null
+                                ? "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                                : "bg-[#F8FAFC] text-[#64748B] ring-[#CBD5E1]"
                           )}
                         >
                           指数 {spVal !== null ? spVal : "－"}
@@ -2609,7 +2641,7 @@ function pushRaceHistory(id: string) {
                             {horse.prevFinish === null ? "初出走" : `前走${horse.prevFinish}着`}
                           </span>
                           <span className="text-[10px] whitespace-nowrap text-[#4A5568]">
-                            指数 {horse.prevSpeedIndex ?? "－"}
+                            指数 {resolveDisplaySpeedIndex(horse, evaluation, statBoard) ?? "－"}
                           </span>
                         </div>
                       </td>
@@ -2678,6 +2710,25 @@ function pushRaceHistory(id: string) {
                                 <span className="text-[11px] font-bold text-[#1A202C]">
                                   {horse.scratched ? "取消" : `${evaluation.score}点`}
                                 </span>
+                                {!horse.scratched ? (() => {
+                                  const spVal = resolveDisplaySpeedIndex(horse, evaluation, statBoard)
+                                  const baseVal = statBoard?.baseline.value ?? null
+                                  const isOverBaseline = spVal !== null && baseVal !== null && spVal >= baseVal
+                                  return (
+                                    <span
+                                      className={cn(
+                                        "rounded px-1 py-0.5 text-[10px] font-bold whitespace-nowrap tabular-nums ring-1",
+                                        isOverBaseline
+                                          ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]/50"
+                                          : spVal !== null
+                                            ? "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                                            : "bg-[#F8FAFC] text-[#64748B] ring-[#CBD5E1]"
+                                      )}
+                                    >
+                                      指数 {spVal !== null ? spVal : "－"}
+                                    </span>
+                                  )
+                                })() : null}
                               </div>
                               {!horse.scratched && m15 && m15.validAxesCount > 0 ? (
                                 <span
@@ -3005,7 +3056,7 @@ function pushRaceHistory(id: string) {
                               間隔 {horse.interval}
                             </span>
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
-                              前走スピード指数 {horse.prevSpeedIndex ?? "—"}
+                              前走スピード指数 {resolveDisplaySpeedIndex(horse, evaluation, statBoard) ?? "—"}
                             </span>
                             <span className="rounded-xl bg-card px-3 py-2 ring-1 ring-foreground/8">
                               同コース持ちタイム {formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)}
@@ -3151,8 +3202,15 @@ function pushRaceHistory(id: string) {
         const detailAiHorse = aiLookup(detailRow.horse)
         const displayHorses = race.horses.map((horse) => {
           const odds = resolveDisplayOdds(horse, aiLookup(horse))
-          if (odds.winOdds === horse.winOdds && odds.popularity === horse.popularity) return horse
-          return { ...horse, winOdds: odds.winOdds, popularity: odds.popularity }
+          const matchedRow = rows.find((row) => horseIdentityKey(row.horse) === horseIdentityKey(horse))
+          const resolvedSpeed = matchedRow
+            ? resolveDisplaySpeedIndex(horse, matchedRow.evaluation, statBoard)
+            : horse.prevSpeedIndex
+          const nextSpeed = resolvedSpeed ?? horse.prevSpeedIndex
+          if (odds.winOdds === horse.winOdds && odds.popularity === horse.popularity && nextSpeed === horse.prevSpeedIndex) {
+            return horse
+          }
+          return { ...horse, winOdds: odds.winOdds, popularity: odds.popularity, prevSpeedIndex: nextSpeed }
         })
         const displayDetailHorse = displayHorses.find((horse) => horseIdentityKey(horse) === detailHorseKey) ?? detailRow.horse
         const displayRace = { ...race, horses: displayHorses }

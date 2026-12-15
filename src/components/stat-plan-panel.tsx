@@ -1,4 +1,4 @@
-import { formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
+import { type RaceLockStatus } from "@/lib/race-lock"
 import { isCompletePassSelection, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { cn } from "@/lib/utils"
 
@@ -8,7 +8,6 @@ export function StatPlanPanel({
   failed = false,
   onRetry,
   gradeLabel = null,
-  lockStatus = null,
 }: {
   board: StatBoard | null
   loading?: boolean
@@ -114,27 +113,6 @@ export function StatPlanPanel({
         </div>
 
         <div className="px-3.5 py-3">
-          {lockStatus ? (() => {
-            const lockedTime =
-              lockStatus.timeLabel ||
-              formatJstTimeHHMM(lockStatus.lockCutoffAt) ||
-              formatJstTimeHHMM(lockStatus.timestampAt)
-            const cutoffTime = formatJstTimeHHMM(lockStatus.lockCutoffAt) || "発走10分前"
-            return (
-              <p
-                className={cn(
-                  "mb-2 inline-flex max-w-full flex-wrap items-center rounded-lg border px-2.5 py-1 text-xs leading-5 font-bold tabular-nums",
-                  lockStatus.locked
-                    ? "border-red-300 bg-red-50 text-red-700 font-bold"
-                    : "border-amber-300 bg-amber-50 text-amber-800"
-                )}
-              >
-                {lockStatus.locked
-                  ? `【印・買い目固定済】${lockedTime ? `${lockedTime}確定` : "確定"}（発走10分前オッズ基準・以降変更なし）`
-                  : `【仮オッズ連動中】発走10分前（${cutoffTime}）に最終ロック`}
-              </p>
-            )
-          })() : null}
           {isKenkonHit ? (
             <p className="inline-flex items-center rounded-md border border-[#991B1B]/30 bg-[#FEF2F2] px-2.5 py-1 text-xs font-bold text-[#991B1B]">
               この買い目は「乾坤一擲」区分の買い目です

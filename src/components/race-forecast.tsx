@@ -135,17 +135,6 @@ export function RaceForecastPanel({
                 <p className="inline-flex items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
                   枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
                 </p>
-              ) : lockStatus ? (
-                <p
-                  className={cn(
-                    "inline-flex items-center rounded-lg border px-2.5 py-1 text-[11px] leading-4 tabular-nums",
-                    lockStatus.locked
-                      ? "border-red-300 bg-red-50 text-red-700 font-bold"
-                      : "border-amber-300 bg-amber-50 text-amber-800 font-semibold"
-                  )}
-                >
-                  {lockStatus.statusText}
-                </p>
               ) : null}
             </div>
             {isDataPassRace ? (

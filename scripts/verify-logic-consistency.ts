@@ -2923,6 +2923,134 @@ async function main() {
     failures: c23Failures,
   })
 
+  // --- チェック㉔：ロック通知バナー1箇所集約・1行短縮 ＆ 出走表スピード指数常時表示整合性検証 ---
+  const c24Failures: string[] = []
+  const c24Details: string[] = []
+  {
+    const cardBoardSrc24 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const statPlanPanelSrc = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    const raceForecastSrc = readFileSync(resolve(root, "src/components/race-forecast.tsx"), "utf8")
+    const cardRouteSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+
+    // (1) ロック通知バナーの重複排除＆1行短縮表記検証
+    if (!cardBoardSrc24.includes("【確定ロック済】") || !cardBoardSrc24.includes("（発走10分前）")) {
+      c24Failures.push("card-board.tsx に短縮ロック後表記「【確定ロック済】HH:MM（発走10分前）」がない")
+    }
+    if (!cardBoardSrc24.includes("【仮オッズ連動中】") || !cardBoardSrc24.includes("に最終確定")) {
+      c24Failures.push("card-board.tsx に短縮ロック前表記「【仮オッズ連動中】HH:MMに最終確定」がない")
+    }
+    if (statPlanPanelSrc.includes("【印・買い目固定済】") || statPlanPanelSrc.includes("【仮オッズ連動中】")) {
+      c24Failures.push("stat-plan-panel.tsx に重複ロック通知バナーが残存している")
+    }
+    if (raceForecastSrc.includes("lockStatus.statusText")) {
+      c24Failures.push("race-forecast.tsx に重複ロック通知バナーが残存している")
+    }
+
+    // (2) スピード指数受け渡し（card.ts -> stat-plan.ts -> card-board.tsx）とスコア横常時表示検証
+    if (!cardBoardSrc24.includes("resolveDisplaySpeedIndex")) {
+      c24Failures.push("card-board.tsx に resolveDisplaySpeedIndex が組み込まれていない")
+    }
+    if (!cardRouteSrc.includes("applySpeedIndexFromStatBoard")) {
+      c24Failures.push("api/card/route.ts の overlayRacePayload に statBoard 由来スピード指数補完がない")
+    }
+
+    const spHorse = makeHorse({ number: 1, name: "指数補完テスト馬", prevSpeedIndex: null, popularity: 3, winOdds: 5.2 })
+    const spRace = makeRace([spHorse], {
+      id: "2026-12-13|中山|11",
+      meetingDate: "2026-12-13",
+      venue: "中山",
+      surface: "芝",
+      distance: 1600,
+    })
+    const spPastEntry: RaceEntry = {
+      id: "20261115-05-01-01",
+      date: "2026-11-15",
+      raceName: "過去指数テスト",
+      horse: "指数補完テスト馬",
+      venue: "東京",
+      surface: "芝",
+      distance: 1600,
+      direction: "左",
+      loop: null,
+      courseCode: "A",
+      meetingDay: 1,
+      raceClass: "3勝",
+      fieldSize: 16,
+      sire: "キズナ",
+      sireLine: "サンデー系",
+      broodmareSire: "ディープインパクト",
+      broodmareSireLine: "サンデー系",
+      farm: "ノーザンF",
+      sex: "牡",
+      age: 4,
+      bodyWeight: 480,
+      weightDiff: 0,
+      prevFinish: 2,
+      finishTimeSec: 93.5,
+      bestCourseTimeSec: null,
+      bestCourseGoing: null,
+      prevMarginSec: 0.2,
+      prevMarginLabel: null,
+      distanceChange: "同距離",
+      interval: "中3週",
+      speedIndex: 120, // 旧DB120は無視され新csi15算出値になること
+      jockey: "テスト騎手",
+      jockeyChange: "なし",
+      rideStreak: "継続2戦目",
+      trainer: "堀宣行",
+      center: "美浦",
+      owner: "クラブ",
+      gate: 4,
+      runningStyle: "先行",
+      popularity: 2,
+      trackCondition: "良",
+      cushion: 9.2,
+      first3f: 35.0,
+      last3f: 34.5,
+      lapType: "ミドルペース",
+      pci: 51.0,
+      pci3: 51.0,
+      rpci: 50.0,
+      finish: 2,
+      winOdds: 4.0,
+      placeOdds: 1.5,
+      winPayout: 0,
+      placePayout: 0,
+    }
+    const spEvaluated = evaluateRace(spRace, [spPastEntry], null)
+    const spEvVal = spEvaluated[0]?.evaluation.prevSpeedIndex ?? null
+    if (spEvVal === null || spEvVal === 120 || spEvVal < 85 || spEvVal > 95) {
+      c24Failures.push(`card.ts のスピード指数補完が旧DB遮断/csi15算出と不一致: ${spEvVal}`)
+    }
+    const spBoard = buildStatBoard(
+      spRace,
+      { [String(spHorse.number)]: { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 } },
+      null,
+      {
+        ...emptyMaterials(),
+        startsLoaded: true,
+        startsByHorse: {
+          指数補完テスト馬: [{ date: "2026-11-15", surface: "芝", finish: 2, speed: 89, pci: 51, broodmareSire: "ディープインパクト" }],
+        },
+      },
+      selectMarks(spEvaluated, null)
+    )
+    const boardSp = spBoard.horses.find((h) => h.number === 1)?.prevSpeedIndex ?? null
+    if (boardSp !== 89) {
+      c24Failures.push(`stat-plan.ts の StatHorseView.prevSpeedIndex 出力が不一致 (${boardSp} != 89)`)
+    }
+
+    c24Details.push("ロック通知バナーをレース概要ヘッダー直下1箇所・スマホ1行短縮表記へ集約し重複2箇所を削除確認")
+    c24Details.push("card.ts・stat-plan.ts・api/card・card-board.tsx を通じたスピード指数常時受け渡し＆スコア横表示を確認")
+  }
+  results.push({
+    id: "24",
+    title: "ロック通知バナー1箇所集約・1行短縮 ＆ 出走表スピード指数常時表示整合性検証",
+    passed: c24Failures.length === 0,
+    details: c24Details,
+    failures: c24Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

@@ -770,6 +770,28 @@ function fastRaceBody(payload: RacePayload) {
 
 const STAT_BOARD_OVERLAY_TIMEOUT_MS = 12_000
 
+function applySpeedIndexFromStatBoard(race: UpcomingRace, statBoard: StatBoard): UpcomingRace {
+  let changed = false
+  const horses = race.horses.map((horse) => {
+    if (horse.scratched || (horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex))) {
+      return horse
+    }
+    const statHorse = statBoard.horses.find((item) =>
+      horse.number > 0 ? item.number === horse.number : item.name.trim() === horse.name.trim()
+    )
+    if (
+      statHorse?.prevSpeedIndex !== undefined &&
+      statHorse.prevSpeedIndex !== null &&
+      Number.isFinite(statHorse.prevSpeedIndex)
+    ) {
+      changed = true
+      return { ...horse, prevSpeedIndex: Math.round(statHorse.prevSpeedIndex) }
+    }
+    return horse
+  })
+  return changed ? { ...race, horses } : race
+}
+
 async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): Promise<RacePayload> {
   const immutableHit = immutableSnapshotCache.get(payload.race.id)
   if (immutableHit) return immutableHit
@@ -802,6 +824,7 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
       new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
     ])
     if (statBoard) {
+      const raceWithSpeed = applySpeedIndexFromStatBoard(finished.race, statBoard)
       if (!finished.analysis.lockStatus.locked) {
         const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
         for (const horseView of statBoard.horses) {
@@ -809,13 +832,14 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
           if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
         }
         const nextEvaluated = applyStatBadgesToEvaluated(
-          finished.race,
+          raceWithSpeed,
           finished.analysis.evaluated,
           ai,
           badgesByKey
         )
         const updated: RacePayload = {
           ...finished,
+          race: raceWithSpeed,
           analysis: {
             ...finished.analysis,
             evaluated: nextEvaluated,
@@ -826,7 +850,7 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
         saveImmutableSnapshot(merged)
         return merged
       }
-      const merged = { ...finished, statBoard }
+      const merged = { ...finished, race: raceWithSpeed, statBoard }
       saveImmutableStatBoard(merged.race.id, statBoard)
       saveImmutableSnapshot(merged)
       return merged
