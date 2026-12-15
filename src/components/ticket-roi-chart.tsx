@@ -27,72 +27,47 @@ type PlanGroup = {
   tickets: { name: StatTicketKind; tone: "win" | "place"; betLabel: string }[]
 }
 
-const NORMAL_PLAN_GROUPS: PlanGroup[] = [
-  {
-    id: "single",
-    label: "単勝・複勝",
-    tickets: [
-      { name: "単勝", tone: "win", betLabel: "単勝（1点100円）" },
-      { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
-    ],
-  },
-  {
-    id: "pair",
-    label: "ワイド・馬連",
-    tickets: [
-      { name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" },
-      { name: "馬連", tone: "win", betLabel: "馬連（1点100円）" },
-    ],
-  },
-  {
-    id: "trio",
-    label: "3連複",
-    tickets: [{ name: "3連複", tone: "win", betLabel: "3連複（1点100円）" }],
-  },
-]
-
-const GRADED_PLAN_GROUPS: PlanGroup[] = [
-  {
-    id: "single",
-    label: "単勝・複勝",
-    tickets: [
-      { name: "単勝", tone: "win", betLabel: "単勝（1点100円）" },
-      { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
-    ],
-  },
-  {
-    id: "pair",
-    label: "馬連・馬単",
-    tickets: [
-      { name: "馬連", tone: "place", betLabel: "馬連流し（1点100円）" },
-      { name: "馬単", tone: "win", betLabel: "馬単流し（1点100円）" },
-    ],
-  },
-  {
-    id: "trio",
-    label: "3連複・3連単",
-    tickets: [
-      { name: "3連複", tone: "place", betLabel: "3連複フォーメーション（1点100円）" },
-      { name: "3連単", tone: "win", betLabel: "3連単フォーメーション（1点100円）" },
-    ],
-  },
-]
-
-const KENKON_PLAN_GROUPS: PlanGroup[] = [
-  {
-    id: "trio",
-    label: "3連複・3連単（15点）",
-    tickets: [
-      { name: "3連複", tone: "place", betLabel: "3連複フォーメーション（7点・1点100円）" },
-      { name: "3連単", tone: "win", betLabel: "3連単フォーメーション（8点・1点100円）" },
-    ],
-  },
-]
-
 function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
-  if (category === "graded") return GRADED_PLAN_GROUPS
-  if (category === "kenkon") return KENKON_PLAN_GROUPS
-  return NORMAL_PLAN_GROUPS
+  const pairGroup: PlanGroup =
+    category === "graded"
+      ? {
+          id: "pair",
+          label: "馬連・馬単",
+          tickets: [
+            { name: "馬連", tone: "place", betLabel: "馬連流し（1点100円）" },
+            { name: "馬単", tone: "win", betLabel: "馬単流し（1点100円）" },
+          ],
+        }
+      : {
+          id: "pair",
+          label: "ワイド・馬連",
+          tickets: [
+            { name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" },
+            { name: "馬連", tone: "win", betLabel: "馬連（1点100円）" },
+          ],
+        }
+
+  return [
+    {
+      id: "single",
+      label: "単勝・複勝",
+      tickets: [
+        { name: "単勝", tone: "win", betLabel: "単勝（1点100円）" },
+        { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
+      ],
+    },
+    pairGroup,
+    {
+      id: "trio",
+      label: "3連複",
+      tickets: [{ name: "3連複", tone: "place", betLabel: "3連複（1点100円）" }],
+    },
+    {
+      id: "trifecta",
+      label: "3連単",
+      tickets: [{ name: "3連単", tone: "win", betLabel: "3連単（1点100円）" }],
+    },
+  ]
 }
 
 function arcColor(value: number, tone: "win" | "place") {
@@ -208,7 +183,7 @@ export function TicketRoiChart({
   const isAllPeriod = year === "all" && month === 0
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]["id"]>("ai-normal")
   const activePlanGroups = planGroupsForCategory(category)
-  const [planGroupId, setPlanGroupId] = useState(NORMAL_PLAN_GROUPS[0].id)
+  const [planGroupId, setPlanGroupId] = useState("single")
   const [rulesOpen, setRulesOpen] = useState(false)
   const planGroup = activePlanGroups.find((item) => item.id === planGroupId) ?? activePlanGroups[0]
   const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
@@ -235,7 +210,6 @@ export function TicketRoiChart({
               aria-selected={category === item.id}
               onClick={() => {
                 setCategory(item.id)
-                setPlanGroupId(planGroupsForCategory(item.id)[0].id)
               }}
               className={cn(
                 "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-xs",
@@ -372,7 +346,7 @@ export function TicketRoiChart({
           </label>
         </div>
         <div
-          className={cn("grid gap-1", activePlanGroups.length === 1 ? "grid-cols-1" : "grid-cols-3")}
+          className="grid grid-cols-2 gap-1 sm:grid-cols-4"
           role="tablist"
           aria-label="券種"
         >
@@ -384,7 +358,7 @@ export function TicketRoiChart({
               aria-selected={planGroup.id === item.id}
               onClick={() => setPlanGroupId(item.id)}
               className={cn(
-                "min-h-10 rounded-lg px-1 py-1.5 text-[11px] leading-tight font-semibold sm:text-sm",
+                "min-h-10 rounded-lg px-1.5 py-1.5 text-[11px] leading-tight font-semibold whitespace-nowrap sm:text-sm",
                 planGroup.id === item.id ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted text-foreground hover:bg-accent"
               )}
             >
@@ -410,24 +384,32 @@ export function TicketRoiChart({
                   />
                 ))}
               </div>
-              <p className="text-center text-sm leading-6 text-muted-foreground">
-                <span className="whitespace-nowrap">{period}</span>
-                <span className="mx-1.5 text-foreground/30">·</span>
-                <span className="whitespace-nowrap">
-                  対象レース
-                  <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{planCounted}</span>
-                  レース
-                </span>
+              <div className={cn("grid gap-2", planStats.length > 1 ? "grid-cols-1 sm:grid-cols-2" : "grid-cols-1")}>
                 {planStats.map(({ ticket, summary }) => (
-                  <span key={ticket.name}>
-                    <span className="mx-1.5 text-foreground/30">·</span>
-                    <span className="whitespace-nowrap">
-                      {ticket.name}的中率
-                      <span className="mx-1 font-heading text-lg font-bold text-foreground tabular-nums">{summary.hitRate.toFixed(1)}%</span>
-                    </span>
-                  </span>
+                  <div
+                    key={`detail-${ticket.name}`}
+                    className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs text-[#1A202C]"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#E2E8E4] pb-1.5">
+                      <span className="font-bold text-[#1B4332]">【{ticket.name}】{period}</span>
+                      <span className="tabular-nums text-[#4A5568]">
+                        対象 <strong className="text-[#1A202C]">{summary.races}</strong>R ／ 的中率{" "}
+                        <strong className="text-[#1A202C]">{summary.hitRate.toFixed(1)}%</strong>
+                      </span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2 tabular-nums">
+                      <div>
+                        <span className="text-[#4A5568]">総投資額：</span>
+                        <span className="font-bold text-[#1A202C]">{summary.stake.toLocaleString("ja-JP")}円</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[#4A5568]">総払戻金：</span>
+                        <span className="font-bold text-[#1B4332]">{summary.returned.toLocaleString("ja-JP")}円</span>
+                      </div>
+                    </div>
+                  </div>
                 ))}
-              </p>
+              </div>
             </>
         )}
       </div>

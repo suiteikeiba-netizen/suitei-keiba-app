@@ -3368,8 +3368,19 @@ async function main() {
       c26Failures.push(`馬単・3連単の逆順払戻が誤って的中扱いになっている (${JSON.stringify(reverseMiss)})`)
     }
 
+    const ticketRoiChartSrc = readFileSync(resolve(root, "src/components/ticket-roi-chart.tsx"), "utf8")
+    if (
+      !ticketRoiChartSrc.includes('id: "trifecta"') ||
+      !ticketRoiChartSrc.includes('label: "3連単"') ||
+      !ticketRoiChartSrc.includes("grid-cols-2 gap-1 sm:grid-cols-4") ||
+      !ticketRoiChartSrc.includes("総投資額：") ||
+      !ticketRoiChartSrc.includes("総払戻金：")
+    ) {
+      c26Failures.push("ticket-roi-chart.tsx の4タブ構成（3連単タブ）・総投資額・総払戻金表示が不足している")
+    }
+
     c26Details.push("平地重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
-    c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（馬単・3連単着順厳密一致）連動OK")
+    c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（4タブ・3連単・総投資額/総払戻金・メーター）連動OK")
   }
   results.push({
     id: "26",
