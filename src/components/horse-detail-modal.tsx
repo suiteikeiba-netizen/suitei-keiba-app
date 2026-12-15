@@ -890,7 +890,7 @@ export function HorseDetailModal({
                       <span className={cn("font-bold", gradedPaceMatch.isSuperTreasure ? "text-[#7F1D1D]" : "text-[#78350F]")}>
                         {gradedPaceMatch.isSuperTreasure
                           ? "重賞展開特注【超】合致（1番人気4.0倍以上 × 15軸+3点以上）"
-                          : "平地重賞専用・重賞展開特注フィルター合致"}
+                          : "重賞専用・重賞展開特注フィルター合致"}
                       </span>
                     </div>
                     <span className={cn("text-[11px] font-semibold tabular-nums", gradedPaceMatch.isSuperTreasure ? "text-[#991B1B]" : "text-[#975A16]")}>

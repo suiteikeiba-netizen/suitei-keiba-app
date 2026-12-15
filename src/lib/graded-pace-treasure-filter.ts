@@ -1,12 +1,12 @@
-// [LOCKED CORE LOGIC] 平地重賞専用「重賞展開特注」独立お宝フィルター。UI修正時の変更厳禁。
+// [LOCKED CORE LOGIC] 重賞専用「重賞展開特注」独立お宝フィルター。UI修正時の変更厳禁。
 /**
- * 平地重賞専用「重賞展開特注（isGradedPaceTreasure）」独立判定モジュール（厳密PIT）。
+ * 重賞専用「重賞展開特注（isGradedPaceTreasure）」独立判定モジュール（厳密PIT）。
  *
  * 現行モーダル15軸・エンジンA/Bの基礎スコア算出・◎○▲☆△×印選出ロジック・
  * 危険人気馬判定・既存お宝フィルターには一切影響を与えない完全独立レイヤー。
  *
- * 厳密PIT OOS検証に基づく平地重賞（GI・GII・GIII）限定の発動条件：
- *   1. 対象レースが平地重賞（新馬・障害除外）かつ 1番人気の単勝オッズが 2.0倍以上
+ * 厳密PIT OOS検証に基づく重賞（GI・GII・GIII）限定の発動条件：
+ *   1. 対象レースが重賞（新馬・障害除外）かつ 1番人気の単勝オッズが 2.0倍以上
  *   2. 真の地雷注意（コース100%超え2軸以上免除適用後の注意軸数）が 0〜1軸
  *   3. 期待値 EV（AI勝率 × 単勝オッズ × 100）が 80%以上
  *   4. ピンポイントコース5軸の回収率100%超えが 1軸以上
@@ -39,7 +39,7 @@ export type GradedPaceModal15Input = {
 }
 
 export type GradedPaceTreasureSummary = {
-  /** 平地重賞かつ新馬・障害除外の対象レースか */
+  /** 重賞かつ新馬・障害除外の対象レースか */
   eligible: boolean
   /** 出走メンバー内の前走逃げ馬頭数（厳密PIT） */
   prev1NigeCount: number
@@ -111,7 +111,7 @@ function resolveExpectedRoiPct(
 }
 
 /**
- * 平地重賞レース全頭分を厳密PITで評価し、horseIdentityKey -> GradedPaceTreasureSummary のマップを返す。
+ * 重賞レース全頭分を厳密PITで評価し、horseIdentityKey -> GradedPaceTreasureSummary のマップを返す。
  */
 export function evaluateRaceGradedPaceTreasureFilter(
   entries: readonly RaceEntry[],
@@ -257,7 +257,7 @@ export type GradedPaceTreasureInput = {
   expectedRoi?: number | null
 }
 
-/** 平地重賞専用「重賞展開特注」最終判定（1番人気2.0倍以上・EV80%以上・人気帯をリアルタイムオッズで統合判定）。 */
+/** 重賞専用「重賞展開特注」最終判定（1番人気2.0倍以上・EV80%以上・人気帯をリアルタイムオッズで統合判定）。 */
 export function isGradedPaceTreasure(input: GradedPaceTreasureInput): boolean {
   const { summary, horse, peers, aiWinProb, expectedRoi } = input
   if (!summary || !summary.eligible || !summary.passesStructure || horse.scratched) return false

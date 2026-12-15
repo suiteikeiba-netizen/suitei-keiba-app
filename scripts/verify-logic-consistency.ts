@@ -687,7 +687,7 @@ async function main() {
       gTrifecta !== 8
     ) {
       c1Failures.push(
-        `ケース1E失敗: 平地重賞専用27点構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
+        `ケース1E失敗: 重賞専用27点構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
       )
     }
     if (all.includes(5)) {
@@ -1538,7 +1538,7 @@ async function main() {
       c13Failures.push("純粋15軸・単勝100%超えゾーン合致の単勝買い目優先発動または根拠ラベルが未出力")
     }
 
-    // 平地重賞ハイブリッド見送りチェック（期待値不足重賞は参考印公開・3区分統計除外）
+    // 重賞ハイブリッド見送りチェック（期待値不足重賞は参考印公開・3区分統計除外）
     const gradedPassRace = makeRace(
       [
         makeHorse({ number: 1, name: "重賞低EV馬", winOdds: 2.2, popularity: 1 }),
@@ -1570,7 +1570,7 @@ async function main() {
       isCompletePassSelection(gradedPassSel) ||
       gradedPassSel.title !== "【重賞・統計見送り（参考印のみ公開）】"
     ) {
-      c13Failures.push(`平地重賞ハイブリッド見送り異常: mode=${gradedPassSel.mode}, roi=${gradedPassSel.roiCategory}, completePass=${isCompletePassSelection(gradedPassSel)}`)
+      c13Failures.push(`重賞ハイブリッド見送り異常: mode=${gradedPassSel.mode}, roi=${gradedPassSel.roiCategory}, completePass=${isCompletePassSelection(gradedPassSel)}`)
     }
 
     // UI表示ガード
@@ -1587,7 +1587,7 @@ async function main() {
     if (!expTenSrc.includes("[純粋15軸・妙味穴]")) {
       c13Failures.push("expectancy-ten.tsx に [純粋15軸・妙味穴] ラベルが未実装")
     }
-    c13Details.push("2大エンジン(◎○=AI実力軸／▲☆=純粋15軸中穴)・単勝100%超えゾーン連動・平地重賞ハイブリッド見送り・全15軸内訳UIすべてOK")
+    c13Details.push("2大エンジン(◎○=AI実力軸／▲☆=純粋15軸中穴)・単勝100%超えゾーン連動・重賞ハイブリッド見送り・全15軸内訳UIすべてOK")
   }
   results.push({
     id: "13",
@@ -2436,7 +2436,7 @@ async function main() {
       c20Failures.push("expectancy.ts が resolveStatPlanSelection による data-pass / kenkon-pass / graded-pass 除外を行っていない")
     }
 
-    // モック検証：graded-pass（期待値不足の平地重賞）が注目馬10選から完全除外されること
+    // モック検証：graded-pass（期待値不足の重賞）が注目馬10選から完全除外されること
     const gradedPassHorses = [
       makeHorse({ number: 1, name: "重賞低EV本命", winOdds: 2.0, popularity: 1 }),
       makeHorse({ number: 2, name: "重賞相手A", winOdds: 5.5, popularity: 2 }),
@@ -2676,7 +2676,7 @@ async function main() {
     failures: c22Failures,
   })
 
-  // --- チェック㉓：平地重賞「重賞展開特注」＆ ダート「外枠初ダート特注」PIT特注フィルター整合性検証 ---
+  // --- チェック㉓：重賞「重賞展開特注」＆ ダート「外枠初ダート特注」PIT特注フィルター整合性検証 ---
   const c23Failures: string[] = []
   const c23Details: string[] = []
   {
@@ -2931,7 +2931,7 @@ async function main() {
       c23Failures.push("expectancy.ts の注目馬10選優先加点が欠落している")
     }
 
-    c23Details.push("平地重賞「重賞展開特注」（1番人気2.0倍+ / 4.0倍+【超】 / コース1軸+ / 注意0〜1軸・2軸+免除 / EV80%+ / 展開2パターン / PIT遮断）を確認")
+    c23Details.push("重賞「重賞展開特注」（1番人気2.0倍+ / 4.0倍+【超】 / コース1軸+ / 注意0〜1軸・2軸+免除 / EV80%+ / 展開2パターン / PIT遮断）を確認")
     c23Details.push("ダート戦「外枠初ダート特注」（7〜8枠 / 初ダート前走芝差し追込 / EV100%+ / 危険馬除外 / 新馬障害除外 / PIT遮断）を確認")
     c23Details.push("出走表・詳細モーダル・買い目プラン・注目馬10選への連動、および実装ファイル内の絵文字0文字を確認")
   }
@@ -3268,7 +3268,7 @@ async function main() {
     failures: c25Failures,
   })
 
-  // --- チェック㉖：平地重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション1行表示・3区分回収率統計連動 ---
+  // --- チェック㉖：重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション1行表示・3区分回収率統計連動 ---
   const c26Failures: string[] = []
   const c26Details: string[] = []
   {
@@ -3311,12 +3311,12 @@ async function main() {
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
     const gPlaceTicket = gBoard.aiPlan.tickets.find((t) => t.kind === "複勝")
     if (gBoard.aiPlan.pointCount !== 27 || gPlaceTicket?.horses[0] !== 2) {
-      c26Failures.push(`平地重賞27点構成または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
+      c26Failures.push(`重賞27点構成または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
     }
     const gLinesJoined = gBoard.aiPlan.lines.join("\n")
     for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "合計：27点"]) {
       if (!gLinesJoined.includes(required)) {
-        c26Failures.push(`平地重賞フォーメーション1行表示に ${required} が欠落`)
+        c26Failures.push(`重賞フォーメーション1行表示に ${required} が欠落`)
       }
     }
 
@@ -3426,12 +3426,12 @@ async function main() {
       c26Failures.push("roi-chart.tsx / ticket-roi-chart.tsx のヘッダー1行横並び（flex items-center justify-between gap-2 / whitespace-nowrap）が不足")
     }
 
-    c26Details.push("平地重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
+    c26Details.push("重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
     c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（4タブ・3連単・総投資額/総払戻金・メーター）連動OK")
   }
   results.push({
     id: "26",
-    title: "平地重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション表示・3区分統計連動検証",
+    title: "重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション表示・3区分統計連動検証",
     passed: c26Failures.length === 0,
     details: c26Details,
     failures: c26Failures,

@@ -246,7 +246,7 @@ export type HorseEvaluation = {
   paceTreasure?: PaceTreasureSummary
   /** 第7のお宝フィルター（出遅れ・後方一変巻き返し：2〜3走前連続先行→前走追込6着以下・独立診断） */
   reboundFrontRunner?: ReboundFrontRunnerSummary
-  /** 平地重賞専用お宝フィルター（重賞展開特注：1番人気2.0倍以上×展開バイアス×コース適性×EV80%以上） */
+  /** 重賞専用お宝フィルター（重賞展開特注：1番人気2.0倍以上×展開バイアス×コース適性×EV80%以上） */
   gradedPaceTreasure?: GradedPaceTreasureSummary
   /** ダート戦専用お宝フィルター（外枠初ダート特注：7〜8枠×初ダート(前走芝差し追込)×EV100%以上） */
   dirtOuterDebut?: DirtOuterDebutSummary

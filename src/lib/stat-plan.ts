@@ -115,7 +115,7 @@ export type StatBoard = {
   graded: boolean
   /** 新馬・障害・期待値不足による完全見送り判定（平場のみ・印非表示） */
   dataPass?: { on: boolean; reason: string }
-  /** 平地重賞の期待値不足による統計見送り判定（参考印は必ず公開・3区分統計除外） */
+  /** 重賞の期待値不足による統計見送り判定（参考印は必ず公開・3区分統計除外） */
   gradedStatPass?: { on: boolean; reason: string }
 }
 
@@ -612,7 +612,7 @@ function buildAiPlanFromAxis(
   }
   const partnerPool = selectAiPartners(head, signals)
   if (graded) {
-    // 平地重賞（GI・GII・GIII）専用27点構成：単勝1・複勝1・馬連流し5・馬単流し5・3連複フォーメーション7・3連単フォーメーション8＝27点
+    // 重賞（GI・GII・GIII）専用27点構成：単勝1・複勝1・馬連流し5・馬単流し5・3連複フォーメーション7・3連単フォーメーション8＝27点
     const gradedPartners: Signal[] = []
     const usedKeys = new Set<string>([head.key])
     const addCandidate = (sig: Signal) => {
@@ -649,8 +649,8 @@ function buildAiPlanFromAxis(
         pocketNote
           ? pocketNote
           : head.ev !== null && head.ev >= 100
-            ? "【重賞EV100%超・単勝期待値特化軸】平地重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
-            : "平地重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
+            ? "【重賞EV100%超・単勝期待値特化軸】重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
+            : "重賞専用27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）"
       const evLabel = treasureNotes.length > 0 ? `${treasureNotes.join(" ／ ")} ／ ${baseLabel}` : baseLabel
       return {
         id: "ai",
@@ -751,7 +751,7 @@ function guardStatBoardOutput(
     const axisNumbers = new Set<number>()
     const allNumbers = new Set<number>()
     for (const ticket of aiPlan.tickets) {
-      // 純粋15軸単勝特注の追加単勝や平地重賞の複勝○は別馬番の単発券として許可（軸チェックは連系馬券で行う）
+      // 純粋15軸単勝特注の追加単勝や重賞の複勝○は別馬番の単発券として許可（軸チェックは連系馬券で行う）
       if (ticket.horses.length > 0 && ticket.kind !== "単勝" && ticket.kind !== "複勝") {
         axisNumbers.add(ticket.horses[0]!)
       }
@@ -1648,7 +1648,7 @@ export function buildStatBoard(
         : "新馬戦（過去走データ不足のため完全見送り）",
     }
   } else if (graded) {
-    // 平地重賞ハイブリッド見送り：印（◎〜×）は必ず公開し、期待値不足の重賞のみ3区分統計から除外する
+    // 重賞ハイブリッド見送り：印（◎〜×）は必ず公開し、期待値不足の重賞のみ3区分統計から除外する
     const hasNewTreasureInRace = signals.some((sig) => sig.isGradedPaceTreasure || sig.isDirtOuterDebutTreasure)
     if (head && !pure15WinPick && !pocketB && !pocketA && !hasNewTreasureInRace) {
       const lowEvReason = flatLowEvPassReason({
@@ -1714,7 +1714,7 @@ export type ResolvedStatPlan = {
   upsetReasons: string[]
   /** 新馬・障害・平場期待値不足・波乱見送りによる完全見送りフラグ（印非表示・統計対象外） */
   isPass?: boolean
-  /** 平地重賞の期待値不足による統計見送りフラグ（参考印は必ず公開・3区分統計除外） */
+  /** 重賞の期待値不足による統計見送りフラグ（参考印は必ず公開・3区分統計除外） */
   isStatPass?: boolean
   passReason?: string
 }
@@ -1726,7 +1726,7 @@ export function isCompletePassSelection(selected: ResolvedStatPlan | null | unde
 /**
  * 出走表下部の最適1枠表示と3区分回収率統計の振り分けを完全一致させる唯一の判定関数。
  * 0. 新馬・障害・平場期待値不足 → 【データ見送りレース（印・買い目なし）】（統計見送り）
- * 1. 平地重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
+ * 1. 重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
  * 2. 波乱スイッチONかつ穴馬条件合致 → 【乾坤一擲プラン】1枠のみ（区分: kenkon）
  * 3. 波乱スイッチONだが穴馬条件なし → 【データ見送りレース（印・買い目なし）】（統計見送り）
  * 4. 上記以外の勝負対象通常レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）

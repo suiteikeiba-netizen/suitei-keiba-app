@@ -153,7 +153,7 @@ export function StatPlanPanel({
                 <p className="text-xs leading-5 text-[#475569]">統計見送り根拠：{selected.passReason}</p>
               ) : null}
               <p className="text-xs leading-5 text-[#64748B]">
-                ※平地重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
+                ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
               </p>
             </div>
           ) : selected.plan.summary ? (

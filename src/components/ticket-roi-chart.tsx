@@ -249,7 +249,7 @@ export function TicketRoiChart({
                 </div>
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                  <dd>平地重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
+                  <dd>重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
                 </div>
               </dl>
             </div>
