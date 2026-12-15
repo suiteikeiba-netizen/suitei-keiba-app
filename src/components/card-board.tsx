@@ -23,6 +23,8 @@ import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/l
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { cachedJson, peekCachedJson } from "@/lib/client-cache"
+import { courseKey, isKnownVenue } from "@/lib/courses"
+import type { JockeyReport } from "@/lib/profile-agg"
 import { detectValueAlerts } from "@/lib/value-alerts"
 import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlist"
 import { GateBadge } from "@/components/gate-badge"
@@ -397,6 +399,29 @@ function formatWeatherAndTrack(
   const track = formatTrack(race)
   const trackLabel = `${race.surface}:${track}`
   return race.weather ? `天候:${race.weather} / ${trackLabel}` : trackLabel
+}
+
+/** 騎手モーダルのコース限定「狙い目（買い）」件数。算出済み buys の参照のみ。 */
+function courseLimitedBuyCount(report: JockeyReport, key: string): number {
+  const course = report.courses.find(
+    (item) =>
+      item.key === key &&
+      isKnownVenue(item.venue) &&
+      (item.surface === "芝" || item.surface === "ダート" || item.surface === "障害") &&
+      item.distance >= 1000 &&
+      item.distance <= 3600
+  )
+  if (!course) return 0
+  return course.buys.filter((item) => item.axis !== "騎手").length
+}
+
+function JockeyBuyBadge({ count }: { count: number }) {
+  if (count <= 0) return null
+  return (
+    <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#ECFDF5] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#14532D] ring-1 ring-[#86EFAC]">
+      狙い目{count}
+    </span>
+  )
 }
 
 function ExpectedRoiBadge({ roi, className }: { roi: number | null; className?: string }) {
@@ -1519,6 +1544,50 @@ function pushRaceHistory(id: string) {
     void cachedJson(`/api/profile?${params.toString()}`, "low").catch(() => {})
     void import("@/components/graded-sns-modal")
   }, [race])
+  const jockeyNamesKey = race
+    ? race.horses
+        .map((horse) => horse.jockey.trim())
+        .filter(Boolean)
+        .sort()
+        .join("\n")
+    : ""
+  const raceCourseKey = race ? courseKey(race.venue, race.surface, race.distance) : ""
+  const [jockeyBuyCounts, setJockeyBuyCounts] = useState<Record<string, number>>({})
+  useEffect(() => {
+    if (!raceCourseKey || !jockeyNamesKey) {
+      setJockeyBuyCounts({})
+      return
+    }
+    const names = jockeyNamesKey.split("\n").filter(Boolean)
+    const course = raceCourseKey
+    let cancel = false
+    setJockeyBuyCounts({})
+    const queue = [...names]
+    const workers = Math.min(4, queue.length)
+    async function worker() {
+      while (queue.length > 0) {
+        if (cancel) return
+        const name = queue.shift()
+        if (!name) return
+        try {
+          const data = await cachedJson<{ report?: JockeyReport }>(
+            `/api/profile?kind=jockey&name=${encodeURIComponent(name)}&v=12`,
+            "low"
+          )
+          if (cancel || !data.report) continue
+          const count = courseLimitedBuyCount(data.report, course)
+          if (count <= 0) continue
+          setJockeyBuyCounts((prev) => (prev[name] === count ? prev : { ...prev, [name]: count }))
+        } catch {
+          // 未取得の騎手はバッジを出さない
+        }
+      }
+    }
+    if (workers > 0) void Promise.all(Array.from({ length: workers }, () => worker()))
+    return () => {
+      cancel = true
+    }
+  }, [jockeyNamesKey, raceCourseKey])
   const shareHref =
     race && diagnosis
       ? buildTweetHref({
@@ -2269,7 +2338,7 @@ function pushRaceHistory(id: string) {
                     })() : null}
                     <span
                       className={cn(
-                        "ml-auto inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none whitespace-nowrap ring-1",
+                        "inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none whitespace-nowrap ring-1",
                         runningStyleLabel === "－"
                           ? "bg-[#F8FAFC] text-[#64748B] ring-[#CBD5E1]"
                           : "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
@@ -2299,13 +2368,14 @@ function pushRaceHistory(id: string) {
                           event.stopPropagation()
                           const name = horse.jockey.trim()
                           if (!name) return
-                          setListJockeyCourse("")
+                          setListJockeyCourse(raceCourseKey)
                           setListJockey(name)
                         }}
                       >
                         {horse.jockey}
                       </button>
                       <span className="tabular-nums">({horse.impost}kg)</span>
+                      <JockeyBuyBadge count={jockeyBuyCounts[horse.jockey.trim()] ?? 0} />
                     </span>
                   </p>
 
@@ -2558,7 +2628,7 @@ function pushRaceHistory(id: string) {
                   <span className="block">性齢</span>
                   <span className="block">脚質</span>
                 </th>
-                <th className={cn(headCell, "max-w-[78px]")}>騎手</th>
+                <th className={cn(headCell)}>騎手</th>
                 <th className={cn(headCell)}>継続／間隔</th>
                 <th className={cn(headCell, "text-right")}>斤量</th>
                 <th className={cn(headCell, "text-right")}>馬体重</th>
@@ -2675,22 +2745,25 @@ function pushRaceHistory(id: string) {
                           <span>{formatRunningStyleLabel(horse)}</span>
                         </div>
                       </td>
-                      <td className={cn(bodyCell, "max-w-[78px] whitespace-nowrap")}>
-                        <button
-                          type="button"
-                          title={horse.jockey}
-                          className="block max-w-[70px] truncate text-left text-[11px] font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
-                          aria-label={`${horse.jockey}の騎手別データ`}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            const name = horse.jockey.trim()
-                            if (!name) return
-                            setListJockeyCourse("")
-                            setListJockey(name)
-                          }}
-                        >
-                          {horse.jockey}
-                        </button>
+                      <td className={cn(bodyCell, "whitespace-nowrap")}>
+                        <div className="flex items-center gap-0.5">
+                          <button
+                            type="button"
+                            title={horse.jockey}
+                            className="block max-w-[70px] truncate text-left text-[11px] font-bold text-[#B7791F] underline decoration-[#B7791F]/60 underline-offset-2"
+                            aria-label={`${horse.jockey}の騎手別データ`}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              const name = horse.jockey.trim()
+                              if (!name) return
+                              setListJockeyCourse(raceCourseKey)
+                              setListJockey(name)
+                            }}
+                          >
+                            {horse.jockey}
+                          </button>
+                          <JockeyBuyBadge count={jockeyBuyCounts[horse.jockey.trim()] ?? 0} />
+                        </div>
                       </td>
                       <td className={cn(bodyCell, "whitespace-nowrap")}>
                         <div className="flex flex-col leading-tight">
