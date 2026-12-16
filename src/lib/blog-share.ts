@@ -1,8 +1,9 @@
 import { BANNER_SRC, blogImageSrc } from "@/lib/blog-content"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 
 export function blogPostUrl(slug: string) {
-  return `${SITE_URL}/blog/${encodeURIComponent(slug)}`
+  const base = siteUrl()
+  return base ? `${base}/blog/${encodeURIComponent(slug)}` : `/blog/${encodeURIComponent(slug)}`
 }
 
 export function blogTweetHref(post: { title: string; slug: string }) {
@@ -14,7 +15,8 @@ export function blogTweetHref(post: { title: string; slug: string }) {
 /** 公開できる画像だけ絶対URLにする。未設定や端末内データは共通バナー。 */
 export function blogShareImage(cover: string) {
   const src = blogImageSrc(cover.trim())
-  if (!src || src.startsWith("data:") || src.startsWith("blob:")) return `${SITE_URL}${BANNER_SRC}`
+  const base = siteUrl()
+  const path = !src || src.startsWith("data:") || src.startsWith("blob:") ? BANNER_SRC : src.startsWith("/") ? src : `/${src}`
   if (/^https?:\/\//i.test(src)) return src
-  return `${SITE_URL}${src.startsWith("/") ? src : `/${src}`}`
+  return base ? `${base}${path}` : path
 }

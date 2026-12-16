@@ -1,14 +1,15 @@
 import type { MetadataRoute } from "next"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 
 export default function robots(): MetadataRoute.Robots {
+  const base = siteUrl()
   return {
     rules: {
       userAgent: "*",
       allow: "/",
       disallow: ["/blog/admin"],
     },
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${base}/sitemap.xml`,
+    host: base,
   }
 }

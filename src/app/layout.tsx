@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
 import { GoogleAnalytics } from "@/components/google-analytics"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 import "./globals.css"
 
 const title = "翠蹄 -SUITEI TURF LAB- | 本格競馬データ分析・AI全頭一括評価"
@@ -14,8 +14,18 @@ const ogImage = {
   type: "image/png",
 }
 
+const metadataBase = (() => {
+  const base = siteUrl()
+  if (!base) return undefined
+  try {
+    return new URL(base)
+  } catch {
+    return undefined
+  }
+})()
+
 export const metadata: Metadata = {
-  metadataBase: new URL(SITE_URL),
+  ...(metadataBase ? { metadataBase } : {}),
   title,
   description,
   keywords: [

@@ -230,8 +230,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   function prefetchCardBoard() {
     if (prefetchedCardRef.current) return
     prefetchedCardRef.current = true
-    void import("@/components/card-board").catch(() => {})
-    void cachedJson("/api/card?part=board", "auto").catch(() => {
+    void import("@/components/card-board").catch(() => {
       prefetchedCardRef.current = false
     })
   }
@@ -652,30 +651,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }, [boardFocus, holdHeavy, view])
 
   useEffect(() => {
-    if (holdHeavy) return
-    let cancel = false
-    cachedJson<{ top10Records?: Top10RoiRecord[]; ticketRaces?: AiTicketRace[]; planRaces?: PlanRoiRace[] }>("/api/card?part=roi", "low")
-      .then((data) => {
-        if (cancel) return
-        setRoiRecords({
-          top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
-          ticketRaces: Array.isArray(data.ticketRaces) ? data.ticketRaces : [],
-          planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
-        })
-      })
-      .catch(() => {})
-    return () => {
-      cancel = true
-    }
-  }, [holdHeavy])
-
-  useEffect(() => {
     void import("@/components/expectancy-ten")
     void import("@/components/card-board")
   }, [])
 
   useEffect(() => {
-    if (holdHeavy) return
+    if (holdHeavy || !isTop10Open) return
     let cancel = false
     const spotlightUrl = "/api/card?part=spotlight"
     const peekedSpotlight = peekCachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(
@@ -726,6 +707,24 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const showSubpageNav = view === "racecard" || isTop10Open || hasLabResult || (fromCard && inLabSubpage)
 
   const isHomeView = view !== "racecard" && !showSubpageNav && !isLabFocusMode
+
+  useEffect(() => {
+    if (holdHeavy || !isHomeView) return
+    let cancel = false
+    cachedJson<{ top10Records?: Top10RoiRecord[]; ticketRaces?: AiTicketRace[]; planRaces?: PlanRoiRace[] }>("/api/card?part=roi", "low")
+      .then((data) => {
+        if (cancel) return
+        setRoiRecords({
+          top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
+          ticketRaces: Array.isArray(data.ticketRaces) ? data.ticketRaces : [],
+          planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
+        })
+      })
+      .catch(() => {})
+    return () => {
+      cancel = true
+    }
+  }, [holdHeavy, isHomeView])
 
   const selectedStakesItem = stakesId ? findStakesById(stakesId) : null
   const subpageTitle = isTop10Open

@@ -9,10 +9,13 @@ import {
   racesFromRows,
   type ConfirmedPayout,
   type ConfirmedResult,
+  type LiveRacePatch,
   type UpcomingRace,
 } from "@/lib/upcoming"
 import { canonicalGoing, type Direction, type Surface, type TrackCondition, type Venue } from "@/lib/types"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
+
+export { applyLiveRacePatch, type LiveHorsePatch, type LiveRacePatch } from "@/lib/upcoming"
 
 const UPCOMING_BASE = [
   "id",
@@ -811,33 +814,6 @@ const LIVE_OPTIONAL = ["body_weight", "body_weight_diff", "is_scratched", "payou
 let resolvedLiveColumns: string[] | null = null
 const liveInflight = new Map<string, Promise<Map<string, LiveRacePatch>>>()
 
-export type LiveHorsePatch = {
-  number: number
-  winOdds: number
-  popularity: number
-  bodyWeight: number | null
-  bodyWeightDiff: number | null
-  scratched: boolean
-}
-
-export type LiveRacePatch = {
-  horses: LiveHorsePatch[]
-  payouts: ConfirmedPayout[] | null
-  results: ConfirmedResult[] | null
-  hasBodyWeight: boolean
-  hasScratched: boolean
-  hasPayouts: boolean
-  hasTrack: boolean
-  trackCondition: TrackCondition | null
-  hasGoingTurf: boolean
-  goingTurf: TrackCondition | null
-  hasGoingDirt: boolean
-  goingDirt: TrackCondition | null
-  hasCushion: boolean
-  cushionValue: number | null
-  hasMoisture: boolean
-  moisture: number | null
-}
 
 function liveNumber(row: Record<string, unknown>, key: string) {
   const value = row[key]
@@ -954,39 +930,6 @@ async function fetchLiveRows(ids: string[]): Promise<{ rows: Record<string, unkn
     columns = columns.filter((column) => column !== missing)
   }
   return { rows: [], columns: [] }
-}
-
-/**
- * キャッシュ済み評価は残し、馬体重・オッズ・人気・払戻・着順だけを最新行で差し替える。
- * ロック後に入った単勝オッズ・人気だけを載せる。0 は未取得なので、既にある正の値は消さない。
- * 印・AI勝率・14項目はここへ書かない。
- */
-export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | undefined): UpcomingRace {
-  if (!patch) return race
-  const byNumber = new Map(patch.horses.map((horse) => [horse.number, horse]))
-  return {
-    ...race,
-    payouts: patch.hasPayouts ? patch.payouts : race.payouts,
-    results: patch.hasPayouts ? patch.results : race.results,
-    ...(patch.hasTrack && patch.trackCondition ? { trackCondition: patch.trackCondition } : {}),
-    ...(patch.hasGoingTurf ? { goingTurf: patch.goingTurf } : {}),
-    ...(patch.hasGoingDirt ? { goingDirt: patch.goingDirt } : {}),
-    ...(patch.hasCushion ? { cushionValue: patch.cushionValue } : {}),
-    ...(patch.hasMoisture ? { moisture: patch.moisture } : {}),
-    horses: race.horses.map((horse) => {
-      const live = byNumber.get(horse.number)
-      if (!live) return horse
-      const winOdds = live.winOdds > 0 ? live.winOdds : horse.winOdds
-      const popularity = live.popularity > 0 ? live.popularity : horse.popularity
-      return {
-        ...horse,
-        winOdds,
-        popularity,
-        ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
-        ...(patch.hasScratched ? { scratched: live.scratched } : {}),
-      }
-    }),
-  }
 }
 
 /** キャッシュ済みの開催週生レースから出走騎手名を取得（追加DB通信なし） */

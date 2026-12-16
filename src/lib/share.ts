@@ -1,4 +1,32 @@
-export const SITE_URL = "https://suitei-keiba-app.vercel.app"
+function cleanSiteUrl(value: string) {
+  return value.trim().replace(/^['"]|['"]$/g, "").replace(/\/+$/, "")
+}
+
+function deploymentSiteUrl() {
+  if (typeof window !== "undefined") return ""
+  const production = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ?? ""
+  const vercel = production || process.env.VERCEL_URL?.trim() || ""
+  if (!vercel) return ""
+  return `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`
+}
+
+/** 公開URL。環境変数、今開いているアドレス、Vercelの公開先の順で決める。 */
+export function siteUrl() {
+  const configured = cleanSiteUrl(process.env.NEXT_PUBLIC_SITE_URL ?? "")
+  if (configured) return configured
+  if (typeof window !== "undefined" && window.location?.origin) return cleanSiteUrl(window.location.origin)
+  return deploymentSiteUrl()
+}
+
+export function siteHostLabel() {
+  const url = siteUrl()
+  if (!url) return ""
+  try {
+    return new URL(url).host
+  } catch {
+    return url.replace(/^https?:\/\//, "")
+  }
+}
 
 function raceTag(raceName: string) {
   return raceName.replace(/[\s#＃|｜・、。,.，．/\\()（）「」『』【】[\]\-－]+/g, "")
@@ -7,7 +35,8 @@ function raceTag(raceName: string) {
 /** 出走表へ直行する URL。raceId は `YYYY-MM-DD|場|レース番号`。 */
 export function boardPageUrl(raceId: string) {
   const params = new URLSearchParams({ view: "card", race: raceId })
-  return `${SITE_URL}/?${params.toString()}`
+  const base = siteUrl()
+  return base ? `${base}/?${params.toString()}` : `/?${params.toString()}`
 }
 
 /** 出走表リンクなら raceId、レース指定が無ければ空文字、無関係なら null。 */
@@ -29,7 +58,7 @@ export function buildTweetHref(input: {
   const closer = "翠蹄で全頭評価を見る"
   const text = [`${input.raceNo}R ${input.raceName}`, `波乱度：${input.level}`, detail, closer].join("\n")
   const hashtags = ["競馬予想", "翠蹄", raceTag(input.raceName)].filter((tag) => tag.length > 0)
-  const shareUrl = input.raceId ? boardPageUrl(input.raceId) : SITE_URL
+  const shareUrl = input.raceId ? boardPageUrl(input.raceId) : siteUrl()
   const params = new URLSearchParams({
     text,
     url: shareUrl,
@@ -50,7 +79,7 @@ export function buildForecastTweetHref(input: {
   const hashtags = ["競馬予想", "データ競馬", "翠蹄", raceTag(input.raceName)].filter((tag) => tag.length > 0)
   const params = new URLSearchParams({
     text,
-    url: SITE_URL,
+    url: siteUrl(),
     hashtags: hashtags.join(","),
   })
   return `https://twitter.com/intent/tweet?${params.toString()}`

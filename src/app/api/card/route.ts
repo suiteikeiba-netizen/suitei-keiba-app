@@ -1267,6 +1267,13 @@ export async function GET(request: Request) {
     )
   }
 
+  if (part === "live") {
+    const raceId = url.searchParams.get("race") ?? ""
+    if (!RACE_ID.test(raceId)) return json({ raceId, patch: null }, EDGE_CACHE_LIVE)
+    const patches = await loadLiveRacePatches([raceId]).catch(() => new Map())
+    return json({ raceId, patch: patches.get(raceId) ?? null }, EDGE_CACHE_LIVE)
+  }
+
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
     const fast = url.searchParams.get("fast") === "1"

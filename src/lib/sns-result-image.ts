@@ -1,5 +1,6 @@
 import type { ExpectancyPick } from "@/lib/expectancy"
 import { buildGradedResultCaption, buildGradedResultReflection, expectancyResultStats } from "@/lib/result-caption"
+import { siteHostLabel } from "@/lib/share"
 import type { UpcomingRace } from "@/lib/upcoming"
 
 /** 結果報告画像。予測・出馬表の計算には関与しない。 */
@@ -17,7 +18,16 @@ const IVORY = "#f6f3ea"
 const MUTED = "rgba(246,243,234,0.72)"
 const LINE = "rgba(198,161,90,0.45)"
 const FONT = '"Yu Gothic", "Yu Gothic UI", "Hiragino Sans", "Hiragino Kaku Gothic ProN", Meiryo, sans-serif'
-const SITE = "suitei-keiba-app.vercel.app"
+function siteLabel() {
+  return siteHostLabel()
+}
+
+function resultFooter() {
+  const host = siteLabel()
+  return host
+    ? `全頭AIスコア・21.9万走実測データは「翠蹄」で無料公開中 ｜ ${host}`
+    : "全頭AIスコア・21.9万走実測データは「翠蹄」で無料公開中"
+}
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"]
 
@@ -239,7 +249,7 @@ function drawExpectancyResult(
   ctx.font = `600 22px ${FONT}`
   ctx.textAlign = "center"
   ctx.textBaseline = "top"
-  ctx.fillText(SITE, IG_WIDTH / 2, 1258)
+  ctx.fillText(siteLabel(), IG_WIDTH / 2, 1258)
   ctx.textAlign = "left"
 }
 
@@ -353,7 +363,7 @@ function drawChunichiInstagram(canvas: HTMLCanvasElement) {
   ctx.fillStyle = GOLD
   ctx.font = `600 22px ${FONT}`
   ctx.textAlign = "center"
-  ctx.fillText(SITE, IG_WIDTH / 2, 1248)
+  ctx.fillText(siteLabel(), IG_WIDTH / 2, 1248)
   ctx.textAlign = "left"
 }
 
@@ -428,7 +438,6 @@ export type GradedResultCardInput = {
 }
 
 const IG_SQUARE = 1080
-const RESULT_FOOTER = `全頭AIスコア・21.9万走実測データは「翠蹄」で無料公開中 ｜ ${SITE}`
 
 function formatDotDate(iso: string) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.slice(0, 10))
@@ -636,7 +645,7 @@ function drawGradedResultX(canvas: HTMLCanvasElement, input: GradedResultCardInp
   ctx.fillStyle = GOLD
   ctx.font = `600 18px ${FONT}`
   ctx.textAlign = "center"
-  ctx.fillText(RESULT_FOOTER, W / 2, H - 54)
+  ctx.fillText(resultFooter(), W / 2, H - 54)
   ctx.textAlign = "left"
 }
 
@@ -764,7 +773,7 @@ function drawGradedResultInstagram(
   ctx.fillStyle = GOLD
   ctx.font = `600 18px ${FONT}`
   ctx.textAlign = "center"
-  ctx.fillText(RESULT_FOOTER, W / 2, H - 56)
+  ctx.fillText(resultFooter(), W / 2, H - 56)
   ctx.textAlign = "left"
 }
 

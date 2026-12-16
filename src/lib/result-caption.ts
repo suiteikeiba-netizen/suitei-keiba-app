@@ -1,8 +1,12 @@
 import type { ExpectancyPick } from "@/lib/expectancy"
 import type { ForecastMark } from "@/lib/forecast"
+import { siteUrl } from "@/lib/share"
 import type { ConfirmedResult, UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
-export const RESULT_SITE_URL = "https://suitei-keiba-app.vercel.app/"
+function resultSiteUrl() {
+  const base = siteUrl()
+  return base ? `${base}/` : ""
+}
 
 const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 
@@ -69,7 +73,7 @@ export function buildExpectancyResultCaption(input: {
     "",
     ...lines,
     "",
-    RESULT_SITE_URL,
+    resultSiteUrl(),
     "#競馬AI #中央競馬 #競馬予想 #期待値 #データ競馬",
   ].join("\n")
   const x = fitX(
@@ -225,7 +229,7 @@ export function buildGradedResultCaption(input: {
     "AIデータ振り返り・反省",
     review,
     "",
-    RESULT_SITE_URL,
+    resultSiteUrl(),
     `#${tag || "重賞"} #競馬AI #中央競馬 #競馬予想 #データ競馬`,
   ].join("\n")
 
@@ -348,10 +352,12 @@ export function fitXNoUrl(headline: string, body: string, tags: string) {
 /** 改行・URL・ハッシュタグを含めて140文字を超えない。 */
 export function fitX(headline: string, body: string, tags: string) {
   let tagLine = tags.trim()
-  while (`\n${RESULT_SITE_URL}\n${tagLine}`.length > 130 && tagLine.length > 4) {
+  const url = resultSiteUrl()
+  const urlTail = url ? `\n${url}` : ""
+  while (`${urlTail}\n${tagLine}`.length > 130 && tagLine.length > 4) {
     tagLine = tagLine.slice(0, -1).trimEnd()
   }
-  const tail = `\n${RESULT_SITE_URL}\n${tagLine}`
+  const tail = `${urlTail}\n${tagLine}`
   let head = headline.trim()
   let detail = body.trim()
   const text = () => (detail ? `${head}\n${detail}` : head) + tail

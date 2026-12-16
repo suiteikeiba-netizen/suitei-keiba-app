@@ -1,3 +1,4 @@
+import { siteHostLabel } from "@/lib/share"
 import type { GradedSnsBundle, SnsBarStat, SnsDangerHorse, SnsMarkRow } from "@/lib/sns-post-data"
 
 export const IG_WIDTH = 1080
@@ -374,7 +375,7 @@ function drawLightFooter(
   ctx.fillText("翠蹄 - SUITEI TURF LAB", padX, y + 6)
   ctx.fillStyle = C.muted
   ctx.font = `600 ${compact ? 16 : 18}px ${FONT_SANS}`
-  ctx.fillText("suitei-keiba-app.vercel.app", padX + (compact ? 225 : 255), y + 6)
+  ctx.fillText(siteHostLabel(), padX + (compact ? 225 : 255), y + 6)
 
   // オッズ変動・最終確定の注記
   if (compact) {
@@ -1674,7 +1675,7 @@ function drawIgSlide7Closing(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) 
   ctx.font = `700 22px ${FONT_SANS}`
   ctx.fillText("プロフィールのリンクまたは検索「翠蹄 競馬」から", IG_WIDTH / 2, urlY + 22)
   ctx.font = `700 34px ${FONT_SANS}`
-  ctx.fillText("suitei-keiba-app.vercel.app", IG_WIDTH / 2, urlY + 58)
+  ctx.fillText(siteHostLabel(), IG_WIDTH / 2, urlY + 58)
 
   // 保存誘導フッター＆オッズ注記
   ctx.fillStyle = C.softWhite
@@ -1964,7 +1965,7 @@ function drawXPoster(ctx: CanvasRenderingContext2D, b: GradedSnsBundle) {
   ctx.font = `600 20px ${FONT_SANS}`
   ctx.fillText("全頭スコア・AI予想は「翠蹄」で無料公開中", W / 2, footerTop + 16)
   ctx.font = `600 22px ${FONT_SANS}`
-  ctx.fillText("suitei-keiba-app.vercel.app", W / 2, footerTop + 46)
+  ctx.fillText(siteHostLabel(), W / 2, footerTop + 46)
   ctx.restore()
 }
 

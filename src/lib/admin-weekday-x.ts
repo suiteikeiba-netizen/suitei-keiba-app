@@ -1,4 +1,4 @@
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 
 export type AdminPostDay = "thu" | "fri"
 
@@ -36,7 +36,7 @@ export function resolveAdminPostDay(search: string, now = new Date()): AdminPost
 }
 
 /** X の公式ウェイト計算（半角1・全角2・URL23、上限280）。 */
-export function countTweetWeight(text: string, url = SITE_URL): number {
+export function countTweetWeight(text: string, url = siteUrl()): number {
   const body = url ? text.split(url).join("\u0000") : text
   let weight = 0
   for (const char of body) {
@@ -53,7 +53,7 @@ export function buildAdminWeekdayXPost(day: AdminPostDay): AdminWeekdayXPostConf
       "金曜の枠順確定後に最終評価へ自動更新されます。",
       "",
       "翠蹄で今すぐ確認",
-      SITE_URL,
+      siteUrl(),
       "#競馬予想 #データ競馬 #AI予想 #翠蹄",
     ].join("\n")
     return {
@@ -73,7 +73,7 @@ export function buildAdminWeekdayXPost(day: AdminPostDay): AdminWeekdayXPostConf
     "波乱度診断・期待値評価まで全レース無料で閲覧できます。",
     "",
     "翠蹄で今すぐ確認",
-    SITE_URL,
+    siteUrl(),
     "#競馬予想 #データ競馬 #AI予想 #翠蹄",
   ].join("\n")
   return {

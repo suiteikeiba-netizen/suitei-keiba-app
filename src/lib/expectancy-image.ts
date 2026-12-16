@@ -1,4 +1,5 @@
 import type { ExpectancyPick } from "@/lib/expectancy"
+import { siteHostLabel } from "@/lib/share"
 
 const WIDTH = 1080
 const HEIGHT = 1350
@@ -85,7 +86,7 @@ export function drawExpectancyCard(
   ctx.fillStyle = GOLD
   ctx.font = `600 26px ${FONT}`
   ctx.textAlign = "center"
-  ctx.fillText("suitei-keiba-app.vercel.app", WIDTH / 2, 1264)
+  ctx.fillText(siteHostLabel(), WIDTH / 2, 1264)
   ctx.textAlign = "left"
 }
 

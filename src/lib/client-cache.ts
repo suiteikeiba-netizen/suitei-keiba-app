@@ -1,3 +1,5 @@
+import { todayInTokyo } from "@/lib/window"
+
 type CacheEntry = { at: number; data: unknown }
 
 const memory = new Map<string, CacheEntry>()
@@ -15,6 +17,62 @@ const DEFAULT_FETCH_TIMEOUT_MS = 25_000
 const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
 const SESSION_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
 const SESSION_CACHE_MAX_CHARS = 350_000
+const FINISHED_TTL_MS = 7 * 24 * 60 * 60 * 1000
+const FINISHED_PREFIX = "suitei_cc_done_v1:"
+const FINISHED_MAX_CHARS = 1_500_000
+
+function raceDateFromUrl(url: string): string {
+  const match = /[?&]race=([^&]+)/.exec(url)
+  if (!match) return ""
+  try {
+    return /^(\d{4}-\d{2}-\d{2})\|/.exec(decodeURIComponent(match[1]))?.[1] ?? ""
+  } catch {
+    return ""
+  }
+}
+
+function isPastMeetingDate(date: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date < todayInTokyo()
+}
+
+function payloadIsFinished(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false
+  const races = (data as { races?: { meetingDate?: string }[] }).races
+  if (!Array.isArray(races) || races.length === 0) return false
+  return races.every((race) => isPastMeetingDate(race.meetingDate ?? ""))
+}
+
+function isFinishedCache(url: string, data?: unknown): boolean {
+  if (url.includes("part=live")) return false
+  if (isPastMeetingDate(raceDateFromUrl(url))) return true
+  return data !== undefined && payloadIsFinished(data)
+}
+
+function readFinishedCache(requestUrl: string): CacheEntry | undefined {
+  if (typeof window === "undefined") return undefined
+  try {
+    const raw = window.localStorage.getItem(`${FINISHED_PREFIX}${requestUrl}`)
+    if (!raw) return undefined
+    const parsed = JSON.parse(raw) as Partial<CacheEntry>
+    if (typeof parsed.at !== "number" || parsed.data === undefined) return undefined
+    if (Date.now() - parsed.at > FINISHED_TTL_MS) return undefined
+    if (!isFinishedCache(requestUrl, parsed.data)) return undefined
+    return { at: parsed.at, data: parsed.data }
+  } catch {
+    return undefined
+  }
+}
+
+function writeFinishedCache(requestUrl: string, entry: CacheEntry): void {
+  if (typeof window === "undefined" || !isFinishedCache(requestUrl, entry.data)) return
+  try {
+    const serialized = JSON.stringify(entry)
+    if (serialized.length > FINISHED_MAX_CHARS) return
+    window.localStorage.setItem(`${FINISHED_PREFIX}${requestUrl}`, serialized)
+  } catch {
+    // 容量超過時はメモリ上の結果だけ使う
+  }
+}
 
 function isSessionPersistable(url: string): boolean {
   return (
@@ -76,7 +134,7 @@ function liveCardUrl(url: string): string {
 /** 期限切れでも直前の応答を返す。画面はこれを先に描き、cachedJson の更新で差し替える。 */
 export function peekCachedJson<T>(url: string): T | undefined {
   const requestUrl = liveCardUrl(url)
-  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl)
+  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
   if (stored && !memory.has(requestUrl)) {
     memory.set(requestUrl, stored)
   }
@@ -91,9 +149,10 @@ export function cachedJson<T>(
   shouldCache?: (data: T) => boolean
 ): Promise<T> {
   const requestUrl = liveCardUrl(url)
-  const ttl = ttlMs ?? defaultTtlFor(url)
-  const stored = memory.get(requestUrl)
+  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+  const ttl = isFinishedCache(requestUrl, stored?.data) ? FINISHED_TTL_MS : (ttlMs ?? defaultTtlFor(url))
   if (stored !== undefined && Date.now() - stored.at < ttl) {
+    if (!memory.has(requestUrl)) memory.set(requestUrl, stored)
     return Promise.resolve(stored.data as T)
   }
   const pending = inflight.get(requestUrl)
@@ -124,11 +183,12 @@ export function cachedJson<T>(
         const entry = { at: Date.now(), data }
         memory.set(requestUrl, entry)
         writeSessionCache(requestUrl, entry)
+        writeFinishedCache(requestUrl, entry)
       }
       return data
     })
     .catch((error) => {
-      const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl)
+      const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
       if (fallback !== undefined) {
         return fallback.data as T
       }

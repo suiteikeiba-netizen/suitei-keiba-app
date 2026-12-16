@@ -488,3 +488,64 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
     }
   })
 }
+
+export type LiveHorsePatch = {
+  number: number
+  winOdds: number
+  popularity: number
+  bodyWeight: number | null
+  bodyWeightDiff: number | null
+  scratched: boolean
+}
+
+export type LiveRacePatch = {
+  horses: LiveHorsePatch[]
+  payouts: ConfirmedPayout[] | null
+  results: ConfirmedResult[] | null
+  hasBodyWeight: boolean
+  hasScratched: boolean
+  hasPayouts: boolean
+  hasTrack: boolean
+  trackCondition: TrackCondition | null
+  hasGoingTurf: boolean
+  goingTurf: TrackCondition | null
+  hasGoingDirt: boolean
+  goingDirt: TrackCondition | null
+  hasCushion: boolean
+  cushionValue: number | null
+  hasMoisture: boolean
+  moisture: number | null
+}
+
+/**
+ * キャッシュ済み評価は残し、馬体重・オッズ・人気・払戻・着順だけを最新行で差し替える。
+ * ロック後に入った単勝オッズ・人気だけを載せる。0 は未取得なので、既にある正の値は消さない。
+ * 印・AI勝率・14項目はここへ書かない。
+ */
+export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | undefined): UpcomingRace {
+  if (!patch) return race
+  const byNumber = new Map(patch.horses.map((horse) => [horse.number, horse]))
+  return {
+    ...race,
+    payouts: patch.hasPayouts ? patch.payouts : race.payouts,
+    results: patch.hasPayouts ? patch.results : race.results,
+    ...(patch.hasTrack && patch.trackCondition ? { trackCondition: patch.trackCondition } : {}),
+    ...(patch.hasGoingTurf ? { goingTurf: patch.goingTurf } : {}),
+    ...(patch.hasGoingDirt ? { goingDirt: patch.goingDirt } : {}),
+    ...(patch.hasCushion ? { cushionValue: patch.cushionValue } : {}),
+    ...(patch.hasMoisture ? { moisture: patch.moisture } : {}),
+    horses: race.horses.map((horse) => {
+      const live = byNumber.get(horse.number)
+      if (!live) return horse
+      const winOdds = live.winOdds > 0 ? live.winOdds : horse.winOdds
+      const popularity = live.popularity > 0 ? live.popularity : horse.popularity
+      return {
+        ...horse,
+        winOdds,
+        popularity,
+        ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
+        ...(patch.hasScratched ? { scratched: live.scratched } : {}),
+      }
+    }),
+  }
+}

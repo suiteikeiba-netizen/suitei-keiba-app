@@ -1,25 +1,26 @@
 import type { MetadataRoute } from "next"
 import { listPublishedPosts } from "@/lib/blog"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const posts = await listPublishedPosts()
+  const base = siteUrl()
   return [
     {
-      url: SITE_URL,
+      url: base,
       lastModified: "2026-12-02",
       changeFrequency: "daily",
       priority: 1,
-      images: [`${SITE_URL}/ogp.png?v=2`],
+      images: [`${base}/ogp.png?v=2`],
     },
     {
-      url: `${SITE_URL}/blog`,
+      url: `${base}/blog`,
       lastModified: "2026-12-02",
       changeFrequency: "weekly",
       priority: 0.8,
     },
     ...posts.map((post) => ({
-      url: `${SITE_URL}/blog/${post.slug}`,
+      url: `${base}/blog/${post.slug}`,
       lastModified: post.updatedAt,
       changeFrequency: "monthly" as const,
       priority: 0.6,

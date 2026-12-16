@@ -14,7 +14,7 @@ import {
   recoveryHitCount,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, showChunichiResultButtons } from "@/lib/sns-result-image"
@@ -43,7 +43,10 @@ export function snsPhaseLabels(phase: SnsRacePhase): { full: string; short: stri
   return { full: "枠番確定版", short: "枠番確定" }
 }
 
-export const X_THREAD_REPLY_TEXT = `▼ 全頭スコア・最新オッズ・買い目プランはこちら\n${SITE_URL}`
+export function xThreadReplyText() {
+  const url = siteUrl()
+  return url ? `▼ 全頭スコア・最新オッズ・買い目プランはこちら\n${url}` : "▼ 全頭スコア・最新オッズ・買い目プランはこちら"
+}
 
 export type GradedSnsSourceInput = {
   race: UpcomingRace
@@ -422,7 +425,7 @@ export function cleanRaceHashtag(raceName: string) {
 }
 
 /** X の公式ウェイト計算（半角1・全角/絵文字2・URL23、上限280）。 */
-export function countXWeight(text: string, url = SITE_URL): number {
+export function countXWeight(text: string, url = siteUrl()): number {
   const body = url ? text.split(url).join("\u0000") : text
   let weight = 0
   for (const char of body) {
@@ -586,7 +589,7 @@ function buildIgCaptionText(args: {
     "全頭のAIスコア、発走10分前までの馬体重、重賞の集計は『翠蹄 - SUITEI TURF LAB』で公開しています。",
     "",
     ODDS_UPDATE_NOTICE,
-    SITE_URL,
+    siteUrl(),
     "",
     [
       "#競馬予想",
@@ -889,7 +892,7 @@ export function buildGradedSnsBundle(
     popularDangerNames,
     resultXText: resultCaptionForX,
   })
-  const xReplyText = phase === "result" ? "" : X_THREAD_REPLY_TEXT
+  const xReplyText = phase === "result" ? "" : xThreadReplyText()
 
   const igCaptionText = buildIgCaptionText({
     raceName: race.raceName,

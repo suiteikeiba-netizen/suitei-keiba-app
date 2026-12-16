@@ -14,7 +14,7 @@ import {
   countXWeight,
   type GradedSnsSourceInput,
 } from "@/lib/sns-post-data"
-import { SITE_URL } from "@/lib/share"
+import { siteUrl } from "@/lib/share"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import {
   chunichiLockedCaption,
@@ -245,7 +245,7 @@ export function GradedSnsModal({
     [activeSlides, zoomSlideId]
   )
   const xWeight = useMemo(() => countXWeight(xText, ""), [xText])
-  const xReplyWeight = useMemo(() => countXWeight(xReplyText, SITE_URL), [xReplyText])
+  const xReplyWeight = useMemo(() => countXWeight(xReplyText, siteUrl()), [xReplyText])
   const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
 
   async function copyResult(target: "x" | "ig", text: string) {

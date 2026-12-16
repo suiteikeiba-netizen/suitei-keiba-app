@@ -108,7 +108,7 @@ import {
 import { priorSpeed } from "../src/lib/horse-form"
 import { buildGradedSnsBundle, resolveSnsRacePhase } from "../src/lib/sns-post-data"
 import { buildGradedResultCaption, buildGradedResultReflection } from "../src/lib/result-caption"
-import { SITE_URL } from "../src/lib/share"
+import { siteUrl } from "../src/lib/share"
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..")
 const AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆"])
@@ -3148,10 +3148,11 @@ async function main() {
     if (prePhase !== "entries" || preBundle.phase !== "entries" || preBundle.phaseLabel !== "出走馬確定版") {
       c25Failures.push(`出走馬確定フェーズ判定不一致 (${prePhase}/${preBundle.phaseLabel})`)
     }
-    if (preBundle.xPostText.includes(SITE_URL) || preBundle.xPostText.includes("最新データはこちら")) {
+    const site = siteUrl()
+    if ((site && preBundle.xPostText.includes(site)) || preBundle.xPostText.includes("最新データはこちら")) {
       c25Failures.push("出走馬確定時の1投稿目XテキストにURLまたは誘導文が残存")
     }
-    if (!preBundle.xReplyText.includes(SITE_URL)) {
+    if (site && !preBundle.xReplyText.includes(site)) {
       c25Failures.push("出走馬確定時の2投稿目（ツリー返信文）にURLがない")
     }
     if (preBundle.marks.length === 0) {
@@ -3190,10 +3191,10 @@ async function main() {
     if (drawnBundle.phase !== "drawn" || drawnBundle.phaseLabel !== "枠番確定版") {
       c25Failures.push(`枠番確定フェーズ判定不一致 (${drawnBundle.phase}/${drawnBundle.phaseLabel})`)
     }
-    if (drawnBundle.xPostText.includes(SITE_URL) || drawnBundle.xPostText.includes("最新データはこちら")) {
+    if ((site && drawnBundle.xPostText.includes(site)) || drawnBundle.xPostText.includes("最新データはこちら")) {
       c25Failures.push("枠番確定時の1投稿目XテキストにURLまたは誘導文が残存")
     }
-    if (!drawnBundle.xReplyText.includes(SITE_URL)) {
+    if (site && !drawnBundle.xReplyText.includes(site)) {
       c25Failures.push("枠番確定時の2投稿目（ツリー返信文）にURLがない")
     }
 
@@ -3233,7 +3234,7 @@ async function main() {
     if (resultBundle.phase !== "result" || resultBundle.phaseLabel !== "結果報告版") {
       c25Failures.push(`結果報告フェーズ判定不一致 (${resultBundle.phase}/${resultBundle.phaseLabel})`)
     }
-    if (resultBundle.xPostText.includes(SITE_URL) || resultBundle.xPostText.includes("http")) {
+    if ((site && resultBundle.xPostText.includes(site)) || resultBundle.xPostText.includes("http")) {
       c25Failures.push("結果報告時のX投稿文にURLが混入している")
     }
     if (resultBundle.xReplyText !== "") {
