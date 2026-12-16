@@ -72,7 +72,7 @@ export function StatPlanPanel({
   const isGraded = selected.mode === "graded"
 
   const headingTitle = isDataPass
-    ? "【データ見送りレース（印・買い目なし）】"
+    ? "【見送りレース】"
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
       : isKenkonHit
@@ -118,11 +118,6 @@ export function StatPlanPanel({
               {gradeLabel}
             </span>
           ) : null}
-          {isDataPass ? (
-            <span className="shrink-0 rounded border border-white/30 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-white">
-              【データ見送り対象】
-            </span>
-          ) : null}
         </div>
 
         <div className="px-3.5 py-3">
@@ -134,15 +129,9 @@ export function StatPlanPanel({
 
           {isDataPass ? (
             <div className="space-y-1.5">
-              <p className="text-sm leading-6 font-bold text-[#1E293B]">
-                新馬・障害または期待値不足のため購入を見送ります
-              </p>
               {selected.passReason ? (
                 <p className="text-xs leading-5 text-[#475569]">見送り根拠：{selected.passReason}</p>
               ) : null}
-              <p className="text-xs leading-5 text-[#64748B]">
-                ※印（◎○▲☆△×）は全馬「－」とし、3区分回収率統計の投資対象からも完全除外されます。
-              </p>
             </div>
           ) : isGradedPass ? (
             <div className="space-y-1.5">

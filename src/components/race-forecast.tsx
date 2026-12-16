@@ -21,7 +21,6 @@ export function RaceForecastPanel({
   horses = [],
   lockedOddsByNumber = null,
   isDataPassRace = false,
-  passReason = "",
 }: {
   forecast: RaceForecast
   lockStatus?: RaceLockStatus | null
@@ -144,11 +143,7 @@ export function RaceForecastPanel({
             </div>
             {isDataPassRace ? (
               <div className="mt-2 rounded-xl border border-[#CBD5CE] bg-[#F8FAFC] px-3.5 py-3">
-                <p className="text-xs font-bold text-[#334155]">【データ見送りレース（印・買い目なし）】</p>
-                <p className="mt-1 text-sm leading-6 text-[#475569]">
-                  新馬・障害または期待値不足のため、推奨印（◎○▲☆△×）は全馬「－」とし購入を見送ります。
-                </p>
-                {passReason ? <p className="mt-1 text-xs text-[#64748B]">見送り根拠：{passReason}</p> : null}
+                <p className="text-xs font-bold text-[#334155]">見送りレースのため推奨印なし（全馬「－」）</p>
               </div>
             ) : forecast.marks.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">印を付けられる馬がいません。</p>
