@@ -799,6 +799,8 @@ function pushRaceHistory(id: string) {
   const [raceId, setRaceId] = useState<string | null>(opening?.id ?? null)
   const seededRaceIdRef = useRef<string | null>(raceId)
   const [userSort, setUserSort] = useState<CardSort | null>(null)
+  // 印タップ中は並びを固定する。自分の印順タブを選んだ時だけ、その時点の印で並べ直す。
+  const [frozenSortMarks, setFrozenSortMarks] = useState<{ raceId: string; marks: Record<string, PickedMark> } | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
   const tableScrollRef = useRef<HTMLDivElement>(null)
@@ -1310,9 +1312,10 @@ function pushRaceHistory(id: string) {
     () => (hasCustomMarks ? customRaceMarks : isDataPassRace ? {} : aiMarkByNumber),
     [aiMarkByNumber, customRaceMarks, hasCustomMarks, isDataPassRace]
   )
+  const marksForSort = frozenSortMarks && frozenSortMarks.raceId === (race?.id ?? null) ? frozenSortMarks.marks : raceMarks
   const rows = useMemo(
-    () => [...evaluated].sort((a, b) => compareRows(a, b, sort, raceMarks, aiLookup, preDraw)),
-    [aiLookup, evaluated, preDraw, raceMarks, sort]
+    () => [...evaluated].sort((a, b) => compareRows(a, b, sort, marksForSort, aiLookup, preDraw)),
+    [aiLookup, evaluated, marksForSort, preDraw, sort]
   )
   useEffect(() => {
     const scroller = tableScrollRef.current
@@ -1496,25 +1499,34 @@ function pushRaceHistory(id: string) {
     document.getElementById("race-eval-top")?.scrollIntoView({ behavior: "smooth", block: "start" })
   }, [raceId])
 
+  function selectSort(next: CardSort) {
+    if (next === "score") setFrozenSortMarks(null)
+    setUserSort(next)
+  }
+
   function cycleHorseMark(key: string) {
     if (!race) return
     const next = nextMark(raceMarks[key] ?? "")
     const marks = { ...raceMarks }
     if (next) marks[key] = next
     else delete marks[key]
+    const raceId = race.id
+    const marksBefore = raceMarks
+    setFrozenSortMarks((current) => (current && current.raceId === raceId ? current : { raceId, marks: marksBefore }))
     writeMarks({ ...markMap, [race.id]: marks })
-    setUserSort("score")
   }
 
   function clearRaceMarks() {
     if (!race) return
     // 明示的に空のマイ印として保存し、自動同期を止めて全頭無印にする
+    setFrozenSortMarks(null)
     writeMarks({ ...markMap, [race.id]: {} })
   }
 
   function applyAiMarks() {
     if (!race) return
     // マイ印の上書きを解除し、常に推奨印（forecast.marks）と完全一致させる
+    setFrozenSortMarks(null)
     const next = { ...markMap }
     delete next[race.id]
     writeMarks(next)
@@ -2074,7 +2086,7 @@ function pushRaceHistory(id: string) {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setUserSort(item.id)}
+                      onClick={() => selectSort(item.id)}
                       className={cn(
                         "flex h-8 min-w-0 items-center justify-center rounded-md px-0.5 text-center text-[10px] leading-none font-medium whitespace-nowrap transition-colors sm:px-1.5 sm:text-[11px]",
                         selected ? "bg-[#1B4332] font-bold text-white" : "text-[#4A5568] hover:bg-white hover:text-[#1A202C]"
