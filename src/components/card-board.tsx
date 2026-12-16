@@ -1852,28 +1852,49 @@ function pushRaceHistory(id: string) {
                 {!race.raceCondition ? <span>{` · ${meetingDateLabel(race.meetingDate)} · ${race.horses.length}頭`}</span> : null}
                 {source !== "database" ? <span> · デモ出馬表</span> : null}
               </p>
-              {preDraw ? (
-                <p className="mt-1.5 inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
-                  枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
-                </p>
-              ) : lockStatus ? (() => {
+              {(() => {
+                const baselineValue = statBoard?.baseline?.value
+                const baselineBadge = (
+                  <span
+                    className="inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-1.5 py-1 text-[10px] leading-4 font-bold tabular-nums text-[#1B4332] min-[400px]:px-2 min-[400px]:text-[11px] sm:text-xs"
+                    title={statBoard?.baseline?.label}
+                  >
+                    基準指数：{baselineValue != null ? baselineValue : "－"}
+                  </span>
+                )
+                if (preDraw) {
+                  return (
+                    <div className="mt-1.5 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+                      <p className="inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
+                        枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
+                      </p>
+                      {baselineBadge}
+                    </div>
+                  )
+                }
+                if (!lockStatus) {
+                  return <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">{baselineBadge}</div>
+                }
                 const lockedTime = lockStatus.timeLabel || formatJstTimeHHMM(lockStatus.lockCutoffAt) || formatJstTimeHHMM(lockStatus.timestampAt)
                 const cutoffTime = formatJstTimeHHMM(lockStatus.lockCutoffAt) || "発走10分前"
                 return (
-                  <p
-                    className={cn(
-                      "mt-2 inline-flex max-w-full items-center whitespace-nowrap rounded-lg border px-2.5 py-1 text-[11px] leading-4 font-bold tabular-nums shadow-xs sm:px-3 sm:py-1.5 sm:text-xs sm:leading-5",
-                      lockStatus.locked
-                        ? "border-red-300 bg-red-50 text-red-700"
-                        : "border-amber-300 bg-amber-50 text-amber-800"
-                    )}
-                  >
-                    {lockStatus.locked
-                      ? `【確定ロック済】${lockedTime || "確定"}（発走10分前）`
-                      : `【仮オッズ連動中】${cutoffTime}に最終確定`}
-                  </p>
+                  <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <p
+                      className={cn(
+                        "inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-lg border px-2 py-1 text-[10px] leading-4 font-bold tabular-nums shadow-xs min-[400px]:px-2.5 min-[400px]:text-[11px] sm:px-3 sm:py-1.5 sm:text-xs sm:leading-5",
+                        lockStatus.locked
+                          ? "border-red-300 bg-red-50 text-red-700"
+                          : "border-amber-300 bg-amber-50 text-amber-800"
+                      )}
+                    >
+                      {lockStatus.locked
+                        ? `【確定ロック済】${lockedTime || "確定"}（発走10分前）`
+                        : `【仮オッズ連動中】${cutoffTime}に最終確定`}
+                    </p>
+                    {baselineBadge}
+                  </div>
                 )
-              })() : null}
+              })()}
               {gradedSnsSource || (graded && shareHref) ? (
                 <div className={cn("mt-3 grid w-full gap-1.5", gradedSnsSource && graded && shareHref ? "grid-cols-2" : "grid-cols-1")}>
                   {gradedSnsSource ? (
@@ -2111,8 +2132,7 @@ function pushRaceHistory(id: string) {
             selectedStatPlan?.mode === "kenkon" ||
             selectedStatPlan?.mode === "graded-pass" ||
             selectedStatPlan?.mode === "graded" ||
-            graded ||
-            statBoard?.baseline.value != null ? (
+            graded ? (
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                 {isDataPassRace ? (
                   <span className="rounded-md border border-[#94A3B8] bg-[#334155] px-2 py-1 text-[11px] leading-none font-bold text-white shadow-xs sm:text-xs">
@@ -2135,14 +2155,6 @@ function pushRaceHistory(id: string) {
                 ) : graded ? (
                   <span className="rounded-md border border-[#B7791F] bg-[#1B4332] px-2 py-1 text-[11px] leading-none font-bold text-[#FEF3C7] sm:text-xs">
                     【重賞専用対象】
-                  </span>
-                ) : null}
-                {isDataPassRace || statBoard?.baseline.value != null ? (
-                  <span
-                    className="shrink-0 rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-2 py-1 text-[11px] leading-none font-bold tabular-nums text-[#1B4332] sm:text-xs"
-                    title={statBoard?.baseline.label}
-                  >
-                    基準指数：{statBoard?.baseline.value != null ? statBoard.baseline.value : "－"}
                   </span>
                 ) : null}
               </div>
