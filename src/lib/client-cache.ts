@@ -4,7 +4,7 @@ const memory = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<unknown>>()
 
 // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-const LIVE_TTL_MS = 60 * 1000
+const LIVE_TTL_MS = 120 * 1000
 if (LIVE_TTL_MS > 120 * 1000) {
   throw new Error("出走表の画面側キャッシュは120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
 }
@@ -65,7 +65,7 @@ function defaultTimeoutFor(url: string): number {
 
 /**
  * 同じURLの取得結果を一時保存して再利用する。
- * 当日更新される出走表・オッズ・AI予測は60秒で自動更新し、過去集計は15分間再利用する。
+ * 当日更新される出走表・オッズ・AI予測は120秒で自動更新し、過去集計は15分間再利用する。
  * すべての取得に厳格なタイムアウト（6秒〜8秒）を設け、無限読み込みフリーズを防止する。
  */
 function liveCardUrl(url: string): string {

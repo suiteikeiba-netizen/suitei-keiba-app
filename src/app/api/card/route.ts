@@ -175,6 +175,12 @@ function isOpenMeetingDate(date: string) {
   return date > LOCKED_HISTORY_THROUGH
 }
 
+/** 終わった開催日は裏で再計算しない。当日とこれから先の開催だけ更新する。 */
+function allowBackgroundRefresh(date: string) {
+  const today = todayInTokyo()
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= today
+}
+
 /**
  * 12/13以降の未ロック評価で過去走0件は、存在しない斤量列を読んだ失敗結果。
  * 12/12以前の確定ロックはここを通さない。
@@ -649,6 +655,26 @@ function finishDisplayedRace(payload: RacePayload): RacePayload {
 
 const statBoardCache = new Map<string, { at: number; signature: string; board: StatBoard }>()
 const statBoardInflight = new Map<string, Promise<StatBoard>>()
+const statBoardInputs = new Map<
+  string,
+  {
+    race: UpcomingRace
+    evaluated: RacePayload["analysis"]["evaluated"]
+    ai: RaceAiPredictionBundle | null
+    locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
+    marks: RacePayload["analysis"]["forecast"]["marks"]
+  }
+>()
+
+const readSharedStatBoard = unstable_cache(
+  async (raceId: string, bucket: string) => {
+    const input = statBoardInputs.get(`${raceId}|${bucket}`)
+    if (!input) throw new Error("STAT_INPUT_MISS")
+    return loadStatBoardForRace(input.race, input.evaluated, input.ai, input.locked ?? null, input.marks)
+  },
+  ["card-stat-board-shared-v1"],
+  { revalidate: CARD_REVALIDATE_SECONDS }
+)
 const IMMUTABLE_CACHE_MAX = 500
 const immutableSnapshotCache = new Map<string, RacePayload>()
 const immutableStatBoardCache = new Map<string, StatBoard>()
@@ -723,20 +749,30 @@ function loadCachedStatBoard(
   }
   const signature = statBoardOddsSignature(race, locked)
   const hit = statBoardCache.get(race.id)
-  if (hit && hit.signature === signature && (isImmutable || Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)) {
+  if (
+    hit &&
+    (isImmutable ? hit.signature === signature : Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)
+  ) {
     if (isImmutable) saveImmutableStatBoard(race.id, hit.board)
     return Promise.resolve(hit.board)
   }
-  const inflightKey = `${race.id}|${signature}`
+  const bucket = isImmutable ? "locked" : String(Math.floor(Date.now() / (CARD_REVALIDATE_SECONDS * 1000)))
+  const inflightKey = `${race.id}|${bucket}`
   const pending = statBoardInflight.get(inflightKey)
   if (pending) return pending
-  const task = loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
+  statBoardInputs.set(inflightKey, { race, evaluated, ai, locked: locked ?? null, marks })
+  const task = readSharedStatBoard(race.id, bucket)
+    .catch((error) => {
+      if (!errorText(error).includes("STAT_INPUT_MISS")) throw error
+      return loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
+    })
     .then((board) => {
       statBoardCache.set(race.id, { at: Date.now(), signature, board })
       if (isImmutable) saveImmutableStatBoard(race.id, board)
       return board
     })
     .finally(() => {
+      statBoardInputs.delete(inflightKey)
       if (statBoardInflight.get(inflightKey) === task) statBoardInflight.delete(inflightKey)
     })
   statBoardInflight.set(inflightKey, task)
@@ -1042,8 +1078,9 @@ async function overlayBoard<T extends { initialRace: UpcomingRace | null }>(body
 }
 
 function revalidateRaceInBackground(raceId: string) {
-  if (!RACE_ID.test(raceId) || !isOpenMeetingDate(raceId.slice(0, 10))) return
+  if (!RACE_ID.test(raceId)) return
   const cached = computedRaceCache.get(raceId)
+  if (!allowBackgroundRefresh(raceId.slice(0, 10))) return
   if (cached?.data.analysis.lockStatus.locked || sealedOpenRaces.has(raceId)) return
   if (raceRefreshInflight.has(raceId)) return
   const task = (async () => {
@@ -1053,6 +1090,12 @@ function revalidateRaceInBackground(raceId: string) {
       if (!raw) return
       const frozen = await loadFrozenRaceSnapshot(raw.id).catch(() => null)
       if (canServeFrozenAnalysis(raw, frozen)) return
+      try {
+        publishRace(await getSharedRace(raceId, asOf))
+        return
+      } catch (error) {
+        if (errorText(error).includes("EMPTY_RACE")) return
+      }
       if (heavyInputsFresh(raw)) {
         try {
           rememberRace(await getCachedRace(raceId, asOf))
@@ -1073,12 +1116,22 @@ function revalidateRaceInBackground(raceId: string) {
 }
 
 function revalidateMeetingInBackground(date: string, venue: string) {
-  if (!isOpenMeetingDate(date)) return
   const cacheKey = `${date}|${venue}`
+  if (!allowBackgroundRefresh(date)) return
   if (meetingRefreshInflight.has(cacheKey)) return
   const task = (async () => {
     const asOf = todayInTokyo()
     try {
+      try {
+        const shared = await getSharedMeeting(date, venue, asOf)
+        if (shared.length > 0) {
+          computedMeetingCache.set(cacheKey, { at: Date.now(), items: shared })
+          publishRaces(shared)
+        }
+        return
+      } catch (error) {
+        if (errorText(error).includes("EMPTY_MEETING")) return
+      }
       const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
       if (rawRaces.length === 0) return
       const heavyReady = rawRaces.every((race) => heavyInputsFresh(race) || sealedOpenRaces.has(race.id))
@@ -1140,6 +1193,33 @@ async function buildFastRaceResponse(raceId: string) {
     analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
   return { race, analysis, aiPrediction: effectiveAiPrediction, partial: true as const }
 }
+
+const readSharedSpotlight = unstable_cache(
+  async (asOf: string) => {
+    void asOf
+    const warm = await readWarmSpotlight()
+    return warm ? overlayWarmSpotlight(warm) : cachedSpotlight()
+  },
+  ["card-spotlight-response-v1"],
+  { revalidate: CARD_REVALIDATE_SECONDS }
+)
+
+const readSharedRoi = unstable_cache(
+  async (asOf: string) => {
+    void asOf
+    const [body, planRaces] = await Promise.all([
+      loadRoiRecords().catch(() => ({
+        fromDate: ROI_STATS_START,
+        top10Records: [],
+        ticketRaces: [],
+      })),
+      loadPlanRoiRaces().catch(() => []),
+    ])
+    return { ...body, planRaces }
+  },
+  ["card-roi-response-v1"],
+  { revalidate: 10 * 60 }
+)
 
 export async function GET(request: Request) {
   await connection()
@@ -1340,21 +1420,13 @@ export async function GET(request: Request) {
   }
 
   if (part === "spotlight") {
-    const warm = await readWarmSpotlight()
-    const body = warm ? await overlayWarmSpotlight(warm) : await cachedSpotlight()
+    const body = await readSharedSpotlight(todayInTokyo())
     return Response.json(body, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
   }
 
   if (part === "roi") {
-    const [body, planRaces] = await Promise.all([
-      loadRoiRecords().catch(() => ({
-        fromDate: ROI_STATS_START,
-        top10Records: [],
-        ticketRaces: [],
-      })),
-      loadPlanRoiRaces().catch(() => []),
-    ])
-    return Response.json({ ...body, planRaces }, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
+    const body = await readSharedRoi(todayInTokyo())
+    return Response.json(body, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
   }
 
   const target = url.searchParams.get("target") ?? ""

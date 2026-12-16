@@ -104,7 +104,7 @@ const MARK_CYCLE = ["", ...PICK_MARKS, "消"] as const
 /** ユーザーが手動で上書きしたマイ印のみを保存するキー（未保存のレースは常にAI推奨印に自動連動） */
 const MARK_KEY = "suitei-user-marks-v2"
 // 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-const CARD_LIVE_REFRESH_MS = 60 * 1000
+const CARD_LIVE_REFRESH_MS = 120 * 1000
 if (CARD_LIVE_REFRESH_MS > 120 * 1000) {
   throw new Error("出馬表の画面更新は120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
 }
@@ -1246,7 +1246,8 @@ function pushRaceHistory(id: string) {
     const isImmutableRace = Boolean(
       existing && (existing.meetingDate < asOf || (existingAnalysis?.lockStatus.locked && hasConfirmedResult))
     )
-    const timer = isImmutableRace ? null : window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
+    const isTodayRace = existing?.meetingDate === asOf
+    const timer = isImmutableRace || !isTodayRace ? null : window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
     const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId) || Boolean(peeked?.aiPrediction)
     const loadedAt = raceLoadedAtRef.current.get(raceId) ?? raceMemoryCache.get(raceId)?.at ?? 0
@@ -1257,7 +1258,7 @@ function pushRaceHistory(id: string) {
       setLoadingRaceId((current) => (current === raceId ? null : current))
       if (showingPartial || !statBoardCache.has(raceId)) {
         startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
-      } else if (!isImmutableRace && liveStale) {
+      } else if (!isImmutableRace && isTodayRace && liveStale) {
         refreshLive()
       }
       if (!hasAi) {

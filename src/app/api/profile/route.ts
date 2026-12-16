@@ -1,3 +1,4 @@
+import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
 import { canonicalSurface, isKnownVenue } from "@/lib/courses"
 import { loadCourseReport, loadJockeyReport } from "@/lib/profile-load"
@@ -6,6 +7,20 @@ import { supabaseFailureDetail } from "@/lib/supabase"
 const CACHE_CONTROL = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
 
 export const maxDuration = 60
+
+const PROFILE_REVALIDATE_SECONDS = 6 * 60 * 60
+
+const readSharedJockeyReport = unstable_cache(
+  async (name: string) => loadJockeyReport(name),
+  ["profile-jockey-v12"],
+  { revalidate: PROFILE_REVALIDATE_SECONDS }
+)
+
+const readSharedCourseReport = unstable_cache(
+  async (venue: string, surface: string, distance: number) => loadCourseReport(venue, surface, distance),
+  ["profile-course-v12"],
+  { revalidate: PROFILE_REVALIDATE_SECONDS }
+)
 
 function safeJockeyName(value: string | null) {
   const name = (value ?? "").trim()
@@ -31,7 +46,7 @@ export async function GET(request: Request) {
       if (!name) {
         return Response.json({ error: "騎手名を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
       }
-      const report = await loadJockeyReport(name)
+      const report = await readSharedJockeyReport(name)
       return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
     }
     if (kind === "course") {
@@ -41,7 +56,7 @@ export async function GET(request: Request) {
       if (!isKnownVenue(venue) || !surface || !Number.isInteger(distance) || distance < 800 || distance > 4500) {
         return Response.json({ error: "コースの指定を確認してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
       }
-      const report = await loadCourseReport(venue, surface, distance)
+      const report = await readSharedCourseReport(venue, surface, distance)
       return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
     }
     return Response.json({ error: "集計の種類を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
