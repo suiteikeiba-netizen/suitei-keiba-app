@@ -272,7 +272,7 @@ function Invoke-CardWarmup {
     [System.IO.File]::AppendAllText($log, "$skip`r`n", [System.Text.UTF8Encoding]::new($false))
     return
   }
-  $site = "https://suitei-keiba-app.vercel.app"
+  $site = "https://suitei-keiba-app-seven.vercel.app"
   $rev = Get-Date -Format "yyyyMMddHHmmss"
   $headers = @{ "x-warmup-key" = $warmupKey }
   $cursor = $raceFrom

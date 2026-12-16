@@ -28,7 +28,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
-DEFAULT_SITE = "https://suitei-keiba-app.vercel.app"
+DEFAULT_SITE = "https://suitei-keiba-app-seven.vercel.app"
 CARD_LIVE_CACHE_VERSION = "3"
 DEFAULT_CONCURRENCY = 2
 MAX_CONCURRENCY = 3
