@@ -397,6 +397,11 @@ function heldTimeLabel(seconds: number | null) {
   return formatFinishTime(seconds)
 }
 
+function beatsCourseBaseline(held: number | null, baseline: number | null) {
+  if (held === null || baseline === null || !Number.isFinite(held) || !Number.isFinite(baseline)) return false
+  return Math.round(held * 10) / 10 <= Math.round(baseline * 10) / 10
+}
+
 /** 天候・馬場状態（例: `天候:小雨 / 芝:重`） */
 function formatWeatherAndTrack(
   race: Pick<UpcomingRace, "surface" | "trackCondition" | "goingTurf" | "goingDirt" | "cushionValue" | "moisture" | "weather">
@@ -1795,29 +1800,30 @@ function pushRaceHistory(id: string) {
                     基準タイム：{baselineSeconds !== null ? formatFinishTime(baselineSeconds) : "－"}
                   </span>
                 )
+                const baselineRow = (
+                  <div className="flex items-center gap-1.5">
+                    {baselineTimeBadge}
+                    {baselineBadge}
+                  </div>
+                )
                 if (preDraw) {
                   return (
-                    <div className="mt-1.5 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+                    <div className="mt-1.5 flex max-w-full flex-col items-start gap-1">
+                      {baselineRow}
                       <p className="inline-flex max-w-full items-center rounded-lg border border-[#B7791F]/45 bg-[#FDF6E7] px-2.5 py-1 text-[11px] leading-4 font-semibold text-[#975A16]">
                         枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
                       </p>
-                      {baselineBadge}
-                      {baselineTimeBadge}
                     </div>
                   )
                 }
                 if (!lockStatus) {
-                  return (
-                    <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
-                      {baselineBadge}
-                      {baselineTimeBadge}
-                    </div>
-                  )
+                  return <div className="mt-2">{baselineRow}</div>
                 }
                 const lockedTime = lockStatus.timeLabel || formatJstTimeHHMM(lockStatus.lockCutoffAt) || formatJstTimeHHMM(lockStatus.timestampAt)
                 const cutoffTime = formatJstTimeHHMM(lockStatus.lockCutoffAt) || "発走10分前"
                 return (
-                  <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <div className="mt-2 flex max-w-full flex-col items-start gap-1">
+                    {baselineRow}
                     <p
                       className={cn(
                         "inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-lg border px-2 py-1 text-[10px] leading-4 font-bold tabular-nums shadow-xs min-[400px]:px-2.5 min-[400px]:text-[11px] sm:px-3 sm:py-1.5 sm:text-xs sm:leading-5",
@@ -1830,8 +1836,6 @@ function pushRaceHistory(id: string) {
                         ? `【確定ロック済】${lockedTime || "確定"}（発走10分前）`
                         : `【仮オッズ連動中】${cutoffTime}に最終確定`}
                     </p>
-                    {baselineBadge}
-                    {baselineTimeBadge}
                   </div>
                 )
               })()}
@@ -2146,6 +2150,7 @@ function pushRaceHistory(id: string) {
         <div className="divide-y divide-border overflow-x-hidden md:hidden">
           {(() => {
             const effectivePeers = resolveEffectivePeers()
+            const raceBaselineSec = race ? courseBaselineSeconds(race) : null
             return rows.map(({ horse, evaluation }) => {
             const hKey = horseIdentityKey(horse)
             const horsePreDraw = isPreDrawHorse(horse)
@@ -2277,7 +2282,14 @@ function pushRaceHistory(id: string) {
                     >
                       {runningStyleLabel}
                     </span>
-                    <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#F8FAFC] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#334155] tabular-nums ring-1 ring-[#CBD5E1]">
+                    <span
+                      className={cn(
+                        "inline-flex h-4 shrink-0 items-center rounded px-1 text-[10px] font-bold leading-none whitespace-nowrap tabular-nums ring-1",
+                        beatsCourseBaseline(horse.bestCourseTimeSec, raceBaselineSec)
+                          ? "bg-[#ECFDF5] text-[#14532D] ring-[#B7791F]"
+                          : "bg-[#F8FAFC] text-[#334155] ring-[#CBD5E1]"
+                      )}
+                    >
                       タイム {heldTimeLabel(horse.bestCourseTimeSec)}
                     </span>
                   </div>
