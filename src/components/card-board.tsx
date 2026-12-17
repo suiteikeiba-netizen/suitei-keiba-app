@@ -30,7 +30,7 @@ import { toggleWatchlistEntry, useWatchlist, watchlistKey } from "@/lib/watchlis
 import { GateBadge } from "@/components/gate-badge"
 import { StatPlanPanel } from "@/components/stat-plan-panel"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
-import { formatBestTime, isCloseLoss } from "@/lib/time"
+import { baseSpeedForDistance, formatBestTime, formatFinishTime, isCloseLoss } from "@/lib/time"
 import { todayInTokyo } from "@/lib/window"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
@@ -381,6 +381,20 @@ function formatCourseWithTurn(race: Pick<UpcomingRace, "venue" | "surface" | "di
   const turn = race.courseLoop ? `${race.direction}・${race.courseLoop}` : race.direction
   const suffix = turn ? ` (${turn})` : ""
   return `${race.venue} ${race.surface}${race.distance}m${suffix}`
+}
+
+/** 芝・ダートで距離があるときの基準タイム（秒）。障害や距離不明は null。 */
+function courseBaselineSeconds(race: Pick<UpcomingRace, "surface" | "distance">): number | null {
+  if (race.surface !== "芝" && race.surface !== "ダート") return null
+  if (!Number.isFinite(race.distance) || race.distance <= 0) return null
+  const seconds = race.distance / baseSpeedForDistance(race.distance, race.surface)
+  if (!Number.isFinite(seconds) || seconds <= 0) return null
+  return seconds
+}
+
+function heldTimeLabel(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds)) return "なし"
+  return formatFinishTime(seconds)
 }
 
 /** 天候・馬場状態（例: `天候:小雨 / 芝:重`） */
@@ -1765,12 +1779,20 @@ function pushRaceHistory(id: string) {
               </p>
               {(() => {
                 const baselineValue = statBoard?.baseline?.value
+                const baselineSeconds = courseBaselineSeconds(race)
+                const baselineBadgeClass =
+                  "inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-1.5 py-1 text-[10px] leading-4 font-bold tabular-nums text-[#1B4332] min-[400px]:px-2 min-[400px]:text-[11px] sm:text-xs"
                 const baselineBadge = (
-                  <span
-                    className="inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-1.5 py-1 text-[10px] leading-4 font-bold tabular-nums text-[#1B4332] min-[400px]:px-2 min-[400px]:text-[11px] sm:text-xs"
-                    title={statBoard?.baseline?.label}
-                  >
+                  <span className={baselineBadgeClass} title={statBoard?.baseline?.label}>
                     基準指数：{baselineValue != null ? baselineValue : "－"}
+                  </span>
+                )
+                const baselineTimeBadge = (
+                  <span
+                    className={baselineBadgeClass}
+                    title={`${race.venue}${race.surface}${race.distance}mの基準タイム`}
+                  >
+                    基準タイム：{baselineSeconds !== null ? formatFinishTime(baselineSeconds) : "－"}
                   </span>
                 )
                 if (preDraw) {
@@ -1780,11 +1802,17 @@ function pushRaceHistory(id: string) {
                         枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます
                       </p>
                       {baselineBadge}
+                      {baselineTimeBadge}
                     </div>
                   )
                 }
                 if (!lockStatus) {
-                  return <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">{baselineBadge}</div>
+                  return (
+                    <div className="mt-2 flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-1">
+                      {baselineBadge}
+                      {baselineTimeBadge}
+                    </div>
+                  )
                 }
                 const lockedTime = lockStatus.timeLabel || formatJstTimeHHMM(lockStatus.lockCutoffAt) || formatJstTimeHHMM(lockStatus.timestampAt)
                 const cutoffTime = formatJstTimeHHMM(lockStatus.lockCutoffAt) || "発走10分前"
@@ -1803,6 +1831,7 @@ function pushRaceHistory(id: string) {
                         : `【仮オッズ連動中】${cutoffTime}に最終確定`}
                     </p>
                     {baselineBadge}
+                    {baselineTimeBadge}
                   </div>
                 )
               })()}
@@ -2247,6 +2276,9 @@ function pushRaceHistory(id: string) {
                       )}
                     >
                       {runningStyleLabel}
+                    </span>
+                    <span className="inline-flex h-4 shrink-0 items-center rounded bg-[#F8FAFC] px-1 text-[10px] font-bold leading-none whitespace-nowrap text-[#334155] tabular-nums ring-1 ring-[#CBD5E1]">
+                      タイム {heldTimeLabel(horse.bestCourseTimeSec)}
                     </span>
                   </div>
 
