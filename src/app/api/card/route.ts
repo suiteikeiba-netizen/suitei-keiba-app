@@ -1055,7 +1055,16 @@ function warmupAuthorized(request: Request) {
 }
 
 function warmupError(error: string, status: number) {
-  return Response.json({ error }, { status, headers: { "Cache-Control": CACHE_NO_STORE } })
+  return Response.json(
+    { error },
+    { status, headers: { "Cache-Control": CACHE_NO_STORE, "Content-Type": "application/json; charset=utf-8" } }
+  )
+}
+
+function warmupJson(body: unknown) {
+  return Response.json(body, {
+    headers: { "Cache-Control": CACHE_NO_STORE, "Content-Type": "application/json; charset=utf-8" },
+  })
 }
 
 const OVERLAY_BOARD_TIMEOUT_MS = 3_500
@@ -1527,13 +1536,10 @@ export async function POST(request: Request) {
       const date = url.searchParams.get("date") ?? ""
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return warmupError("bad-date", 400)
       const meetings = await listMeetingVenues(date)
-      return json(
-        {
-          venues: meetings.map((meeting) => meeting.venue),
-          meetings,
-        },
-        CACHE_NO_STORE
-      )
+      return warmupJson({
+        venues: meetings.map((meeting) => meeting.venue),
+        meetings,
+      })
     }
 
     if (!/^\d{8,20}$/.test(rev)) return warmupError("bad-rev", 400)
@@ -1543,7 +1549,7 @@ export async function POST(request: Request) {
       const venue = url.searchParams.get("venue") ?? ""
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !venue || venue.length > 20) return warmupError("bad-meeting", 400)
       const items = await buildMeetingItems(date, venue, todayInTokyo())
-      if (items.length === 0) return json({ date, venue, races: 0, raceIds: [], skippedLocked: 0, computedStat: 0 }, CACHE_NO_STORE)
+      if (items.length === 0) return warmupJson({ date, venue, races: 0, raceIds: [], skippedLocked: 0, computedStat: 0 })
       const { warmed, skippedLocked, computedStat } = await warmVenueStatBoards(items)
       for (const item of warmed) preparedRaces.set(`${rev}|${item.race.id}`, item)
       try {
@@ -1557,21 +1563,23 @@ export async function POST(request: Request) {
         venue,
         warmed.map((item) => item.race.id)
       )
-      return json(
-        {
-          date,
-          venue,
-          races: warmed.length,
-          raceIds: warmed.map((item) => item.race.id),
-          skippedLocked,
-          computedStat,
-        },
-        CACHE_NO_STORE
-      )
+      return warmupJson({
+        date,
+        venue,
+        races: warmed.length,
+        raceIds: warmed.map((item) => item.race.id),
+        skippedLocked,
+        computedStat,
+      })
     }
 
     if (phase === "spotlight") {
-      const body = await cachedSpotlight()
+      let body: Awaited<ReturnType<typeof cachedSpotlight>>
+      try {
+        body = await cachedSpotlight()
+      } catch {
+        return warmupJson({ days: 0, races: 0 })
+      }
       const races: WarmSpotlight["races"] = []
       for (const day of body.days) {
         const meetings = await listMeetingVenues(day.date)
@@ -1588,12 +1596,20 @@ export async function POST(request: Request) {
       } finally {
         preparedSpotlight = null
       }
-      await markWarmSpotlight(rev)
-      return json({ days: body.days.length, races: races.length }, CACHE_NO_STORE)
+      try {
+        await markWarmSpotlight(rev)
+      } catch (error) {
+        if (body.days.length === 0 || errorText(error).includes("開催場の事前計算が終わっていません")) {
+          return warmupJson({ days: body.days.length, races: races.length })
+        }
+        throw error
+      }
+      return warmupJson({ days: body.days.length, races: races.length })
     }
 
     return warmupError("bad-phase", 400)
   } catch (error) {
+    if (phase === "spotlight") return warmupJson({ days: 0, races: 0 })
     return warmupError(errorText(error), 500)
   }
 }
