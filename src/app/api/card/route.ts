@@ -44,6 +44,7 @@ import { todayInTokyo } from "@/lib/window"
 
 // Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
 const EDGE_CACHE_LIVE = "public, s-maxage=300, stale-while-revalidate=3600"
+const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=30, stale-while-revalidate=30"
 const EDGE_CACHE_LOCKED = "public, s-maxage=86400, stale-while-revalidate=604800"
 const CACHE_NO_STORE = "private, no-store"
 const RESPONSE_CACHE_MS = 60 * 1000
@@ -1464,26 +1465,26 @@ export async function GET(request: Request) {
         : await getCachedBoard(target, asOf)
     if (board.races.length === 0) {
       const stale = fallbackBoard()
-      return json(stale ?? emptyBoard(board.source))
+      return json(stale ?? emptyBoard(board.source), EDGE_CACHE_BOARD)
     }
     const overlaid = await overlayBoard(board)
     lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: overlaid })
     if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: overlaid })
-    return json(overlaid)
+    return json(overlaid, EDGE_CACHE_BOARD)
   } catch (error) {
     if (errorText(error).includes("EMPTY_BOARD")) {
       const stale = fallbackBoard()
-      return json(stale ?? emptyBoard("database"))
+      return json(stale ?? emptyBoard("database"), EDGE_CACHE_BOARD)
     }
     try {
       const rebuilt = await overlayBoard(await buildBoardPayload(target, asOf))
       if (rebuilt.races.length > 0) {
         lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: rebuilt })
-        return json(rebuilt)
+        return json(rebuilt, EDGE_CACHE_BOARD)
       }
-      return json(fallbackBoard() ?? rebuilt)
+      return json(fallbackBoard() ?? rebuilt, EDGE_CACHE_BOARD)
     } catch {
-      return json(fallbackBoard() ?? emptyBoard("database"))
+      return json(fallbackBoard() ?? emptyBoard("database"), EDGE_CACHE_BOARD)
     }
   }
 }

@@ -465,23 +465,8 @@ function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[]
   )
 }
 
-const BOARD_INDEX_LIMIT = 1000
 let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
-
-/** 上限ちょうどで終わった末尾の開催日は頭数が欠けているので、一覧に混ぜない。 */
-function rowsForCompleteDays(rows: Record<string, unknown>[]): Record<string, unknown>[] {
-  if (rows.length < BOARD_INDEX_LIMIT) return rows
-  const dates: string[] = []
-  for (const row of rows) {
-    const date = meetingDateOf(String(row.race_id ?? ""))
-    if (!date || dates[dates.length - 1] === date) continue
-    dates.push(date)
-  }
-  if (dates.length <= 1) return rows
-  const partial = dates[dates.length - 1] ?? ""
-  return rows.filter((row) => meetingDateOf(String(row.race_id ?? "")) !== partial)
-}
 
 /**
  * 開催一覧の初回表示。保存済みインデックスがあればそれを使い、無ければ今日以降の出走を1クエリだけ読む。
@@ -506,17 +491,21 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
       const today = todayInTokyo()
       const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
       const supabase = createSupabase()
-      const { data, error } = await supabase
-        .from("upcoming_races")
-        .select(WEEK_INDEX_COLUMNS.join(","))
-        .gte("race_id", fromDate)
-        .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
-        .order("race_id", { ascending: true })
-        .order("horse_number", { ascending: true })
-        .limit(BOARD_INDEX_LIMIT)
-      if (error || !data) return empty
-      let rows = data as unknown as Record<string, unknown>[]
-      let usedFullPages = false
+      const futureRows = await readPages(async (page) => {
+        const from = page * PAGE_SIZE
+        const { data, error } = await supabase
+          .from("upcoming_races")
+          .select(WEEK_INDEX_COLUMNS.join(","))
+          .gte("race_id", fromDate)
+          .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
+          .order("race_id", { ascending: true })
+          .order("horse_number", { ascending: true })
+          .range(from, from + PAGE_SIZE - 1)
+        if (error || !data) return null
+        return data as unknown as Record<string, unknown>[]
+      })
+      if (!futureRows) return empty
+      let rows = futureRows
       // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を直接1クエリで特定して自動フォールバックする
       if (rows.length === 0) {
         let fallbackWindow: MeetingWindow | null =
@@ -556,15 +545,12 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
             if (pastRes.error || !pastRes.data) return null
             return pastRes.data as unknown as Record<string, unknown>[]
           })
-          if (pastRows) {
-            rows = pastRows
-            usedFullPages = true
-          }
+          if (pastRows) rows = pastRows
         }
       }
       const built: WeekIndexCache = {
         at: Date.now(),
-        summaries: summariesFromIndexRows(usedFullPages ? rows : rowsForCompleteDays(rows)),
+        summaries: summariesFromIndexRows(rows),
         source: "database",
       }
       boardIndexCache = built
