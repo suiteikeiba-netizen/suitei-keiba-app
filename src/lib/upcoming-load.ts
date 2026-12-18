@@ -1,4 +1,8 @@
+import { loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { attachHorseForm } from "@/lib/horse-form-load"
+import { buildRaceLockStatus } from "@/lib/race-lock"
+import { loadFrozenRaceSnapshot, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
+import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { isGradedRace } from "@/lib/stakes"
 import {
@@ -96,45 +100,12 @@ const WEEK_INDEX_COLUMNS = [
   "horse_number",
 ] as const
 
-/** 初期表示の出馬表。upcoming_races の基本列だけ。過去成績テーブルは読まない。 */
-const BOARD_CARD_COLUMNS = [
-  "race_id",
-  "race_label",
-  "venue",
-  "race_no",
-  "surface",
-  "distance",
-  "direction",
-  "track_condition",
-  "gate",
-  "horse_number",
-  "horse",
-  "sex",
-  "age",
-  "impost",
-  "jockey",
-  "trainer",
-  "sire",
-  "prev_finish",
-  "running_style",
-  "interval",
-  "ride_streak",
-  "prev_speed_index",
-  "distance_change",
-  "popularity",
-  "win_odds",
-  "best_course_time_sec",
-  "best_course_going",
-  "prev_margin_sec",
-  "prev_margin_label",
-  "body_weight",
-  "body_weight_diff",
-  "is_scratched",
-] as const
-const BOARD_PAGE_WAVE = 4
+const FAST_CARD_TTL_MS = 45 * 1000
+const FAST_CARD_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
 
 type WeekIndexCache = {
   at: number
+  holdMs?: number
   summaries: UpcomingRace[]
   source: "database" | "sample"
 }
@@ -429,6 +400,113 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
   }
 }
 
+export type FastRaceCard = {
+  race: UpcomingRace | null
+  analysis: ComputedRaceAnalysis | null
+  aiPrediction: RaceAiPredictionBundle | null
+  partial?: boolean
+}
+
+const fastCardCache = new Map<string, { at: number; ttl: number; body: FastRaceCard }>()
+const fastCardPending = new Map<string, Promise<FastRaceCard>>()
+
+function snapshotCovers(race: UpcomingRace, snap: NonNullable<FrozenRaceSnapshot["analysis"]> | null) {
+  if (!snap || race.horses.length === 0) return false
+  return race.horses.every((horse) =>
+    snap.evaluated.some((item) => horse.number > 0 && item.horseNumber === horse.number)
+  )
+}
+
+/** 保存済みスナップショットを表示用に組み立てる。印・15軸の再計算はしない。 */
+function analysisFromSnapshot(
+  race: UpcomingRace,
+  frozen: FrozenRaceSnapshot,
+  ai: RaceAiPredictionBundle | null
+): ComputedRaceAnalysis {
+  const snap = frozen.analysis!
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  const lockStatus = isPreDrawRace(race)
+    ? {
+        locked: false,
+        pastCutoff: false,
+        hasVerifiedSnapshot: false,
+        lockCutoffAt: null,
+        timestampAt: null,
+        timeLabel: "",
+        statusText: "枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます",
+      }
+    : buildRaceLockStatus({
+        meetingDate: race.meetingDate,
+        postTime: race.postTime,
+        hasConfirmedResult,
+        lockedFromDb: frozen.locked === true,
+        hasVerifiedSnapshot: true,
+        lockedAt: frozen.locked ? frozen.lockedAt : null,
+        updatedAt: frozen.updatedAt ?? frozen.frozenAt,
+      })
+  return {
+    evaluated: snap.evaluated,
+    diagnosis: snap.diagnosis,
+    forecast: snap.forecast,
+    referenceCount: snap.referenceCount,
+    lockStatus,
+    aiPrediction: lockStatus.locked ? (snap.aiPrediction ?? ai) : (ai ?? snap.aiPrediction ?? null),
+    lockedOddsByNumber: lockStatus.locked ? (snap.oddsByNumber ?? null) : null,
+    alertsByNumber: snap.alertsByNumber ?? null,
+  }
+}
+
+/**
+ * 開いた1レースだけを、upcoming_races と保存済み推論から返す。
+ * 未ロックは45秒、発走10分前ロック済みは長時間メモリに残す。
+ */
+export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
+  const empty: FastRaceCard = { race: null, analysis: null, aiPrediction: null }
+  if (!RACE_ID.test(raceId)) return empty
+  const now = Date.now()
+  const hit = fastCardCache.get(raceId)
+  if (hit && now - hit.at < hit.ttl) return hit.body
+  const pending = fastCardPending.get(raceId)
+  if (pending) return pending
+
+  const task = (async (): Promise<FastRaceCard> => {
+    const [raw, frozen] = await Promise.all([
+      loadUpcomingRaceRaw(raceId),
+      loadFrozenRaceSnapshot(raceId).catch(() => null),
+    ])
+    if (!raw) return empty
+    const race = { ...raw, horseCount: raw.horses.length }
+    const snap = frozen?.analysis ?? null
+    let ai = snap?.aiPrediction ?? null
+    if (!ai) {
+      ai = await loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null)
+    }
+    if (!frozen || !snapshotCovers(race, snap)) {
+      const body: FastRaceCard = { race, analysis: null, aiPrediction: ai, partial: true }
+      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
+      return body
+    }
+    const analysis = analysisFromSnapshot(race, frozen, ai)
+    const body: FastRaceCard = {
+      race,
+      analysis,
+      aiPrediction: analysis.aiPrediction ?? ai,
+      partial: false,
+    }
+    fastCardCache.set(raceId, {
+      at: Date.now(),
+      ttl: analysis.lockStatus.locked ? FAST_CARD_LOCKED_TTL_MS : FAST_CARD_TTL_MS,
+      body,
+    })
+    return body
+  })().finally(() => {
+    if (fastCardPending.get(raceId) === task) fastCardPending.delete(raceId)
+  })
+
+  fastCardPending.set(raceId, task)
+  return task
+}
+
 /** 指定した開催日・競馬場の全レース生データを取得（過去走補完とスコア取得を並列実行するため）。 */
 export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: string): Promise<UpcomingRace[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(meetingDate) || !venue) return []
@@ -505,63 +583,30 @@ function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[]
 let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
 
-function boardRacesFromRows(rows: Record<string, unknown>[]): UpcomingRace[] {
-  return racesFromRows(rows)
-    .map((race) => ({
-      ...race,
-      payouts: null,
-      results: null,
-      horseCount: race.horses.length,
-    }))
-    .sort(
-      (a, b) => a.meetingDate.localeCompare(b.meetingDate) || a.venue.localeCompare(b.venue, "ja") || a.raceNo - b.raceNo
-    )
-}
-
 /**
- * 出馬表の基本行を、ページを直列に待たずまとめて読む。
- * 列が無いときの再試行は欠けた列を1つ外すだけにし、過去成績は取らない。
+ * 開催一覧用の最小列を2ページ並列で読む。
+ * ロールに集約関数が許可されていないため、レース単位の1行SELECTは使えず、
+ * 馬名・オッズ・過去成績を除いた列だけを読んでからレース単位へまとめる。
  */
-async function readBoardCardRows(fromDate: string, toDate: string): Promise<Record<string, unknown>[] | null> {
+async function readBoardIndexRows(fromDate: string, toDate: string): Promise<UpcomingRace[] | null> {
   const supabase = createSupabase()
-  let columns: string[] = [...BOARD_CARD_COLUMNS]
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const loadWave = async (pageStart: number) => {
-      const pages = await Promise.all(
-        Array.from({ length: BOARD_PAGE_WAVE }, (_, index) => {
-          const from = (pageStart + index) * PAGE_SIZE
-          return supabase
-            .from("upcoming_races")
-            .select(columns.join(","))
-            .gte("race_id", fromDate)
-            .lt("race_id", toDate)
-            .order("race_id", { ascending: true })
-            .order("horse_number", { ascending: true })
-            .range(from, from + PAGE_SIZE - 1)
-        })
-      )
-      for (const page of pages) {
-        if (page.error) return { rows: null as Record<string, unknown>[] | null, missing: missingColumn(page.error.message) }
-      }
-      const rows: Record<string, unknown>[] = []
-      for (const page of pages) {
-        const chunk = (page.data ?? []) as unknown as Record<string, unknown>[]
-        rows.push(...chunk)
-        if (chunk.length < PAGE_SIZE) break
-      }
-      return { rows, missing: "" }
-    }
-    const first = await loadWave(0)
-    if (first.rows) {
-      if (first.rows.length < BOARD_PAGE_WAVE * PAGE_SIZE) return first.rows
-      const second = await loadWave(BOARD_PAGE_WAVE)
-      if (!second.rows) return first.rows
-      return [...first.rows, ...second.rows]
-    }
-    if (!first.missing || !columns.includes(first.missing)) return null
-    columns = columns.filter((column) => column !== first.missing)
-  }
-  return null
+  const columns = WEEK_INDEX_COLUMNS.join(",")
+  const pages = await Promise.all(
+    [0, 1].map((page) => {
+      const from = page * PAGE_SIZE
+      return supabase
+        .from("upcoming_races")
+        .select(columns)
+        .gte("race_id", fromDate)
+        .lt("race_id", toDate)
+        .order("race_id", { ascending: true })
+        .order("horse_number", { ascending: true })
+        .range(from, from + PAGE_SIZE - 1)
+    })
+  )
+  if (pages.some((page) => page.error)) return null
+  const rows = pages.flatMap((page) => (page.data ?? []) as unknown as Record<string, unknown>[])
+  return summariesFromIndexRows(rows)
 }
 
 /**
@@ -570,7 +615,11 @@ async function readBoardCardRows(fromDate: string, toDate: string): Promise<Reco
  */
 export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
   const now = Date.now()
-  if (boardIndexCache && now - boardIndexCache.at < SERVER_CACHE_MS && boardIndexCache.summaries.length > 0) {
+  if (
+    boardIndexCache &&
+    now - boardIndexCache.at < (boardIndexCache.holdMs ?? SERVER_CACHE_MS) &&
+    boardIndexCache.summaries.length > 0
+  ) {
     return { summaries: boardIndexCache.summaries, source: boardIndexCache.source }
   }
   if (boardIndexPending) return boardIndexPending
@@ -580,11 +629,10 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
     try {
       const today = todayInTokyo()
       const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      const futureRows = await readBoardCardRows(fromDate, addIsoDays(fromDate, LOOKAHEAD_DAYS))
-      if (!futureRows) return empty
-      let rows = futureRows
+      let summaries = await readBoardIndexRows(fromDate, addIsoDays(fromDate, LOOKAHEAD_DAYS))
+      if (!summaries) return empty
       // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を直接1クエリで特定して自動フォールバックする
-      if (rows.length === 0) {
+      if (summaries.length === 0) {
         let fallbackWindow: MeetingWindow | null =
           windowCache && Date.now() - windowCache.at < SERVER_CACHE_MS && windowCache.window.isFallbackPast
             ? windowCache.window
@@ -609,13 +657,15 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
           }
         }
         if (fallbackWindow) {
-          const pastRows = await readBoardCardRows(fallbackWindow.meetingDate, fallbackWindow.weekEnd)
-          if (pastRows) rows = pastRows
+          const pastRows = await readBoardIndexRows(fallbackWindow.meetingDate, fallbackWindow.weekEnd)
+          if (pastRows) summaries = pastRows
         }
       }
+      const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
       const built: WeekIndexCache = {
         at: Date.now(),
-        summaries: boardRacesFromRows(rows),
+        holdMs: newest && newest < todayInTokyo() ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
+        summaries,
         source: "database",
       }
       boardIndexCache = built

@@ -35,6 +35,7 @@ import {
   defaultFeaturedRaceId,
   loadLiveRacePatches,
   loadBoardMeetingIndex,
+  loadFastRaceCard,
   loadUpcomingRaceRaw,
   loadUpcomingVenueRacesRaw,
 } from "@/lib/upcoming-load"
@@ -1148,27 +1149,7 @@ async function buildFastRaceResponse(raceId: string) {
       partial: false as const,
     }
   }
-  const asOf = todayInTokyo()
-  const [rawRace, frozen, aiPrediction] = await Promise.all([
-    loadUpcomingRaceRaw(raceId),
-    loadFrozenRaceSnapshot(raceId).catch(() => null),
-    loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null),
-  ])
-  if (!rawRace) return { race: null, analysis: null, aiPrediction: null }
-  if (canServeFrozenAnalysis(rawRace, frozen)) {
-    const payload = frozenRacePayload(rawRace, asOf, frozen)
-    rememberRace(payload)
-    const body = fastRaceBody(payload)
-    if ("statBoard" in body && body.statBoard) {
-      saveImmutableSnapshot({ ...payload, statBoard: body.statBoard })
-    }
-    return body
-  }
-  const race = { ...rawRace, horseCount: rawRace.horses.length }
-  const analysis = computeRaceAnalysis(race, [], asOf, aiPrediction, null)
-  const effectiveAiPrediction =
-    analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-  return { race, analysis, aiPrediction: effectiveAiPrediction, partial: true as const }
+  return loadFastRaceCard(raceId)
 }
 
 const readSharedSpotlight = unstable_cache(
@@ -1253,91 +1234,9 @@ export async function GET(request: Request) {
 
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
-    const fast = url.searchParams.get("fast") === "1"
-    const immutable = immutableSnapshotCache.get(raceId)
-    if (immutable) {
-      return json(
-        {
-          race: immutable.race,
-          analysis: immutable.analysis,
-          aiPrediction: immutable.aiPrediction,
-          statBoard: immutable.statBoard ?? null,
-          partial: false as const,
-        },
-        EDGE_CACHE_LOCKED
-      )
-    }
-    const cached = computedRaceCache.get(raceId)
-    if (cached && !needsLiveSeal(cached.data) && hasScoreHistory(cached.data)) {
-      if (!isImmutableRace(cached.data) && Date.now() - cached.at >= CARD_REVALIDATE_SECONDS * 1000) {
-        revalidateRaceInBackground(raceId)
-      }
-      if (fast) {
-        const body = fastRaceBody(cached.data)
-        return json(body, raceCacheControl(body))
-      }
-      const overlaid = await overlayRacePayload(cached.data)
-      return json(overlaid, raceCacheControl(overlaid))
-    }
-    if (fast) {
-      const fastBody = await buildFastRaceResponse(raceId)
-      return json(fastBody, raceCacheControl(fastBody))
-    }
-    const [warm, persisted] = await Promise.all([
-      readWarmRace(raceId),
-      isOpenMeetingDate(raceId.slice(0, 10)) ? readCardCacheEntry(raceId).catch(() => null) : Promise.resolve(null),
-    ])
-    if (warm && !needsLiveSeal(warm)) {
-      rememberRace(warm)
-      if (!isImmutableRace(warm)) revalidateRaceInBackground(raceId)
-      const overlaid = await overlayRacePayload(warm)
-      return json(overlaid, raceCacheControl(overlaid))
-    }
-    if (
-      persisted &&
-      isRacePayload(persisted.payload) &&
-      persisted.payload.race.id === raceId &&
-      hasScoreHistory(persisted.payload) &&
-      !needsLiveSeal(persisted.payload)
-    ) {
-      rememberRace(persisted.payload)
-      if (!isImmutableRace(persisted.payload) && Date.now() - persisted.at >= CARD_REVALIDATE_SECONDS * 1000) {
-        revalidateRaceInBackground(raceId)
-      }
-      const overlaid = await overlayRacePayload(persisted.payload)
-      return json(overlaid, raceCacheControl(overlaid))
-    }
-    const asOf = todayInTokyo()
-    try {
-      const shared = await getSharedRace(raceId, asOf)
-      if (!needsLiveSeal(shared)) {
-        if (hasScoreHistory(shared)) publishRace(shared)
-        else rememberRace(shared)
-        const overlaid = await overlayRacePayload(shared)
-        return json(overlaid, raceCacheControl(overlaid))
-      }
-    } catch (error) {
-      if (errorText(error).includes("EMPTY_RACE")) {
-        return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_LIVE)
-      }
-    }
-    const rawRace = await loadUpcomingRaceRaw(raceId)
-    if (!rawRace) return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_LIVE)
-    try {
-      if (heavyInputsFresh(rawRace)) {
-        const payload = await getCachedRace(raceId, asOf)
-        rememberRace(payload)
-        const overlaid = await overlayRacePayload(payload, true)
-        return json(overlaid, raceCacheControl(overlaid))
-      }
-    } catch (error) {
-      if (errorText(error).includes("EMPTY_RACE")) {
-        return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_LIVE)
-      }
-    }
-    await warmOpenRaces([rawRace])
-    const overlaid = await overlayRacePayload(await buildSingleRacePayloadFromRaw(rawRace, asOf), true)
-    return json(overlaid, raceCacheControl(overlaid))
+    const body = await buildFastRaceResponse(raceId)
+    const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
+    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }
 
   if (part === "meeting") {

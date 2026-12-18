@@ -730,7 +730,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const subpageTitle = isTop10Open
     ? "注目馬10選"
     : view === "racecard"
-      ? "出走表・AI評価"
+      ? ""
       : view === "jockey"
         ? jockeyName
           ? `${jockeyName}（騎手データ）`

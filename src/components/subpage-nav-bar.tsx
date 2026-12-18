@@ -25,12 +25,10 @@ type SubpageNavBarProps = {
 
 export function SubpageNavBar({
   onBack,
-  onOpenCard,
   onOpenTop10,
   onOpenTop,
   title,
   theme = "dark",
-  cardActive = false,
   top10Active = false,
 }: SubpageNavBarProps) {
   const router = useRouter()
@@ -115,21 +113,6 @@ export function SubpageNavBar({
             >
               注目馬10選
             </button>
-          ) : null}
-          {!cardActive ? (
-            onOpenCard ? (
-              <button
-                type="button"
-                onClick={onOpenCard}
-                className={navBtnClass(cardActive)}
-              >
-                出走表
-              </button>
-            ) : (
-              <Link href="/?view=card" className={navBtnClass(cardActive)}>
-                出走表
-              </Link>
-            )
           ) : null}
           {onOpenTop ? (
             <button

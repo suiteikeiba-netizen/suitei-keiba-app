@@ -1211,10 +1211,11 @@ function pushRaceHistory(id: string) {
     const loadedAt = raceLoadedAtRef.current.get(raceId) ?? raceMemoryCache.get(raceId)?.at ?? 0
     const liveStale = loadedAt === 0 || Date.now() - loadedAt >= CARD_LIVE_REFRESH_MS
     const hasFullRace = Boolean(existing && existing.horses.some((h) => h.name !== ""))
+    const storedReady = Boolean(existingAnalysis?.forecast && existingAnalysis.evaluated.length > 0)
     const showingPartial = partialRaceIds.has(raceId) || Boolean(peeked?.partial && !statBoardCache.has(raceId))
     if (hasFullRace) {
       setLoadingRaceId((current) => (current === raceId ? null : current))
-      if (showingPartial || !statBoardCache.has(raceId)) {
+      if (!storedReady && (showingPartial || !statBoardCache.has(raceId))) {
         startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
       } else if (!isImmutableRace && isTodayRace && liveStale) {
         refreshLive()
@@ -1261,7 +1262,8 @@ function pushRaceHistory(id: string) {
           setLoadingRaceId((current) => (current === raceId ? null : current))
           return
         }
-        const needStage2 = Boolean(data.partial) || isMissingRequiredStatBoard(data)
+        const storedReady = Boolean(data.analysis?.forecast && data.analysis.evaluated.length > 0)
+        const needStage2 = !storedReady && (Boolean(data.partial) || isMissingRequiredStatBoard(data))
         setPartialRaceIds((prev) => {
           const has = prev.has(raceId)
           if (needStage2 === has) return prev
@@ -3317,7 +3319,7 @@ function pushRaceHistory(id: string) {
       {race ? (
         <StatPlanPanel
           board={statBoard}
-          loading={!statBoard && !statFailedRaceIds.has(race.id)}
+          loading={!statBoard && !statFailedRaceIds.has(race.id) && !currentAnalysis?.forecast}
           failed={!statBoard && statFailedRaceIds.has(race.id)}
           onRetry={() => {
             statRetryCountRef.current.delete(race.id)
