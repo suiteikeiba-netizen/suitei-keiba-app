@@ -1,7 +1,7 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import "server-only"
 
-import type { ExpectancyPick } from "@/lib/expectancy"
+import { isHybridTop10Complete, type ExpectancyPick } from "@/lib/expectancy"
 import {
   retainedRoiFrom,
   ROI_STATS_START,
@@ -473,10 +473,11 @@ export async function loadFrozenTop10ForDates(
   for (const row of data as Record<string, unknown>[]) {
     const date = String(row.race_date ?? "").slice(0, 10)
     const picks = parseTop10Picks(row.payload)
-    if (date && picks.length > 0) {
+    const locked = parseTop10Locked(row.payload)
+    if (date && picks.length > 0 && (locked || isHybridTop10Complete(picks))) {
       map.set(date, {
         picks,
-        locked: parseTop10Locked(row.payload),
+        locked,
         runtimeCached: parseTop10RuntimeCached(row.payload),
       })
     }
@@ -486,7 +487,7 @@ export async function loadFrozenTop10ForDates(
 
 /** 発走前の注目馬10選を ai_mark_logs へ保存する。確定ロック済みの行は上書きしない。 */
 export async function saveFrozenTop10ForDate(date: string, picks: ExpectancyPick[]): Promise<void> {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < SERVICE_START || picks.length === 0) return
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < SERVICE_START || !isHybridTop10Complete(picks)) return
   const client = top10WriteClient()
   if (!client) return
 

@@ -17,7 +17,7 @@ import {
 } from "@/lib/card-warmup"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
-import { cachedSpotlight } from "@/lib/meeting-data"
+import { cachedSpotlight, type SpotlightBody } from "@/lib/meeting-data"
 import { annotateJockeySamples, applyStatBadgesToEvaluated, jockeySampleNames } from "@/lib/card"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { selectMarks } from "@/lib/forecast"
@@ -1328,7 +1328,7 @@ export async function GET(request: Request) {
   }
 
   if (part === "spotlight") {
-    const body = await readSharedSpotlight(todayInTokyo())
+    const body: SpotlightBody = await readSharedSpotlight(todayInTokyo())
     return Response.json(body, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
   }
 

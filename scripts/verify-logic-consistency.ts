@@ -5,6 +5,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
 import { isHybridTop10Complete, topExpectancyByRace } from "../src/lib/expectancy"
+import { hasPopularityData, isPreDrawRace } from "../src/lib/upcoming"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
@@ -974,6 +975,37 @@ async function main() {
     const fillPicks = topExpectancyByRace(fillRaces, fillEntryMap, fillAiMap)
     if (!isHybridTop10Complete(fillPicks)) {
       c6Failures.push(`注目馬10選が10頭（鉄板5＋妙味5）まで埋まらない (${fillPicks.length}頭)`)
+    }
+
+    function spotlightOddsPublishedFromRaces(races: ReturnType<typeof makeRace>[]) {
+      for (const race of races) {
+        if (isPreDrawRace(race)) continue
+        if (hasPopularityData(race.horses)) return true
+      }
+      return false
+    }
+
+    const oddsGateRace = makeRace(
+      [makeHorse({ number: 1, name: "オッズ未発表A", winOdds: 0, popularity: 0 })],
+      { id: "2026-12-19|中山|1", raceNo: 1, raceCondition: "1勝クラス" }
+    )
+    if (spotlightOddsPublishedFromRaces([oddsGateRace])) {
+      c6Failures.push("注目馬10選のオッズ未発表判定が緩すぎる（単勝オッズ0のまま発表済み扱い）")
+    }
+    const oddsReadyRace = makeRace(
+      [
+        makeHorse({ number: 1, name: "オッズ発表A", winOdds: 3.2, popularity: 2 }),
+        makeHorse({ number: 2, name: "オッズ発表B", winOdds: 8.0, popularity: 4 }),
+      ],
+      { id: "2026-12-19|中山|2", raceNo: 2, raceCondition: "1勝クラス" }
+    )
+    if (!spotlightOddsPublishedFromRaces([oddsReadyRace])) {
+      c6Failures.push("注目馬10選のオッズ発表済み判定が機能していない")
+    }
+    const gateT0 = performance.now()
+    for (let i = 0; i < 1000; i += 1) spotlightOddsPublishedFromRaces([oddsGateRace])
+    if (performance.now() - gateT0 > 80) {
+      c6Failures.push("注目馬10選のオッズ未発表ガードが遅い（全レース計算前の即返却要件未達）")
     }
 
     // モーダル15軸の注意3軸以上（地雷帯）が ◎〜▲ 除外されることを検証

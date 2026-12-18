@@ -10,16 +10,26 @@ import {
   saveFrozenTop10ForDate,
   type FrozenTop10Snapshot,
 } from "@/lib/roi-records"
+import { createServerSupabase } from "@/lib/supabase-server"
 import { loadBoardMeetingIndex, loadUpcomingRaces, loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
-import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
-import { todayInTokyo } from "@/lib/window"
+import {
+  hasPopularityData,
+  isPreDrawRace,
+  meetingDays,
+  racesFromRows,
+  type UpcomingRace,
+} from "@/lib/upcoming"
+import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const TTL_MS = 5 * 60 * 1000
 const SPOTLIGHT_TTL_MS = 45 * 1000
 const SPOTLIGHT_COMPLETE_TTL_MS = 15 * 60 * 1000
 const SPOTLIGHT_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
+const ODDS_PENDING_PROBE_TTL_MS = 15 * 1000
+const ODDS_PUBLISHED_PROBE_TTL_MS = 60 * 1000
+const SPOTLIGHT_COMPUTE_COOLDOWN_MS = 10 * 60 * 1000
 
 type MeetingCache = {
   at: number
@@ -61,15 +71,67 @@ export type SpotlightDayResult = {
   date: string
   label: string
   picks: ExpectancyPick[]
+  /** JRA公式単勝オッズ未発表のとき true（0頭表示） */
+  oddsPending?: boolean
 }
 
-type SpotlightBody = {
+export type SpotlightBody = {
   days: SpotlightDayResult[]
   source: "database" | "sample"
+  /** いずれかの対象日がオッズ待機のとき true */
+  oddsPending?: boolean
 }
 
 let spotlightCache: { at: number; ttl: number; body: SpotlightBody } | null = null
 let spotlightPending: Promise<SpotlightBody> | null = null
+const oddsPublishedProbeCache = new Map<string, { at: number; value: boolean }>()
+const spotlightComputeCooldown = new Map<string, number>()
+
+/** テスト・軽量判定用：レース一覧からJRA公式オッズ発表済みかどうか。 */
+export function daySpotlightOddsPublishedFromRaces(races: UpcomingRace[]): boolean {
+  for (const race of races) {
+    if (isPreDrawRace(race)) continue
+    if (hasPopularityData(race.horses)) return true
+  }
+  return false
+}
+
+function picksFromSnapshot(snap: FrozenTop10Snapshot | undefined): ExpectancyPick[] {
+  if (!snap) return []
+  if (snap.locked) return snap.picks
+  if (isHybridTop10Complete(snap.picks)) return snap.picks
+  return []
+}
+
+async function meetingDayOddsPublished(date: string): Promise<boolean> {
+  const hit = oddsPublishedProbeCache.get(date)
+  const now = Date.now()
+  if (hit && now - hit.at < (hit.value ? ODDS_PUBLISHED_PROBE_TTL_MS : ODDS_PENDING_PROBE_TTL_MS)) {
+    return hit.value
+  }
+  try {
+    const supabase = createServerSupabase()
+    const nextDate = addIsoDays(date, 1)
+    const { data, error } = await supabase
+      .from("upcoming_races")
+      .select("race_id,race_label,horse_number,win_odds,popularity,scratched,venue,race_no,surface,distance,direction,track_condition")
+      .gte("race_id", `${date}|`)
+      .lt("race_id", `${nextDate}|`)
+      .limit(800)
+    if (error || !data) {
+      oddsPublishedProbeCache.set(date, { at: now, value: false })
+      return false
+    }
+    const published = daySpotlightOddsPublishedFromRaces(
+      racesFromRows(data as Record<string, unknown>[])
+    )
+    oddsPublishedProbeCache.set(date, { at: now, value: published })
+    return published
+  } catch {
+    oddsPublishedProbeCache.set(date, { at: now, value: false })
+    return false
+  }
+}
 
 function mergeLiveOntoCachedRace(cached: UpcomingRace, live: UpcomingRace): UpcomingRace {
   const byNumber = new Map(live.horses.map((horse) => [horse.number, horse]))
@@ -156,7 +218,7 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
 
 /**
  * 本日の高期待値・注目馬10選。
- * 保存済みの ai_mark_logs（top10）を優先し、不完全なときだけ1回再計算して即保存する。
+ * オッズ未発表時は重い計算をせず0頭で待機。発表後は完成10頭のみ保存・表示する。
  */
 export async function cachedSpotlight(): Promise<SpotlightBody> {
   const now = Date.now()
@@ -166,44 +228,59 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
   const task = (async (): Promise<SpotlightBody> => {
     const index = await loadBoardMeetingIndex()
     const groupedDays = meetingDays(index.summaries)
-    const dates = groupedDays.map((day) => day.date).filter((date) => date >= ROI_STATS_START)
+    const statDates = groupedDays.map((day) => day.date).filter((date) => date >= ROI_STATS_START)
+    const oddsPublishedByDate = new Map<string, boolean>()
+    await Promise.all(
+      statDates.map(async (date) => {
+        oddsPublishedByDate.set(date, await meetingDayOddsPublished(date))
+      })
+    )
     const stored =
-      dates.length > 0
-        ? await loadFrozenTop10ForDates(dates).catch(() => new Map<string, FrozenTop10Snapshot>())
+      statDates.length > 0
+        ? await loadFrozenTop10ForDates(statDates).catch(() => new Map<string, FrozenTop10Snapshot>())
         : new Map<string, FrozenTop10Snapshot>()
     const days: SpotlightDayResult[] = []
     for (const day of groupedDays) {
       let picks: ExpectancyPick[] = []
-      const snap = stored.get(day.date)
-      if (snap) picks = snap.picks
-      const needsRegen =
-        day.date >= ROI_STATS_START &&
-        !snap?.locked &&
-        !snap?.runtimeCached &&
-        picks.length > 0 &&
-        !isHybridTop10Complete(picks)
-      const needsBootstrap = day.date >= ROI_STATS_START && !snap?.locked && picks.length === 0
-      if (needsRegen || needsBootstrap) {
-        const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
-        if (refreshed.length > 0) {
-          picks = refreshed
-          await saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+      let oddsPending = false
+      if (day.date >= ROI_STATS_START) {
+        const oddsPublished = oddsPublishedByDate.get(day.date) === true
+        if (!oddsPublished) {
+          oddsPending = true
+        } else {
+          const snap = stored.get(day.date)
+          picks = picksFromSnapshot(snap)
+          const cooldownAt = spotlightComputeCooldown.get(day.date) ?? 0
+          const onCooldown = now - cooldownAt < SPOTLIGHT_COMPUTE_COOLDOWN_MS
+          if (picks.length === 0 && !snap?.locked && !onCooldown) {
+            const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
+            spotlightComputeCooldown.set(day.date, Date.now())
+            if (isHybridTop10Complete(refreshed)) {
+              picks = refreshed
+              await saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+            }
+          }
         }
       }
-      days.push({ date: day.date, label: day.label, picks })
+      days.push({ date: day.date, label: day.label, picks, oddsPending: oddsPending || undefined })
     }
     const body: SpotlightBody = {
       source: index.source,
       days,
+      oddsPending: days.some((day) => day.date >= ROI_STATS_START && day.oddsPending) || undefined,
     }
     const today = todayInTokyo()
     const locked = groupedDays.length > 0 && groupedDays.every((day) => day.date < today)
-    const spotlightReady =
-      locked ||
-      days.every((day) => day.date < ROI_STATS_START || isHybridTop10Complete(day.picks) || day.picks.length > 0)
+    const allReady = days.every(
+      (day) =>
+        day.date < ROI_STATS_START ||
+        day.oddsPending ||
+        isHybridTop10Complete(day.picks) ||
+        (day.picks.length > 0 && stored.get(day.date)?.locked)
+    )
     spotlightCache = {
       at: Date.now(),
-      ttl: locked ? SPOTLIGHT_LOCKED_TTL_MS : spotlightReady ? SPOTLIGHT_COMPLETE_TTL_MS : SPOTLIGHT_TTL_MS,
+      ttl: locked ? SPOTLIGHT_LOCKED_TTL_MS : allReady ? SPOTLIGHT_COMPLETE_TTL_MS : SPOTLIGHT_TTL_MS,
       body,
     }
     return body

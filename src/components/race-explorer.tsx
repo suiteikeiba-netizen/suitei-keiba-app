@@ -16,6 +16,7 @@ import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { AiTicketRace, RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
 import type { PlanRoiRace } from "@/lib/stat-plan"
+import { isHybridTop10Complete } from "@/lib/expectancy"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import type { UpcomingRace } from "@/lib/upcoming"
@@ -77,8 +78,32 @@ const CardBoard = dynamic(() => import("@/components/card-board").then((m) => m.
 })
 
 const ExpectancySpotlight = dynamic(() => import("@/components/expectancy-ten").then((m) => m.ExpectancySpotlight), {
-  loading: () => <LoadingPanel label="注目馬10選を読み込み中…" />,
+  loading: () => null,
 })
+
+function spotlightShowsCompleteTen(data: { days?: SpotlightDayResult[] } | null | undefined): boolean {
+  if (!data?.days?.length) return false
+  return data.days.some((day) => isHybridTop10Complete(day.picks))
+}
+
+function SpotlightTenExplainer() {
+  return (
+    <details className="rounded-xl border border-[#D8E2DC] bg-[#F4F7F5] px-3 py-2.5 text-left text-sm text-[#4A5568]">
+      <summary className="cursor-pointer list-none font-semibold text-[#1B4332] hover:text-[#143527]">
+        注目馬10選の仕組み・公開タイミングの説明
+      </summary>
+      <div className="mt-2 space-y-2 leading-relaxed">
+        <p>
+          ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
+        </p>
+        <p>
+          ・【選出ロジック】全平地レース（新馬・障害・見送り対象除く）から、前半5頭［鉄板軸：総合実力上位］＋後半5頭［妙味穴：純粋15軸高得点・お宝フィルター合致］の計10頭を自動厳選します。
+        </p>
+        <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
+      </div>
+    </details>
+  )
+}
 
 const CourseLab = dynamic(() => import("@/components/lab-profiles").then((m) => m.CourseLab), {
   loading: () => <LoadingPanel label="コース別データを読み込み中…" />,
@@ -219,6 +244,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     days?: SpotlightDayResult[]
     entries?: RaceEntry[]
     races?: UpcomingRace[]
+    oddsPending?: boolean
   } | null>(null)
   const [roiRecords, setRoiRecords] = useState<{
     top10Records: Top10RoiRecord[]
@@ -659,13 +685,21 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
     const spotlightUrl = "/api/card?part=spotlight"
-    const peekedSpotlight = peekCachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(
-      spotlightUrl
-    )
+    const peekedSpotlight = peekCachedJson<{
+      days?: SpotlightDayResult[]
+      entries?: RaceEntry[]
+      races?: UpcomingRace[]
+      oddsPending?: boolean
+    }>(spotlightUrl)
     if (peekedSpotlight) setSpotlight(peekedSpotlight)
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     const fetchSpotlight = (attempt: number) => {
-      cachedJson<{ days?: SpotlightDayResult[]; entries?: RaceEntry[]; races?: UpcomingRace[] }>(spotlightUrl)
+      cachedJson<{
+        days?: SpotlightDayResult[]
+        entries?: RaceEntry[]
+        races?: UpcomingRace[]
+        oddsPending?: boolean
+      }>(spotlightUrl)
         .then((data) => {
           if (cancel) return
           setSpotlight(data)
@@ -839,20 +873,23 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 </p>
               </details>
               {isTop10Open ? (
-                <div className="mt-3">
-                  {spotlight && ((spotlight.days && spotlight.days.length > 0) || (spotlight.races && spotlight.races.length > 0)) ? (
+                <div className="mt-3 space-y-3">
+                  <SpotlightTenExplainer />
+                  {spotlightShowsCompleteTen(spotlight) ? (
                     <ExpectancySpotlight
-                      days={spotlight.days}
-                      entries={spotlight.entries}
-                      races={spotlight.races}
+                      days={spotlight!.days}
+                      entries={spotlight!.entries}
+                      races={spotlight!.races}
                       asOf={asOf}
                     />
-                  ) : spotlight ? (
-                    <p className="rounded-2xl bg-card px-4 py-4 text-sm text-muted-foreground ring-1 ring-[#C4A15A]/40">
-                      この開催日の注目馬はまだありません
-                    </p>
                   ) : (
-                    <LoadingPanel label="注目馬10選を読み込み中…" />
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      className="rounded-2xl bg-card px-4 py-4 text-center text-sm font-medium text-[#1B4332] ring-1 ring-[#C4A15A]/40"
+                    >
+                      JRAオッズ発表後に自動公開されます
+                    </p>
                   )}
                 </div>
               ) : null}
