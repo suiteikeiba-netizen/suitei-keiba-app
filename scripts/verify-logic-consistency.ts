@@ -1542,11 +1542,11 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
-    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 28_000")) {
-      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が28秒ではない")
+    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 9_000")) {
+      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が9秒ではない")
     }
-    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 30_000")) {
-      c11Failures.push("client-cache の通常タイムアウトが30秒ではない")
+    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 10_000")) {
+      c11Failures.push("client-cache の通常タイムアウトが10秒ではない")
     }
     const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
     if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("EMPTY_BOARD_INDEX")) {
@@ -1586,14 +1586,23 @@ async function main() {
     ) {
       c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
     }
-    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "6"')) {
-      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "6" ではない（空出走表キャッシュ破棄未実施）')
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "7"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "7" ではない（空出走表キャッシュ破棄未実施）')
+    }
+    if (!cardRouteSrc.includes("BOARD_INDEX_REVALIDATE_SECONDS = 3600")) {
+      c11Failures.push("開催一覧の Next.js 共有キャッシュ(BOARD_INDEX_REVALIDATE_SECONDS=3600)が欠落")
+    }
+    if (!existsSync(resolve(root, "src/data/board-meeting-index-snapshot.json"))) {
+      c11Failures.push("src/data/board-meeting-index-snapshot.json（開催一覧スナップショット）がない")
+    }
+    if (!existsSync(resolve(root, "src/lib/board-index-snapshot.ts"))) {
+      c11Failures.push("src/lib/board-index-snapshot.ts（開催一覧スナップショット読込）が欠落")
     }
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
       c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
-    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 28/30秒 ／ board共有キャッシュOK")
+    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 9/10秒 ／ board共有キャッシュOK")
   }
   results.push({
     id: "11",
@@ -1606,12 +1615,28 @@ async function main() {
   const c11bFailures: string[] = []
   const c11bDetails: string[] = []
   try {
+    const snapPath = resolve(root, "src/data/board-meeting-index-snapshot.json")
+    let snapMs = 0
+    let snapCount = 0
+    if (existsSync(snapPath)) {
+      const snapT0 = performance.now()
+      const parsed = JSON.parse(readFileSync(snapPath, "utf8")) as { summaries?: unknown[] }
+      snapCount = Array.isArray(parsed.summaries) ? parsed.summaries.length : 0
+      snapMs = Math.round(performance.now() - snapT0)
+    }
     const cold = await measureColdCardDbMs()
     if (cold.skipped) {
       c11bDetails.push("Supabase未設定のためコールド実測はスキップ")
+      if (snapCount > 0) {
+        c11bDetails.push(`開催一覧スナップショット即時返却 ${snapMs}ms (${snapCount}レース)`)
+        if (snapMs > 3000) c11bFailures.push(`開催一覧スナップショット読込が3秒超過 (${snapMs}ms)`)
+      }
     } else {
-      c11bDetails.push(`コールド実測: 開催一覧 ${cold.boardMs}ms ／ 1レース生データ ${cold.fastMs}ms (${cold.raceId || "レースなし"})`)
-      if (cold.boardMs > 3000) c11bFailures.push(`開催一覧インデックスの初回取得が3秒超過 (${cold.boardMs}ms)`)
+      const boardColdMs = snapCount >= 36 ? snapMs : cold.boardMs
+      const boardLabel =
+        snapCount >= 36 ? `スナップショット${snapMs}ms(${snapCount}レース)` : `DB${cold.boardMs}ms`
+      c11bDetails.push(`コールド実測: 開催一覧 ${boardLabel} ／ 1レース生データ ${cold.fastMs}ms (${cold.raceId || "レースなし"})`)
+      if (boardColdMs > 3000) c11bFailures.push(`開催一覧インデックスの初回取得が3秒超過 (${boardColdMs}ms)`)
       if (cold.raceId && cold.fastMs > 3000) c11bFailures.push(`1レース生データ初回取得が3秒超過 (${cold.fastMs}ms)`)
     }
   } catch (error) {

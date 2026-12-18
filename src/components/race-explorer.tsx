@@ -11,7 +11,8 @@ import { JockeyLab, LabSwitch, courseLabQuery, jockeyLabQuery, labQueryFrom, ped
 import type { PedigreeKind } from "@/lib/pedigree-catalog"
 import { findStakesById } from "@/lib/stakes-catalog"
 import { boardTargetFromLocation } from "@/lib/share"
-import { cachedJson, peekCachedJson } from "@/lib/client-cache"
+import { BOARD_BUSY_MESSAGE } from "@/lib/board-user-messages"
+import { cachedJson, dropCachedJson, peekCachedJson } from "@/lib/client-cache"
 import { prefetchBoardBundle, prefetchSpotlightBundle } from "@/lib/card-prefetch"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
@@ -244,6 +245,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [boardFocus, setBoardFocus] = useState<string | null>(null)
   const [isTop10Open, setIsTop10Open] = useState(false)
   const [pageError, setPageError] = useState<string | null>(null)
+  const [boardRetryTick, setBoardRetryTick] = useState(0)
+  const [boardLoadError, setBoardLoadError] = useState<string | null>(null)
   const [cardBundle, setCardBundle] = useState<{
     entries: RaceEntry[]
     scoreEntries?: RaceEntry[]
@@ -644,7 +647,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (view !== "racecard" || holdHeavy) return
     let cancel = false
     const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
-    const boardUrl = `/api/card?part=board${targetQuery}`
+    const boardUrl = `/api/card?part=board${targetQuery}${boardRetryTick > 0 ? `&r=${boardRetryTick}` : ""}`
     type BoardPayload = {
       entries: RaceEntry[]
       scoreEntries?: RaceEntry[]
@@ -659,10 +662,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     const peekedBoard = peekCachedJson<BoardPayload>(boardUrl)
     if (peekedBoard) {
       setCardBundle(peekedBoard)
-      setPageError(null)
+      setBoardLoadError(null)
     }
-    let retryTimer: ReturnType<typeof setTimeout> | null = null
-    const fetchBoard = (attempt: number) => {
+    const fetchBoard = () => {
       cachedJson<BoardPayload>(
         boardUrl,
         "high",
@@ -673,30 +675,23 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         .then((data) => {
           if (cancel) return
           setCardBundle(data)
-          setPageError(data.error ?? null)
+          setBoardLoadError(data.error ?? null)
         })
-        .catch((error: unknown) => {
+        .catch(() => {
           if (cancel) return
           if (peekedBoard && peekedBoard.races.length > 0) return
-          if (attempt < 2) {
-            retryTimer = setTimeout(() => {
-              if (!cancel) fetchBoard(attempt + 1)
-            }, 1500 + attempt * 500)
-            return
-          }
           setCardBundle((current) => {
             if (current && current.races.length > 0) return current
-            setPageError(error instanceof Error ? error.message : "出走表を取得できませんでした。")
+            setBoardLoadError(BOARD_BUSY_MESSAGE)
             return current
           })
         })
     }
-    fetchBoard(0)
+    fetchBoard()
     return () => {
       cancel = true
-      if (retryTimer !== null) clearTimeout(retryTimer)
     }
-  }, [boardFocus, holdHeavy, view])
+  }, [boardFocus, boardRetryTick, holdHeavy, view])
 
   useEffect(() => {
     void import("@/components/expectancy-ten")
@@ -955,7 +950,24 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               onOpenCourse={(course) => openCourseLab(course, true)}
             />
           ) : view === "racecard" ? (
-            cardStatus.endsWith("…") ? (
+            boardLoadError ? (
+              <div className="flex flex-col items-center justify-center gap-3 rounded-2xl bg-card px-4 py-8 text-center">
+                <p className="text-sm font-medium leading-relaxed text-[#1A202C]">{boardLoadError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
+                    const nextTick = boardRetryTick + 1
+                    dropCachedJson(`/api/card?part=board${targetQuery}`)
+                    setBoardLoadError(null)
+                    setBoardRetryTick(nextTick)
+                  }}
+                  className="cursor-pointer rounded-lg bg-[#1B4332] px-4 py-2 text-xs font-bold text-white hover:bg-[#143527]"
+                >
+                  再読み込み
+                </button>
+              </div>
+            ) : cardStatus.endsWith("…") ? (
               <LoadingPanel label={cardStatus} />
             ) : (
               <p className="rounded-2xl bg-card px-4 py-8 text-center text-sm text-muted-foreground">{cardStatus}</p>

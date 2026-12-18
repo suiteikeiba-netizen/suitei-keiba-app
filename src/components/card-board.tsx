@@ -30,7 +30,8 @@ import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
-import { cachedJson, peekCachedJson } from "@/lib/client-cache"
+import { BOARD_BUSY_MESSAGE } from "@/lib/board-user-messages"
+import { cachedJson, dropCachedJson, peekCachedJson } from "@/lib/client-cache"
 import { prefetchCareerTable, prefetchMeetingVenue, prefetchRaceCard } from "@/lib/card-prefetch"
 import { courseKey, isKnownVenue } from "@/lib/courses"
 import type { JockeyReport } from "@/lib/profile-agg"
@@ -1312,10 +1313,9 @@ function pushRaceHistory(id: string) {
             }, 900)
             return
           }
+          const detail = error instanceof Error && error.message ? error.message : ""
           setRaceLoadError(
-            error instanceof Error && error.message
-              ? error.message
-              : "出走表の読み込みに失敗しました。通信環境をご確認のうえ再読み込みしてください。"
+            detail.includes("タイムアウト") || detail.includes("時間をおいて") ? BOARD_BUSY_MESSAGE : detail || BOARD_BUSY_MESSAGE
           )
           setLoadingRaceId((current) => (current === raceId ? null : current))
         })
@@ -1991,6 +1991,10 @@ function pushRaceHistory(id: string) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (raceId) {
+                      dropCachedJson(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`)
+                      dropCachedJson(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
+                    }
                     setRaceLoadError("")
                     setRaceRetryTick((prev) => prev + 1)
                   }}

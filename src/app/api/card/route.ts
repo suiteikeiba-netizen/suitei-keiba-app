@@ -30,6 +30,7 @@ import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
 import { isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
+import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
 import {
   applyLiveRacePatch,
   defaultFeaturedRaceId,
@@ -59,6 +60,8 @@ const CARD_REVALIDATE_SECONDS = 120
 if (CARD_REVALIDATE_SECONDS > 120) {
   throw new Error("CARD_REVALIDATE_SECONDS は120秒を超えられません。当日の速報馬体重・最新オッズ・確定払い戻しが古いままになります。")
 }
+/** 開催一覧だけは長めに保持。個別レースのオッズ・馬体重は CARD_REVALIDATE_SECONDS のまま。 */
+const BOARD_INDEX_REVALIDATE_SECONDS = 3600
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
 
 function errorText(error: unknown) {
@@ -597,11 +600,15 @@ const getSharedMeeting = unstable_cache(
 const getSharedBoardIndex = unstable_cache(
   async (_asOf: string) => {
     const result = await loadBoardMeetingIndex()
-    if (result.summaries.length === 0) throw new Error("EMPTY_BOARD_INDEX")
+    if (result.summaries.length === 0) {
+      const snapshot = readBoardMeetingIndexSnapshot()
+      if (snapshot.length > 0) return { summaries: snapshot, source: "database" as const }
+      throw new Error("EMPTY_BOARD_INDEX")
+    }
     return result
   },
-  [BOARD_MEETING_INDEX_CACHE_TAG],
-  { revalidate: CARD_REVALIDATE_SECONDS }
+  [BOARD_MEETING_INDEX_CACHE_TAG, "board-index-v5-snapshot-fallback"],
+  { revalidate: BOARD_INDEX_REVALIDATE_SECONDS }
 )
 
 async function warmOpenRaces(races: UpcomingRace[]) {
@@ -1380,6 +1387,17 @@ export async function GET(request: Request) {
       return hit.data
     }
     return null
+  }
+  const snapshotSummaries = readBoardMeetingIndexSnapshot()
+  if (snapshotSummaries.length > 0) {
+    const week = { summaries: snapshotSummaries, source: "database" as const }
+    const board = await buildBoardPayload(target, asOf, week)
+    if (board.races.length > 0) {
+      lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: board })
+      if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: board })
+    }
+    void getSharedBoardIndex(asOf).catch(() => {})
+    return json(board.races.length > 0 ? board : fallbackBoard() ?? board, EDGE_CACHE_BOARD)
   }
   try {
     // 枠順と出馬表の基本列だけ。過去成績・事前計算・ライブ差分の待ちは初回応答に載せない。

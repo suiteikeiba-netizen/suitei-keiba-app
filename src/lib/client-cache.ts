@@ -10,12 +10,12 @@ const LIVE_TTL_MS = 120 * 1000
 if (LIVE_TTL_MS > 120 * 1000) {
   throw new Error("出走表の画面側キャッシュは120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
 }
-const CARD_LIVE_CACHE_VERSION = "6"
+const CARD_LIVE_CACHE_VERSION = "7"
 const STATIC_TTL_MS = 15 * 60 * 1000
-const FAST_FETCH_TIMEOUT_MS = 28_000
-const DEFAULT_FETCH_TIMEOUT_MS = 30_000
-const FAST_FETCH_MAX_ATTEMPTS = 2
-const DEFAULT_FETCH_MAX_ATTEMPTS = 2
+const FAST_FETCH_TIMEOUT_MS = 9_000
+const DEFAULT_FETCH_TIMEOUT_MS = 10_000
+const FAST_FETCH_MAX_ATTEMPTS = 1
+const DEFAULT_FETCH_MAX_ATTEMPTS = 1
 const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
 const SESSION_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
 const SESSION_CACHE_MAX_CHARS = 350_000
@@ -141,7 +141,7 @@ function sleepMs(ms: number): Promise<void> {
 /**
  * 同じURLの取得結果を一時保存して再利用する。
  * 当日更新される出走表・オッズ・AI予測は120秒で自動更新し、過去集計は15分間再利用する。
- * 出走表・注目馬は28秒×最大2回、それ以外は30秒×2回で打ち切り、無限読み込みフリーズを防止する。
+ * 出走表・注目馬は9秒、それ以外は10秒で打ち切り、無限読み込みフリーズを防止する。
  */
 function liveCardUrl(url: string): string {
   if (!url.startsWith("/api/card") || /[?&]lv=/.test(url)) return url
@@ -149,6 +149,19 @@ function liveCardUrl(url: string): string {
 }
 
 /** 期限切れでも直前の応答を返す。画面はこれを先に描き、cachedJson の更新で差し替える。 */
+/** 再試行時に失敗済みの取得待ちを捨てる。 */
+export function dropCachedJson(url: string): void {
+  const requestUrl = liveCardUrl(url)
+  memory.delete(requestUrl)
+  inflight.delete(requestUrl)
+  if (typeof window === "undefined") return
+  try {
+    window.sessionStorage.removeItem(`${SESSION_CACHE_PREFIX}${requestUrl}`)
+  } catch {
+    // ignore
+  }
+}
+
 export function peekCachedJson<T>(url: string): T | undefined {
   const requestUrl = liveCardUrl(url)
   const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)

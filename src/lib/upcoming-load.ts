@@ -17,6 +17,7 @@ import {
   type UpcomingRace,
 } from "@/lib/upcoming"
 import { canonicalGoing, type Direction, type Surface, type TrackCondition, type Venue } from "@/lib/types"
+import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
 import { readWarmIndex } from "@/lib/card-warmup"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
@@ -76,6 +77,8 @@ const BOARD_WARM_RACE_CHUNK = 35
 /** 空出走表の共有キャッシュ固着を避けるため、タグ変更時は必ず世代を上げる。 */
 export const BOARD_MEETING_INDEX_CACHE_TAG = "card-board-index-v4-csi15-empty-guard"
 const SERVER_CACHE_MS = 60 * 1000
+/** 同梱スナップショットのサーバー側保持。開催一覧はDB再検証が遅れても即時返す。 */
+export const BOARD_INDEX_SNAPSHOT_HOLD_MS = 60 * 60 * 1000
 
 let resolvedUpcomingColumns: string[] | null = null
 
@@ -655,6 +658,31 @@ function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[]
 
 let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
+let boardIndexRefreshPending = false
+
+function builtBoardIndexFromSnapshot(): WeekIndexCache | null {
+  const summaries = readBoardMeetingIndexSnapshot()
+  if (summaries.length === 0) return null
+  return {
+    at: Date.now(),
+    holdMs: BOARD_INDEX_SNAPSHOT_HOLD_MS,
+    summaries,
+    source: "database",
+  }
+}
+
+function scheduleBoardIndexDatabaseRefresh(): void {
+  if (boardIndexRefreshPending || boardIndexPending) return
+  boardIndexRefreshPending = true
+  void loadBoardMeetingIndexFromDatabase()
+    .then((built) => {
+      if (built.summaries.length > 0) commitBoardIndexCache(built)
+    })
+    .catch(() => {})
+    .finally(() => {
+      boardIndexRefreshPending = false
+    })
+}
 
 /**
  * 事前ウォームアップ索引（ai_mark_logs 1行）からレースIDを得て、
@@ -711,21 +739,7 @@ async function readBoardIndexRows(fromDate: string, toDate: string): Promise<Upc
   return summariesFromIndexRows(rows)
 }
 
-/**
- * 出走表の初回表示。枠順と出馬表の基本列だけを一括で返す。
- * 馬名ごとの過去成績・成績表・スコア集計はここでは読まない。
- */
-export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
-  const now = Date.now()
-  if (
-    boardIndexCache &&
-    now - boardIndexCache.at < (boardIndexCache.holdMs ?? SERVER_CACHE_MS) &&
-    boardIndexCache.summaries.length > 0
-  ) {
-    return { summaries: boardIndexCache.summaries, source: boardIndexCache.source }
-  }
-  if (boardIndexPending) return boardIndexPending
-
+async function loadBoardMeetingIndexFromDatabase(): Promise<WeekIndexCache> {
   boardIndexPending = (async (): Promise<WeekIndexCache> => {
     const empty: WeekIndexCache = { at: Date.now(), summaries: [], source: "database" }
     try {
@@ -760,7 +774,37 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
     boardIndexPending = null
   })
 
-  const loaded = await boardIndexPending
+  return boardIndexPending
+}
+
+/**
+ * 出走表の初回表示。枠順と出馬表の基本列だけを一括で返す。
+ * 馬名ごとの過去成績・成績表・スコア集計はここでは読まない。
+ */
+export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
+  const now = Date.now()
+  if (
+    boardIndexCache &&
+    now - boardIndexCache.at < (boardIndexCache.holdMs ?? SERVER_CACHE_MS) &&
+    boardIndexCache.summaries.length > 0
+  ) {
+    return { summaries: boardIndexCache.summaries, source: boardIndexCache.source }
+  }
+
+  const fromSnapshot = builtBoardIndexFromSnapshot()
+  if (fromSnapshot) {
+    scheduleBoardIndexDatabaseRefresh()
+    if (!boardIndexCache || boardIndexCache.summaries.length === 0) commitBoardIndexCache(fromSnapshot)
+    const cached = boardIndexCache ?? fromSnapshot
+    return { summaries: cached.summaries, source: cached.source }
+  }
+
+  if (boardIndexPending) {
+    const loaded = await boardIndexPending
+    return { summaries: loaded.summaries, source: loaded.source }
+  }
+
+  const loaded = await loadBoardMeetingIndexFromDatabase()
   return { summaries: loaded.summaries, source: loaded.source }
 }
 
