@@ -27,51 +27,95 @@ function finishClass(finish: number) {
   return "bg-[#F4F6F3] text-[#1A202C]"
 }
 
-function Cell({ label, value, emphasize }: { label: string; value: string; emphasize?: boolean }) {
+function speedIndexClass(value: number | null) {
+  if (value === null) return "bg-[#E8EDE6] text-[#4A5568]"
+  if (value >= 110) return "bg-[#1B4332] text-[#F3E2A8]"
+  if (value >= 100) return "bg-[#2D6A4F] text-white"
+  if (value >= 90) return "bg-[#95D5B2] text-[#1B4332]"
+  return "bg-[#D8E2DC] text-[#1A202C]"
+}
+
+function CareerTableHeader() {
   return (
-    <tr className="border-b border-[#D5DDD8] last:border-b-0">
-      <th className="w-[8.75rem] border-r border-[#D5DDD8] bg-[#F4F6F3] px-2 py-1.5 text-left text-[11px] font-medium text-[#4A5568]">
-        {label}
-      </th>
-      <td className={cn("px-2 py-1.5 text-[13px] text-[#1A202C]", emphasize && "font-bold")}>{value}</td>
-    </tr>
+    <header className="grid grid-cols-2 border-b border-[#1B4332]/40 bg-[#E8EDE6] text-[11px] font-bold leading-none text-[#1B4332]">
+      <div className="border-r border-[#1B4332]/20 px-1.5 py-1 text-center">レース情報</div>
+      <div className="px-1.5 py-1 text-center">成績・データ</div>
+    </header>
   )
 }
 
-function StartTable({ start }: { start: CareerStart }) {
+function StartBlock({ start, index }: { start: CareerStart; index: number }) {
   const placed = start.finish >= 1 && start.finish <= 3
+  const stripe = index % 2 === 1
   return (
-    <article className="overflow-hidden rounded-md border border-[#1B4332] bg-white">
-      <table className="w-full border-collapse">
-        <tbody>
-          <Cell label="開催日" value={formatCareerDate(start.date)} />
-          <Cell label="競馬場" value={formatCareerText(start.venue)} />
-          <Cell label="レース名" value={formatCareerText(start.raceName)} emphasize />
-          <Cell label="頭数" value={formatCareerCount(start.fieldSize, "頭")} />
-          <Cell label="枠番／馬番" value={formatCareerGate(start)} />
-          <Cell label="コース／馬場" value={formatCareerCourse(start)} />
-          <tr className="border-b border-[#D5DDD8]">
-            <th className="w-[8.75rem] border-r border-[#D5DDD8] bg-[#F4F6F3] px-2 py-1.5 text-left text-[11px] font-medium text-[#4A5568]">
-              着順
-            </th>
-            <td className="px-2 py-1.5">
-              <span className={cn("inline-flex min-w-8 items-center justify-center rounded px-1.5 py-0.5 text-[13px] font-bold tabular-nums", finishClass(start.finish), placed && "ring-1 ring-[#1B4332]/30")}>
-                {start.finish}着
-              </span>
-            </td>
-          </tr>
-          <Cell label="人気" value={formatCareerCount(start.popularity, "番人気")} />
-          <Cell label="タイム" value={formatCareerClock(start.timeSec)} />
-          <Cell label="着差" value={formatCareerText(start.marginLabel)} />
-          <Cell label="騎手" value={formatCareerText(start.jockey)} />
-          <Cell label="斤量" value={formatCareerImpost(start.impost)} />
-          <Cell label="馬体重" value={formatCareerWeight(start)} />
-          <Cell label="通過順" value={formatCareerText(start.passing)} />
-          <Cell label="上がり3F" value={formatCareerLast3f(start.last3f)} />
-          <Cell label={start.opponentKind} value={formatCareerText(start.opponent)} />
-          <Cell label="翠蹄スピード指数" value={start.speedIndex !== null ? String(start.speedIndex) : "－"} emphasize />
-        </tbody>
-      </table>
+    <article
+      className={cn(
+        "grid grid-cols-2 border-b border-[#C5D4CB] last:border-b-0",
+        stripe ? "bg-[#F4F7F4]" : "bg-white",
+      )}
+    >
+      <div className="min-w-0 space-y-px border-r border-[#D5DDD8] px-1.5 py-1">
+        <p className="truncate text-[11px] leading-[1.25] text-[#4A5568]">
+          {formatCareerDate(start.date)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerText(start.venue)}
+        </p>
+        <p className="truncate text-[12px] font-bold leading-[1.25] text-[#1A202C]">{formatCareerText(start.raceName)}</p>
+        <p className="truncate text-[11px] leading-[1.25] text-[#1A202C]">
+          {formatCareerCourse(start)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerCount(start.fieldSize, "頭")}
+        </p>
+        <p className="truncate text-[11px] leading-[1.25] text-[#1A202C]">
+          <span className="text-[10px] font-medium text-[#4A5568]">{start.opponentKind}</span>
+          <span className="text-[#9CA3AF]"> </span>
+          {formatCareerText(start.opponent)}
+        </p>
+      </div>
+      <div className="min-w-0 space-y-px px-1.5 py-1">
+        <p className="flex min-w-0 items-center gap-1 text-[11px] leading-[1.25]">
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center justify-center rounded px-1 py-px text-[12px] font-bold tabular-nums",
+              finishClass(start.finish),
+              placed && "ring-1 ring-[#1B4332]/25",
+            )}
+          >
+            {start.finish}着
+          </span>
+          <span className="truncate text-[#4A5568]">{formatCareerCount(start.popularity, "番人気")}</span>
+        </p>
+        <p className="truncate text-[11px] leading-[1.25] tabular-nums text-[#1A202C]">
+          {formatCareerClock(start.timeSec)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerText(start.marginLabel)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerLast3f(start.last3f)}
+        </p>
+        <p className="truncate text-[11px] leading-[1.25] text-[#1A202C]">
+          {formatCareerWeight(start)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerText(start.passing)}
+        </p>
+        <p className="truncate text-[11px] leading-[1.25] text-[#1A202C]">
+          {formatCareerGate(start)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerText(start.jockey)}
+          <span className="text-[#9CA3AF]"> ／ </span>
+          {formatCareerImpost(start.impost)}
+        </p>
+        <p className="flex min-w-0 items-center gap-1 leading-[1.25]">
+          <span className="shrink-0 text-[10px] font-medium text-[#4A5568]">翠蹄スピード指数</span>
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center justify-center rounded px-1 py-px text-[11px] font-bold tabular-nums",
+              speedIndexClass(start.speedIndex),
+            )}
+          >
+            {start.speedIndex !== null ? String(start.speedIndex) : "－"}
+          </span>
+        </p>
+      </div>
     </article>
   )
 }
@@ -166,15 +210,18 @@ export function CareerTableModal({
           × 閉じる
         </button>
       </div>
-      <div className={cn(modalBodyClass, "space-y-3 p-3 pb-[max(1rem,env(safe-area-inset-bottom))]")}>
+      <div className={cn(modalBodyClass, "p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]")}>
         {phase === "loading" ? <p className="px-1 py-6 text-center text-sm text-[#4A5568]">成績表を読み込んでいます</p> : null}
         {phase === "error" ? <p className="px-1 py-6 text-center text-sm text-[#991B1B]">{message || "成績表を取得できませんでした"}</p> : null}
         {phase === "ready" && starts.length === 0 ? <p className="px-1 py-6 text-center text-sm text-[#4A5568]">過去走データなし</p> : null}
-        {phase === "ready"
-          ? starts.map((start, index) => (
-              <StartTable key={`${start.date}|${start.venue}|${start.raceName}|${start.finish}|${index}`} start={start} />
-            ))
-          : null}
+        {phase === "ready" && starts.length > 0 ? (
+          <div className="overflow-hidden rounded border border-[#1B4332] bg-white">
+            <CareerTableHeader />
+            {starts.map((start, index) => (
+              <StartBlock key={`${start.date}|${start.venue}|${start.raceName}|${start.finish}|${index}`} start={start} index={index} />
+            ))}
+          </div>
+        ) : null}
       </div>
     </ModalFrame>
   )
