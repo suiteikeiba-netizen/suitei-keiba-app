@@ -1542,13 +1542,26 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
+    if (!clientCacheSrc.includes("RACE_FAST_FETCH_TIMEOUT_MS = 10_000")) {
+      c11Failures.push("client-cache の fast=1 初回タイムアウト(RACE_FAST_FETCH_TIMEOUT_MS)が10秒ではない")
+    }
     if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 25_000")) {
-      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が25秒ではない")
+      c11Failures.push("client-cache の一覧・注目馬タイムアウト(FAST_FETCH_TIMEOUT_MS)が25秒ではない")
     }
     if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 25_000")) {
       c11Failures.push("client-cache の通常タイムアウトが25秒ではない")
     }
+    if (!clientCacheSrc.includes("LIVE_TTL_MS = 600 * 1000")) {
+      c11Failures.push("client-cache の LIVE_TTL_MS が未ロック600秒ではない")
+    }
+    const fastRaceRespMatch = /async function buildFastRaceResponse[\s\S]*?\n\}/.exec(cardRouteSrc)
+    if (fastRaceRespMatch?.[0].includes("readWarmRace")) {
+      c11Failures.push("buildFastRaceResponse(fast=1) が readWarmRace を待って初回表示を遅延させている")
+    }
     const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    if (!upcomingLoadSrc.includes("FAST_CARD_TTL_MS = 600 * 1000")) {
+      c11Failures.push("upcoming-load の FAST_CARD_TTL_MS が未ロック600秒ではない")
+    }
     if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("EMPTY_BOARD_INDEX")) {
       c11Failures.push("part=board の Next.js 共有キャッシュ(getSharedBoardIndex / 空インデックス拒否)が欠落")
     }
@@ -1586,8 +1599,8 @@ async function main() {
     ) {
       c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
     }
-    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "8"')) {
-      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "8" ではない（空出走表キャッシュ破棄未実施）')
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "9"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "9" ではない（空出走表キャッシュ破棄未実施）')
     }
     if (!cardRouteSrc.includes("BOARD_INDEX_REVALIDATE_SECONDS = 3600")) {
       c11Failures.push("開催一覧の Next.js 共有キャッシュ(BOARD_INDEX_REVALIDATE_SECONDS=3600)が欠落")
@@ -1602,7 +1615,7 @@ async function main() {
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
       c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
-    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 25秒 ／ board共有キャッシュOK")
+    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ fast=1は10秒・追い込み25秒 ／ 未ロック600秒キャッシュ ／ board共有キャッシュOK")
   }
   results.push({
     id: "11",

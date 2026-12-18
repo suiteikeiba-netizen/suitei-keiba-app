@@ -1180,22 +1180,7 @@ async function buildFastRaceResponse(raceId: string) {
       partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
     }
   }
-  const warm = await readWarmRace(raceId)
-  if (warm) return fastRaceBody(warm)
-  const saved = await readCardCacheEntry(raceId)
-  if (
-    saved &&
-    isRacePayload(saved.payload) &&
-    saved.payload.race.id === raceId &&
-    saved.payload.race.horses.some((horse) => horse.name !== "")
-  ) {
-    return fastRaceBody(saved.payload)
-  }
-  const loaded = await loadFastRaceCard(raceId)
-  if (loaded.race && loaded.analysis && !loaded.partial) {
-    publishRace({ race: loaded.race, analysis: loaded.analysis, aiPrediction: loaded.aiPrediction })
-  }
-  return loaded
+  return loadFastRaceCard(raceId)
 }
 
 const readSharedSpotlight = unstable_cache(

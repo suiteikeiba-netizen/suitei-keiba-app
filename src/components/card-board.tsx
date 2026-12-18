@@ -1270,10 +1270,10 @@ function pushRaceHistory(id: string) {
 
     setLoadingRaceId(raceId)
     setRaceLoadError("")
-    let fastRetryTimer: number | null = null
     const applyFastPayload = (data: RaceApiPayload) => {
       if (cancel) return
-      if (!data.race) {
+      const hasHorseRows = Boolean(data.race?.horses.some((horse) => horse.name !== ""))
+      if (!data.race || !hasHorseRows) {
         setRaceLoadError("該当レースの出走表データが見つかりませんでした。")
         setLoadingRaceId((current) => (current === raceId ? null : current))
         return
@@ -1293,12 +1293,12 @@ function pushRaceHistory(id: string) {
       if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
       else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
     }
-    const fetchFastRace = (attempt: number) => {
+    const fetchFastRace = () => {
       cachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`, "high")
         .then((data) => {
           applyFastPayload(data)
         })
-        .catch((error: unknown) => {
+        .catch(() => {
           if (cancel) return
           const peeked =
             peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`) ??
@@ -1307,23 +1307,13 @@ function pushRaceHistory(id: string) {
             applyFastPayload(peeked)
             return
           }
-          if (attempt < 1) {
-            fastRetryTimer = window.setTimeout(() => {
-              if (!cancel) fetchFastRace(attempt + 1)
-            }, 900)
-            return
-          }
-          const detail = error instanceof Error && error.message ? error.message : ""
-          setRaceLoadError(
-            detail.includes("タイムアウト") || detail.includes("時間をおいて") ? BOARD_BUSY_MESSAGE : detail || BOARD_BUSY_MESSAGE
-          )
+          setRaceLoadError(BOARD_BUSY_MESSAGE)
           setLoadingRaceId((current) => (current === raceId ? null : current))
         })
     }
-    fetchFastRace(0)
+    fetchFastRace()
     return () => {
       cancel = true
-      if (fastRetryTimer !== null) window.clearTimeout(fastRetryTimer)
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       stopTimer()
       document.removeEventListener("visibilitychange", onVisibility)
