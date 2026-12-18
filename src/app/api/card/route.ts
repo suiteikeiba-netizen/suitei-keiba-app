@@ -1,7 +1,13 @@
 import { timingSafeEqual } from "node:crypto"
 import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
-import { pickRaceAiBundle, raceAiBundleHasUsableProbs, racePayloadHasUsableAi } from "@/lib/ai-bundle"
+import {
+  pickRaceAiBundle,
+  raceAiBundleHasUsableProbs,
+  raceAiPredictedAtMs,
+  racePayloadAiPredictedAtMs,
+  racePayloadHasUsableAi,
+} from "@/lib/ai-bundle"
 import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { configuredPassword } from "@/lib/blog-auth"
 import {
@@ -11,6 +17,7 @@ import {
   mergeWarmMeeting,
   readCardCacheEntry,
   readCardCacheMeeting,
+  discardCardCacheEntry,
   readWarmIndex,
   warmRaceRef,
   writeCardCacheEntries,
@@ -127,6 +134,7 @@ function rememberHeavyInputs(
   aiPrediction: RaceAiPredictionBundle | null,
   frozenSnapshot: FrozenRaceSnapshot | null
 ) {
+  if (isOpenMeetingDate(race.meetingDate) && !raceAiBundleHasUsableProbs(aiPrediction)) return
   heavyRaceInputs.set(race.id, {
     at: Date.now(),
     signature: lineupSignature(race),
@@ -135,6 +143,52 @@ function rememberHeavyInputs(
     frozenSnapshot,
     formedRace: race,
   })
+}
+
+/** 12/13以降の未ロックは AI 勝率が無いオッズのみペイロードをキャッシュしない。 */
+function openRaceCacheable(payload: RacePayload) {
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return true
+  return racePayloadHasUsableAi(payload)
+}
+
+function purgePreparedRaceSlots(raceId: string) {
+  for (const key of preparedRaces.keys()) {
+    if (key.endsWith(`|${raceId}`)) preparedRaces.delete(key)
+  }
+}
+
+function discardLocalRaceCaches(raceId: string) {
+  computedRaceCache.delete(raceId)
+  heavyRaceInputs.delete(raceId)
+  purgePreparedRaceSlots(raceId)
+}
+
+async function discardRaceCaches(raceId: string) {
+  discardLocalRaceCaches(raceId)
+  await discardCardCacheEntry(raceId).catch(() => {})
+}
+
+async function isRacePayloadAiStale(raceId: string, payload: RacePayload): Promise<boolean> {
+  if (!isOpenMeetingDate(raceId.slice(0, 10))) return false
+  if (payload.analysis.lockStatus.locked) return false
+  const cacheMs = racePayloadAiPredictedAtMs(payload)
+  if (cacheMs <= 0) return true
+  const freshAi = await loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null)
+  if (!raceAiBundleHasUsableProbs(freshAi)) return false
+  return raceAiPredictedAtMs(freshAi) > cacheMs + 500
+}
+
+async function acceptCachedRacePayload(raceId: string, payload: RacePayload): Promise<RacePayload | null> {
+  if (!hasScoreHistory(payload)) return null
+  if (!openRaceCacheable(payload)) {
+    await discardRaceCaches(raceId)
+    return null
+  }
+  if (await isRacePayloadAiStale(raceId, payload)) {
+    await discardRaceCaches(raceId)
+    return null
+  }
+  return payload
 }
 
 /** キャッシュ済みの過去走・評価用レースへ、変化する列だけを載せ替える。 */
@@ -274,12 +328,15 @@ const raceInflight = new Map<string, Promise<RacePayload>>()
 const meetingInflight = new Map<string, Promise<RacePayload[]>>()
 
 function rememberRace(payload: RacePayload) {
-  computedRaceCache.set(payload.race.id, { at: Date.now(), data: payload })
+  if (openRaceCacheable(payload)) {
+    computedRaceCache.set(payload.race.id, { at: Date.now(), data: payload })
+  }
   return payload
 }
 
 function shouldPersistRace(payload: RacePayload) {
   if (!isOpenMeetingDate(payload.race.meetingDate)) return false
+  if (!racePayloadHasUsableAi(payload)) return false
   if (payload.analysis.lockStatus.locked) {
     return (
       (payload.analysis.forecast?.marks?.length ?? 0) > 0 &&
@@ -329,7 +386,11 @@ function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = todayInToky
       isOpenMeetingDate(rawRace.meetingDate) &&
       !hit.data.analysis.lockStatus.locked &&
       !racePayloadHasUsableAi(hit.data)
-    if (!pastOpenCutoff && !openWithoutAi) return Promise.resolve(hit.data)
+    if (openWithoutAi) {
+      discardLocalRaceCaches(rawRace.id)
+    } else if (!pastOpenCutoff) {
+      return Promise.resolve(hit.data)
+    }
   }
   const pending = raceInflight.get(rawRace.id)
   if (pending) return pending
@@ -492,6 +553,7 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
         ready.push(Promise.resolve(hit.data))
         continue
       }
+      discardLocalRaceCaches(race.id)
     }
     const pending = raceInflight.get(race.id)
     if (pending) {
@@ -989,8 +1051,11 @@ async function readWarmRace(raceId: string): Promise<RacePayload | null> {
   if (!known) return null
   try {
     const payload = await cachedPreparedRace(raceId, index.rev)()
-    if (!isRacePayload(payload) || payload.race.id !== raceId || !hasScoreHistory(payload)) return null
-    return payload
+    if (!isRacePayload(payload) || payload.race.id !== raceId) {
+      await discardRaceCaches(raceId)
+      return null
+    }
+    return await acceptCachedRacePayload(raceId, payload)
   } catch {
     return null
   }
@@ -1010,8 +1075,14 @@ async function readWarmMeeting(date: string, venue: string): Promise<RacePayload
     })
   )
   const items = settled.filter(isRacePayload)
-  if (items.length !== ids.length || items.some((item) => !hasScoreHistory(item))) return null
-  return items
+  if (items.length !== ids.length) return null
+  const accepted: RacePayload[] = []
+  for (const item of items) {
+    const ok = await acceptCachedRacePayload(item.race.id, item)
+    if (!ok) return null
+    accepted.push(ok)
+  }
+  return accepted
 }
 
 async function restoreMeetingFromCardCache(date: string, venue: string): Promise<{ items: RacePayload[]; stale: boolean } | null> {
@@ -1032,9 +1103,11 @@ async function restoreMeetingFromCardCache(date: string, venue: string): Promise
       continue
     }
     const row = byId.get(race.id)
-    if (!row || !isRacePayload(row.payload) || row.payload.race.id !== race.id || !hasScoreHistory(row.payload)) return null
+    if (!row || !isRacePayload(row.payload) || row.payload.race.id !== race.id) return null
+    const accepted = await acceptCachedRacePayload(race.id, row.payload)
+    if (!accepted) return null
     if (Date.now() - row.at >= CARD_REVALIDATE_SECONDS * 1000) stale = true
-    items.push(row.payload)
+    items.push(accepted)
   }
   return { items, stale }
 }
@@ -1199,7 +1272,10 @@ async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> 
       cachedPreparedRace(raceId, index.rev)(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
     ])
-    if (isRacePayload(payload) && payload.race.id === raceId) return payload
+    if (isRacePayload(payload) && payload.race.id === raceId) {
+      return await acceptCachedRacePayload(raceId, payload)
+    }
+    if (isRacePayload(payload)) await discardRaceCaches(raceId)
   } catch {
     /* ウォーム未取得時は次の経路へ */
   }
@@ -1227,8 +1303,9 @@ async function buildFastRaceResponse(raceId: string) {
     }
   }
   const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
-  if (cachedPayload && racePayloadHasUsableAi(cachedPayload) && hasScoreHistory(cachedPayload)) {
-    return fastRaceBody(publishRace(cachedPayload))
+  if (cachedPayload) {
+    const accepted = await acceptCachedRacePayload(raceId, cachedPayload)
+    if (accepted) return fastRaceBody(publishRace(accepted))
   }
   const [fastBody, warmPrepared] = await Promise.all([
     loadFastRaceCard(raceId),
@@ -1237,8 +1314,9 @@ async function buildFastRaceResponse(raceId: string) {
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
     ]),
   ])
-  if (warmPrepared && racePayloadHasUsableAi(warmPrepared) && hasScoreHistory(warmPrepared)) {
-    return fastRaceBody(publishRace(warmPrepared))
+  if (warmPrepared) {
+    const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
+    if (acceptedWarm) return fastRaceBody(publishRace(acceptedWarm))
   }
   const sidecarAi = pickRaceAiBundle(
     warmPrepared?.aiPrediction,
@@ -1321,6 +1399,9 @@ export async function GET(request: Request) {
     }
     const asOf = todayInTokyo()
     let base: RacePayload | null = computedRaceCache.get(raceId)?.data ?? null
+    if (base) {
+      base = await acceptCachedRacePayload(raceId, base)
+    }
     if (!base) {
       const rawRace = await loadUpcomingRaceRaw(raceId)
       if (!rawRace) return json({ raceId, statBoard: null, locked: false }, EDGE_CACHE_LIVE)
@@ -1361,8 +1442,8 @@ export async function GET(request: Request) {
       return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
     }
     const warm = await readWarmRace(raceId)
-    if (warm) {
-      const body = fastRaceBody(warm)
+    if (warm && openRaceCacheable(warm)) {
+      const body = fastRaceBody(publishRace(warm))
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
       return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
     }
@@ -1553,7 +1634,10 @@ export async function POST(request: Request) {
       const items = await buildMeetingItems(date, venue, todayInTokyo())
       if (items.length === 0) return warmupJson({ date, venue, races: 0, raceIds: [], skippedLocked: 0, computedStat: 0 })
       const { warmed, skippedLocked, computedStat } = await warmVenueStatBoards(items)
-      for (const item of warmed) preparedRaces.set(`${rev}|${item.race.id}`, item)
+      for (const item of warmed) {
+        if (!openRaceCacheable(item)) continue
+        preparedRaces.set(`${rev}|${item.race.id}`, item)
+      }
       try {
         await Promise.all(warmed.map((item) => cachedPreparedRace(item.race.id, rev)()))
       } finally {
@@ -1563,7 +1647,7 @@ export async function POST(request: Request) {
         rev,
         date,
         venue,
-        warmed.map((item) => item.race.id)
+        warmed.filter((item) => openRaceCacheable(item)).map((item) => item.race.id)
       )
       return warmupJson({
         date,

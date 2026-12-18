@@ -183,6 +183,15 @@ export async function readCardCacheMeeting(date: string, venue: string): Promise
 }
 
 /** 過去走のある再計算結果だけを上書き保存する。失敗しても画面の応答は止めない。 */
+/** 不完全または古い事前生成ペイロードを破棄する。失敗時も呼び出し側の再計算は継続する。 */
+export async function discardCardCacheEntry(raceId: string): Promise<void> {
+  if (!openRaceDate(raceId)) return
+  const client = serviceClient()
+  if (!client) return
+  const { error } = await client.from("ai_mark_logs").delete().eq("id", cardCacheId(raceId)).eq("kind", CARD_CACHE_KIND)
+  if (error) throw new Error(error.message)
+}
+
 export async function writeCardCacheEntries(rows: { raceId: string; payload: unknown }[]): Promise<void> {
   const client = serviceClient()
   const ready = rows.filter((row) => openRaceDate(row.raceId))

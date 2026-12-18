@@ -40,3 +40,28 @@ export function racePayloadHasUsableAi(payload: {
     raceAiBundleHasUsableProbs(payload.analysis?.aiPrediction ?? null)
   )
 }
+
+/** DBの predicted_at 比較用。バンドル内の最新推論時刻（ms）。 */
+export function raceAiPredictedAtMs(bundle: RaceAiPredictionBundle | null | undefined): number {
+  if (!bundle) return 0
+  let max = 0
+  const bump = (iso: string) => {
+    const t = Date.parse(iso)
+    if (Number.isFinite(t)) max = Math.max(max, t)
+  }
+  if (bundle.racePrediction?.predictedAt) bump(bundle.racePrediction.predictedAt)
+  for (const horse of bundle.horses ?? []) {
+    if (horse.predictedAt) bump(horse.predictedAt)
+  }
+  return max
+}
+
+export function racePayloadAiPredictedAtMs(payload: {
+  aiPrediction?: RaceAiPredictionBundle | null
+  analysis?: { aiPrediction?: RaceAiPredictionBundle | null } | null
+}): number {
+  return Math.max(
+    raceAiPredictedAtMs(payload.aiPrediction),
+    raceAiPredictedAtMs(payload.analysis?.aiPrediction ?? null)
+  )
+}

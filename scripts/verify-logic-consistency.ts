@@ -1801,6 +1801,69 @@ async function main() {
     failures: c11cFailures,
   })
 
+  const c11dFailures: string[] = []
+  const c11dDetails: string[] = []
+  {
+    const aiBundleSrc = readFileSync(resolve(root, "src/lib/ai-bundle.ts"), "utf8")
+    if (!aiBundleSrc.includes("export function racePayloadHasUsableAi")) {
+      c11dFailures.push("ai-bundle.ts に racePayloadHasUsableAi がない")
+    }
+    if (!aiBundleSrc.includes("export function racePayloadAiPredictedAtMs")) {
+      c11dFailures.push("ai-bundle.ts に racePayloadAiPredictedAtMs（DB推論時刻比較）がない")
+    }
+    if (!cardRouteSrc.includes("function openRaceCacheable")) {
+      c11dFailures.push("card/route.ts に openRaceCacheable（AI無し保存禁止）がない")
+    }
+    if (!cardRouteSrc.includes("function acceptCachedRacePayload")) {
+      c11dFailures.push("card/route.ts に acceptCachedRacePayload（読込検証・破棄）がない")
+    }
+    if (!cardRouteSrc.includes("discardRaceCaches")) {
+      c11dFailures.push("card/route.ts に discardRaceCaches（メモリ・card-cache破棄）がない")
+    }
+    if (!cardRouteSrc.includes("isRacePayloadAiStale")) {
+      c11dFailures.push("card/route.ts に isRacePayloadAiStale（推論更新検知）がない")
+    }
+    const rememberRaceFn = /function rememberRace\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!rememberRaceFn.includes("openRaceCacheable")) {
+      c11dFailures.push("rememberRace が openRaceCacheable 経由でしか computedRaceCache へ保存していない")
+    }
+    const shouldPersistFn = /function shouldPersistRace\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!shouldPersistFn.includes("racePayloadHasUsableAi")) {
+      c11dFailures.push("shouldPersistRace が racePayloadHasUsableAi 無しのペイロードを永続化できる")
+    }
+    const rememberHeavyFn = /function rememberHeavyInputs\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!rememberHeavyFn.includes("raceAiBundleHasUsableProbs")) {
+      c11dFailures.push("rememberHeavyInputs が AI 無し heavyRaceInputs 保存を防いでいない")
+    }
+    const readWarmFn = /async function readWarmRace\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!readWarmFn.includes("acceptCachedRacePayload")) {
+      c11dFailures.push("readWarmRace が acceptCachedRacePayload による AI 検証を通していない")
+    }
+    if (readWarmFn.includes("return payload") && !readWarmFn.includes("acceptCachedRacePayload")) {
+      c11dFailures.push("readWarmRace が AI 未検証のまま早期 return している")
+    }
+    const buildFastFn = /async function buildFastRaceResponse\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!buildFastFn.includes("acceptCachedRacePayload")) {
+      c11dFailures.push("buildFastRaceResponse が acceptCachedRacePayload を経由していない")
+    }
+    const warmupVenueBlock = /if \(phase === "venue"\)[\s\S]*?phase === "spotlight"/.exec(cardRouteSrc)?.[0] ?? ""
+    if (!warmupVenueBlock.includes("openRaceCacheable")) {
+      c11dFailures.push("warmup(venue) が AI 無し preparedRaces 保存を防いでいない")
+    }
+    const cardWarmupSrc = readFileSync(resolve(root, "src/lib/card-warmup.ts"), "utf8")
+    if (!cardWarmupSrc.includes("export async function discardCardCacheEntry")) {
+      c11dFailures.push("card-warmup.ts に discardCardCacheEntry がない")
+    }
+    c11dDetails.push("racePayloadHasUsableAi 経由の保存禁止・readWarmRace 破棄フォールバック・predicted_at 鮮度検証を静的確認")
+  }
+  results.push({
+    id: "11d",
+    title: "AI無しウォーム／メモリキャッシュ防衛（保存禁止・読込破棄・ビルド静止）",
+    passed: c11dFailures.length === 0,
+    details: c11dDetails,
+    failures: c11dFailures,
+  })
+
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---
   const c12Failures: string[] = []
   const c12Details: string[] = []
