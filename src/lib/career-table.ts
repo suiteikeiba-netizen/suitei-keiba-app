@@ -1,0 +1,267 @@
+import { canonicalGoing, type Surface, type TrackCondition } from "@/lib/types"
+import { isPlausibleClock, speedIndexFromClock } from "@/lib/time"
+
+/** 成績表に出す確定過去走の上限。評価・印・フィルターには使わない。 */
+export const CAREER_TABLE_LIMIT = 10
+
+const GOINGS = ["良", "稍重", "重", "不良"] as const
+const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"] as const
+
+export type CareerOpponentKind = "1着馬" | "2着馬"
+
+export type CareerStart = {
+  date: string
+  venue: string
+  raceName: string
+  fieldSize: number | null
+  gate: number | null
+  number: number | null
+  surface: string
+  distance: number | null
+  direction: string
+  loop: string
+  going: string
+  finish: number
+  popularity: number | null
+  timeSec: number | null
+  marginLabel: string
+  jockey: string
+  impost: number | null
+  bodyWeight: number | null
+  weightDiff: number | null
+  passing: string
+  last3f: number | null
+  opponent: string
+  opponentKind: CareerOpponentKind
+  speedIndex: number | null
+}
+
+export type CareerEntryRow = {
+  id: string
+  date: string
+  raceName: string
+  horse: string
+  venue: string
+  surface: string
+  distance: number
+  direction: string
+  loop: string
+  fieldSize: number | null
+  gate: number | null
+  finish: number
+  popularity: number | null
+  timeSec: number | null
+  jockey: string
+  impost: number | null
+  bodyWeight: number | null
+  weightDiff: number | null
+  going: string
+  last3f: number | null
+  prevFinish: number | null
+  prevMarginLabel: string
+  prevMarginSec: number | null
+}
+
+export type CareerOpponentRow = {
+  date: string
+  venue: string
+  raceName: string
+  surface: string
+  distance: number
+  horse: string
+  finish: number
+}
+
+export type CareerMarginHint = {
+  finish: number
+  margin: string
+  venue: string
+  distance: number
+}
+
+function asSurface(value: string): Surface | null {
+  if (value === "芝" || value === "ダート" || value === "障害") return value
+  return null
+}
+
+function asGoing(value: string): TrackCondition | null {
+  const going = canonicalGoing(value)
+  return (GOINGS as readonly string[]).includes(going) ? (going as TrackCondition) : null
+}
+
+export function careerRaceKey(row: { date: string; venue: string; raceName: string; surface: string; distance: number | null }) {
+  return [row.date, row.venue.trim(), row.raceName.trim(), row.surface.trim(), String(row.distance ?? 0)].join("|")
+}
+
+/** 成績ID `YYYYMMDD-場コード-R-馬番` の末尾を馬番にする。形が違うIDは空。 */
+export function horseNumberFromEntryId(id: string): number | null {
+  const parts = id.split("-")
+  if (parts.length < 4 || !/^\d{8}$/.test(parts[0] ?? "")) return null
+  const last = parts[parts.length - 1] ?? ""
+  if (!/^\d{1,2}$/.test(last)) return null
+  const number = Number(last)
+  if (number < 1 || number > 18) return null
+  return number
+}
+
+function marginText(finish: number, label: string, seconds: number | null) {
+  const stored = label.trim()
+  if (stored) return stored
+  if (seconds === null || !Number.isFinite(seconds)) return ""
+  const gap = Math.round(Math.max(seconds, 0) * 10) / 10
+  const text = gap.toFixed(1)
+  return finish === 1 ? `+${text}秒` : `${text}秒差`
+}
+
+function speedOf(row: CareerEntryRow): number | null {
+  const surface = asSurface(row.surface)
+  const going = asGoing(row.going)
+  const distance = row.distance
+  if (!surface || !going || distance <= 0 || !isPlausibleClock(distance, row.timeSec, surface)) return null
+  const index = speedIndexFromClock(distance, surface, going, row.timeSec, row.impost)
+  if (!Number.isFinite(index) || index < 1) return null
+  return index
+}
+
+/** 新しい順の確定過去走を最大10件に整え、着差と1着馬・2着馬を付ける。 */
+export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOpponentRow[]): CareerStart[] {
+  const ordered = [...entries].sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+  const seen = new Set<string>()
+  const unique: CareerEntryRow[] = []
+  for (const row of ordered) {
+    if (!row.date || row.finish <= 0) continue
+    const key = `${row.date}|${row.venue}|${row.raceName}|${row.distance}|${row.finish}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    unique.push(row)
+    if (unique.length >= CAREER_TABLE_LIMIT) break
+  }
+
+  const margins = unique.map(() => "")
+  for (let index = 1; index < unique.length; index += 1) {
+    const newer = unique[index - 1]
+    const older = unique[index]
+    if (!newer || !older) continue
+    if (newer.prevFinish === null || newer.prevFinish !== older.finish) continue
+    margins[index] = marginText(older.finish, newer.prevMarginLabel, newer.prevMarginSec)
+  }
+
+  const rivals = new Map<string, { winner: string; second: string }>()
+  for (const row of opponents) {
+    const key = careerRaceKey(row)
+    const slot = rivals.get(key) ?? { winner: "", second: "" }
+    const name = row.horse.trim()
+    if (!name) continue
+    if (row.finish === 1 && !slot.winner) slot.winner = name
+    if (row.finish === 2 && !slot.second) slot.second = name
+    rivals.set(key, slot)
+  }
+
+  return unique.map((row, index) => {
+    const slot = rivals.get(careerRaceKey({ ...row, distance: row.distance > 0 ? row.distance : 0 }))
+    const self = row.horse.trim()
+    const won = row.finish === 1
+    const opponentKind: CareerOpponentKind = won ? "2着馬" : "1着馬"
+    const rival = won ? slot?.second ?? "" : slot?.winner ?? ""
+    const opponent = rival && rival !== self ? rival : ""
+    return {
+      date: row.date,
+      venue: row.venue.trim(),
+      raceName: row.raceName.trim(),
+      fieldSize: row.fieldSize,
+      gate: row.gate,
+      number: horseNumberFromEntryId(row.id),
+      surface: row.surface.trim(),
+      distance: row.distance > 0 ? row.distance : null,
+      direction: row.direction.trim(),
+      loop: row.loop === "内" || row.loop === "外" ? row.loop : "",
+      going: row.going.trim(),
+      finish: row.finish,
+      popularity: row.popularity,
+      timeSec: row.timeSec,
+      marginLabel: margins[index] ?? "",
+      jockey: row.jockey.trim(),
+      impost: row.impost,
+      bodyWeight: row.bodyWeight,
+      weightDiff: row.weightDiff,
+      passing: "",
+      last3f: row.last3f,
+      opponent,
+      opponentKind,
+      speedIndex: speedOf(row),
+    }
+  })
+}
+
+/** 直近走の着差が次走側にしか無いとき、出馬表が持っている前走着差で先頭行だけ補う。 */
+export function applyLatestMarginHint(starts: CareerStart[], hint: CareerMarginHint | null): CareerStart[] {
+  if (!hint || starts.length === 0) return starts
+  const first = starts[0]
+  if (!first || first.marginLabel.trim()) return starts
+  const margin = hint.margin.trim()
+  if (!margin || first.finish !== hint.finish) return starts
+  if (hint.venue && first.venue && hint.venue !== first.venue) return starts
+  if (hint.distance > 0 && first.distance && hint.distance !== first.distance) return starts
+  return [{ ...first, marginLabel: margin }, ...starts.slice(1)]
+}
+
+export function formatCareerDate(iso: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!match) return iso.trim() || "－"
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const weekday = WEEKDAYS[new Date(Date.UTC(year, month - 1, day)).getUTCDay()] ?? ""
+  return weekday ? `${year}/${month}/${day}(${weekday})` : `${year}/${month}/${day}`
+}
+
+export function formatCareerClock(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return "－"
+  const safe = Math.max(0, seconds)
+  const minutes = Math.floor(safe / 60)
+  const remain = (safe - minutes * 60).toFixed(1).padStart(4, "0")
+  return `${minutes}:${remain}`
+}
+
+export function formatCareerCourse(start: Pick<CareerStart, "surface" | "distance" | "direction" | "loop" | "going">) {
+  const distance = start.distance && start.distance > 0 ? `${start.distance}m` : ""
+  const base = `${start.surface}${distance}`.trim()
+  const turn = [start.direction, start.loop].filter((part) => part.length > 0).join("・")
+  const course = turn && base ? `${base}（${turn}）` : base || turn
+  const going = start.going.trim() || "－"
+  return course ? `${course} ／ ${going}` : going
+}
+
+export function formatCareerGate(start: Pick<CareerStart, "gate" | "number">) {
+  const gate = start.gate && start.gate > 0 ? String(start.gate) : "－"
+  const number = start.number && start.number > 0 ? String(start.number) : "－"
+  return `${gate}枠 ／ ${number}番`
+}
+
+export function formatCareerWeight(start: Pick<CareerStart, "bodyWeight" | "weightDiff">) {
+  if (start.bodyWeight === null) return "－"
+  if (start.weightDiff === null) return `${start.bodyWeight}kg`
+  const signed = start.weightDiff > 0 ? `+${start.weightDiff}` : String(start.weightDiff)
+  return `${start.bodyWeight}kg (${signed})`
+}
+
+export function formatCareerImpost(impost: number | null) {
+  if (impost === null || !Number.isFinite(impost) || impost <= 0) return "－"
+  const text = Number.isInteger(impost) ? String(impost) : impost.toFixed(1)
+  return `${text}kg`
+}
+
+export function formatCareerLast3f(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return "－"
+  return seconds.toFixed(1)
+}
+
+export function formatCareerCount(value: number | null, suffix: string) {
+  if (value === null || !Number.isFinite(value) || value <= 0) return "－"
+  return `${value}${suffix}`
+}
+
+export function formatCareerText(value: string) {
+  const text = value.trim()
+  return text || "－"
+}
