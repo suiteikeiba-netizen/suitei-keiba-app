@@ -6,11 +6,12 @@ import {
   formKey,
   normalizeHorseName,
   priorFromRow,
+  recentStartViews,
   type FormTarget,
   type PriorStart,
 } from "@/lib/horse-form"
 import { addIsoDays } from "@/lib/window"
-import type { HorseCareerHistory, UpcomingRace } from "@/lib/upcoming"
+import type { HorseCareerHistory, UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
 const CACHE_MS = 15 * 60 * 1000
 const LOOKBACK_DAYS = 380
@@ -295,14 +296,22 @@ function formFromCache(races: UpcomingRace[], now: number) {
     horses: race.horses.map((horse) => {
       const hit = cache.get(formKey(race.meetingDate, horse.name))
       if (!hit || now - hit.at >= CACHE_MS) return horse
-      if (hit.priorJockeys === undefined && hit.careerHistory === undefined) return horse
+      const base = withRecentStarts(horse, hit.starts)
+      if (hit.priorJockeys === undefined && hit.careerHistory === undefined) return base
       return {
-        ...horse,
+        ...base,
         ...(hit.priorJockeys !== undefined ? { priorJockeys: hit.priorJockeys } : {}),
         ...(hit.careerHistory !== undefined ? { careerHistory: hit.careerHistory } : {}),
       }
     }),
   }))
+}
+
+function withRecentStarts(horse: UpcomingHorse, starts: PriorStart[]): UpcomingHorse {
+  if (starts.length === 0) return horse
+  const recentStarts = recentStartViews(starts)
+  if (recentStarts.length === 0) return horse
+  return { ...horse, recentStarts }
 }
 
 /** ロック済みレース用。メモリにある過去走だけ使い、無い馬のためにDBへは行かない。 */

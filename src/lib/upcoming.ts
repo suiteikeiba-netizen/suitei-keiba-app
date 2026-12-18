@@ -14,6 +14,19 @@ import {
   type Venue,
 } from "@/lib/types"
 
+/** 出走表カードの近走折りたたみ用。評価・印・フィルターには使わない。 */
+export type RecentStartView = {
+  date: string
+  venue: string
+  surface: string
+  distance: number
+  going: string
+  finish: number
+  timeSec: number | null
+  jockey: string
+  speedIndex: number | null
+}
+
 export type HorseCareerHistory = {
   /** 過去に出走した開催場 */
   venues: string[]
@@ -89,6 +102,8 @@ export type UpcomingHorse = {
   careerHistory?: HorseCareerHistory
   /** 厳密PIT独自スピード指数（近3走平均・斤量係数k=1.5）。バッチ算出済みの場合に格納。 */
   pitSpeedIndexAvg3?: number | null
+  /** 表示専用の直近走（新しい順・最大5）。初期読込済みの過去走だけを載せる。未添付は undefined。 */
+  recentStarts?: RecentStartView[]
 }
 
 /** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */

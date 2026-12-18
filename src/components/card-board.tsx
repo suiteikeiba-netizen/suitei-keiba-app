@@ -57,7 +57,7 @@ import {
   recoveryHitCount,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
-import { applyLiveRacePatch, formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { applyLiveRacePatch, formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type RecentStartView, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -395,6 +395,81 @@ function courseBaselineSeconds(race: Pick<UpcomingRace, "surface" | "distance">)
 function heldTimeLabel(seconds: number | null) {
   if (seconds === null || !Number.isFinite(seconds)) return "なし"
   return formatFinishTime(seconds)
+}
+
+function recentDateLabel(iso: string) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso)
+  if (!match) return ""
+  return `${Number(match[2])}/${Number(match[3])}`
+}
+
+function recentClockLabel(seconds: number | null) {
+  if (seconds === null || !Number.isFinite(seconds) || seconds <= 0) return ""
+  const safe = Math.max(0, seconds)
+  const minutes = Math.floor(safe / 60)
+  const remain = (safe - minutes * 60).toFixed(1).padStart(4, "0")
+  return `${minutes}:${remain}`
+}
+
+function recentLine1(start: RecentStartView) {
+  const course = `${start.surface.trim()}${start.distance > 0 ? String(start.distance) : ""}`
+  return [recentDateLabel(start.date), start.venue.trim(), course, start.going.trim()].filter((part) => part.length > 0).join(" ")
+}
+
+function recentLine2(start: RecentStartView) {
+  const parts: string[] = []
+  if (start.finish > 0) parts.push(`${start.finish}着`)
+  const clock = recentClockLabel(start.timeSec)
+  if (clock) parts.push(clock)
+  const jockey = start.jockey.trim()
+  if (jockey) parts.push(jockey)
+  if (start.speedIndex !== null && Number.isFinite(start.speedIndex)) parts.push(`指数 ${Math.round(start.speedIndex)}`)
+  return parts.join(" ／ ")
+}
+
+/** 初期応答に recentStarts が無いときだけ、馬オブジェクトへ既に載っている前走要約を1件にする。 */
+function recentRowsForHorse(horse: UpcomingHorse): RecentStartView[] {
+  if (horse.recentStarts && horse.recentStarts.length > 0) return horse.recentStarts
+  if (horse.prevFinish === null || !Number.isFinite(horse.prevFinish) || horse.prevFinish <= 0) return []
+  const prev = horse.careerHistory?.prev
+  const distance = horse.prevDistance ?? prev?.distance ?? 0
+  return [
+    {
+      date: "",
+      venue: prev?.venue ?? "",
+      surface: horse.prevSurface ?? prev?.surface ?? "",
+      distance: Number.isFinite(distance) ? distance : 0,
+      going: "",
+      finish: horse.prevFinish,
+      timeSec: null,
+      jockey: prev?.jockey ?? "",
+      speedIndex:
+        horse.prevSpeedIndex !== null && Number.isFinite(horse.prevSpeedIndex) ? Math.round(horse.prevSpeedIndex) : null,
+    },
+  ]
+}
+
+function RecentStartsPanel({ rows }: { rows: RecentStartView[] }) {
+  if (rows.length === 0) {
+    return <p className="mt-1 border-t border-[#E2E8E4] pt-1 text-[10px] leading-4 text-[#64748B]">過去走データなし</p>
+  }
+  return (
+    <div className="mt-1 space-y-1 border-t border-[#E2E8E4] pt-1">
+      {rows.map((start, index) => {
+        const line1 = recentLine1(start)
+        const line2 = recentLine2(start)
+        return (
+          <div
+            key={`${start.date}|${start.venue}|${start.distance}|${start.finish}|${index}`}
+            className="min-w-0 text-[10px] leading-[1.35]"
+          >
+            {line1 ? <p className="break-words text-[#1A202C]">{line1}</p> : null}
+            {line2 ? <p className="break-words text-[#4A5568]">{line2}</p> : null}
+          </div>
+        )
+      })}
+    </div>
+  )
 }
 
 function beatsCourseBaseline(held: number | null, baseline: number | null) {
@@ -822,6 +897,15 @@ function pushRaceHistory(id: string) {
   const [frozenSortMarks, setFrozenSortMarks] = useState<{ raceId: string; marks: Record<string, PickedMark> } | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const [detailKey, setDetailKey] = useState<string | null>(null)
+  const [recentOpenIds, setRecentOpenIds] = useState<ReadonlySet<string>>(() => new Set())
+  function toggleRecentStarts(key: string) {
+    setRecentOpenIds((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
   const tableScrollRef = useRef<HTMLDivElement>(null)
   const meeting = meetings.find((item) => item.key === meetingKey) ?? meetings[0]
 
@@ -2153,6 +2237,9 @@ function pushRaceHistory(id: string) {
             const raceBaselineSec = race ? courseBaselineSeconds(race) : null
             return rows.map(({ horse, evaluation }) => {
             const hKey = horseIdentityKey(horse)
+            const recentKey = `${race?.id ?? ""}:${hKey}`
+            const recentOpen = recentOpenIds.has(recentKey)
+            const recentRows = recentRowsForHorse(horse)
             const horsePreDraw = isPreDrawHorse(horse)
             const aiHorse = aiLookup(horse)
             const mark = raceMarks[hKey] ?? ""
@@ -2322,6 +2409,18 @@ function pushRaceHistory(id: string) {
                       </button>
                       <span className="tabular-nums">({horse.impost}kg)</span>
                     </span>
+                    <button
+                      type="button"
+                      aria-expanded={recentOpen}
+                      aria-label={recentOpen ? `${horse.name}の近走成績を閉じる` : `${horse.name}の近走成績を開く`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        toggleRecentStarts(recentKey)
+                      }}
+                      className="ml-auto inline-flex shrink-0 items-center whitespace-nowrap text-[10px] font-semibold leading-none text-[#1B4332]"
+                    >
+                      近走成績 {recentOpen ? "▲" : "▼"}
+                    </button>
                   </p>
 
                   {/* 3行目: 回収率・地雷回避直結の精鋭バッジのみ表示 */}
@@ -2557,6 +2656,11 @@ function pushRaceHistory(id: string) {
                     </div>
                     <span className="shrink-0 text-[11px] font-semibold text-[#1B4332]">詳細 ›</span>
                   </div>
+                  {recentOpen ? (
+                    <div onClick={(event) => event.stopPropagation()}>
+                      <RecentStartsPanel rows={recentRows} />
+                    </div>
+                  ) : null}
                 </div>
               </div>
             )

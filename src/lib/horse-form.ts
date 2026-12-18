@@ -2,7 +2,7 @@ import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { isPlausibleClock, speedIndexFromClock } from "@/lib/time"
 import { canonicalGoing, RUNNING_STYLES, type DistanceChange, type Interval, type RideStreak, type RunningStyle, type Surface, type TrackCondition } from "@/lib/types"
 import { addIsoDays } from "@/lib/window"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import type { RecentStartView, UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
 /** 継続判定に使う直近走数。5戦目以上まで数える。 */
 const STREAK_STARTS = 6
@@ -176,6 +176,28 @@ export function dedupeStarts(list: PriorStart[]) {
     unique.push(start)
   }
   return unique.slice(0, 8)
+}
+
+/** 画面の近走折りたたみ用。評価用の withForm は変えず、既に集めた直近走だけを最大5件に切る。 */
+const RECENT_START_LIMIT = 5
+
+export function recentStartViews(starts: PriorStart[]): RecentStartView[] {
+  const views: RecentStartView[] = []
+  for (const start of dedupeStarts(starts)) {
+    if (views.length >= RECENT_START_LIMIT) break
+    views.push({
+      date: start.date,
+      venue: start.venue,
+      surface: start.surface,
+      distance: start.distance > 0 ? start.distance : 0,
+      going: start.going,
+      finish: start.finish,
+      timeSec: start.finishTimeSec,
+      jockey: start.jockey,
+      speedIndex: priorSpeed(start),
+    })
+  }
+  return views
 }
 
 function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]): UpcomingHorse {
