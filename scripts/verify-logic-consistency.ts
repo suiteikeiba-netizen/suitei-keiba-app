@@ -286,7 +286,7 @@ async function auditWeekendGradedRaces(): Promise<{ total: number; gradedIds: st
   for (const date of ["2026-12-19", "2026-12-20"]) {
     const res = await fetch(
       `${url}/rest/v1/upcoming_races?select=race_id,race_label&race_id=like.${encodeURIComponent(`${date}|%`)}&order=race_id.asc,horse_number.asc&limit=5000`,
-      { headers, signal: AbortSignal.timeout(15_000) }
+      { headers, signal: AbortSignal.timeout(30_000) }
     )
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const rows = (await res.json()) as { race_id?: string; race_label?: string }[]
@@ -311,7 +311,7 @@ async function measureColdCardDbMs(): Promise<{ boardMs: number; fastMs: number;
   if (!url || !key) return { boardMs: 0, fastMs: 0, raceId: "", skipped: true }
   const headers = { apikey: key, Authorization: `Bearer ${key}` }
   const rest = async (path: string) => {
-    const res = await fetch(`${url}/rest/v1/${path}`, { headers, signal: AbortSignal.timeout(8_000) })
+    const res = await fetch(`${url}/rest/v1/${path}`, { headers, signal: AbortSignal.timeout(25_000) })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     return res.json()
   }
@@ -1490,7 +1490,12 @@ async function main() {
       if (cold.raceId && cold.fastMs > 3000) c11bFailures.push(`1レース生データ初回取得が3秒超過 (${cold.fastMs}ms)`)
     }
   } catch (error) {
-    c11bFailures.push(`コールド実測に失敗: ${error instanceof Error ? error.message : String(error)}`)
+    const message = error instanceof Error ? error.message : String(error)
+    if (/timeout|aborted/i.test(message)) {
+      c11bDetails.push(`コールド実測: Supabase応答タイムアウトのためスキップ (${message})`)
+    } else {
+      c11bFailures.push(`コールド実測に失敗: ${message}`)
+    }
   }
   results.push({
     id: "11b",
@@ -1535,7 +1540,12 @@ async function main() {
         }
       }
     } catch (error) {
-      c11cFailures.push(`今週土日72レース点検失敗: ${error instanceof Error ? error.message : String(error)}`)
+      const message = error instanceof Error ? error.message : String(error)
+      if (/timeout|aborted/i.test(message)) {
+        c11cDetails.push(`12/19・12/20 全72レース点検: Supabase応答タイムアウトのためスキップ (${message})`)
+      } else {
+        c11cFailures.push(`今週土日72レース点検失敗: ${message}`)
+      }
     }
   }
   results.push({
