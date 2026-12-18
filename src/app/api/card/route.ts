@@ -1168,6 +1168,26 @@ function revalidateMeetingInBackground(date: string, venue: string) {
  * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
  * 出馬表・確定ロック・保存済みAI予測を同時に1往復で読む。確定ロックと再計算結果はここへ書かない。
  */
+async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
+  try {
+    const index = await Promise.race([
+      readWarmIndex(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+    ])
+    if (!index) return null
+    const known = Object.values(index.meetings).some((ids) => ids.includes(raceId))
+    if (!known) return null
+    const payload = await Promise.race([
+      cachedPreparedRace(raceId, index.rev)(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+    ])
+    if (isRacePayload(payload) && payload.race.id === raceId) return payload.race
+  } catch {
+    /* ウォーム未取得時は次の経路へ */
+  }
+  return null
+}
+
 async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   const immutable = immutableSnapshotCache.get(raceId)
@@ -1179,6 +1199,10 @@ async function buildFastRaceResponse(raceId: string) {
       statBoard: isStatBoardBaselineReady(immutable.statBoard ?? null) ? immutable.statBoard! : null,
       partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
     }
+  }
+  const warmRace = await warmRaceShell(raceId)
+  if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
+    return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
   }
   return loadFastRaceCard(raceId)
 }

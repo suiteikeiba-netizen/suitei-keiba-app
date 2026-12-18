@@ -3,7 +3,8 @@ import { attachHorseForm } from "@/lib/horse-form-load"
 import { buildRaceLockStatus } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
-import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
+import { createServerSupabase as createSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
+import { supabaseEnv } from "@/lib/supabase"
 import { isGradedRace } from "@/lib/stakes"
 import {
   confirmedPayoutsOf,
@@ -115,7 +116,9 @@ const FAST_CARD_TTL_MS = 600 * 1000
 const FAST_CARD_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
 /** 初回 fast=1 専用。巨大JSON(payouts等)を1頭ごとに重複転送しない。 */
 const FAST_RACE_UPCOMING_COLUMNS = [...UPCOMING_BASE, "impost", "is_scratched"] as const
-const FAST_RACE_DB_TIMEOUT_MS = 5_500
+const FAST_RACE_DB_TIMEOUT_MS = 6_000
+const FAST_RACE_ULTRA_COLUMNS =
+  "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,gate,horse_number,horse,jockey,win_odds,popularity,is_scratched" as const
 
 type WeekIndexCache = {
   at: number
@@ -178,6 +181,32 @@ function withQueryTimeout<T>(task: Promise<T>, ms: number): Promise<T> {
   })
 }
 
+function fastReadSupabase() {
+  return createServerSupabaseClient(supabaseEnv("SUPABASE_SERVICE_ROLE_KEY")) ?? createSupabase()
+}
+
+async function fetchLeanRaceRowsFromDb(raceId: string, columns: string, timeoutMs: number): Promise<UpcomingRace | null> {
+  try {
+    const supabase = fastReadSupabase()
+    const result = await withQueryTimeout(
+      (async () =>
+        supabase
+          .from("upcoming_races")
+          .select(columns)
+          .eq("race_id", raceId)
+          .order("horse_number", { ascending: true })
+          .limit(80))(),
+      timeoutMs
+    )
+    if (result.error || !result.data) return null
+    const race = racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[])[0] ?? null
+    if (!race) return null
+    return { ...race, horseCount: race.horses.length }
+  } catch {
+    return null
+  }
+}
+
 function raceFromCardCachePayload(payload: unknown): UpcomingRace | null {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return null
   const candidate = (payload as { race?: UpcomingRace }).race
@@ -189,7 +218,9 @@ function raceFromCardCachePayload(payload: unknown): UpcomingRace | null {
 async function queryUpcomingRows(
   buildQuery: (columns: string) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 ): Promise<Record<string, unknown>[] | null> {
-  let columns = resolvedUpcomingColumns ? [...resolvedUpcomingColumns] : [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
+  let columns = resolvedUpcomingColumns
+    ? [...resolvedUpcomingColumns]
+    : [...UPCOMING_BASE, ...UPCOMING_OPTIONAL.filter((col) => col !== "payouts")]
   if (!columns.includes("impost")) columns.push("impost")
   for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 2; attempt += 1) {
     const result = await buildQuery(columns.join(","))
@@ -437,38 +468,25 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
     if (serverHit && now - serverHit.at < SERVER_CACHE_MS && serverHit.race) {
       return { ...serverHit.race, horseCount: serverHit.race.horses.length }
     }
-    try {
-      const cached = await withQueryTimeout(readCardCacheEntry(raceId), 4_000).catch(() => null)
-      const fromCard = cached ? raceFromCardCachePayload(cached.payload) : null
-      if (fromCard) {
-        raceRawLeanCache.set(raceId, { at: Date.now(), race: fromCard })
-        return fromCard
-      }
-    } catch {
-      /* card-cache 取得失敗時は DB 経路へ */
+    const leanColumns = FAST_RACE_UPCOMING_COLUMNS.join(",")
+    const [fromCard, fromLeanDb] = await Promise.all([
+      (async () => {
+        try {
+          const cached = await withQueryTimeout(readCardCacheEntry(raceId), 5_000)
+          return cached ? raceFromCardCachePayload(cached.payload) : null
+        } catch {
+          return null
+        }
+      })(),
+      fetchLeanRaceRowsFromDb(raceId, leanColumns, FAST_RACE_DB_TIMEOUT_MS),
+    ])
+    let body = fromCard ?? fromLeanDb
+    if (!body) {
+      body = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, 4_000)
     }
-    try {
-      const supabase = createSupabase()
-      const columns = FAST_RACE_UPCOMING_COLUMNS.join(",")
-      const result = await withQueryTimeout(
-        (async () =>
-          supabase
-            .from("upcoming_races")
-            .select(columns)
-            .eq("race_id", raceId)
-            .order("horse_number", { ascending: true })
-            .limit(80))(),
-        FAST_RACE_DB_TIMEOUT_MS
-      )
-      if (result.error || !result.data) return null
-      const race = racesFromRows((result.data ?? []) as unknown as Record<string, unknown>[])[0] ?? null
-      if (!race) return null
-      const body = { ...race, horseCount: race.horses.length }
-      raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
-      return body
-    } catch {
-      return null
-    }
+    if (!body) return null
+    raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
+    return body
   })().finally(() => {
     if (raceRawLeanPending.get(raceId) === task) raceRawLeanPending.delete(raceId)
   })

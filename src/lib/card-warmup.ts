@@ -146,7 +146,7 @@ function openRaceDate(raceId: string) {
 export async function readCardCacheEntry(raceId: string): Promise<{ payload: unknown; at: number } | null> {
   const date = openRaceDate(raceId)
   if (!date) return null
-  const supabase = createServerSupabase()
+  const supabase = serviceClient() ?? createServerSupabase()
   const { data, error } = await supabase
     .from("ai_mark_logs")
     .select("payload, frozen_at")
