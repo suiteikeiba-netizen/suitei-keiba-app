@@ -12,8 +12,10 @@ if (LIVE_TTL_MS > 120 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = "5"
 const STATIC_TTL_MS = 15 * 60 * 1000
-const FAST_FETCH_TIMEOUT_MS = 15_000
-const DEFAULT_FETCH_TIMEOUT_MS = 25_000
+const FAST_FETCH_TIMEOUT_MS = 8_000
+const DEFAULT_FETCH_TIMEOUT_MS = 12_000
+const FAST_FETCH_MAX_ATTEMPTS = 3
+const DEFAULT_FETCH_MAX_ATTEMPTS = 2
 const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
 const SESSION_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
 const SESSION_CACHE_MAX_CHARS = 350_000
@@ -116,11 +118,24 @@ function defaultTtlFor(url: string): number {
   return STATIC_TTL_MS
 }
 
+function isFastFetchUrl(url: string): boolean {
+  return url.includes("fast=1") || url.startsWith("/api/card?part=board") || url.startsWith("/api/card?part=spotlight")
+}
+
 function defaultTimeoutFor(url: string): number {
-  if (url.includes("fast=1") || url.startsWith("/api/card?part=board")) {
-    return FAST_FETCH_TIMEOUT_MS
-  }
+  if (isFastFetchUrl(url)) return FAST_FETCH_TIMEOUT_MS
   return DEFAULT_FETCH_TIMEOUT_MS
+}
+
+function maxAttemptsFor(url: string): number {
+  if (isFastFetchUrl(url)) return FAST_FETCH_MAX_ATTEMPTS
+  return DEFAULT_FETCH_MAX_ATTEMPTS
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    globalThis.setTimeout(resolve, ms)
+  })
 }
 
 /**
@@ -161,48 +176,62 @@ export function cachedJson<T>(
   if (pending) return pending as Promise<T>
 
   const limitMs = timeoutMs ?? defaultTimeoutFor(url)
-  const controller = typeof AbortController !== "undefined" ? new AbortController() : null
-  const timer =
-    controller && typeof globalThis.setTimeout === "function"
-      ? globalThis.setTimeout(() => controller.abort(), limitMs)
-      : null
+  const attempts = maxAttemptsFor(url)
 
-  const task = fetch(requestUrl, {
-    headers: { Accept: "application/json" },
-    priority,
-    signal: controller?.signal,
+  const task = (async (): Promise<T> => {
+    let lastError: unknown
+    for (let attempt = 0; attempt < attempts; attempt += 1) {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null
+      const timer =
+        controller && typeof globalThis.setTimeout === "function"
+          ? globalThis.setTimeout(() => controller.abort(), limitMs)
+          : null
+      try {
+        const response = await fetch(requestUrl, {
+          headers: { Accept: "application/json" },
+          priority,
+          signal: controller?.signal,
+        })
+        if (!response.ok) {
+          const body = (await response.json().catch(() => null)) as { error?: unknown } | null
+          const detail =
+            body && typeof body.error === "string" ? body.error : `リクエストに失敗しました (${response.status})`
+          throw new Error(detail)
+        }
+        const data = (await response.json()) as T
+        if (!shouldCache || shouldCache(data)) {
+          const entry = { at: Date.now(), data }
+          memory.set(requestUrl, entry)
+          writeSessionCache(requestUrl, entry)
+          writeFinishedCache(requestUrl, entry)
+        }
+        return data
+      } catch (error) {
+        lastError = error
+        const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+        if (fallback !== undefined) {
+          return fallback.data as T
+        }
+        const timedOut = error instanceof Error && error.name === "AbortError"
+        if (timedOut && attempt + 1 < attempts) {
+          await sleepMs(350 + attempt * 250)
+          continue
+        }
+        if (timedOut) {
+          throw new Error("読み込みがタイムアウトしました。時間をおいて再度お試しください。")
+        }
+        throw error
+      } finally {
+        if (timer !== null) globalThis.clearTimeout(timer)
+      }
+    }
+    if (lastError instanceof Error && lastError.name === "AbortError") {
+      throw new Error("読み込みがタイムアウトしました。時間をおいて再度お試しください。")
+    }
+    throw lastError
+  })().finally(() => {
+    inflight.delete(requestUrl)
   })
-    .then(async (response) => {
-      if (!response.ok) {
-        const body = (await response.json().catch(() => null)) as { error?: unknown } | null
-        const detail = body && typeof body.error === "string" ? body.error : `リクエストに失敗しました (${response.status})`
-        throw new Error(detail)
-      }
-      return (await response.json()) as T
-    })
-    .then((data) => {
-      if (!shouldCache || shouldCache(data)) {
-        const entry = { at: Date.now(), data }
-        memory.set(requestUrl, entry)
-        writeSessionCache(requestUrl, entry)
-        writeFinishedCache(requestUrl, entry)
-      }
-      return data
-    })
-    .catch((error) => {
-      const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
-      if (fallback !== undefined) {
-        return fallback.data as T
-      }
-      if (error instanceof Error && error.name === "AbortError") {
-        throw new Error("読み込みがタイムアウトしました。時間をおいて再度お試しください。")
-      }
-      throw error
-    })
-    .finally(() => {
-      if (timer !== null) globalThis.clearTimeout(timer)
-      inflight.delete(requestUrl)
-    })
   inflight.set(requestUrl, task)
   return task
 }

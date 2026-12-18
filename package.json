@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "npx --yes tsx scripts/verify-logic-consistency.ts && next build",
+    "build": "npx --yes tsx scripts/verify-logic-consistency.ts && next build && npx --yes tsx scripts/post-deploy-warmup.ts",
     "start": "next start",
     "lint": "eslint",
     "verify:logic": "npx --yes tsx scripts/verify-logic-consistency.ts"

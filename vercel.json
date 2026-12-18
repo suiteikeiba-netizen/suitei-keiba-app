@@ -1,0 +1,8 @@
+{
+  "crons": [
+    {
+      "path": "/api/card?part=board&lv=5",
+      "schedule": "*/5 * * * *"
+    }
+  ]
+}

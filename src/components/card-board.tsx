@@ -1263,43 +1263,61 @@ function pushRaceHistory(id: string) {
 
     setLoadingRaceId(raceId)
     setRaceLoadError("")
-    cachedJson<RaceApiPayload>(
-      `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`,
-      "high"
-    )
-      .then((data) => {
-        if (cancel) return
-        if (!data.race) {
-          setRaceLoadError("該当レースの出走表データが見つかりませんでした。")
-          setLoadingRaceId((current) => (current === raceId ? null : current))
-          return
-        }
-        const storedReady = Boolean(data.analysis?.forecast && data.analysis.evaluated.length > 0)
-        const needStage2 = !storedReady && Boolean(data.partial)
-        setPartialRaceIds((prev) => {
-          const has = prev.has(raceId)
-          if (needStage2 === has) return prev
-          const next = new Set(prev)
-          if (needStage2) next.add(raceId)
-          else next.delete(raceId)
-          return next
+    let fastRetryTimer: number | null = null
+    const applyFastPayload = (data: RaceApiPayload) => {
+      if (cancel) return
+      if (!data.race) {
+        setRaceLoadError("該当レースの出走表データが見つかりませんでした。")
+        setLoadingRaceId((current) => (current === raceId ? null : current))
+        return
+      }
+      const storedReady = Boolean(data.analysis?.forecast && data.analysis.evaluated.length > 0)
+      const needStage2 = !storedReady && Boolean(data.partial)
+      setPartialRaceIds((prev) => {
+        const has = prev.has(raceId)
+        if (needStage2 === has) return prev
+        const next = new Set(prev)
+        if (needStage2) next.add(raceId)
+        else next.delete(raceId)
+        return next
+      })
+      writeRacePayload(data, true)
+      setLoadingRaceId((current) => (current === raceId ? null : current))
+      if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
+      else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
+    }
+    const fetchFastRace = (attempt: number) => {
+      cachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`, "high")
+        .then((data) => {
+          applyFastPayload(data)
         })
-        writeRacePayload(data, true)
-        setLoadingRaceId((current) => (current === raceId ? null : current))
-        if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
-        else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
-      })
-      .catch((error: unknown) => {
-        if (cancel) return
-        setRaceLoadError(
-          error instanceof Error && error.message
-            ? error.message
-            : "出走表の読み込みに失敗しました。通信環境をご確認のうえ再読み込みしてください。"
-        )
-        setLoadingRaceId((current) => (current === raceId ? null : current))
-      })
+        .catch((error: unknown) => {
+          if (cancel) return
+          const peeked =
+            peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`) ??
+            peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
+          if (peeked?.race?.horses.some((horse) => horse.name !== "")) {
+            applyFastPayload(peeked)
+            return
+          }
+          if (attempt < 1) {
+            fastRetryTimer = window.setTimeout(() => {
+              if (!cancel) fetchFastRace(attempt + 1)
+            }, 900)
+            return
+          }
+          setRaceLoadError(
+            error instanceof Error && error.message
+              ? error.message
+              : "出走表の読み込みに失敗しました。通信環境をご確認のうえ再読み込みしてください。"
+          )
+          setLoadingRaceId((current) => (current === raceId ? null : current))
+        })
+    }
+    fetchFastRace(0)
     return () => {
       cancel = true
+      if (fastRetryTimer !== null) window.clearTimeout(fastRetryTimer)
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       stopTimer()
       document.removeEventListener("visibilitychange", onVisibility)

@@ -6,6 +6,7 @@ import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
 import { isHybridTop10Complete, topExpectancyByRace } from "../src/lib/expectancy"
 import { hasPopularityData, isPreDrawRace } from "../src/lib/upcoming"
+import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
@@ -273,6 +274,42 @@ function readEnv(name: string): string {
     .slice(name.length + 1)
     .trim()
     .replace(/^["']|["']$/g, "")
+}
+
+async function measureColdCardDbMs(): Promise<{ boardMs: number; fastMs: number; raceId: string; skipped: boolean }> {
+  const url = readEnv("NEXT_PUBLIC_SUPABASE_URL").replace(/\/$/, "")
+  const key = readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+  if (!url || !key) return { boardMs: 0, fastMs: 0, raceId: "", skipped: true }
+  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const rest = async (path: string) => {
+    const res = await fetch(`${url}/rest/v1/${path}`, { headers, signal: AbortSignal.timeout(8_000) })
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    return res.json()
+  }
+  const indexCols =
+    "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,horse_number"
+  const today = todayInTokyo()
+  const fromDate = today < "2026-12-01" ? "2026-12-01" : today
+  const toDate = addIsoDays(fromDate, 14)
+  const boardT0 = performance.now()
+  const [page0, page1] = await Promise.all([
+    rest(
+      `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&offset=0&limit=1000`
+    ),
+    rest(
+      `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&offset=1000&limit=1000`
+    ),
+  ])
+  const boardMs = Math.round(performance.now() - boardT0)
+  const rows = [...(page0 as unknown[]), ...(page1 as unknown[])] as { race_id?: string }[]
+  const raceId = rows.find((row) => typeof row.race_id === "string" && row.race_id.includes("|"))?.race_id ?? ""
+  let fastMs = 0
+  if (raceId) {
+    const fastT0 = performance.now()
+    await rest(`upcoming_races?select=*&race_id=eq.${encodeURIComponent(raceId)}&order=horse_number.asc&limit=80`)
+    fastMs = Math.round(performance.now() - fastT0)
+  }
+  return { boardMs, fastMs, raceId, skipped: false }
 }
 
 async function fetchRecentRealRaces(): Promise<{
@@ -1372,6 +1409,15 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
+    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 8_000")) {
+      c11Failures.push("client-cache の初回向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が8秒ではない")
+    }
+    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 12_000")) {
+      c11Failures.push("client-cache の通常タイムアウトが12秒ではない（長時間待機の恐れ）")
+    }
+    if (!existsSync(resolve(root, "src/instrumentation.ts"))) {
+      c11Failures.push("サーバー起動ウォームアップ用 src/instrumentation.ts がない")
+    }
     if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "5"')) {
       c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "5" ではない（null基準statBoardのブラウザキャッシュ破棄未実施）')
     }
@@ -1387,6 +1433,28 @@ async function main() {
     passed: c11Failures.length === 0,
     details: c11Details,
     failures: c11Failures,
+  })
+
+  const c11bFailures: string[] = []
+  const c11bDetails: string[] = []
+  try {
+    const cold = await measureColdCardDbMs()
+    if (cold.skipped) {
+      c11bDetails.push("Supabase未設定のためコールド実測はスキップ")
+    } else {
+      c11bDetails.push(`コールド実測: 開催一覧 ${cold.boardMs}ms ／ 1レース生データ ${cold.fastMs}ms (${cold.raceId || "レースなし"})`)
+      if (cold.boardMs > 3000) c11bFailures.push(`開催一覧インデックスの初回取得が3秒超過 (${cold.boardMs}ms)`)
+      if (cold.raceId && cold.fastMs > 3000) c11bFailures.push(`1レース生データ初回取得が3秒超過 (${cold.fastMs}ms)`)
+    }
+  } catch (error) {
+    c11bFailures.push(`コールド実測に失敗: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  results.push({
+    id: "11b",
+    title: "初回アクセス応答時間（コールド・3秒以内）",
+    passed: c11bFailures.length === 0,
+    details: c11bDetails,
+    failures: c11bFailures,
   })
 
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---

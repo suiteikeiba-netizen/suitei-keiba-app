@@ -283,6 +283,11 @@ export function defaultFeaturedRaceId(summaries: UpcomingRace[], asOf = todayInT
   return graded?.id ?? pool[0]?.id ?? ""
 }
 
+/** Vercel 起動直後のコールドスタート緩和。初回アクセス前に開催一覧インデックスだけ温める。 */
+export function primeServerCardCaches(): void {
+  void loadBoardMeetingIndex().catch(() => {})
+}
+
 /** 開催週の upcoming_races をページ並列で一括取得し、サマリーと各レース取得の両方で共有キャッシュする。 */
 async function loadWeekRaw(): Promise<WeekRawCache> {
   const now = Date.now()
@@ -478,14 +483,29 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
     if (!raw) return empty
     const race = { ...raw, horseCount: raw.horses.length }
     const snap = frozen?.analysis ?? null
+    if (!frozen || !snapshotCovers(race, snap)) {
+      const snapAi = snap?.aiPrediction ?? null
+      const body: FastRaceCard = { race, analysis: null, aiPrediction: snapAi, partial: true }
+      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
+      if (!snapAi) {
+        void loadAiPredictionsForRace(raceId, { includeModels: false })
+          .then((loaded) => {
+            if (!loaded) return
+            const cached = fastCardCache.get(raceId)
+            if (!cached || cached.body.analysis) return
+            fastCardCache.set(raceId, {
+              at: cached.at,
+              ttl: cached.ttl,
+              body: { ...cached.body, aiPrediction: loaded },
+            })
+          })
+          .catch(() => {})
+      }
+      return body
+    }
     let ai = snap?.aiPrediction ?? null
     if (!ai) {
       ai = await loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null)
-    }
-    if (!frozen || !snapshotCovers(race, snap)) {
-      const body: FastRaceCard = { race, analysis: null, aiPrediction: ai, partial: true }
-      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
-      return body
     }
     const analysis = analysisFromSnapshot(race, frozen, ai)
     const body: FastRaceCard = {
@@ -630,37 +650,17 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
     try {
       const today = todayInTokyo()
       const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      let summaries = await readBoardIndexRows(fromDate, addIsoDays(fromDate, LOOKAHEAD_DAYS))
+      const toDate = addIsoDays(fromDate, LOOKAHEAD_DAYS)
+      const [primaryRows, meetingWindow] = await Promise.all([
+        readBoardIndexRows(fromDate, toDate),
+        resolveMeetingWindow(),
+      ])
+      let summaries = primaryRows
       if (!summaries) return empty
-      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を直接1クエリで特定して自動フォールバックする
-      if (summaries.length === 0) {
-        let fallbackWindow: MeetingWindow | null =
-          windowCache && Date.now() - windowCache.at < SERVER_CACHE_MS && windowCache.window.isFallbackPast
-            ? windowCache.window
-            : null
-        if (!fallbackWindow) {
-          const latestPast = await createSupabase()
-            .from("upcoming_races")
-            .select("race_id")
-            .lt("race_id", fromDate)
-            .order("race_id", { ascending: false })
-            .limit(1)
-            .maybeSingle()
-          const latestDate =
-            !latestPast.error && latestPast.data?.race_id ? meetingDateOf(String(latestPast.data.race_id)) : ""
-          if (latestDate) {
-            fallbackWindow = {
-              meetingDate: addIsoDays(latestDate, -3),
-              weekEnd: addIsoDays(latestDate, 1),
-              isFallbackPast: true,
-            }
-            windowCache = { at: Date.now(), window: fallbackWindow }
-          }
-        }
-        if (fallbackWindow) {
-          const pastRows = await readBoardIndexRows(fallbackWindow.meetingDate, fallbackWindow.weekEnd)
-          if (pastRows) summaries = pastRows
-        }
+      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）へ自動フォールバックする
+      if (summaries.length === 0 && meetingWindow?.isFallbackPast) {
+        const pastRows = await readBoardIndexRows(meetingWindow.meetingDate, meetingWindow.weekEnd)
+        if (pastRows) summaries = pastRows
       }
       const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
       const built: WeekIndexCache = {
