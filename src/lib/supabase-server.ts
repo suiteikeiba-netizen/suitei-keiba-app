@@ -6,15 +6,17 @@ import { cleanEnvValue, describeError, supabaseEnv, supabaseFailureDetail, supab
 // 本番の Next が差し替える fetch は、Vercel から Supabase へ繋ぐときに
 // TypeError: fetch failed になる。Node の fetch を IPv4 指定でそのまま使う。
 // 既定のヘッダ待ちは 300 秒。ビルド中の use cache は 50 秒で打ち切られデプロイが失敗する。
+const SUPABASE_FETCH_TIMEOUT_MS = 25_000
+
 const dispatcher = new Agent({
   connect: { family: 4 },
-  connectTimeout: 8_000,
-  headersTimeout: 8_000,
-  bodyTimeout: 8_000,
+  connectTimeout: 12_000,
+  headersTimeout: SUPABASE_FETCH_TIMEOUT_MS,
+  bodyTimeout: SUPABASE_FETCH_TIMEOUT_MS,
 })
 
 export async function supabaseServerFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const timeout = AbortSignal.timeout(8_000)
+  const timeout = AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS)
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
   try {
     const request = await undiciFetch(input as Parameters<typeof undiciFetch>[0], {

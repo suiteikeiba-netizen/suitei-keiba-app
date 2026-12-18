@@ -26,7 +26,7 @@ function siteUrl(): string {
   if (explicit) return explicit.replace(/\/$/, "")
   const vercel = readEnv("VERCEL_URL")
   if (vercel) return `https://${vercel.replace(/\/$/, "")}`
-  return ""
+  return "https://suitei-keiba-app-seven.vercel.app"
 }
 
 async function warmGet(path: string, timeoutMs: number): Promise<{ status: number; ms: number }> {
@@ -53,7 +53,7 @@ async function main() {
     const started = performance.now()
     const res = await fetch(`${site}${boardPath}`, {
       headers: { Accept: "application/json", "User-Agent": "suitei-post-deploy-warmup/1.0" },
-      signal: AbortSignal.timeout(45_000),
+      signal: AbortSignal.timeout(120_000),
     })
     const boardMs = Math.round(performance.now() - started)
     const body = (await res.json()) as { races?: { id?: string }[] }

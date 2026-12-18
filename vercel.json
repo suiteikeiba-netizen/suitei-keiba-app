@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/card?part=board&lv=5",
-      "schedule": "0 0 * * *"
+      "schedule": "0 21 * * *"
     }
   ]
 }

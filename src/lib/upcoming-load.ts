@@ -17,6 +17,7 @@ import {
   type UpcomingRace,
 } from "@/lib/upcoming"
 import { canonicalGoing, type Direction, type Surface, type TrackCondition, type Venue } from "@/lib/types"
+import { readWarmIndex } from "@/lib/card-warmup"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 export { applyLiveRacePatch, type LiveHorsePatch, type LiveRacePatch } from "@/lib/upcoming"
@@ -69,6 +70,9 @@ const MAX_PAGES = 8
 const PAGE_WAVE = 4
 const LIVE_CARD_FROM = "2026-12-01"
 const LOOKAHEAD_DAYS = 14
+/** 出走表タブ一覧のみ。全馬行の14日横断は遅いため開催週＋数日内に限定する。 */
+const BOARD_INDEX_LOOKAHEAD_DAYS = 3
+const BOARD_WARM_RACE_CHUNK = 35
 const SERVER_CACHE_MS = 60 * 1000
 
 let resolvedUpcomingColumns: string[] | null = null
@@ -605,28 +609,57 @@ let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
 
 /**
- * 開催一覧用の最小列を2ページ並列で読む。
- * ロールに集約関数が許可されていないため、レース単位の1行SELECTは使えず、
- * 馬名・オッズ・過去成績を除いた列だけを読んでからレース単位へまとめる。
+ * 事前ウォームアップ索引（ai_mark_logs 1行）からレースIDを得て、
+ * in() 限定で最小列だけまとめて読む。14日レンジの全馬スキャンを避ける。
+ */
+async function loadSummariesFromWarmIndex(): Promise<UpcomingRace[] | null> {
+  const warm = await readWarmIndex()
+  if (!warm) return null
+  const raceIds = [...new Set(Object.values(warm.meetings).flat())].filter((id) => RACE_ID.test(id))
+  if (raceIds.length === 0) return null
+  const supabase = createSupabase()
+  const columns = WEEK_INDEX_COLUMNS.join(",")
+  const chunks: string[][] = []
+  for (let i = 0; i < raceIds.length; i += BOARD_WARM_RACE_CHUNK) {
+    chunks.push(raceIds.slice(i, i + BOARD_WARM_RACE_CHUNK))
+  }
+  const parts = await Promise.all(
+    chunks.map((ids) =>
+      supabase
+        .from("upcoming_races")
+        .select(columns)
+        .in("race_id", ids)
+        .order("race_id", { ascending: true })
+        .order("horse_number", { ascending: true })
+        .limit(Math.max(ids.length * 24, 80))
+    )
+  )
+  if (parts.some((part) => part.error)) return null
+  const rows = parts.flatMap((part) => (part.data ?? []) as unknown as Record<string, unknown>[])
+  if (rows.length === 0) return null
+  return summariesFromIndexRows(rows)
+}
+
+/**
+ * 開催週の最小列だけをページ並列で読む（馬名・オッズ・過去成績は除外）。
  */
 async function readBoardIndexRows(fromDate: string, toDate: string): Promise<UpcomingRace[] | null> {
   const supabase = createSupabase()
   const columns = WEEK_INDEX_COLUMNS.join(",")
-  const pages = await Promise.all(
-    [0, 1].map((page) => {
-      const from = page * PAGE_SIZE
-      return supabase
-        .from("upcoming_races")
-        .select(columns)
-        .gte("race_id", fromDate)
-        .lt("race_id", toDate)
-        .order("race_id", { ascending: true })
-        .order("horse_number", { ascending: true })
-        .range(from, from + PAGE_SIZE - 1)
-    })
-  )
-  if (pages.some((page) => page.error)) return null
-  const rows = pages.flatMap((page) => (page.data ?? []) as unknown as Record<string, unknown>[])
+  const rows = await readPages(async (page) => {
+    const from = page * PAGE_SIZE
+    const { data, error } = await supabase
+      .from("upcoming_races")
+      .select(columns)
+      .gte("race_id", fromDate)
+      .lt("race_id", toDate)
+      .order("race_id", { ascending: true })
+      .order("horse_number", { ascending: true })
+      .range(from, from + PAGE_SIZE - 1)
+    if (error || !data) return null
+    return data as unknown as Record<string, unknown>[]
+  })
+  if (!rows) return null
   return summariesFromIndexRows(rows)
 }
 
@@ -648,14 +681,28 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
   boardIndexPending = (async (): Promise<WeekIndexCache> => {
     const empty: WeekIndexCache = { at: Date.now(), summaries: [], source: "database" }
     try {
+      const fromWarm = await loadSummariesFromWarmIndex()
+      if (fromWarm && fromWarm.length > 0) {
+        const newestWarm = fromWarm.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+        const builtWarm: WeekIndexCache = {
+          at: Date.now(),
+          holdMs: newestWarm && newestWarm < todayInTokyo() ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
+          summaries: fromWarm,
+          source: "database",
+        }
+        boardIndexCache = builtWarm
+        return builtWarm
+      }
+
       const today = todayInTokyo()
-      const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      const toDate = addIsoDays(fromDate, LOOKAHEAD_DAYS)
-      const [primaryRows, meetingWindow] = await Promise.all([
-        readBoardIndexRows(fromDate, toDate),
-        resolveMeetingWindow(),
-      ])
-      let summaries = primaryRows
+      const meetingWindow = await resolveMeetingWindow()
+      let fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+      let toDate = addIsoDays(fromDate, BOARD_INDEX_LOOKAHEAD_DAYS)
+      if (meetingWindow) {
+        fromDate = meetingWindow.meetingDate
+        toDate = meetingWindow.weekEnd
+      }
+      let summaries = await readBoardIndexRows(fromDate, toDate)
       if (!summaries) return empty
       // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）へ自動フォールバックする
       if (summaries.length === 0 && meetingWindow?.isFallbackPast) {

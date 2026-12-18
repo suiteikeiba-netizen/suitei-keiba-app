@@ -672,10 +672,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         .catch((error: unknown) => {
           if (cancel) return
           if (peekedBoard && peekedBoard.races.length > 0) return
-          if (attempt < 1) {
+          if (attempt < 2) {
             retryTimer = setTimeout(() => {
               if (!cancel) fetchBoard(attempt + 1)
-            }, 1200)
+            }, 1500 + attempt * 500)
             return
           }
           setCardBundle((current) => {

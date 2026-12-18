@@ -319,18 +319,13 @@ async function measureColdCardDbMs(): Promise<{ boardMs: number; fastMs: number;
     "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,horse_number"
   const today = todayInTokyo()
   const fromDate = today < "2026-12-01" ? "2026-12-01" : today
-  const toDate = addIsoDays(fromDate, 14)
+  const toDate = addIsoDays(fromDate, 3)
   const boardT0 = performance.now()
-  const [page0, page1] = await Promise.all([
-    rest(
-      `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&offset=0&limit=1000`
-    ),
-    rest(
-      `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&offset=1000&limit=1000`
-    ),
-  ])
+  const page0 = (await rest(
+    `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&offset=0&limit=1000`
+  )) as unknown[]
   const boardMs = Math.round(performance.now() - boardT0)
-  const rows = [...(page0 as unknown[]), ...(page1 as unknown[])] as { race_id?: string }[]
+  const rows = page0 as { race_id?: string }[]
   const raceId = rows.find((row) => typeof row.race_id === "string" && row.race_id.includes("|"))?.race_id ?? ""
   let fastMs = 0
   if (raceId) {
@@ -1438,14 +1433,29 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
-    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 8_000")) {
-      c11Failures.push("client-cache の初回向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が8秒ではない")
+    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 28_000")) {
+      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が28秒ではない")
     }
-    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 12_000")) {
-      c11Failures.push("client-cache の通常タイムアウトが12秒ではない（長時間待機の恐れ）")
+    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 30_000")) {
+      c11Failures.push("client-cache の通常タイムアウトが30秒ではない")
+    }
+    if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("card-board-index-v3-csi15")) {
+      c11Failures.push("part=board の Next.js 共有キャッシュ(getSharedBoardIndex)が欠落")
+    }
+    const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    if (!upcomingLoadSrc.includes("loadSummariesFromWarmIndex")) {
+      c11Failures.push("loadBoardMeetingIndex のウォーム索引経路(loadSummariesFromWarmIndex)が欠落")
+    }
+    if (!upcomingLoadSrc.includes("BOARD_INDEX_LOOKAHEAD_DAYS")) {
+      c11Failures.push("出走表一覧の14日横断スキャン削減(BOARD_INDEX_LOOKAHEAD_DAYS)が欠落")
     }
     if (!existsSync(resolve(root, "src/instrumentation.ts"))) {
       c11Failures.push("サーバー起動ウォームアップ用 src/instrumentation.ts がない")
+    } else {
+      const instrumentationSrc = readFileSync(resolve(root, "src/instrumentation.ts"), "utf8")
+      if (!instrumentationSrc.includes("delayMs") || !instrumentationSrc.includes("VERCEL")) {
+        c11Failures.push("instrumentation のコールド二重DB待ち防止（遅延ウォーム）が欠落")
+      }
     }
     if (!cardRouteSrc.includes('EDGE_CACHE_LIVE = "public, s-maxage=20, stale-while-revalidate=40"')) {
       c11Failures.push("EDGE_CACHE_LIVE が東京エッジ即時配信向け s-maxage=20 設定ではない")
@@ -1468,7 +1478,7 @@ async function main() {
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
       c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
-    c11Details.push("fast=1 重クエリ混入0件 ／ overlayRacePayload 5.5秒タイムアウトOK ／ client-cache 6〜8秒タイムアウトOK")
+    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 28/30秒 ／ board共有キャッシュOK")
   }
   results.push({
     id: "11",
@@ -1501,7 +1511,7 @@ async function main() {
     id: "11b",
     title: "初回アクセス応答時間（コールド・3秒以内）",
     passed: c11bFailures.length === 0,
-    details: c11bFailures,
+    details: c11bDetails,
     failures: c11bFailures,
   })
 

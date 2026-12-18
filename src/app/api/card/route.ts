@@ -45,7 +45,7 @@ import { todayInTokyo } from "@/lib/window"
 
 // Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
 const EDGE_CACHE_LIVE = "public, s-maxage=20, stale-while-revalidate=40"
-const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=20, stale-while-revalidate=40"
+const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
 const EDGE_CACHE_LOCKED = "public, s-maxage=3600, stale-while-revalidate=86400"
 const CACHE_NO_STORE = "private, no-store"
 const RESPONSE_CACHE_MS = 60 * 1000
@@ -590,6 +590,12 @@ const getSharedMeeting = unstable_cache(
     return items
   },
   ["card-shared-meeting-v2-csi15"],
+  { revalidate: CARD_REVALIDATE_SECONDS }
+)
+
+const getSharedBoardIndex = unstable_cache(
+  async (_asOf: string) => loadBoardMeetingIndex(),
+  ["card-board-index-v3-csi15"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -1372,7 +1378,7 @@ export async function GET(request: Request) {
   }
   try {
     // 枠順と出馬表の基本列だけ。過去成績・事前計算・ライブ差分の待ちは初回応答に載せない。
-    const week = await loadBoardMeetingIndex()
+    const week = await getSharedBoardIndex(asOf)
     const board = await buildBoardPayload(target, asOf, week)
     if (board.races.length === 0) {
       const stale = fallbackBoard()
