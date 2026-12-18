@@ -33,7 +33,7 @@ const BASE_COLUMNS = [
   "prev_margin_label",
 ].join(",")
 
-const OPPONENT_COLUMNS = "date,venue,race_name,surface,distance,horse,finish"
+const OPPONENT_COLUMNS = "date,venue,race_name,surface,distance,horse,finish,finish_time_sec"
 const FETCH_LIMIT = 16
 
 type Row = Record<string, unknown>
@@ -103,6 +103,7 @@ function opponentFromRow(row: Row): CareerOpponentRow | null {
     distance: optionalNum(row, "distance") ?? 0,
     horse,
     finish,
+    timeSec: optionalNum(row, "finish_time_sec"),
   }
 }
 

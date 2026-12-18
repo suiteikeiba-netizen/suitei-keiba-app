@@ -70,6 +70,7 @@ export type CareerOpponentRow = {
   distance: number
   horse: string
   finish: number
+  timeSec: number | null
 }
 
 export type CareerMarginHint = {
@@ -146,15 +147,43 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
     margins[index] = marginText(older.finish, newer.prevMarginLabel, newer.prevMarginSec)
   }
 
-  const rivals = new Map<string, { winner: string; second: string }>()
+  const rivals = new Map<string, { winner: string; second: string; winnerTime: number | null; secondTime: number | null }>()
   for (const row of opponents) {
     const key = careerRaceKey(row)
-    const slot = rivals.get(key) ?? { winner: "", second: "" }
+    const slot = rivals.get(key) ?? { winner: "", second: "", winnerTime: null, secondTime: null }
     const name = row.horse.trim()
+    const clock = row.timeSec !== null && Number.isFinite(row.timeSec) && row.timeSec > 0 ? row.timeSec : null
     if (!name) continue
-    if (row.finish === 1 && !slot.winner) slot.winner = name
-    if (row.finish === 2 && !slot.second) slot.second = name
+    if (row.finish === 1 && !slot.winner) {
+      slot.winner = name
+      if (clock !== null) slot.winnerTime = clock
+    }
+    if (row.finish === 2 && !slot.second) {
+      slot.second = name
+      if (clock !== null) slot.secondTime = clock
+    }
     rivals.set(key, slot)
+  }
+
+  function marginForRace(row: CareerEntryRow, chained: string, slot: { winnerTime: number | null; secondTime: number | null } | undefined) {
+    const stored = chained.trim()
+    if (stored) return stored
+    if (!slot) return ""
+    if (row.finish === 1) {
+      const winTime = row.timeSec
+      const secondTime = slot.secondTime
+      if (winTime !== null && secondTime !== null && secondTime >= winTime) {
+        const gap = Math.round(Math.max(secondTime - winTime, 0) * 10) / 10
+        return marginText(1, "", gap)
+      }
+      return ""
+    }
+    const winTime = slot.winnerTime
+    if (row.timeSec !== null && winTime !== null && row.timeSec >= winTime) {
+      const gap = Math.round(Math.max(row.timeSec - winTime, 0) * 10) / 10
+      return marginText(row.finish, "", gap)
+    }
+    return ""
   }
 
   return unique.map((row, index) => {
@@ -179,7 +208,7 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
       finish: row.finish,
       popularity: row.popularity,
       timeSec: row.timeSec,
-      marginLabel: margins[index] ?? "",
+      marginLabel: marginForRace(row, margins[index] ?? "", slot),
       jockey: row.jockey.trim(),
       impost: row.impost,
       bodyWeight: row.bodyWeight,
@@ -230,6 +259,38 @@ export function formatCareerCourse(start: Pick<CareerStart, "surface" | "distanc
   const course = turn && base ? `${base}（${turn}）` : base || turn
   const going = start.going.trim() || "－"
   return course ? `${course} ／ ${going}` : going
+}
+
+export function formatCareerDistance(start: Pick<CareerStart, "surface" | "distance" | "direction" | "loop">) {
+  const distance = start.distance && start.distance > 0 ? `${start.distance}m` : ""
+  const base = `${start.surface}${distance}`.trim()
+  const turn = [start.direction, start.loop].filter((part) => part.length > 0).join("・")
+  return turn && base ? `${base}（${turn}）` : base || turn || "－"
+}
+
+export function formatCareerGoing(start: Pick<CareerStart, "going">) {
+  return start.going.trim() || "－"
+}
+
+export function formatCareerWinnerLine(start: Pick<CareerStart, "finish" | "opponent">) {
+  const name = start.opponent.trim()
+  if (start.finish === 1) return name ? `（${name}）` : "－"
+  return name || "－"
+}
+
+export function formatCareerRaceMargin(start: Pick<CareerStart, "finish" | "marginLabel">) {
+  const label = start.marginLabel.trim()
+  if (!label) return "－"
+  if (start.finish !== 1) return label
+  const plusSec = /^\+(\d+(?:\.\d+)?)秒/.exec(label)
+  if (plusSec) return `(-${plusSec[1]})`
+  return `(${label})`
+}
+
+export function formatCareerGateCompact(start: Pick<CareerStart, "gate" | "number">) {
+  const gate = start.gate && start.gate > 0 ? String(start.gate) : "－"
+  const number = start.number && start.number > 0 ? String(start.number) : "－"
+  return `${gate} ／ ${number}`
 }
 
 export function formatCareerGate(start: Pick<CareerStart, "gate" | "number">) {
