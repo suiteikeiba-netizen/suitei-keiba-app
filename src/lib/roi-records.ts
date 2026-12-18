@@ -200,8 +200,11 @@ function parseTop10Picks(payload: unknown): ExpectancyPick[] {
     }
     const rankRaw = String(row.rank ?? "C")
     const rank = rankRaw === "S" || rankRaw === "A" || rankRaw === "B" ? rankRaw : "C"
+    const place = Number(row.place ?? parsed.length + 1)
+    const tierRaw = String(row.tier ?? "").trim()
+    const tier = tierRaw === "teppan" || tierRaw === "chuan" ? tierRaw : place <= 5 ? "teppan" : "chuan"
     parsed.push({
-      place: Number(row.place ?? parsed.length + 1),
+      place,
       venue,
       raceNo,
       raceName: String(row.raceName ?? ""),
@@ -210,6 +213,7 @@ function parseTop10Picks(payload: unknown): ExpectancyPick[] {
       rank,
       score: Number(row.score ?? 0),
       reasons: String(row.reasons ?? ""),
+      tier,
     })
   }
   return parsed

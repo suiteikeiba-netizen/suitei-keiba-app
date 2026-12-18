@@ -1,8 +1,10 @@
-import { type ExpectancyPick } from "@/lib/expectancy"
+import { loadAiPredictionsForDate } from "@/lib/ai-predictions"
+import { isHybridTop10Complete, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
-import { loadRaceEntries, type MeetingSpan } from "@/lib/race-entries"
+import { attachHorseForm } from "@/lib/horse-form-load"
+import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import { loadFrozenTop10ForDates } from "@/lib/roi-records"
-import { loadBoardMeetingIndex, loadUpcomingRaces } from "@/lib/upcoming-load"
+import { loadBoardMeetingIndex, loadUpcomingRaces, loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
@@ -62,6 +64,23 @@ type SpotlightBody = {
 let spotlightCache: { at: number; ttl: number; body: SpotlightBody } | null = null
 let spotlightPending: Promise<SpotlightBody> | null = null
 
+const TOP10_REGEN_DATES = new Set(["2026-12-19", "2026-12-20"])
+
+async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): Promise<ExpectancyPick[]> {
+  const venues = [...new Set(summaries.filter((race) => race.meetingDate === date).map((race) => race.venue))]
+  const races: UpcomingRace[] = []
+  for (const venue of venues) {
+    const batch = await loadUpcomingVenueRacesRaw(date, venue)
+    races.push(...batch)
+  }
+  if (races.length === 0) return []
+  const withForm = await attachHorseForm(races)
+  const scoreMap = await loadScoreEntriesForRaces(withForm).catch(() => new Map<string, RaceEntry[]>())
+  const entries = withForm.flatMap((race) => scoreMap.get(race.id) ?? [])
+  const aiByRaceId = await loadAiPredictionsForDate(date).catch(() => new Map())
+  return topExpectancy(withForm, entries, aiByRaceId)
+}
+
 /**
  * 本日の高期待値・注目馬10選。
  * 保存済みの ai_mark_logs（top10）だけを読む。リクエスト内では再計算しない。
@@ -80,13 +99,21 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
       dates.length > 0
         ? await loadFrozenTop10ForDates(dates).catch(() => new Map<string, ExpectancyPick[]>())
         : new Map<string, ExpectancyPick[]>()
+    const days: SpotlightDayResult[] = []
+    for (const day of groupedDays) {
+      let picks = stored.get(day.date) ?? []
+      const needsRegen =
+        day.date >= ROI_STATS_START &&
+        (TOP10_REGEN_DATES.has(day.date) || !isHybridTop10Complete(picks))
+      if (needsRegen) {
+        const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
+        if (isHybridTop10Complete(refreshed)) picks = refreshed
+      }
+      days.push({ date: day.date, label: day.label, picks })
+    }
     const body: SpotlightBody = {
       source: index.source,
-      days: groupedDays.map((day) => ({
-        date: day.date,
-        label: day.label,
-        picks: stored.get(day.date) ?? [],
-      })),
+      days,
     }
     const today = todayInTokyo()
     const locked = groupedDays.length > 0 && groupedDays.every((day) => day.date < today)

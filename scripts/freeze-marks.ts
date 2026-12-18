@@ -13,7 +13,7 @@ import { mergeCareerHistory } from "../src/lib/first-time-treasure"
 import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
-import { topExpectancy } from "../src/lib/expectancy"
+import { isHybridTop10Complete, topExpectancy } from "../src/lib/expectancy"
 import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis"
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import { isPlausibleClock, speedIndexFromClock } from "../src/lib/time"
@@ -585,7 +585,13 @@ function logsFor(
     const pastTop10Lock = anyConfirmed || (earliestCutoff !== null && nowMs >= earliestCutoff)
     const lockCutoffAt = earliestCutoff !== null ? formatJstIso(earliestCutoff) : null
 
-    if (pastTop10Lock && prev && Array.isArray(prev.payload.picks) && prev.payload.picks.length > 0) {
+    if (
+      pastTop10Lock &&
+      prev &&
+      Array.isArray(prev.payload.picks) &&
+      prev.payload.picks.length > 0 &&
+      isHybridTop10Complete(prev.payload.picks)
+    ) {
       const lockedAt = chooseLockedTimestamp(prev.payload, prev.frozen_at, earliestCutoff, nowIso)
       logs.push({
         id,
@@ -614,7 +620,7 @@ function logsFor(
         lockCutoffAt,
         lockedAt,
         updatedAt: nowIso,
-        frozenFrom: "pre-race-ai-v2",
+        frozenFrom: "pre-race-ai-v3-hybrid10",
       },
       frozen_at: lockedAt ?? nowIso,
     })

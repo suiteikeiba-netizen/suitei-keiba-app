@@ -1163,7 +1163,7 @@ const readSharedSpotlight = unstable_cache(
     const warm = await readWarmSpotlight()
     return warm ? overlayWarmSpotlight(warm) : cachedSpotlight()
   },
-  ["card-spotlight-response-v1"],
+  ["card-spotlight-response-v2-hybrid10"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 

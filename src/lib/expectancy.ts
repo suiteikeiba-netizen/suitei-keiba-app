@@ -363,6 +363,45 @@ export function topExpectancyByRace(
       (a, b) => b.ev - a.ev || b.score - a.score || b.winProb - a.winProb || a.raceNo - b.raceNo || a.number - b.number
     )
   )
+  const chuanRescueEligible = (c: Candidate) =>
+    !c.isDanger && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
+  if (chuan5.length < 5) {
+    addChuan(
+      allCandidates
+        .filter(chuanRescueEligible)
+        .sort(
+          (a, b) =>
+            (b.pureModalScore + b.treasureBoost) - (a.pureModalScore + a.treasureBoost) ||
+            b.ev - a.ev ||
+            b.score - a.score ||
+            a.raceNo - b.raceNo ||
+            a.number - b.number
+        )
+    )
+  }
+  if (chuan5.length < 5) {
+    addChuan(
+      allCandidates
+        .filter((c) => chuanRescueEligible(c) && c.winOdds <= 25.0)
+        .sort(
+          (a, b) => b.ev - a.ev || b.winProb - a.winProb || b.score - a.score || a.raceNo - b.raceNo || a.number - b.number
+        )
+    )
+  }
+  if (chuan5.length < 5) {
+    addChuan(
+      allCandidates
+        .filter(chuanRescueEligible)
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.ev - a.ev ||
+            RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
+            a.raceNo - b.raceNo ||
+            a.number - b.number
+        )
+    )
+  }
 
   const combined: ExpectancyPick[] = [
     ...teppan5.map((cand, idx) => toPick(cand, "teppan", idx + 1)),
@@ -373,4 +412,18 @@ export function topExpectancyByRace(
 
 export function expectancyCaption(_dateLabel: string, _picks: ExpectancyPick[]) {
   return "#競馬予想 #データ競馬 #高期待値 #特注馬 #翠蹄 #JRA"
+}
+
+function chuanCount(picks: ExpectancyPick[]) {
+  let count = 0
+  for (const pick of picks) {
+    if (pick.tier === "chuan" || (!pick.tier && pick.place > 5)) count += 1
+  }
+  return count
+}
+
+/** 注目馬10選が前半5＋後半5のハイブリッド構成になっているか。 */
+export function isHybridTop10Complete(picks: ExpectancyPick[]) {
+  if (picks.length < 10) return false
+  return chuanCount(picks) >= 5 && picks.length - chuanCount(picks) >= 5
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
-import { topExpectancyByRace } from "../src/lib/expectancy"
+import { isHybridTop10Complete, topExpectancyByRace } from "../src/lib/expectancy"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
@@ -938,10 +938,42 @@ async function main() {
     const hybPicks = topExpectancyByRace([hybRace], new Map([[hybRace.id, []]]), new Map([[hybRace.id, hybAi]]))
     const hasTeppan = hybPicks.some((p) => p.name === "鉄板軸A" && p.tier === "teppan")
     const hasChuan = hybPicks.some((p) => p.name === "妙味中穴B" && p.tier === "chuan")
-    const leakedOver25 = hybPicks.some((p) => p.name === "高オッズ除外C")
     const leakedLowProb = hybPicks.some((p) => p.name === "低勝率除外D")
-    if (!hasTeppan || !hasChuan || leakedOver25 || leakedLowProb) {
+    if (!hasTeppan || !hasChuan || leakedLowProb) {
       c6Failures.push(`ハイブリッド注目馬10選の抽出条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => `${p.name}:${p.tier}`))})`)
+    }
+
+    const fillRaces: ReturnType<typeof makeRace>[] = []
+    const fillAiMap = new Map<string, ReturnType<typeof makeAiBundle>>()
+  const fillEntryMap = new Map<string, []>()
+    for (let raceIdx = 0; raceIdx < 8; raceIdx += 1) {
+      const horses = [
+        makeHorse({ number: 1, name: `鉄板検証${raceIdx}A`, winOdds: 2.5 + raceIdx * 0.1, popularity: 1 }),
+        makeHorse({ number: 2, name: `鉄板検証${raceIdx}B`, winOdds: 4.0, popularity: 2 }),
+        makeHorse({ number: 3, name: `妙味検証${raceIdx}C`, winOdds: 12.0, popularity: 6 }),
+        makeHorse({ number: 4, name: `妙味検証${raceIdx}D`, winOdds: 18.0, popularity: 8 }),
+      ]
+      const race = makeRace(horses, {
+        id: `2026-12-19|中京|${raceIdx + 1}`,
+        venue: "中京",
+        raceNo: raceIdx + 1,
+        raceCondition: "1勝クラス",
+      })
+      fillRaces.push(race)
+      fillEntryMap.set(race.id, [])
+      fillAiMap.set(
+        race.id,
+        makeAiBundle(race.id, [
+          { number: 1, name: `鉄板検証${raceIdx}A`, prob: 0.42, odds: horses[0]!.winOdds },
+          { number: 2, name: `鉄板検証${raceIdx}B`, prob: 0.26, odds: 4.0 },
+          { number: 3, name: `妙味検証${raceIdx}C`, prob: 0.1, odds: 12.0 },
+          { number: 4, name: `妙味検証${raceIdx}D`, prob: 0.08, odds: 18.0 },
+        ])
+      )
+    }
+    const fillPicks = topExpectancyByRace(fillRaces, fillEntryMap, fillAiMap)
+    if (!isHybridTop10Complete(fillPicks)) {
+      c6Failures.push(`注目馬10選が10頭（鉄板5＋妙味5）まで埋まらない (${fillPicks.length}頭)`)
     }
 
     // モーダル15軸の注意3軸以上（地雷帯）が ◎〜▲ 除外されることを検証
