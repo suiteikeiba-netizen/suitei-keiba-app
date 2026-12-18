@@ -1197,17 +1197,7 @@ export async function loadStatBoardForRace(
     return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials(), marks)
   }
   if (isMaidenOrJumpRace(viewed)) {
-    const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
-    const classKey = raceClassKey(viewed)
-    const podiums = await readSharedBaselinePodiums(
-      viewed.meetingDate,
-      from,
-      viewed.venue,
-      viewed.surface,
-      viewed.distance,
-      classKey
-    )
-    return buildStatBoard(viewed, evalMap(evaluated), ai, { ...emptyMaterials(), ...podiums }, marks)
+    return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials(), marks)
   }
   const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
   const classKey = raceClassKey(viewed)

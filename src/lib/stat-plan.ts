@@ -71,8 +71,9 @@ const BASELINE_LAST_RESORT_MIN_RACES = 1
 /** DBが全滅した極端ケースのみ。通常は podiumSurfaceWide で必ず上書きされる。 */
 const BASELINE_TRACK_DEFAULT: Record<string, number> = { 芝: 64, ダート: 62, 障害: 60 }
 
-/** 画面・APIキャッシュが「基準指数あり」とみなす条件（null基準の古いstatBoardを除外する）。 */
+/** 画面・APIキャッシュが「基準指数の処理完了」とみなす条件。新馬・障害の計算スキップ(source=skipped)も完了扱い。null基準の古いstatBoardは除外する。 */
 export function isStatBoardBaselineReady(board: StatBoard | null | undefined) {
+  if (board?.baseline?.source === "skipped") return true
   const value = board?.baseline?.value
   return value !== null && value !== undefined && Number.isFinite(value)
 }
@@ -139,7 +140,7 @@ export type StatBoard = {
   baseline: {
     value: number | null
     races: number
-    source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "surface-wide" | "none"
+    source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "surface-wide" | "none" | "skipped"
     label: string
   }
   upset: { on: boolean; guard: string; reasons: string[] }
@@ -1102,7 +1103,14 @@ export function buildStatBoard(
   const aiTitle = gradeInfo ? `【重賞専用プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】"
   const classKey = raceClassKey(race)
   const band = distanceBand(race.distance)
-  const baseline = resolveCourseBaseline(race, classKey, band, materials)
+  const baseline = maidenOrJump
+    ? {
+        value: null,
+        races: 0,
+        source: "skipped" as const,
+        label: "新馬戦・障害戦は基準指数対象外",
+      }
+    : resolveCourseBaseline(race, classKey, band, materials)
 
   const active = race.horses.filter((horse) => !horse.scratched)
   const pasts = new Map(

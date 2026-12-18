@@ -1838,7 +1838,7 @@ function pushRaceHistory(id: string) {
                 {source !== "database" ? <span> · デモ出馬表</span> : null}
               </p>
               {(() => {
-                const baselineValue = statBoard?.baseline?.value
+                const baselineValue = race && isMaidenOrJumpRace(race) ? null : statBoard?.baseline?.value
                 const baselineSeconds = courseBaselineSeconds(race)
                 const baselineBadgeClass =
                   "inline-flex max-w-full shrink-0 items-center whitespace-nowrap rounded-md border border-[#1B4332]/25 bg-[#F2F7F4] px-1.5 py-1 text-[10px] leading-4 font-bold tabular-nums text-[#1B4332] min-[400px]:px-2 min-[400px]:text-[11px] sm:text-xs"

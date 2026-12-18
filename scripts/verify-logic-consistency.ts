@@ -1353,6 +1353,12 @@ async function main() {
     if (!isCompletePassSelection(maidenSel) || maidenSel.roiCategory !== null || maidenBoard.aiPlan.active || maidenTop10.length !== 0) {
       c12Failures.push("新馬戦が完全見送りまたは注目馬10選除外になっていない")
     }
+    if (maidenBoard.baseline.value !== null || maidenBoard.baseline.source !== "skipped") {
+      c12Failures.push(`新馬戦の基準指数が対象外（－）になっていない (${maidenBoard.baseline.value}/${maidenBoard.baseline.source})`)
+    }
+    if (!isStatBoardBaselineReady(maidenBoard)) {
+      c12Failures.push("新馬戦の基準指数スキップ後に isStatBoardBaselineReady が false")
+    }
 
     // (a2) 障害重賞でも無条件で完全見送り＆注目馬10選除外
     const jumpRace = makeRace(baseHorses, { id: "2026-12-19|中山|8", raceName: "中山大障害", raceCondition: "障害3歳以上 オープン", surface: "障害", gradeCode: "F" })
@@ -1366,6 +1372,25 @@ async function main() {
     const jumpTop10 = topExpectancyByRace([jumpRace], new Map([[jumpRace.id, []]]), new Map([[jumpRace.id, jumpAi]]))
     if (!isCompletePassSelection(jumpSel) || jumpSel.roiCategory !== null || jumpBoard.graded || jumpTop10.length !== 0) {
       c12Failures.push("障害戦（障害重賞含む）が完全見送りまたは注目馬10選除外になっていない")
+    }
+    if (jumpBoard.baseline.value !== null || jumpBoard.baseline.source !== "skipped") {
+      c12Failures.push(`障害戦の基準指数が対象外（－）になっていない (${jumpBoard.baseline.value}/${jumpBoard.baseline.source})`)
+    }
+    if (!isStatBoardBaselineReady(jumpBoard)) {
+      c12Failures.push("障害戦の基準指数スキップ後に isStatBoardBaselineReady が false")
+    }
+    const maidenPodiumBoard = buildStatBoard(
+      maidenRace,
+      {},
+      maidenAi,
+      {
+        ...emptyMaterials(),
+        podiumExact: Array.from({ length: 8 }, (_, idx) => ({ raceKey: `M${idx + 1}`, speed: 70 })),
+      },
+      baseMarks
+    )
+    if (maidenPodiumBoard.baseline.value !== null || maidenPodiumBoard.baseline.source !== "skipped") {
+      c12Failures.push("新馬戦で過去指数があっても基準指数計算をスキップできていない")
     }
 
     // (b1) 平場：軸EV100%未満かつ実測プラス根拠0 → 完全見送り
@@ -1437,11 +1462,27 @@ async function main() {
     if (!isCompletePassSelection(resolveStatPlanSelection(heavyFavBoard))) {
       c12Failures.push("平場・単勝1.0〜1.9倍かつEV85%未満の赤字ゾーンが完全見送りになっていない")
     }
+    if (heavyFavBoard.baseline.value === null || !Number.isFinite(heavyFavBoard.baseline.value) || heavyFavBoard.baseline.source === "skipped") {
+      c12Failures.push(`未勝利戦の基準指数が数値表示のまま維持されていない (${heavyFavBoard.baseline.value}/${heavyFavBoard.baseline.source})`)
+    }
+    if (lowEvBoard.baseline.value === null || !Number.isFinite(lowEvBoard.baseline.value) || lowEvBoard.baseline.source === "skipped") {
+      c12Failures.push(`1勝クラスの基準指数が数値表示のまま維持されていない (${lowEvBoard.baseline.value}/${lowEvBoard.baseline.source})`)
+    }
 
     // UI側の印非表示化・バッジ表示ガード
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     const forecastPanelSrc = readFileSync(resolve(root, "src/components/race-forecast.tsx"), "utf8")
     const statPanelSrc = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    const statContextSrc = readFileSync(resolve(root, "src/lib/stat-context.ts"), "utf8")
+    const maidenLoadMatch = /if \(isMaidenOrJumpRace\(viewed\)\) \{[\s\S]*?\n  \}/.exec(statContextSrc)
+    if (!maidenLoadMatch) {
+      c12Failures.push("loadStatBoardForRace に新馬・障害の基準指数スキップ分岐がない")
+    } else if (maidenLoadMatch[0].includes("readSharedBaselinePodiums")) {
+      c12Failures.push("新馬・障害でも基準指数の過去指数クエリを引いている")
+    }
+    if (!cardBoardSrc.includes("isMaidenOrJumpRace(race) ? null : statBoard?.baseline?.value")) {
+      c12Failures.push("card-board.tsx のヘッダー基準指数が新馬・障害で「－」固定になっていない")
+    }
     if (!cardBoardSrc.includes("【データ見送り対象】") || !cardBoardSrc.includes("passMode={isDataPassRace}")) {
       c12Failures.push("card-board.tsx に見送り対象バッジまたは印「－」非表示化(passMode)が未実装")
     }
@@ -1451,7 +1492,7 @@ async function main() {
     if (!statPanelSrc.includes("isCompletePassSelection") || !statPanelSrc.includes("【見送りレース】")) {
       c12Failures.push("stat-plan-panel.tsx に見送りレース1枠表示が未実装")
     }
-    c12Details.push("新馬・障害(重賞含む)・期待値不足(EV<100%/5-9.9倍/1-1.9倍EV<85%)完全見送り＋印「－」非表示化＋10選＆3区分除外OK")
+    c12Details.push("新馬・障害(重賞含む)・期待値不足(EV<100%/5-9.9倍/1-1.9倍EV<85%)完全見送り＋印「－」非表示化＋10選＆3区分除外＋基準指数「－」統一OK")
   }
   results.push({
     id: "12",
