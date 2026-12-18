@@ -485,6 +485,39 @@ function resolveCourseBaseline(
   }
 }
 
+type BaselinePodiumMaterials = Pick<
+  StatMaterials,
+  | "podiumExact"
+  | "podiumBand"
+  | "podiumVenueOpen"
+  | "podiumSurfaceOpen"
+  | "podiumNear"
+  | "podiumSurfaceWide"
+>
+
+/** 基準指数用の過去指数を、次の段階フォールバックを引かずに確定できるか。 */
+export function isBaselinePodiumSufficient(materials: BaselinePodiumMaterials) {
+  const tiers: { snaps: PodiumSnap[]; min: number }[] = [
+    { snaps: materials.podiumExact, min: BASELINE_MIN_RACES },
+    { snaps: materials.podiumBand, min: BASELINE_MIN_RACES },
+    { snaps: materials.podiumVenueOpen, min: BASELINE_FALLBACK_MIN_RACES },
+    { snaps: materials.podiumSurfaceOpen, min: BASELINE_FALLBACK_MIN_RACES },
+    { snaps: materials.podiumNear, min: BASELINE_FALLBACK_MIN_RACES },
+    { snaps: materials.podiumSurfaceWide, min: BASELINE_LAST_RESORT_MIN_RACES },
+  ]
+  for (const tier of tiers) {
+    const stats = baselineFrom(tier.snaps)
+    if (stats.value !== null && stats.races >= tier.min) return true
+  }
+  for (const tier of tiers) {
+    const stats = baselineFrom(tier.snaps)
+    if (stats.value !== null && stats.races >= BASELINE_LAST_RESORT_MIN_RACES) return true
+  }
+  const merged = mergePodiumSnaps(tiers.map((tier) => tier.snaps))
+  const mergedStats = baselineFrom(merged)
+  return mergedStats.value !== null
+}
+
 function styleGroup(style: string): "front" | "back" | null {
   if (style === "逃げ" || style === "先行") return "front"
   if (style === "差し" || style === "追込") return "back"

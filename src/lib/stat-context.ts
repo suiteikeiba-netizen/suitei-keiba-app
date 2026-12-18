@@ -21,6 +21,7 @@ import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import {
   buildStatBoard,
   emptyMaterials,
+  isBaselinePodiumSufficient,
   isGradedCard,
   isMaidenOrJumpRace,
   raceClassKey,
@@ -37,6 +38,7 @@ import { yearsAgo } from "@/lib/window"
 
 const LONG_MS = 6 * 60 * 60 * 1000
 const MISS_MS = 30 * 1000
+const MATERIALS_REVALIDATE_SECONDS = 6 * 60 * 60
 
 type Row = Record<string, unknown>
 type CacheHit<T> = { at: number; ttl: number; value: T }
@@ -415,32 +417,64 @@ function hasBaselinePodiumData(
   )
 }
 
-async function fetchBaselinePodiumMaterials(
+type BaselinePodiumBundle = Pick<
+  StatMaterials,
+  | "podiumExact"
+  | "podiumBand"
+  | "podiumVenueOpen"
+  | "podiumSurfaceOpen"
+  | "podiumNear"
+  | "podiumSurfaceWide"
+>
+
+/** 基準指数の過去データは最軽量クエリから順に足し、十分なら残りは引かない。 */
+async function fetchBaselinePodiumMaterialsTiered(
   meetingDate: string,
   from: string,
   venue: string,
   surface: string,
   distance: number,
   classKey: string
-) {
-  const [podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear, podiumSurfaceWide] =
-    await Promise.all([
-      loadPodium(meetingDate, from, venue, surface, distance, classKey),
-      loadPodiumBand(meetingDate, from, surface, distance, classKey),
-      loadPodiumVenueOpen(meetingDate, from, venue, surface, distance),
-      loadPodiumSurfaceOpen(meetingDate, from, surface, distance),
-      loadPodiumNear(meetingDate, from, surface, distance),
-      loadPodiumSurfaceWide(meetingDate, from, surface),
-    ])
-  return {
-    podiumExact,
-    podiumBand,
-    podiumVenueOpen,
-    podiumSurfaceOpen,
-    podiumNear,
-    podiumSurfaceWide,
+): Promise<BaselinePodiumBundle> {
+  const bundle: BaselinePodiumBundle = {
+    podiumExact: [],
+    podiumBand: [],
+    podiumVenueOpen: [],
+    podiumSurfaceOpen: [],
+    podiumNear: [],
+    podiumSurfaceWide: [],
   }
+  bundle.podiumExact = await loadPodium(meetingDate, from, venue, surface, distance, classKey)
+  if (isBaselinePodiumSufficient(bundle)) return bundle
+
+  bundle.podiumBand = await loadPodiumBand(meetingDate, from, surface, distance, classKey)
+  if (isBaselinePodiumSufficient(bundle)) return bundle
+
+  bundle.podiumVenueOpen = await loadPodiumVenueOpen(meetingDate, from, venue, surface, distance)
+  if (isBaselinePodiumSufficient(bundle)) return bundle
+
+  bundle.podiumSurfaceOpen = await loadPodiumSurfaceOpen(meetingDate, from, surface, distance)
+  if (isBaselinePodiumSufficient(bundle)) return bundle
+
+  bundle.podiumNear = await loadPodiumNear(meetingDate, from, surface, distance)
+  if (isBaselinePodiumSufficient(bundle)) return bundle
+
+  bundle.podiumSurfaceWide = await loadPodiumSurfaceWide(meetingDate, from, surface)
+  return bundle
 }
+
+const readSharedBaselinePodiums = unstable_cache(
+  async (
+    meetingDate: string,
+    from: string,
+    venue: string,
+    surface: string,
+    distance: number,
+    classKey: string
+  ) => fetchBaselinePodiumMaterialsTiered(meetingDate, from, venue, surface, distance, classKey),
+  ["stat-baseline-podium-tiered-v4"],
+  { revalidate: MATERIALS_REVALIDATE_SECONDS }
+)
 
 async function loadJockey(day: string, from: string, venue: string, surface: string, distance: number, name: string) {
   const canon = jockeyCanonicalKey(name)
@@ -1062,8 +1096,6 @@ async function loadBroodmaresBatch(
   return out
 }
 
-const MATERIALS_REVALIDATE_SECONDS = 6 * 60 * 60
-
 async function fetchStatMaterials(
   meetingDate: string,
   from: string,
@@ -1076,7 +1108,7 @@ async function fetchStatMaterials(
   trainers: string[],
   sires: string[]
 ): Promise<StatMaterials> {
-  const podiumTask = fetchBaselinePodiumMaterials(meetingDate, from, venue, surface, distance, classKey)
+  const podiumTask = readSharedBaselinePodiums(meetingDate, from, venue, surface, distance, classKey)
 
   const startsAndBroodTask = (async () => {
     const startsByHorse = await loadStarts(meetingDate, names)
@@ -1146,12 +1178,9 @@ const readCachedStatMaterials = unstable_cache(
       trainersKey ? trainersKey.split("\n") : [],
       siresKey ? siresKey.split("\n") : []
     )
-    if (!hasBaselinePodiumData(materials)) {
-      throw new Error("EMPTY_STAT_MATERIALS")
-    }
     return materials
   },
-  ["stat-materials-v3-baseline-surface-wide"],
+  ["stat-materials-v4-baseline-tiered"],
   { revalidate: MATERIALS_REVALIDATE_SECONDS }
 )
 
@@ -1170,7 +1199,7 @@ export async function loadStatBoardForRace(
   if (isMaidenOrJumpRace(viewed)) {
     const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
     const classKey = raceClassKey(viewed)
-    const podiums = await fetchBaselinePodiumMaterials(
+    const podiums = await readSharedBaselinePodiums(
       viewed.meetingDate,
       from,
       viewed.venue,

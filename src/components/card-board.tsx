@@ -990,6 +990,9 @@ function pushRaceHistory(id: string) {
   const isMissingRequiredStatBoard = (data: RaceApiPayload) =>
     Boolean(data.race && !isStatBoardBaselineReady(data.statBoard ?? null))
 
+  const isRaceAnalysisReady = (data: RaceApiPayload) =>
+    Boolean(data.race && data.analysis?.forecast && data.analysis.evaluated.length > 0 && data.partial !== true)
+
   function markStatFailed(id: string) {
     setStatFailedRaceIds((prev) => {
       if (prev.has(id)) return prev
@@ -1090,7 +1093,7 @@ function pushRaceHistory(id: string) {
       "low",
       undefined,
       undefined,
-      (data) => !isMissingRequiredStatBoard(data)
+      (data) => isRaceAnalysisReady(data)
     )
       .then((data) => {
         if (!data.race || data.partial) {
@@ -1100,14 +1103,8 @@ function pushRaceHistory(id: string) {
         if (isMissingRequiredStatBoard(data)) {
           writeRacePayload(data, true)
           fullFetchStartedRef.current.delete(id)
-          const attempts = statRetryCountRef.current.get(id) ?? 0
-          if (attempts < 2) {
-            statRetryCountRef.current.set(id, attempts + 1)
-            window.setTimeout(() => {
-              startFullRaceFetch(id, Boolean(data.analysis?.lockStatus.locked))
-            }, 2500)
-          } else {
-            markStatFailed(id)
+          if (isRaceAnalysisReady(data)) {
+            startStatBoardFetch(id)
           }
           return
         }
@@ -1149,7 +1146,7 @@ function pushRaceHistory(id: string) {
         "high",
         undefined,
         undefined,
-        (data) => !isMissingRequiredStatBoard(data)
+        (data) => isRaceAnalysisReady(data) || Boolean(data.partial && data.race)
       )
         .then((data) => {
           if (cancel || !data.race || data.partial) return
@@ -1230,7 +1227,7 @@ function pushRaceHistory(id: string) {
       if (storedReady && needsStatBoard) {
         startStatBoardFetch(raceId)
       }
-      if (!storedReady && (showingPartial || needsStatBoard)) {
+      if (!storedReady && showingPartial) {
         startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
       } else if (!isImmutableRace && isTodayRace && liveStale) {
         refreshLive()
@@ -1278,7 +1275,7 @@ function pushRaceHistory(id: string) {
           return
         }
         const storedReady = Boolean(data.analysis?.forecast && data.analysis.evaluated.length > 0)
-        const needStage2 = !storedReady && (Boolean(data.partial) || isMissingRequiredStatBoard(data))
+        const needStage2 = !storedReady && Boolean(data.partial)
         setPartialRaceIds((prev) => {
           const has = prev.has(raceId)
           if (needStage2 === has) return prev

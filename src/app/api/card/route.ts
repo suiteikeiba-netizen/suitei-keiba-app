@@ -1239,7 +1239,27 @@ export async function GET(request: Request) {
 
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
-    const body = await buildFastRaceResponse(raceId)
+    const asOf = todayInTokyo()
+    if (url.searchParams.get("fast") === "1") {
+      const body = await buildFastRaceResponse(raceId)
+      const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
+      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    }
+    if (!RACE_ID.test(raceId)) {
+      return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
+    }
+    const warm = await readWarmRace(raceId)
+    if (warm) {
+      const body = fastRaceBody(warm)
+      const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
+      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    }
+    const rawRace = await loadUpcomingRaceRaw(raceId)
+    if (!rawRace) {
+      return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
+    }
+    const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+    const body = fastRaceBody(publishRace(payload))
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
     return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }
