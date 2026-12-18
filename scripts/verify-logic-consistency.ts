@@ -5,7 +5,7 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
 import { isHybridTop10Complete, topExpectancyByRace } from "../src/lib/expectancy"
-import { hasPopularityData, isPreDrawRace } from "../src/lib/upcoming"
+import { hasPopularityData, isPreDrawRace, raceMeta } from "../src/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
@@ -274,6 +274,35 @@ function readEnv(name: string): string {
     .slice(name.length + 1)
     .trim()
     .replace(/^["']|["']$/g, "")
+}
+
+async function auditWeekendGradedRaces(): Promise<{ total: number; gradedIds: string[]; skipped: boolean }> {
+  const url = readEnv("NEXT_PUBLIC_SUPABASE_URL").replace(/\/$/, "")
+  const key = readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+  if (!url || !key) return { total: 0, gradedIds: [], skipped: true }
+  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const gradedIds: string[] = []
+  let total = 0
+  for (const date of ["2026-12-19", "2026-12-20"]) {
+    const res = await fetch(
+      `${url}/rest/v1/upcoming_races?select=race_id,race_label&race_id=like.${encodeURIComponent(`${date}|%`)}&order=race_id.asc,horse_number.asc&limit=5000`,
+      { headers, signal: AbortSignal.timeout(15_000) }
+    )
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const rows = (await res.json()) as { race_id?: string; race_label?: string }[]
+    const seen = new Set<string>()
+    for (const row of rows) {
+      const id = String(row.race_id ?? "")
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      total += 1
+      const meta = raceMeta(id, String(row.race_label ?? ""))
+      if (resolveGraded({ raceName: meta.raceName, raceCondition: meta.raceCondition, gradeCode: meta.gradeCode })) {
+        gradedIds.push(id)
+      }
+    }
+  }
+  return { total, gradedIds: gradedIds.sort(), skipped: false }
 }
 
 async function measureColdCardDbMs(): Promise<{ boardMs: number; fastMs: number; raceId: string; skipped: boolean }> {
@@ -1467,8 +1496,54 @@ async function main() {
     id: "11b",
     title: "初回アクセス応答時間（コールド・3秒以内）",
     passed: c11bFailures.length === 0,
-    details: c11bDetails,
+    details: c11bFailures,
     failures: c11bFailures,
+  })
+
+  const c11cFailures: string[] = []
+  const c11cDetails: string[] = []
+  {
+    const raceGradeSrc = readFileSync(resolve(root, "src/lib/race-grade.ts"), "utf8")
+    if (!raceGradeSrc.includes('if (code === "L" || code === "E") return null')) {
+      c11cFailures.push("race-grade.ts が JRA 特別(E)・リステッド(L)を名称部分一致より優先していない")
+    }
+    if (!raceGradeSrc.includes("raceFolded.endsWith(aliasFolded)")) {
+      c11cFailures.push("race-grade.ts の重賞名簿照合が部分一致のまま（末尾一致ガード不足）")
+    }
+    if (
+      resolveGraded({
+        raceName: "スポーツ報知杯クリスマスローズステークス",
+        raceCondition: "2歳オープン",
+        gradeCode: "E",
+      })
+    ) {
+      c11cFailures.push("クリスマスローズステークス(特別・E)が重賞(G2)と誤判定された")
+    }
+    const expectedGraded = ["2026-12-19|中山|11", "2026-12-20|阪神|11"]
+    try {
+      const weekend = await auditWeekendGradedRaces()
+      if (weekend.skipped) {
+        c11cDetails.push("12/19・12/20 全72レース点検: Supabase未設定のためスキップ")
+      } else {
+        c11cDetails.push(`12/19・12/20 全${weekend.total}レース点検 重賞=${weekend.gradedIds.join("、") || "なし"}`)
+        if (weekend.total !== 72) c11cFailures.push(`今週土日のレース数が72ではない (${weekend.total})`)
+        for (const id of expectedGraded) {
+          if (!weekend.gradedIds.includes(id)) c11cFailures.push(`重賞が欠落: ${id}`)
+        }
+        for (const id of weekend.gradedIds) {
+          if (!expectedGraded.includes(id)) c11cFailures.push(`重賞誤判定: ${id}`)
+        }
+      }
+    } catch (error) {
+      c11cFailures.push(`今週土日72レース点検失敗: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  results.push({
+    id: "11c",
+    title: "重賞グレード判定（部分一致防止・12/19-12/20全72レース）",
+    passed: c11cFailures.length === 0,
+    details: c11cDetails,
+    failures: c11cFailures,
   })
 
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---

@@ -135,7 +135,8 @@ export function stakesRosterName(raceName: string) {
   if (!compact || COURSE_STUB.test(compact) || compact.startsWith("サラ系")) return ""
   if (LOCAL_TRACKS.some((track) => compact.includes(track))) return ""
   for (const item of GRADED_RACE_NAMES) {
-    if (compact.includes(compactRaceName(item))) return item
+    const needle = compactRaceName(item)
+    if (compact === needle || (needle.length >= 5 && compact.endsWith(needle))) return item
   }
   if (/(?:J\.?)?G[1-3](?!\d)/i.test(compact) || /Jpn[1-3]/i.test(compact)) {
     return compact.replace(/[（(].*$/, "")
@@ -152,7 +153,7 @@ export function raceNameHits(raceName: string, selected: readonly string[]) {
   for (const name of selected) {
     for (const item of stakesLookupNames(name)) needles.add(compactRaceName(item))
   }
-  return [...needles].some((name) => name.length > 0 && compact.includes(name))
+  return [...needles].some((name) => name.length > 0 && (compact === name || (name.length >= 5 && compact.endsWith(name))))
 }
 
 /** 表示用。レース名に G1 等があればそれを優先し、無ければ重賞リストのグレード。 */
@@ -162,7 +163,8 @@ export function raceGradeLabel(raceName: string) {
   if (/GⅡ|GII(?!I)|G2(?!\d)|Jpn\s*2/i.test(name)) return "(GⅡ)"
   if (/GⅠ|GI(?!I)|G1(?!\d)|Jpn\s*1/i.test(name)) return "(GⅠ)"
   for (const [item, grade] of GRADED_RACES) {
-    if (name.includes(compactRaceName(item))) return `(${grade})`
+    const needle = compactRaceName(item)
+    if (name === needle || (needle.length >= 5 && name.endsWith(needle))) return `(${grade})`
   }
   return ""
 }

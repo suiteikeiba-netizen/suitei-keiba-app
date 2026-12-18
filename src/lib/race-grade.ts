@@ -70,6 +70,15 @@ function tierFromText(raw: string): GradedTier | null {
   return null
 }
 
+/** 番組表の冠レース名の末尾だけが重賞名と一致するときだけ採用（クリスマスローズS→ローズS誤認を防ぐ）。 */
+function catalogNameMatchesRace(raceFolded: string, raceAbbr: string, aliasFolded: string, aliasAbbr: string) {
+  if (aliasFolded.length < 3) return 0
+  if (raceFolded === aliasFolded || raceAbbr === aliasAbbr) return 10000 + aliasFolded.length
+  if (raceFolded.endsWith(aliasFolded)) return 8000 + aliasFolded.length
+  if (aliasAbbr.length >= 5 && aliasAbbr !== aliasFolded && raceAbbr.endsWith(aliasAbbr)) return 6000 + aliasAbbr.length
+  return 0
+}
+
 function tierFromCatalog(raceName: string): GradedTier | null {
   const name = fold(raceName)
   const abbr = abbreviate(raceName)
@@ -80,11 +89,7 @@ function tierFromCatalog(raceName: string): GradedTier | null {
     for (const alias of [item.name, ...item.aliases]) {
       const full = fold(alias)
       const short = abbreviate(alias)
-      if (full.length < 3) continue
-      let score = 0
-      if (name === full || abbr === short) score = 10000 + full.length
-      else if (name.includes(full)) score = 5000 + full.length
-      else if (short.length >= 3 && short !== full && abbr.includes(short)) score = short.length
+      const score = catalogNameMatchesRace(name, abbr, full, short)
       if (score > 0 && (!best || score > best.score)) best = { score, tier }
     }
   }
@@ -106,7 +111,8 @@ export function resolveGraded(race: {
   gradeCode?: string | null
 }): GradedIdentity | null {
   const code = fold(race.gradeCode ?? "").toUpperCase()
-  if (code !== "L" && code !== "E" && CODE_TIER[code]) return identity(CODE_TIER[code])
+  if (code === "L" || code === "E") return null
+  if (CODE_TIER[code]) return identity(CODE_TIER[code])
   const written = tierFromText(`${race.raceName ?? ""} ${race.raceCondition ?? ""}`)
   if (written) return identity(written)
   const catalog = tierFromCatalog(race.raceName ?? "")
