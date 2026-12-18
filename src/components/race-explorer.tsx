@@ -893,15 +893,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                       races={spotlight!.races}
                       asOf={asOf}
                     />
-                  ) : (
-                    <p
-                      role="status"
-                      aria-live="polite"
-                      className="rounded-2xl bg-card px-4 py-4 text-center text-sm font-medium text-[#1B4332] ring-1 ring-[#C4A15A]/40"
-                    >
-                      JRAオッズ発表後に自動公開されます
-                    </p>
-                  )}
+                  ) : null}
                 </div>
               ) : null}
             </div>
