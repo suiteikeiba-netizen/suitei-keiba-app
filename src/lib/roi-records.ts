@@ -11,7 +11,8 @@ import {
   type AiTicketRace,
   type Top10RoiRecord,
 } from "@/lib/expectancy-roi"
-import { createServerSupabase } from "@/lib/supabase-server"
+import { supabaseEnv } from "@/lib/supabase"
+import { createServerSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
 import {
   confirmedPayoutsOf,
   confirmedResultsOf,
@@ -59,6 +60,28 @@ export type RoiRecordsBundle = {
 export type FrozenTop10Day = {
   date: string
   picks: ExpectancyPick[]
+}
+
+export type FrozenTop10Snapshot = {
+  picks: ExpectancyPick[]
+  locked: boolean
+  /** ランタイムで保存済みなら、アクセスごとの全レース再計算を止める。 */
+  runtimeCached: boolean
+}
+
+function top10WriteClient() {
+  return createServerSupabaseClient(supabaseEnv("SUPABASE_SERVICE_ROLE_KEY"))
+}
+
+function parseTop10Locked(payload: unknown): boolean {
+  const root = asRecord(payload)
+  return root?.locked === true
+}
+
+function parseTop10RuntimeCached(payload: unknown): boolean {
+  const root = asRecord(payload)
+  const tag = String(root?.frozenFrom ?? "").trim()
+  return tag === "spotlight-runtime-v1"
 }
 
 let roiCache: { at: number; data: RoiRecordsBundle } | null = null
@@ -434,9 +457,9 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
  */
 export async function loadFrozenTop10ForDates(
   dates: string[]
-): Promise<Map<string, ExpectancyPick[]>> {
+): Promise<Map<string, FrozenTop10Snapshot>> {
   const validDates = [...new Set(dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= SERVICE_START))]
-  const map = new Map<string, ExpectancyPick[]>()
+  const map = new Map<string, FrozenTop10Snapshot>()
   if (validDates.length === 0) return map
 
   const supabase = createServerSupabase()
@@ -451,10 +474,47 @@ export async function loadFrozenTop10ForDates(
     const date = String(row.race_date ?? "").slice(0, 10)
     const picks = parseTop10Picks(row.payload)
     if (date && picks.length > 0) {
-      map.set(date, picks)
+      map.set(date, {
+        picks,
+        locked: parseTop10Locked(row.payload),
+        runtimeCached: parseTop10RuntimeCached(row.payload),
+      })
     }
   }
   return map
+}
+
+/** 発走前の注目馬10選を ai_mark_logs へ保存する。確定ロック済みの行は上書きしない。 */
+export async function saveFrozenTop10ForDate(date: string, picks: ExpectancyPick[]): Promise<void> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < SERVICE_START || picks.length === 0) return
+  const client = top10WriteClient()
+  if (!client) return
+
+  const id = `top10|${date}`
+  const { data: existing, error: readError } = await client
+    .from("ai_mark_logs")
+    .select("payload")
+    .eq("id", id)
+    .maybeSingle()
+  if (readError) return
+  if (existing && parseTop10Locked((existing as { payload?: unknown }).payload)) return
+
+  const nowIso = new Date().toISOString()
+  const { error } = await client.from("ai_mark_logs").upsert({
+    id,
+    kind: "top10",
+    race_date: date,
+    payload: {
+      picks,
+      locked: false,
+      lockCutoffAt: null,
+      lockedAt: null,
+      updatedAt: nowIso,
+      frozenFrom: "spotlight-runtime-v1",
+    },
+    frozen_at: nowIso,
+  })
+  if (error) throw new Error(error.message)
 }
 
 /** 注目馬10選の各馬に、確定済みの着順・単勝払戻・複勝払戻を紐づける。 */
