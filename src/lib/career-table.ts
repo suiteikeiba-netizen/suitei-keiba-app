@@ -29,7 +29,6 @@ export type CareerStart = {
   impost: number | null
   bodyWeight: number | null
   weightDiff: number | null
-  passing: string
   last3f: number | null
   opponent: string
   opponentKind: CareerOpponentKind
@@ -165,9 +164,23 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
     rivals.set(key, slot)
   }
 
+  function marginFromLaterRun(row: CareerEntryRow) {
+    const later = [...entries]
+      .filter((item) => item.date > row.date)
+      .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    for (const next of later) {
+      if (next.prevFinish === null || next.prevFinish !== row.finish) continue
+      const label = marginText(row.finish, next.prevMarginLabel, next.prevMarginSec)
+      if (label) return label
+    }
+    return ""
+  }
+
   function marginForRace(row: CareerEntryRow, chained: string, slot: { winnerTime: number | null; secondTime: number | null } | undefined) {
     const stored = chained.trim()
     if (stored) return stored
+    const fromLater = marginFromLaterRun(row)
+    if (fromLater) return fromLater
     if (!slot) return ""
     if (row.finish === 1) {
       const winTime = row.timeSec
@@ -213,7 +226,6 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
       impost: row.impost,
       bodyWeight: row.bodyWeight,
       weightDiff: row.weightDiff,
-      passing: "",
       last3f: row.last3f,
       opponent,
       opponentKind,
@@ -230,7 +242,7 @@ export function applyLatestMarginHint(starts: CareerStart[], hint: CareerMarginH
   const margin = hint.margin.trim()
   if (!margin || first.finish !== hint.finish) return starts
   if (hint.venue && first.venue && hint.venue !== first.venue) return starts
-  if (hint.distance > 0 && first.distance && hint.distance !== first.distance) return starts
+  if (hint.distance > 0 && first.distance !== null && first.distance > 0 && hint.distance !== first.distance) return starts
   return [{ ...first, marginLabel: margin }, ...starts.slice(1)]
 }
 

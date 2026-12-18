@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils"
 type LoadPhase = "loading" | "ready" | "error"
 
 const legendLine = "truncate text-[10px] font-medium leading-[1.15] text-[#4A5568]"
+const legendLineWide = "whitespace-nowrap text-[9px] font-medium leading-[1.1] text-[#4A5568]"
 const dataLine = "text-[11px] leading-[1.2] text-[#1A202C]"
 const dataLineWrap = "whitespace-nowrap text-[10px] leading-[1.2] text-[#1A202C]"
 const sep = <span className="text-[#9CA3AF]"> ／ </span>
@@ -58,9 +59,9 @@ function CareerTableHeader() {
         <th className="w-[50%] px-1 py-0.5 align-top font-normal">
           <div className="space-y-px text-left">
             <p className={legendLine}>着順 ／ 人気 ／ 着差</p>
-            <p className={legendLine}>タイム ／ 通過 ／ 上がり3F</p>
+            <p className={legendLine}>タイム ／ 上がり3F</p>
             <p className={legendLine}>馬体重（増減）</p>
-            <p className={legendLine}>枠・馬番 ／ 騎手 ／ 斤量 ／ 翠蹄スピード指数</p>
+            <p className={legendLineWide}>枠・馬番 ／ 騎手 ／ 斤量 ／ 翠蹄スピード指数</p>
           </div>
         </th>
       </tr>
@@ -125,8 +126,6 @@ function StartRow({ start, index }: { start: CareerStart; index: number }) {
           </p>
           <p className={cn(dataLine, "truncate tabular-nums")}>
             {formatCareerClock(start.timeSec)}
-            {sep}
-            {formatCareerText(start.passing)}
             {sep}
             {formatCareerLast3f(start.last3f)}
           </p>

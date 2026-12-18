@@ -8,7 +8,7 @@ import {
 } from "@/lib/career-table"
 import { createServerSupabase } from "@/lib/supabase-server"
 
-const BASE_COLUMNS = [
+const CORE_COLUMNS = [
   "id",
   "date",
   "race_name",
@@ -31,7 +31,10 @@ const BASE_COLUMNS = [
   "prev_finish",
   "prev_margin_sec",
   "prev_margin_label",
-].join(",")
+]
+
+const BASE_COLUMNS_WITH_IMPOST = [...CORE_COLUMNS, "impost"].join(",")
+const BASE_COLUMNS_CORE = CORE_COLUMNS.join(",")
 
 const OPPONENT_COLUMNS = "date,venue,race_name,surface,distance,horse,finish,finish_time_sec"
 const FETCH_LIMIT = 16
@@ -79,7 +82,7 @@ function entryFromRow(row: Row): CareerEntryRow | null {
     popularity: positiveInt(optionalNum(row, "popularity"), 18),
     timeSec: optionalNum(row, "finish_time_sec"),
     jockey: text(row, "jockey"),
-    impost: optionalNum(row, "impost"),
+    impost: impostKg(optionalNum(row, "impost")),
     bodyWeight: body !== null && body >= 300 && body <= 600 ? Math.round(body) : null,
     weightDiff: body !== null && body >= 300 && body <= 600 ? optionalNum(row, "weight_diff") : null,
     going: text(row, "track_condition"),
@@ -107,20 +110,31 @@ function opponentFromRow(row: Row): CareerOpponentRow | null {
   }
 }
 
+function impostKg(value: number | null) {
+  if (value === null || !Number.isFinite(value) || value <= 0 || value > 70) return null
+  return value
+}
+
 async function readHorseRows(name: string, through: string) {
   const supabase = createServerSupabase()
-  let query = supabase
-    .from("race_entries")
-    .select(BASE_COLUMNS)
-    .eq("horse", name)
-    .gt("finish", 0)
-    .order("date", { ascending: false })
-    .order("id", { ascending: false })
-    .limit(FETCH_LIMIT)
-  if (through) query = query.lte("date", through)
-  const { data, error } = await query
-  if (error) throw new Error(error.message || "career table failed")
-  return (data ?? []) as unknown as Row[]
+  const build = (columns: string) => {
+    let query = supabase
+      .from("race_entries")
+      .select(columns)
+      .eq("horse", name)
+      .gt("finish", 0)
+      .order("date", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(FETCH_LIMIT)
+    if (through) query = query.lte("date", through)
+    return query
+  }
+  let result = await build(BASE_COLUMNS_WITH_IMPOST)
+  if (result.error && /impost/i.test(result.error.message)) {
+    result = await build(BASE_COLUMNS_CORE)
+  }
+  if (result.error) throw new Error(result.error.message || "career table failed")
+  return (result.data ?? []) as unknown as Row[]
 }
 
 async function readOpponents(entries: CareerEntryRow[]) {
