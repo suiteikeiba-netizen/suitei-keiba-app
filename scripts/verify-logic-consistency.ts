@@ -83,6 +83,7 @@ import {
   emptyMaterials,
   isCompletePassSelection,
   isMaidenOrJumpRace,
+  isStatBoardBaselineReady,
   resolveStatPlanSelection,
   settleStatPlan,
   type StatMaterials,
@@ -1038,6 +1039,14 @@ async function main() {
     if (tierBoard.baseline.source !== "venue-open") {
       c6Failures.push(`基準指数フォールバックソースがvenue-openではない (${tierBoard.baseline.source})`)
     }
+
+    const emptyBaselineBoard = buildStatBoard(race, {}, ai, emptyMaterials(), marks)
+    if (emptyBaselineBoard.baseline.value === null || !Number.isFinite(emptyBaselineBoard.baseline.value ?? NaN)) {
+      c6Failures.push("過去データ空でも基準指数がnullのまま")
+    }
+    if (!isStatBoardBaselineReady(emptyBaselineBoard)) {
+      c6Failures.push("isStatBoardBaselineReady が空材料のstatBoardを拒否している")
+    }
   }
   c6Details.push("新AIスコア加減点・scoreBreakdown・危険人気馬◎〜▲除外・厳密10分前JSTロック(15:00)・基準指数段階フォールバック判定OK")
   results.push({
@@ -1298,6 +1307,13 @@ async function main() {
     const clientCacheSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
+    }
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "5"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "5" ではない（null基準statBoardのブラウザキャッシュ破棄未実施）')
+    }
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
+      c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
     c11Details.push("fast=1 重クエリ混入0件 ／ overlayRacePayload 5.5秒タイムアウトOK ／ client-cache 6〜8秒タイムアウトOK")
   }

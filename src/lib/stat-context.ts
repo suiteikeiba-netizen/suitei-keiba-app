@@ -234,7 +234,7 @@ function toStart(row: Row): { horse: string; start: HorseStartSnap } | null {
 }
 
 async function loadPodium(day: string, from: string, venue: string, surface: string, distance: number, raceClass: string) {
-  const key = `podium-csi15|${day}|${from}|${venue}|${surface}|${distance}|${raceClass}`
+  const key = `podium-csi15-baseline-v3|${day}|${from}|${venue}|${surface}|${distance}|${raceClass}`
   return cached(
     key,
     async () => {
@@ -262,7 +262,7 @@ async function loadPodium(day: string, from: string, venue: string, surface: str
 
 async function loadPodiumBand(day: string, from: string, surface: string, distance: number, raceClass: string) {
   const [lo, hi] = bandRange(distance)
-  const key = `podium-band-csi15|${day}|${from}|${surface}|${lo}|${hi}|${raceClass}`
+  const key = `podium-band-csi15-baseline-v3|${day}|${from}|${surface}|${lo}|${hi}|${raceClass}`
   return cached(
     key,
     async () => {
@@ -290,7 +290,7 @@ async function loadPodiumBand(day: string, from: string, surface: string, distan
 
 /** 優先2：同競馬場・同トラック・同距離（新馬除く） */
 async function loadPodiumVenueOpen(day: string, from: string, venue: string, surface: string, distance: number) {
-  const key = `podium-venue-open-csi15|${day}|${from}|${venue}|${surface}|${distance}`
+  const key = `podium-venue-open-csi15-baseline-v3|${day}|${from}|${venue}|${surface}|${distance}`
   return cached(
     key,
     async () => {
@@ -318,7 +318,7 @@ async function loadPodiumVenueOpen(day: string, from: string, venue: string, sur
 
 /** 優先3：同トラック・同距離（全場・新馬除く） */
 async function loadPodiumSurfaceOpen(day: string, from: string, surface: string, distance: number) {
-  const key = `podium-surface-open-csi15|${day}|${from}|${surface}|${distance}`
+  const key = `podium-surface-open-csi15-baseline-v3|${day}|${from}|${surface}|${distance}`
   return cached(
     key,
     async () => {
@@ -347,7 +347,7 @@ async function loadPodiumSurfaceOpen(day: string, from: string, surface: string,
 async function loadPodiumNear(day: string, from: string, surface: string, distance: number) {
   const lo = Math.max(800, distance - 200)
   const hi = distance + 200
-  const key = `podium-near-csi15|${day}|${from}|${surface}|${lo}|${hi}`
+  const key = `podium-near-csi15-baseline-v3|${day}|${from}|${surface}|${lo}|${hi}`
   return cached(
     key,
     async () => {
@@ -373,10 +373,36 @@ async function loadPodiumNear(day: string, from: string, surface: string, distan
   )
 }
 
+/** 最終：同トラック全距離（新馬除く） */
+async function loadPodiumSurfaceWide(day: string, from: string, surface: string) {
+  const key = `podium-surface-wide-csi15-baseline-v3|${day}|${from}|${surface}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
+          .eq("surface", surface)
+          .neq("race_class", "新馬")
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("finish_time_sec", "is", null)
+          .limit(1200)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    [],
+    false
+  )
+}
+
 function hasBaselinePodiumData(
   materials: Pick<
     StatMaterials,
-    "podiumExact" | "podiumBand" | "podiumVenueOpen" | "podiumSurfaceOpen" | "podiumNear"
+    "podiumExact" | "podiumBand" | "podiumVenueOpen" | "podiumSurfaceOpen" | "podiumNear" | "podiumSurfaceWide"
   >
 ) {
   return (
@@ -384,7 +410,8 @@ function hasBaselinePodiumData(
     materials.podiumBand.length > 0 ||
     materials.podiumVenueOpen.length > 0 ||
     materials.podiumSurfaceOpen.length > 0 ||
-    materials.podiumNear.length > 0
+    materials.podiumNear.length > 0 ||
+    materials.podiumSurfaceWide.length > 0
   )
 }
 
@@ -396,14 +423,23 @@ async function fetchBaselinePodiumMaterials(
   distance: number,
   classKey: string
 ) {
-  const [podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear] = await Promise.all([
-    loadPodium(meetingDate, from, venue, surface, distance, classKey),
-    loadPodiumBand(meetingDate, from, surface, distance, classKey),
-    loadPodiumVenueOpen(meetingDate, from, venue, surface, distance),
-    loadPodiumSurfaceOpen(meetingDate, from, surface, distance),
-    loadPodiumNear(meetingDate, from, surface, distance),
-  ])
-  return { podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear }
+  const [podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear, podiumSurfaceWide] =
+    await Promise.all([
+      loadPodium(meetingDate, from, venue, surface, distance, classKey),
+      loadPodiumBand(meetingDate, from, surface, distance, classKey),
+      loadPodiumVenueOpen(meetingDate, from, venue, surface, distance),
+      loadPodiumSurfaceOpen(meetingDate, from, surface, distance),
+      loadPodiumNear(meetingDate, from, surface, distance),
+      loadPodiumSurfaceWide(meetingDate, from, surface),
+    ])
+  return {
+    podiumExact,
+    podiumBand,
+    podiumVenueOpen,
+    podiumSurfaceOpen,
+    podiumNear,
+    podiumSurfaceWide,
+  }
 }
 
 async function loadJockey(day: string, from: string, venue: string, surface: string, distance: number, name: string) {
@@ -1073,6 +1109,7 @@ async function fetchStatMaterials(
     podiumVenueOpen: podiumResult.podiumVenueOpen,
     podiumSurfaceOpen: podiumResult.podiumSurfaceOpen,
     podiumNear: podiumResult.podiumNear,
+    podiumSurfaceWide: podiumResult.podiumSurfaceWide,
     jockeyRuns,
     trainerRuns,
     sireRuns,
@@ -1114,7 +1151,7 @@ const readCachedStatMaterials = unstable_cache(
     }
     return materials
   },
-  ["stat-materials-v2-baseline-tiered"],
+  ["stat-materials-v3-baseline-surface-wide"],
   { revalidate: MATERIALS_REVALIDATE_SECONDS }
 )
 

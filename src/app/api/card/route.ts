@@ -29,7 +29,7 @@ import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
-import type { StatBoard } from "@/lib/stat-plan"
+import { isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
 import {
   applyLiveRacePatch,
   defaultFeaturedRaceId,
@@ -657,7 +657,7 @@ const readSharedStatBoard = unstable_cache(
     if (!input) throw new Error("STAT_INPUT_MISS")
     return loadStatBoardForRace(input.race, input.evaluated, input.ai, input.locked ?? null, input.marks)
   },
-  ["card-stat-board-shared-v1"],
+  ["card-stat-board-shared-v2-baseline-ready"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 const IMMUTABLE_CACHE_MAX = 500
@@ -684,7 +684,7 @@ function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: Comp
 }
 
 function saveImmutableSnapshot(payload: RacePayload) {
-  if (!payload.statBoard || !isFullyImmutableSnapshot(payload)) return
+  if (!isStatBoardBaselineReady(payload.statBoard ?? null) || !isFullyImmutableSnapshot(payload)) return
   if (immutableSnapshotCache.size >= IMMUTABLE_CACHE_MAX && !immutableSnapshotCache.has(payload.race.id)) {
     const firstKey = immutableSnapshotCache.keys().next().value
     if (firstKey) immutableSnapshotCache.delete(firstKey)
@@ -692,11 +692,8 @@ function saveImmutableSnapshot(payload: RacePayload) {
   immutableSnapshotCache.set(payload.race.id, payload)
 }
 
-function statBoardBaselineReady(board: StatBoard | null | undefined) {
-  return Boolean(board && board.baseline.value !== null)
-}
-
 function saveImmutableStatBoard(raceId: string, board: StatBoard) {
+  if (!isStatBoardBaselineReady(board)) return
   if (immutableStatBoardCache.size >= IMMUTABLE_CACHE_MAX && !immutableStatBoardCache.has(raceId)) {
     const firstKey = immutableStatBoardCache.keys().next().value
     if (firstKey) immutableStatBoardCache.delete(firstKey)
@@ -734,13 +731,13 @@ function loadCachedStatBoard(
   const isImmutable = Boolean(locked) || race.meetingDate < todayInTokyo()
   if (isImmutable) {
     const pinnedBoard = immutableStatBoardCache.get(race.id)
-    if (pinnedBoard && statBoardBaselineReady(pinnedBoard)) return Promise.resolve(pinnedBoard)
+    if (pinnedBoard && isStatBoardBaselineReady(pinnedBoard)) return Promise.resolve(pinnedBoard)
   }
   const signature = statBoardOddsSignature(race, locked)
   const hit = statBoardCache.get(race.id)
   if (
     hit &&
-    statBoardBaselineReady(hit.board) &&
+    isStatBoardBaselineReady(hit.board) &&
     (isImmutable ? hit.signature === signature : Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)
   ) {
     if (isImmutable) saveImmutableStatBoard(race.id, hit.board)
@@ -757,8 +754,10 @@ function loadCachedStatBoard(
       return loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
     })
     .then((board) => {
-      statBoardCache.set(race.id, { at: Date.now(), signature, board })
-      if (isImmutable) saveImmutableStatBoard(race.id, board)
+      if (isStatBoardBaselineReady(board)) {
+        statBoardCache.set(race.id, { at: Date.now(), signature, board })
+        if (isImmutable) saveImmutableStatBoard(race.id, board)
+      }
       return board
     })
     .finally(() => {
@@ -777,7 +776,7 @@ function fastRaceBody(payload: RacePayload) {
     immutableStatBoardCache.get(shown.race.id) ??
     statBoardCache.get(shown.race.id)?.board ??
     null
-  const cachedBoard = statBoardBaselineReady(cachedCandidate) ? cachedCandidate : null
+  const cachedBoard = isStatBoardBaselineReady(cachedCandidate) ? cachedCandidate : null
   if (cachedBoard) {
     return {
       race: shown.race,
@@ -821,7 +820,7 @@ function applySpeedIndexFromStatBoard(race: UpcomingRace, statBoard: StatBoard):
 
 async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): Promise<RacePayload> {
   const immutableHit = immutableSnapshotCache.get(payload.race.id)
-  if (immutableHit) return immutableHit
+  if (immutableHit && isStatBoardBaselineReady(immutableHit.statBoard ?? null)) return immutableHit
   let finished = payload
   const skipPatch = skipLivePatch || isFullyImmutableSnapshot(payload)
   if (skipPatch) {
@@ -850,7 +849,7 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
       statTask,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
     ])
-    if (statBoard) {
+    if (statBoard && isStatBoardBaselineReady(statBoard)) {
       const raceWithSpeed = applySpeedIndexFromStatBoard(finished.race, statBoard)
       if (!finished.analysis.lockStatus.locked) {
         const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
@@ -1151,8 +1150,8 @@ async function buildFastRaceResponse(raceId: string) {
       race: immutable.race,
       analysis: immutable.analysis,
       aiPrediction: immutable.aiPrediction,
-      statBoard: immutable.statBoard ?? null,
-      partial: false as const,
+      statBoard: isStatBoardBaselineReady(immutable.statBoard ?? null) ? immutable.statBoard! : null,
+      partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
     }
   }
   return loadFastRaceCard(raceId)
@@ -1196,11 +1195,11 @@ export async function GET(request: Request) {
       return json({ raceId, statBoard: null, locked: false }, EDGE_CACHE_LIVE)
     }
     const immutable = immutableSnapshotCache.get(raceId)
-    if (immutable?.statBoard && statBoardBaselineReady(immutable.statBoard)) {
+    if (immutable?.statBoard && isStatBoardBaselineReady(immutable.statBoard)) {
       return json({ raceId, statBoard: immutable.statBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
     const pinnedBoard = immutableStatBoardCache.get(raceId)
-    if (pinnedBoard && statBoardBaselineReady(pinnedBoard)) {
+    if (pinnedBoard && isStatBoardBaselineReady(pinnedBoard)) {
       return json({ raceId, statBoard: pinnedBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
     const asOf = todayInTokyo()
@@ -1363,14 +1362,14 @@ async function warmVenueStatBoards(items: RacePayload[]): Promise<{
       if (idx >= items.length) return
       const item = items[idx]!
       const snap = immutableSnapshotCache.get(item.race.id)
-      if (snap?.statBoard) {
+      if (snap?.statBoard && isStatBoardBaselineReady(snap.statBoard)) {
         results[idx] = snap
         skippedLocked += 1
         continue
       }
       const overlaid = await overlayRacePayload(item, isFullyImmutableSnapshot(item)).catch(() => item)
       results[idx] = overlaid
-      if (overlaid.statBoard) computedStat += 1
+      if (isStatBoardBaselineReady(overlaid.statBoard ?? null)) computedStat += 1
     }
   }
 

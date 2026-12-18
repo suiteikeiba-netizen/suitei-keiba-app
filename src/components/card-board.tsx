@@ -17,7 +17,14 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { evaluateRace, rideDisplayLabel, type CardRank, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
 import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
-import { isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
+import {
+  isCompletePassSelection,
+  isMaidenOrJumpRace,
+  isStatBoardBaselineReady,
+  resolveStatPlanSelection,
+  type PlanRoiRace,
+  type StatBoard,
+} from "@/lib/stat-plan"
 import { buildForecast, selectMarks } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
@@ -594,7 +601,11 @@ function saveRaceMemory(id: string, data: RaceApiPayload) {
     race: data.race ?? prev?.race ?? null,
     analysis: data.analysis ?? prev?.analysis ?? null,
     aiPrediction: data.aiPrediction ?? prev?.aiPrediction ?? null,
-    statBoard: data.statBoard ?? prev?.statBoard ?? null,
+    statBoard: isStatBoardBaselineReady(data.statBoard ?? null)
+      ? data.statBoard!
+      : isStatBoardBaselineReady(prev?.statBoard ?? null)
+        ? prev!.statBoard!
+        : null,
     scoreEntries: data.scoreEntries ?? prev?.scoreEntries,
     partial: data.partial === false ? false : (data.partial ?? prev?.partial),
   }
@@ -692,7 +703,7 @@ export function CardBoard({
   const [statBoardCache, setStatBoardCache] = useState<Map<string, StatBoard>>(() => {
     const map = new Map<string, StatBoard>()
     for (const [id, entry] of raceMemoryCache) {
-      if (entry.payload.statBoard) map.set(id, entry.payload.statBoard)
+      if (isStatBoardBaselineReady(entry.payload.statBoard ?? null)) map.set(id, entry.payload.statBoard!)
     }
     return map
   })
@@ -953,7 +964,7 @@ function pushRaceHistory(id: string) {
         return next
       })
     }
-    if (data.statBoard) {
+    if (isStatBoardBaselineReady(data.statBoard ?? null)) {
       setStatBoardCache((prev) => {
         const next = new Map(prev)
         next.set(id, data.statBoard!)
@@ -977,7 +988,7 @@ function pushRaceHistory(id: string) {
 
   const statRetryCountRef = useRef<Map<string, number>>(new Map())
   const isMissingRequiredStatBoard = (data: RaceApiPayload) =>
-    Boolean(data.race && !data.statBoard)
+    Boolean(data.race && !isStatBoardBaselineReady(data.statBoard ?? null))
 
   function markStatFailed(id: string) {
     setStatFailedRaceIds((prev) => {
@@ -1008,10 +1019,10 @@ function pushRaceHistory(id: string) {
       "low",
       undefined,
       undefined,
-      (data) => Boolean(data.statBoard)
+      (data) => isStatBoardBaselineReady(data.statBoard ?? null)
     )
       .then((data) => {
-        if (!data.statBoard) {
+        if (!isStatBoardBaselineReady(data.statBoard ?? null)) {
           fullFetchStartedRef.current.delete(id)
           const attempts = statRetryCountRef.current.get(id) ?? 0
           if (attempts < 2) {
@@ -1215,7 +1226,7 @@ function pushRaceHistory(id: string) {
     const showingPartial = partialRaceIds.has(raceId) || Boolean(peeked?.partial && !statBoardCache.has(raceId))
     if (hasFullRace) {
       setLoadingRaceId((current) => (current === raceId ? null : current))
-      const needsStatBoard = !statBoardCache.has(raceId) && !statFailedRaceIds.has(raceId)
+      const needsStatBoard = !isStatBoardBaselineReady(statBoardCache.get(raceId) ?? null) && !statFailedRaceIds.has(raceId)
       if (storedReady && needsStatBoard) {
         startStatBoardFetch(raceId)
       }

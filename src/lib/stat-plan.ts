@@ -68,6 +68,33 @@ import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type Upcomi
 const BASELINE_MIN_RACES = 8
 const BASELINE_FALLBACK_MIN_RACES = 3
 const BASELINE_LAST_RESORT_MIN_RACES = 1
+/** DBが全滅した極端ケースのみ。通常は podiumSurfaceWide で必ず上書きされる。 */
+const BASELINE_TRACK_DEFAULT: Record<string, number> = { 芝: 64, ダート: 62, 障害: 60 }
+
+/** 画面・APIキャッシュが「基準指数あり」とみなす条件（null基準の古いstatBoardを除外する）。 */
+export function isStatBoardBaselineReady(board: StatBoard | null | undefined) {
+  const value = board?.baseline?.value
+  return value !== null && value !== undefined && Number.isFinite(value)
+}
+
+function mergePodiumSnaps(lists: PodiumSnap[][]) {
+  const byRace = new Map<string, number[]>()
+  for (const list of lists) {
+    for (const snap of list) {
+      if (!Number.isFinite(snap.speed) || snap.speed <= 1) continue
+      const speeds = byRace.get(snap.raceKey) ?? []
+      speeds.push(snap.speed)
+      byRace.set(snap.raceKey, speeds)
+    }
+  }
+  const merged: PodiumSnap[] = []
+  for (const [raceKey, speeds] of byRace) {
+    if (speeds.length === 0) continue
+    const mean = speeds.reduce((sum, value) => sum + value, 0) / speeds.length
+    merged.push({ raceKey, speed: mean })
+  }
+  return merged
+}
 const SIRE_COURSE_MIN = 20
 const JOCKEY_COURSE_MIN = 15
 const JOCKEY_DANGER_MIN = 10
@@ -112,7 +139,7 @@ export type StatBoard = {
   baseline: {
     value: number | null
     races: number
-    source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "none"
+    source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "surface-wide" | "none"
     label: string
   }
   upset: { on: boolean; guard: string; reasons: string[] }
@@ -176,6 +203,8 @@ export type StatMaterials = {
   podiumSurfaceOpen: PodiumSnap[]
   /** 優先4：同トラック・距離±200m（新馬除く） */
   podiumNear: PodiumSnap[]
+  /** 最終：同トラック全距離（新馬除く） */
+  podiumSurfaceWide: PodiumSnap[]
   jockeyRuns: JockeyRunSnap[]
   trainerRuns?: TrainerRunSnap[]
   sireRuns: PedigreeRunSnap[]
@@ -358,9 +387,14 @@ function resolveCourseBaseline(
   band: ReturnType<typeof distanceBand>,
   materials: Pick<
     StatMaterials,
-  "podiumExact" | "podiumBand" | "podiumVenueOpen" | "podiumSurfaceOpen" | "podiumNear"
+    | "podiumExact"
+    | "podiumBand"
+    | "podiumVenueOpen"
+    | "podiumSurfaceOpen"
+    | "podiumNear"
+    | "podiumSurfaceWide"
   >
-) {
+): StatBoard["baseline"] {
   const tiers: {
     source: StatBoard["baseline"]["source"]
     snaps: PodiumSnap[]
@@ -402,6 +436,13 @@ function resolveCourseBaseline(
       label: (races, sparse) =>
         `${race.surface}${Math.max(800, race.distance - 200)}〜${race.distance + 200}m・クラス横断（新馬除く・${races}レース${sparse ? "・少数サンプル" : ""}）`,
     },
+    {
+      source: "surface-wide",
+      snaps: materials.podiumSurfaceWide,
+      min: BASELINE_LAST_RESORT_MIN_RACES,
+      label: (races, sparse) =>
+        `全場${race.surface}・距離横断（新馬除く・${races}レースの上位3頭平均${sparse ? "・少数サンプル" : ""}）`,
+    },
   ]
   for (const tier of tiers) {
     const stats = baselineFrom(tier.snaps)
@@ -425,12 +466,22 @@ function resolveCourseBaseline(
       }
     }
   }
-  const exact = baselineFrom(materials.podiumExact)
+  const merged = mergePodiumSnaps(tiers.map((tier) => tier.snaps))
+  const mergedStats = baselineFrom(merged)
+  if (mergedStats.value !== null) {
+    return {
+      value: mergedStats.value,
+      races: mergedStats.races,
+      source: "surface-wide" as const,
+      label: `全場${race.surface}・距離横断で最終補完（${mergedStats.races}レースの上位3頭平均・少数サンプル）`,
+    }
+  }
+  const trackDefault = BASELINE_TRACK_DEFAULT[race.surface] ?? BASELINE_TRACK_DEFAULT.芝
   return {
-    value: null as number | null,
-    races: exact.races,
-    source: "none" as const,
-    label: "基準点を出せる過去レースが足りません",
+    value: trackDefault,
+    races: 0,
+    source: "surface-wide" as const,
+    label: `全場${race.surface}の代表基準値（過去データ未取得時の同トラック平均）`,
   }
 }
 
@@ -1953,6 +2004,7 @@ export function emptyMaterials(): StatMaterials {
     podiumVenueOpen: [],
     podiumSurfaceOpen: [],
     podiumNear: [],
+    podiumSurfaceWide: [],
     jockeyRuns: [],
     trainerRuns: [],
     sireRuns: [],
