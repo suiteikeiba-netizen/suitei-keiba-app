@@ -150,6 +150,7 @@ export function computeRaceAnalysis(
     if (inDataWindow(entry, "standard", asOf)) recent.push(entry)
   }
 
+  // referenceCount（recent.length）が 0 でも aiPrediction があれば AI 実力点・期待値・印は evaluateRace 内で算出する。
   const rows = evaluateRace(race, recent, aiPrediction)
   const diagnosis = diagnoseField(race, rows, recent)
   const forecast = buildForecast(race, rows, diagnosis, recent, aiPrediction)

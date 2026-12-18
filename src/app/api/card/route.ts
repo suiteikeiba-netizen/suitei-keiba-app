@@ -68,6 +68,17 @@ const CARD_REVALIDATE_SECONDS = 600
 if (CARD_REVALIDATE_SECONDS > 600) {
   throw new Error("CARD_REVALIDATE_SECONDS は600秒を超えられません。")
 }
+/** 1レース payload 計算時の各 Supabase スライス。超過時は空で続行し part=race 全体のハングを防ぐ。 */
+const RACE_DB_STEP_TIMEOUT_MS = 10_000
+
+function withRaceDbTimeout<T>(promise: Promise<T>, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => {
+      setTimeout(() => resolve(fallback), RACE_DB_STEP_TIMEOUT_MS)
+    }),
+  ]).catch(() => fallback)
+}
 /** 開催一覧だけは長めに保持。個別レースのオッズ・馬体重は CARD_REVALIDATE_SECONDS のまま。 */
 const BOARD_INDEX_REVALIDATE_SECONDS = 3600
 const RACE_ID = /^(\d{4}-\d{2}-\d{2})\|[^|]+\|\d{1,2}$/
@@ -426,10 +437,10 @@ async function computeSingleRacePayload(
   }
 
   const [enrichedList, scoreEntries, aiPrediction, samples] = await Promise.all([
-    attachHorseForm([rawRace]),
-    loadRaceScoreEntries(rawRace).catch(() => []),
-    loadAiPredictionsForRace(rawRace.id, { includeModels: false }).catch(() => null),
-    loadJockeyRideSampleMap(rawRace.meetingDate, jockeySampleNames([rawRace])).catch(() => new Map()),
+    withRaceDbTimeout(attachHorseForm([rawRace]), [rawRace]),
+    withRaceDbTimeout(loadRaceScoreEntries(rawRace), []),
+    withRaceDbTimeout(loadAiPredictionsForRace(rawRace.id, { includeModels: false }), null),
+    withRaceDbTimeout(loadJockeyRideSampleMap(rawRace.meetingDate, jockeySampleNames([rawRace])), new Map()),
   ])
   const enriched = enrichedList[0] ?? rawRace
   const extraNames = jockeySampleNames([enriched]).filter((name) => {
@@ -437,7 +448,7 @@ async function computeSingleRacePayload(
     return Boolean(key && !samples.has(key))
   })
   if (extraNames.length > 0) {
-    const extra = await loadJockeyRideSampleMap(enriched.meetingDate, extraNames).catch(() => new Map())
+    const extra = await withRaceDbTimeout(loadJockeyRideSampleMap(enriched.meetingDate, extraNames), new Map())
     for (const [key, value] of extra) samples.set(key, value)
   }
   const race = { ...annotateJockeySamples(enriched, samples), horseCount: enriched.horses.length }
@@ -1319,15 +1330,23 @@ async function buildFastRaceResponse(raceId: string) {
     if (acceptedWarm) return fastRaceBody(publishRace(acceptedWarm))
   }
   const sidecarAi = pickRaceAiBundle(
+    fastBody.aiPrediction,
+    fastBody.analysis?.aiPrediction,
     warmPrepared?.aiPrediction,
     warmPrepared?.analysis?.aiPrediction,
     cachedPayload?.aiPrediction,
     cachedPayload?.analysis?.aiPrediction
   )
-  if (fastBody.race && sidecarAi) {
-    return { ...fastBody, aiPrediction: sidecarAi, partial: fastBody.partial !== false }
+  if (fastBody.race) {
+    const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
+    const analysis = fastBody.analysis ?? warmPrepared?.analysis ?? null
+    return {
+      ...fastBody,
+      aiPrediction,
+      analysis,
+      partial: true as const,
+    }
   }
-  if (fastBody.race) return fastBody
   const warmRace = warmPrepared?.race ?? (await warmRaceShell(raceId))
   if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
     const ai = pickRaceAiBundle(warmPrepared?.aiPrediction, warmPrepared?.analysis?.aiPrediction)

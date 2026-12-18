@@ -2,7 +2,8 @@ import { loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { buildRaceLockStatus } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
-import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { raceAiBundleHasUsableProbs } from "@/lib/ai-bundle"
+import { computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { createServerSupabase as createSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
 import { supabaseEnv } from "@/lib/supabase"
 import { isGradedRace } from "@/lib/stakes"
@@ -588,9 +589,9 @@ function analysisFromSnapshot(
 }
 
 /**
- * 開いた1レースの初回表示用。upcoming_races の枠・馬名・オッズだけを即返す。
- * 印・AI評価・保存済みスナップショットは読まない（第2段階の race/stat 取得に任せる）。
- * 未ロックは600秒、発走10分前ロック済みは長時間メモリに残す。
+ * 開いた1レースの初回表示用。upcoming_races と当該レースの ai_horse_predictions を並列取得する。
+ * AI 勝率が取れた場合は過去走なしでも evaluateRace 済み analysis を同梱（stat・過去走スライスは part=stat/race へ）。
+ * 12/13以降の未ロックで AI 欠損のみの応答はメモリキャッシュに載せない。
  */
 export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   const empty: FastRaceCard = { race: null, analysis: null, aiPrediction: null }
@@ -602,11 +603,31 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   if (pending) return pending
 
   const task = (async (): Promise<FastRaceCard> => {
-    const raw = await loadUpcomingRaceRawLean(raceId)
+    const [raw, aiPrediction] = await Promise.all([
+      loadUpcomingRaceRawLean(raceId),
+      loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => ({
+        racePrediction: null,
+        horses: [],
+        models: [],
+        source: "error" as const,
+      })),
+    ])
     if (!raw) return empty
     const race = { ...raw, horseCount: raw.horses.length }
-    const body: FastRaceCard = { race, analysis: null, aiPrediction: null, partial: true }
-    fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
+    const usableAi = raceAiBundleHasUsableProbs(aiPrediction) ? aiPrediction : null
+    const asOf = todayInTokyo()
+    const analysis =
+      usableAi !== null ? computeRaceAnalysis(race, [], asOf, usableAi, null) : null
+    const body: FastRaceCard = {
+      race,
+      analysis,
+      aiPrediction: usableAi,
+      partial: true,
+    }
+    const openWithoutAi = race.meetingDate > "2026-12-12" && !usableAi
+    if (!openWithoutAi) {
+      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
+    }
     return body
   })().finally(() => {
     if (fastCardPending.get(raceId) === task) fastCardPending.delete(raceId)

@@ -1,3 +1,6 @@
+import { pickRaceAiBundle, raceAiBundleHasUsableProbs } from "@/lib/ai-bundle"
+import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { todayInTokyo } from "@/lib/window"
 
 type CacheEntry = { at: number; data: unknown }
@@ -119,12 +122,44 @@ function defaultTtlFor(url: string): number {
   return STATIC_TTL_MS
 }
 
+type CardRaceJson = {
+  race?: { id?: string; horses?: { name?: string }[] } | null
+  analysis?: ComputedRaceAnalysis | null
+  aiPrediction?: RaceAiPredictionBundle | null
+  source?: string
+}
+
+/** AI 未同梱・評価未算出の速報レスポンスを 600 秒保持しない。 */
+export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolean {
+  if (!data || typeof data !== "object") return false
+  if (url.includes("/api/ai-predictions")) {
+    const bundle = data as RaceAiPredictionBundle
+    if (bundle.source === "error" || bundle.source === "database-empty" || bundle.source === "unavailable") {
+      return false
+    }
+    return raceAiBundleHasUsableProbs(bundle)
+  }
+  if (!url.includes("/api/card")) return true
+  if (url.includes("part=board") || url.includes("part=spotlight") || url.includes("part=roi") || url.includes("part=live")) {
+    return true
+  }
+  const payload = data as CardRaceJson
+  if (!payload.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return false
+  const ai = pickRaceAiBundle(payload.aiPrediction, payload.analysis?.aiPrediction)
+  if (raceAiBundleHasUsableProbs(ai)) return true
+  const evaluated = payload.analysis?.evaluated
+  if (Array.isArray(evaluated) && evaluated.length > 0) return true
+  if (url.includes("fast=1")) return false
+  return false
+}
+
 function isFastFetchUrl(url: string): boolean {
   return url.includes("fast=1") || url.startsWith("/api/card?part=board") || url.startsWith("/api/card?part=spotlight")
 }
 
 function defaultTimeoutFor(url: string): number {
   if (url.includes("fast=1")) return RACE_FAST_FETCH_TIMEOUT_MS
+  if (url.includes("part=race") && !url.includes("fast=1")) return 45_000
   if (url.startsWith("/api/card?part=board") || url.startsWith("/api/card?part=spotlight")) {
     return FAST_FETCH_TIMEOUT_MS
   }
@@ -168,7 +203,11 @@ export function dropCachedJson(url: string): void {
 
 export function peekCachedJson<T>(url: string): T | undefined {
   const requestUrl = liveCardUrl(url)
-  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+  let stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+  if (stored && !shouldRetainCardJsonInMemory(requestUrl, stored.data)) {
+    memory.delete(requestUrl)
+    stored = undefined
+  }
   if (stored && !memory.has(requestUrl)) {
     memory.set(requestUrl, stored)
   }
@@ -183,7 +222,11 @@ export function cachedJson<T>(
   shouldCache?: (data: T) => boolean
 ): Promise<T> {
   const requestUrl = liveCardUrl(url)
-  const stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+  let stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+  if (stored && !shouldRetainCardJsonInMemory(requestUrl, stored.data)) {
+    memory.delete(requestUrl)
+    stored = undefined
+  }
   const ttl = isFinishedCache(requestUrl, stored?.data) ? FINISHED_TTL_MS : (ttlMs ?? defaultTtlFor(url))
   if (stored !== undefined && Date.now() - stored.at < ttl) {
     if (!memory.has(requestUrl)) memory.set(requestUrl, stored)
@@ -217,7 +260,9 @@ export function cachedJson<T>(
           throw new Error(detail)
         }
         const data = (await response.json()) as T
-        if (!shouldCache || shouldCache(data)) {
+        const retain =
+          shouldRetainCardJsonInMemory(requestUrl, data) && (!shouldCache || shouldCache(data))
+        if (retain) {
           const entry = { at: Date.now(), data }
           memory.set(requestUrl, entry)
           writeSessionCache(requestUrl, entry)
@@ -226,7 +271,11 @@ export function cachedJson<T>(
         return data
       } catch (error) {
         lastError = error
-        const fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+        let fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
+        if (fallback && !shouldRetainCardJsonInMemory(requestUrl, fallback.data)) {
+          memory.delete(requestUrl)
+          fallback = undefined
+        }
         if (fallback !== undefined) {
           return fallback.data as T
         }

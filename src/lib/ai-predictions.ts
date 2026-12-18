@@ -21,6 +21,39 @@ type RawRow = Record<string, unknown>
 
 const LOCAL_CACHE_PATH = path.join(process.cwd(), "ml", "artifacts", "latest_upcoming_predictions.json")
 const CACHE_TTL_MS = 60 * 1000
+/** 1レース分の ai_* 取得。超過時は error を返しメモリ・CDN に載せない。 */
+const AI_RACE_FETCH_TIMEOUT_MS = 8_000
+
+function isAiBundleCacheable(bundle: RaceAiPredictionBundle): boolean {
+  return (
+    (bundle.source === "database" || bundle.source === "local-cache") &&
+    (Boolean(bundle.racePrediction) || bundle.horses.length > 0)
+  )
+}
+
+function emptyAiErrorBundle(): RaceAiPredictionBundle {
+  return { racePrediction: null, horses: [], models: [], source: "error" }
+}
+
+function emptyAiDbBundle(): RaceAiPredictionBundle {
+  return { racePrediction: null, horses: [], models: [], source: "database-empty" }
+}
+
+function withTimeoutReject<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(label)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
 const AI_MODEL_RUN_COLUMNS =
   "model_version,algorithm,role,is_active,feature_version,calibration_version,training_started_at,training_completed_at,train_date_min,train_date_max,valid_date_min,valid_date_max,calib_date_min,calib_date_max,test_date_min,test_date_max,metrics,config"
 const AI_RACE_PREDICTION_COLUMNS =
@@ -360,7 +393,7 @@ export async function loadAiPredictionsForRace(
 
   const now = Date.now()
   const hit = racePredictionCache.get(raceId)
-  if (hit && now - hit.at < CACHE_TTL_MS) {
+  if (hit && now - hit.at < CACHE_TTL_MS && isAiBundleCacheable(hit.data)) {
     if (!includeModels && hit.data.models.length > 0) {
       return { ...hit.data, models: [] }
     }
@@ -375,20 +408,32 @@ export async function loadAiPredictionsForRace(
   const task = (async (): Promise<RaceAiPredictionBundle> => {
     if (Date.now() >= supabaseTableMissingUntil) {
       try {
-        const supabase = createServerSupabase()
-        const [raceRes, horseRes, modelsRes] = await Promise.all([
-          supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_id", raceId).maybeSingle(),
-          supabase
-            .from("ai_horse_predictions")
-            .select(AI_HORSE_PREDICTION_COLUMNS)
-            .eq("race_id", raceId)
-            .order("horse_number", { ascending: true }),
-          includeModels ? loadActiveAiModels() : Promise.resolve({ models: [] as AiModelRunRecord[], source: "database" as const }),
-        ])
+        const fetchFromDb = async () => {
+          const supabase = createServerSupabase()
+          const [raceRes, horseRes, modelsRes] = await Promise.all([
+            supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_id", raceId).maybeSingle(),
+            supabase
+              .from("ai_horse_predictions")
+              .select(AI_HORSE_PREDICTION_COLUMNS)
+              .eq("race_id", raceId)
+              .order("horse_number", { ascending: true }),
+            includeModels
+              ? loadActiveAiModels()
+              : Promise.resolve({ models: [] as AiModelRunRecord[], source: "database" as const }),
+          ])
+          return { raceRes, horseRes, modelsRes }
+        }
+        const { raceRes, horseRes, modelsRes } = await withTimeoutReject(
+          fetchFromDb(),
+          AI_RACE_FETCH_TIMEOUT_MS,
+          "ai-predictions-timeout"
+        )
         const firstErr = raceRes.error || horseRes.error
         if (firstErr) {
           if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
-        } else if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
+          return emptyAiErrorBundle()
+        }
+        if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
           const racePrediction = raceRes.data ? mapRaceRow(raceRes.data as RawRow) : null
           const result: RaceAiPredictionBundle = {
             racePrediction,
@@ -399,11 +444,12 @@ export async function loadAiPredictionsForRace(
             models: includeModels ? modelsRes.models.filter((m) => m.isActive) : [],
             source: "database",
           }
-          racePredictionCache.set(raceId, { at: Date.now(), data: result })
+          if (isAiBundleCacheable(result)) racePredictionCache.set(raceId, { at: Date.now(), data: result })
           return result
         }
+        return emptyAiDbBundle()
       } catch {
-        // Fall back gracefully
+        return emptyAiErrorBundle()
       }
     }
 
@@ -421,12 +467,12 @@ export async function loadAiPredictionsForRace(
           models: includeModels ? local.models.filter((m) => m.isActive) : [],
           source: "local-cache",
         }
-        racePredictionCache.set(raceId, { at: Date.now(), data: result })
+        if (isAiBundleCacheable(result)) racePredictionCache.set(raceId, { at: Date.now(), data: result })
         return result
       }
     }
 
-    return { racePrediction: null, horses: [], models: [], source: "unavailable" }
+    return emptyAiDbBundle()
   })().finally(() => {
     racePredictionPending.delete(raceId)
   })

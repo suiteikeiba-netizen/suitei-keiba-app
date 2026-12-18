@@ -71,5 +71,5 @@ export type RaceAiPredictionBundle = {
   racePrediction: AiRacePredictionRecord | null
   horses: AiHorsePredictionRecord[]
   models: AiModelRunRecord[]
-  source: "database" | "local-cache" | "unavailable"
+  source: "database" | "database-empty" | "local-cache" | "error" | "unavailable"
 }

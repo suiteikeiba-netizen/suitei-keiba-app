@@ -32,7 +32,13 @@ import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/l
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { BOARD_BUSY_MESSAGE } from "@/lib/board-user-messages"
-import { cachedJson, dropCachedJson, peekCachedJson, RACE_FAST_FETCH_TIMEOUT_MS } from "@/lib/client-cache"
+import {
+  cachedJson,
+  dropCachedJson,
+  peekCachedJson,
+  RACE_FAST_FETCH_TIMEOUT_MS,
+  shouldRetainCardJsonInMemory,
+} from "@/lib/client-cache"
 import { prefetchCareerTable, prefetchMeetingVenue, prefetchRaceCard } from "@/lib/card-prefetch"
 import { courseKey, isKnownVenue } from "@/lib/courses"
 import type { JockeyReport } from "@/lib/profile-agg"
@@ -595,6 +601,22 @@ type RaceApiPayload = {
   partial?: boolean
 }
 
+function racePayloadHasEvaluated(data: RaceApiPayload): boolean {
+  return Boolean(data.analysis?.evaluated && data.analysis.evaluated.length > 0)
+}
+
+function racePayloadHasUsableAi(data: RaceApiPayload): boolean {
+  return raceAiBundleHasUsableProbs(pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction))
+}
+
+function shouldApplyRacePayload(data: RaceApiPayload): boolean {
+  return Boolean(data.race && (racePayloadHasEvaluated(data) || racePayloadHasUsableAi(data)))
+}
+
+function retainRaceCardJson(url: string, data: RaceApiPayload): boolean {
+  return shouldRetainCardJsonInMemory(url, data) && shouldApplyRacePayload(data)
+}
+
 /** ブラウザ内インメモリSWRキャッシュ。再訪・再マウント時に0msで即時描画する。 */
 const raceMemoryCache = new Map<string, { at: number; payload: RaceApiPayload }>()
 
@@ -615,7 +637,19 @@ function saveRaceMemory(id: string, data: RaceApiPayload) {
         ? prev!.statBoard!
         : null,
     scoreEntries: data.scoreEntries ?? prev?.scoreEntries,
-    partial: data.partial === false ? false : (data.partial ?? prev?.partial),
+    partial: false,
+  }
+  if (data.partial === false) {
+    merged.partial = false
+  } else if (isStatBoardBaselineReady(merged.statBoard ?? null)) {
+    merged.partial = false
+  } else if (
+    Boolean(merged.analysis?.forecast && merged.analysis.evaluated && merged.analysis.evaluated.length > 0) &&
+    racePayloadHasUsableAi(merged)
+  ) {
+    merged.partial = false
+  } else {
+    merged.partial = data.partial ?? prev?.partial ?? false
   }
   raceMemoryCache.set(id, { at: Date.now(), payload: merged })
 }
@@ -1020,7 +1054,7 @@ function pushRaceHistory(id: string) {
     Boolean(data.race && !isStatBoardBaselineReady(data.statBoard ?? null))
 
   const isRaceAnalysisReady = (data: RaceApiPayload) =>
-    Boolean(data.race && data.analysis?.forecast && data.analysis.evaluated.length > 0 && data.partial !== true)
+    Boolean(data.race && data.analysis?.forecast && data.analysis.evaluated.length > 0)
 
   function markStatFailed(id: string) {
     setStatFailedRaceIds((prev) => {
@@ -1125,34 +1159,38 @@ function pushRaceHistory(id: string) {
       next.delete(id)
       return next
     })
+    const fullRaceUrl = `/api/card?part=race&race=${encodeURIComponent(id)}`
     cachedJson<RaceApiPayload>(
-      `/api/card?part=race&race=${encodeURIComponent(id)}`,
+      fullRaceUrl,
       "low",
       undefined,
       undefined,
-      (data) => isRaceAnalysisReady(data)
+      (data) => retainRaceCardJson(fullRaceUrl, data)
     )
       .then((data) => {
-        if (!data.race || data.partial) {
+        if (!data.race) {
           fullFetchStartedRef.current.delete(id)
           return
         }
-        if (isMissingRequiredStatBoard(data)) {
-          writeRacePayload(data, true)
+        if (!shouldApplyRacePayload(data)) {
           fullFetchStartedRef.current.delete(id)
-          if (isRaceAnalysisReady(data)) {
-            startStatBoardFetch(id)
-          }
+          return
+        }
+        writeRacePayload(data, true)
+        if (isMissingRequiredStatBoard(data)) {
+          if (isRaceAnalysisReady(data)) startStatBoardFetch(id)
+          fullFetchStartedRef.current.delete(id)
           return
         }
         statRetryCountRef.current.delete(id)
-        setPartialRaceIds((prev) => {
-          if (!prev.has(id)) return prev
-          const next = new Set(prev)
-          next.delete(id)
-          return next
-        })
-        writeRacePayload(data, true)
+        if (isRaceAnalysisReady(data)) {
+          setPartialRaceIds((prev) => {
+            if (!prev.has(id)) return prev
+            const next = new Set(prev)
+            next.delete(id)
+            return next
+          })
+        }
         fullFetchStartedRef.current.delete(id)
       })
       .catch(() => {
@@ -1178,17 +1216,20 @@ function pushRaceHistory(id: string) {
           .catch(() => {})
         return
       }
+      const refreshRaceUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}`
       cachedJson<RaceApiPayload>(
-        `/api/card?part=race&race=${encodeURIComponent(raceId)}`,
+        refreshRaceUrl,
         "high",
         undefined,
         undefined,
-        (data) => isRaceAnalysisReady(data) || Boolean(data.partial && data.race)
+        (data) => retainRaceCardJson(refreshRaceUrl, data)
       )
         .then((data) => {
-          if (cancel || !data.race || data.partial) return
+          if (cancel || !data.race) return
+          if (shouldApplyRacePayload(data)) writeRacePayload(data, true)
+          else return
           if (isMissingRequiredStatBoard(data)) {
-            writeRacePayload(data, true)
+            if (isRaceAnalysisReady(data)) startStatBoardFetch(raceId)
             const attempts = statRetryCountRef.current.get(raceId) ?? 0
             if (attempts < 3) {
               statRetryCountRef.current.set(raceId, attempts + 1)
@@ -1200,13 +1241,14 @@ function pushRaceHistory(id: string) {
             return
           }
           statRetryCountRef.current.delete(raceId)
-          setPartialRaceIds((prev) => {
-            if (!prev.has(raceId)) return prev
-            const next = new Set(prev)
-            next.delete(raceId)
-            return next
-          })
-          writeRacePayload(data, true)
+          if (isRaceAnalysisReady(data)) {
+            setPartialRaceIds((prev) => {
+              if (!prev.has(raceId)) return prev
+              const next = new Set(prev)
+              next.delete(raceId)
+              return next
+            })
+          }
         })
         .catch(() => {})
     }
@@ -1277,18 +1319,32 @@ function pushRaceHistory(id: string) {
       }
       if (!hasAi) {
         let cancelAi = false
-        cachedJson<RaceAiPredictionBundle>(`/api/ai-predictions?race=${encodeURIComponent(raceId)}`, "high")
+        const aiUrl = `/api/ai-predictions?race=${encodeURIComponent(raceId)}`
+        cachedJson<RaceAiPredictionBundle>(
+          aiUrl,
+          "high",
+          undefined,
+          undefined,
+          (bundle) => shouldRetainCardJsonInMemory(aiUrl, bundle)
+        )
           .then((bundle) => {
             if (cancelAi) return
+            if (!raceAiBundleHasUsableProbs(bundle)) {
+              dropCachedJson(aiUrl)
+              if (!fullFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
+              return
+            }
             setAiPredictionsCache((prev) => {
               if (raceAiBundleHasUsableProbs(prev.get(raceId))) return prev
-              if (!raceAiBundleHasUsableProbs(bundle)) return prev
               const next = new Map(prev)
               next.set(raceId, bundle)
               return next
             })
           })
-          .catch(() => {})
+          .catch(() => {
+            dropCachedJson(aiUrl)
+            if (!fullFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
+          })
         return () => {
           cancel = true
           cancelAi = true
@@ -1356,7 +1412,13 @@ function pushRaceHistory(id: string) {
       else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
     }
     const fetchFastRace = () => {
-      cachedJson<RaceApiPayload>(fastUrl, "high", undefined, RACE_FAST_FETCH_TIMEOUT_MS)
+      cachedJson<RaceApiPayload>(
+        fastUrl,
+        "high",
+        undefined,
+        RACE_FAST_FETCH_TIMEOUT_MS,
+        (data) => retainRaceCardJson(fastUrl, data)
+      )
         .then((data) => {
           applyFastPayload(data)
         })

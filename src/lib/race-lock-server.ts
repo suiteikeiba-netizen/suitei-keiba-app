@@ -88,7 +88,11 @@ function parseAiPrediction(raw: unknown): RaceAiPredictionBundle | null {
     horses: obj.horses as RaceAiPredictionBundle["horses"],
     models: Array.isArray(obj.models) ? (obj.models as RaceAiPredictionBundle["models"]) : [],
     source:
-      obj.source === "database" || obj.source === "local-cache" || obj.source === "unavailable"
+      obj.source === "database" ||
+      obj.source === "database-empty" ||
+      obj.source === "local-cache" ||
+      obj.source === "error" ||
+      obj.source === "unavailable"
         ? obj.source
         : "database",
   }
