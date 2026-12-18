@@ -89,20 +89,22 @@ function spotlightShowsCompleteTen(data: { days?: SpotlightDayResult[] } | null 
 function SpotlightTenExplainer() {
   const [open, setOpen] = useState(false)
   return (
-    <div className="overflow-hidden rounded-xl border border-[#B7791F]/40 bg-[#FDF6E7] text-left text-sm text-[#4A5568] shadow-[0_1px_6px_rgba(27,67,50,0.05)]">
+    <div className="text-left text-sm text-[#4A5568]">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left font-semibold text-[#1B4332] transition-colors hover:bg-[#F8ECD4] active:bg-[#F3E2BE]"
+        className={cn(
+          "inline-flex min-h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
+          open
+            ? "border-[#1B4332] bg-[#E8F1EC] text-[#1B4332]"
+            : "border-[#DCE4DE] bg-[#F8F9F6] text-[#4A5568] hover:border-[#1B4332]/40 hover:text-[#1B4332]"
+        )}
       >
-        <span className="min-w-0 flex-1 leading-snug">注目馬10選の仕組み・公開タイミングの説明</span>
-        <span aria-hidden className="shrink-0 text-base leading-none text-[#975A16]">
-          {open ? "▲" : "▼"}
-        </span>
+        <span className="truncate">注目馬10選の仕組み・公開タイミング {open ? "▲" : "▼"}</span>
       </button>
       {open ? (
-        <div className="space-y-2 border-t border-[#E8DCC4] px-4 py-3 leading-relaxed">
+        <div className="mt-2.5 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3 leading-relaxed">
           <p>
             ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
           </p>
@@ -875,14 +877,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
                 </div>
               </div>
-              <details className="mt-3 border-t border-[#E2E8E4] pt-2.5 text-left">
-                <summary className="cursor-pointer list-none text-sm font-semibold text-[#1B4332] hover:text-[#143527]">
-                  ※ AIスコアの算出・当日自動更新について
-                </summary>
-                <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
-                  新AIスコアは「学習済みAIの勝率（7割）＋コース適性や買い条件の加点（3割）」を主軸に算出し、レース当日は発走約60分前の速報馬体重・最新の馬場状態・オッズ・騎手変更などを反映して発走10分前まで自動更新され、発走10分前で推奨印・出馬表（印・勝率・期待値・オッズ）・買い目プランを完全確定ロックします。
-                </p>
-              </details>
+              {!isTop10Open ? (
+                <details className="mt-3 border-t border-[#E2E8E4] pt-2.5 text-left">
+                  <summary className="cursor-pointer list-none text-sm font-semibold text-[#1B4332] hover:text-[#143527]">
+                    ※ AIスコア・自動更新について
+                  </summary>
+                  <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
+                    AI勝率とコース適性からスコアを自動算出し、当日の馬体重・馬場・オッズ・騎手変更を反映して発走10分前に確定ロックします。
+                  </p>
+                </details>
+              ) : null}
               {isTop10Open ? (
                 <div className="mt-3 space-y-3">
                   <SpotlightTenExplainer />
