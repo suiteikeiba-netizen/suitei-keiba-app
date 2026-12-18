@@ -1215,7 +1215,11 @@ function pushRaceHistory(id: string) {
     const showingPartial = partialRaceIds.has(raceId) || Boolean(peeked?.partial && !statBoardCache.has(raceId))
     if (hasFullRace) {
       setLoadingRaceId((current) => (current === raceId ? null : current))
-      if (!storedReady && (showingPartial || !statBoardCache.has(raceId))) {
+      const needsStatBoard = !statBoardCache.has(raceId) && !statFailedRaceIds.has(raceId)
+      if (storedReady && needsStatBoard) {
+        startStatBoardFetch(raceId)
+      }
+      if (!storedReady && (showingPartial || needsStatBoard)) {
         startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
       } else if (!isImmutableRace && isTodayRace && liveStale) {
         refreshLive()
@@ -1275,6 +1279,7 @@ function pushRaceHistory(id: string) {
         writeRacePayload(data, true)
         setLoadingRaceId((current) => (current === raceId ? null : current))
         if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
+        else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
       })
       .catch((error: unknown) => {
         if (cancel) return
