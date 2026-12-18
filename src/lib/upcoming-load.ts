@@ -19,6 +19,7 @@ import {
 } from "@/lib/upcoming"
 import { canonicalGoing, type Direction, type Surface, type TrackCondition, type Venue } from "@/lib/types"
 import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
+import { readFastRaceCardSnapshot } from "@/lib/fast-race-snapshot"
 import { readCardCacheEntry, readWarmIndex } from "@/lib/card-warmup"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
@@ -460,6 +461,11 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
   if (inflight) return inflight
 
   const task = (async (): Promise<UpcomingRace | null> => {
+    const fromBundled = readFastRaceCardSnapshot(raceId)
+    if (fromBundled) {
+      raceRawLeanCache.set(raceId, { at: Date.now(), race: fromBundled })
+      return fromBundled
+    }
     if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS) {
       const fromWeek = weekRawCache.racesById.get(raceId) ?? null
       if (fromWeek) return { ...fromWeek, horseCount: fromWeek.horses.length }

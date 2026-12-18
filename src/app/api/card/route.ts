@@ -1200,11 +1200,16 @@ async function buildFastRaceResponse(raceId: string) {
       partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
     }
   }
-  const warmRace = await warmRaceShell(raceId)
-  if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
-    return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
-  }
-  return loadFastRaceCard(raceId)
+  const [warmBody, fastBody] = await Promise.all([
+    (async () => {
+      const warmRace = await warmRaceShell(raceId)
+      if (!warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) return null
+      return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
+    })(),
+    loadFastRaceCard(raceId),
+  ])
+  if (warmBody?.race) return warmBody
+  return fastBody
 }
 
 const readSharedSpotlight = unstable_cache(

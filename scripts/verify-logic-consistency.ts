@@ -1636,8 +1636,25 @@ async function main() {
     if (!existsSync(resolve(root, "src/data/board-meeting-index-snapshot.json"))) {
       c11Failures.push("src/data/board-meeting-index-snapshot.json（開催一覧スナップショット）がない")
     }
+    if (!existsSync(resolve(root, "src/data/fast-race-cards-snapshot.json"))) {
+      c11Failures.push("src/data/fast-race-cards-snapshot.json（fast=1出走表スナップショット）がない")
+    }
+    const fastSnapPath = resolve(root, "src/data/fast-race-cards-snapshot.json")
+    if (existsSync(fastSnapPath)) {
+      const fastSnap = JSON.parse(readFileSync(fastSnapPath, "utf8")) as { races?: Record<string, unknown> }
+      const fastRaceCount = fastSnap.races ? Object.keys(fastSnap.races).length : 0
+      if (fastRaceCount < 72) {
+        c11Failures.push(`fast-race-cards-snapshot.json のレース数が72未満 (${fastRaceCount})`)
+      }
+    }
     if (!existsSync(resolve(root, "src/lib/board-index-snapshot.ts"))) {
       c11Failures.push("src/lib/board-index-snapshot.ts（開催一覧スナップショット読込）が欠落")
+    }
+    if (!existsSync(resolve(root, "src/lib/fast-race-snapshot.ts"))) {
+      c11Failures.push("src/lib/fast-race-snapshot.ts（fast=1出走表スナップショット読込）が欠落")
+    }
+    if (!upcomingLoadSrc.includes("readFastRaceCardSnapshot")) {
+      c11Failures.push("upcoming-load が readFastRaceCardSnapshot による同梱スナップショット即時返却を使っていない")
     }
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
