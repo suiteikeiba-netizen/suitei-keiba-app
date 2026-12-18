@@ -33,7 +33,6 @@ const BASE_COLUMNS = [
   "prev_margin_label",
 ].join(",")
 
-const START_COLUMNS = `${BASE_COLUMNS},impost`
 const OPPONENT_COLUMNS = "date,venue,race_name,surface,distance,horse,finish"
 const FETCH_LIMIT = 16
 
@@ -54,11 +53,6 @@ function optionalNum(row: Row, key: string) {
 function positiveInt(value: number | null, max: number) {
   if (value === null || !Number.isInteger(value) || value <= 0 || value > max) return null
   return value
-}
-
-function missingColumn(error: unknown, column: string) {
-  const message = error instanceof Error ? error.message : String(error ?? "")
-  return new RegExp(column, "i").test(message) && /column|schema cache|does not exist|PGRST204/i.test(message)
 }
 
 function entryFromRow(row: Row): CareerEntryRow | null {
@@ -114,26 +108,18 @@ function opponentFromRow(row: Row): CareerOpponentRow | null {
 
 async function readHorseRows(name: string, through: string) {
   const supabase = createServerSupabase()
-  const run = (columns: string) => {
-    let query = supabase
-      .from("race_entries")
-      .select(columns)
-      .eq("horse", name)
-      .gt("finish", 0)
-      .order("date", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(FETCH_LIMIT)
-    if (through) query = query.lte("date", through)
-    return query
-  }
-  const withImpost = await run(START_COLUMNS)
-  if (!withImpost.error) return (withImpost.data ?? []) as unknown as Row[]
-  if (!missingColumn(withImpost.error, "impost")) {
-    throw new Error(withImpost.error.message || "career table failed")
-  }
-  const plain = await run(BASE_COLUMNS)
-  if (plain.error) throw new Error(plain.error.message || "career table failed")
-  return (plain.data ?? []) as unknown as Row[]
+  let query = supabase
+    .from("race_entries")
+    .select(BASE_COLUMNS)
+    .eq("horse", name)
+    .gt("finish", 0)
+    .order("date", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(FETCH_LIMIT)
+  if (through) query = query.lte("date", through)
+  const { data, error } = await query
+  if (error) throw new Error(error.message || "career table failed")
+  return (data ?? []) as unknown as Row[]
 }
 
 async function readOpponents(entries: CareerEntryRow[]) {
