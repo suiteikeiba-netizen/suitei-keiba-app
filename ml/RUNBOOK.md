@@ -8,7 +8,7 @@
 ## 2. 自動運用フロー（`scripts/auto_update_jravan.ps1`）
 | タイミング / モード | JRA-VAN 処理 | AI エンジン自動連携 |
 |---|---|---|
-| 木〜土曜 11:00 (`saturday-card` / `sunday-card`) | 出馬表を `upcoming_races` へ登録 | `ml\predict_upcoming.py` を自動実行し Supabase `ai_*` テーブルを更新（オッズ未公開時は `upset_v1_no_odds` を自動選択） |
+| 金曜・土曜 12:05 (`saturday-card` / `sunday-card`) | 出馬表を `upcoming_races` へ登録 | `ml\predict_upcoming.py` を自動実行し Supabase `ai_*` テーブルを更新（オッズ未公開時は `upset_v1_no_odds` を自動選択） |
 | 土日 8:00〜17:00 10分毎 (`weights`) | 馬体重・馬場・取消・最新単勝オッズを更新 | `ml\predict_upcoming.py` を自動実行し、最新オッズに基づく **AI期待値（`expected_roi`）** と波乱度を即時更新 |
 | 土曜 18:00 (`saturday-results`) | 土曜確定成績・払戻を `race_entries` へ登録 | `ml\monitor_production.py` を実行し、実績勝率・回収率・波乱度的中状況を監査 |
 | 日曜 18:00 (`sunday-results`) | 日曜確定成績・払戻を `race_entries` へ登録 | `ml\monitor_production.py` 実行後、`ml\retrain_pipeline.py --refresh-history` で週末結果を Parquet 学習履歴へ自動反映 |
