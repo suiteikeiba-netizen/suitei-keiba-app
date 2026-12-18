@@ -1018,8 +1018,28 @@ async function main() {
     if (h3.includes("基準点超え") || h3.includes("基準点+3超")) {
       c6Failures.push(`指数65の馬に基準点バッジが誤付与 (${h3.join(",")})`)
     }
+
+    const tierRace = makeRace(horses, {
+      id: "2026-12-19|中山|10",
+      venue: "中山",
+      surface: "ダート",
+      distance: 2400,
+      raceCondition: "2勝クラス",
+      raceName: "香取特別",
+    })
+    const tierMaterials: typeof materials = {
+      ...emptyMaterials(),
+      podiumVenueOpen: Array.from({ length: 5 }, (_, idx) => ({ raceKey: `VEN${idx + 1}`, speed: 71 })),
+    }
+    const tierBoard = buildStatBoard(tierRace, {}, ai, tierMaterials, marks)
+    if (tierBoard.baseline.value !== 71) {
+      c6Failures.push(`基準指数フォールバック(venue-open)が71ではない (${tierBoard.baseline.value})`)
+    }
+    if (tierBoard.baseline.source !== "venue-open") {
+      c6Failures.push(`基準指数フォールバックソースがvenue-openではない (${tierBoard.baseline.source})`)
+    }
   }
-  c6Details.push("新AIスコア加減点・scoreBreakdown・危険人気馬◎〜▲除外・厳密10分前JSTロック(15:00)・基準指数判定OK")
+  c6Details.push("新AIスコア加減点・scoreBreakdown・危険人気馬◎〜▲除外・厳密10分前JSTロック(15:00)・基準指数段階フォールバック判定OK")
   results.push({
     id: "6",
     title: "新AIスコア加減点・危険人気馬除外・厳密10分前JSTロックおよび基準指数判定",

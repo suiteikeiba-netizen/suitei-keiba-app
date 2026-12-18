@@ -692,6 +692,10 @@ function saveImmutableSnapshot(payload: RacePayload) {
   immutableSnapshotCache.set(payload.race.id, payload)
 }
 
+function statBoardBaselineReady(board: StatBoard | null | undefined) {
+  return Boolean(board && board.baseline.value !== null)
+}
+
 function saveImmutableStatBoard(raceId: string, board: StatBoard) {
   if (immutableStatBoardCache.size >= IMMUTABLE_CACHE_MAX && !immutableStatBoardCache.has(raceId)) {
     const firstKey = immutableStatBoardCache.keys().next().value
@@ -730,12 +734,13 @@ function loadCachedStatBoard(
   const isImmutable = Boolean(locked) || race.meetingDate < todayInTokyo()
   if (isImmutable) {
     const pinnedBoard = immutableStatBoardCache.get(race.id)
-    if (pinnedBoard) return Promise.resolve(pinnedBoard)
+    if (pinnedBoard && statBoardBaselineReady(pinnedBoard)) return Promise.resolve(pinnedBoard)
   }
   const signature = statBoardOddsSignature(race, locked)
   const hit = statBoardCache.get(race.id)
   if (
     hit &&
+    statBoardBaselineReady(hit.board) &&
     (isImmutable ? hit.signature === signature : Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)
   ) {
     if (isImmutable) saveImmutableStatBoard(race.id, hit.board)
@@ -767,11 +772,12 @@ function loadCachedStatBoard(
 /** 初期表示。統計集計は待たず、保存済みの出走表だけを返す（確定済スナップショットがあればstatBoardも即添付）。 */
 function fastRaceBody(payload: RacePayload) {
   const shown = finishDisplayedRace(payload)
-  const cachedBoard =
+  const cachedCandidate =
     shown.statBoard ??
     immutableStatBoardCache.get(shown.race.id) ??
     statBoardCache.get(shown.race.id)?.board ??
     null
+  const cachedBoard = statBoardBaselineReady(cachedCandidate) ? cachedCandidate : null
   if (cachedBoard) {
     return {
       race: shown.race,
@@ -1190,11 +1196,11 @@ export async function GET(request: Request) {
       return json({ raceId, statBoard: null, locked: false }, EDGE_CACHE_LIVE)
     }
     const immutable = immutableSnapshotCache.get(raceId)
-    if (immutable?.statBoard) {
+    if (immutable?.statBoard && statBoardBaselineReady(immutable.statBoard)) {
       return json({ raceId, statBoard: immutable.statBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
     const pinnedBoard = immutableStatBoardCache.get(raceId)
-    if (pinnedBoard) {
+    if (pinnedBoard && statBoardBaselineReady(pinnedBoard)) {
       return json({ raceId, statBoard: pinnedBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
     const asOf = todayInTokyo()

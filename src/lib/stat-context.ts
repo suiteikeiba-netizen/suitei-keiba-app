@@ -288,6 +288,124 @@ async function loadPodiumBand(day: string, from: string, surface: string, distan
   )
 }
 
+/** 優先2：同競馬場・同トラック・同距離（新馬除く） */
+async function loadPodiumVenueOpen(day: string, from: string, venue: string, surface: string, distance: number) {
+  const key = `podium-venue-open-csi15|${day}|${from}|${venue}|${surface}|${distance}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
+          .eq("venue", venue)
+          .eq("surface", surface)
+          .eq("distance", distance)
+          .neq("race_class", "新馬")
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("finish_time_sec", "is", null)
+          .limit(900)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    [],
+    false
+  )
+}
+
+/** 優先3：同トラック・同距離（全場・新馬除く） */
+async function loadPodiumSurfaceOpen(day: string, from: string, surface: string, distance: number) {
+  const key = `podium-surface-open-csi15|${day}|${from}|${surface}|${distance}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
+          .eq("surface", surface)
+          .eq("distance", distance)
+          .neq("race_class", "新馬")
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("finish_time_sec", "is", null)
+          .limit(900)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    [],
+    false
+  )
+}
+
+/** 優先4：同トラック・距離±200m（新馬除く） */
+async function loadPodiumNear(day: string, from: string, surface: string, distance: number) {
+  const lo = Math.max(800, distance - 200)
+  const hi = distance + 200
+  const key = `podium-near-csi15|${day}|${from}|${surface}|${lo}|${hi}`
+  return cached(
+    key,
+    async () => {
+      const rows = await readRows((table) =>
+        table
+          .select("id,date,venue,surface,distance,race_class,track_condition,finish_time_sec,finish")
+          .eq("surface", surface)
+          .gte("distance", lo)
+          .lte("distance", hi)
+          .neq("race_class", "新馬")
+          .gte("date", from)
+          .lt("date", day)
+          .gte("finish", 1)
+          .lte("finish", 3)
+          .not("finish_time_sec", "is", null)
+          .limit(900)
+      )
+      return toPodium(rows)
+    },
+    (rows) => rows.length === 0,
+    [],
+    false
+  )
+}
+
+function hasBaselinePodiumData(
+  materials: Pick<
+    StatMaterials,
+    "podiumExact" | "podiumBand" | "podiumVenueOpen" | "podiumSurfaceOpen" | "podiumNear"
+  >
+) {
+  return (
+    materials.podiumExact.length > 0 ||
+    materials.podiumBand.length > 0 ||
+    materials.podiumVenueOpen.length > 0 ||
+    materials.podiumSurfaceOpen.length > 0 ||
+    materials.podiumNear.length > 0
+  )
+}
+
+async function fetchBaselinePodiumMaterials(
+  meetingDate: string,
+  from: string,
+  venue: string,
+  surface: string,
+  distance: number,
+  classKey: string
+) {
+  const [podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear] = await Promise.all([
+    loadPodium(meetingDate, from, venue, surface, distance, classKey),
+    loadPodiumBand(meetingDate, from, surface, distance, classKey),
+    loadPodiumVenueOpen(meetingDate, from, venue, surface, distance),
+    loadPodiumSurfaceOpen(meetingDate, from, surface, distance),
+    loadPodiumNear(meetingDate, from, surface, distance),
+  ])
+  return { podiumExact, podiumBand, podiumVenueOpen, podiumSurfaceOpen, podiumNear }
+}
+
 async function loadJockey(day: string, from: string, venue: string, surface: string, distance: number, name: string) {
   const canon = jockeyCanonicalKey(name)
   const variants = jockeyQueryVariants(name)
@@ -922,15 +1040,7 @@ async function fetchStatMaterials(
   trainers: string[],
   sires: string[]
 ): Promise<StatMaterials> {
-  const podiumTask = (async () => {
-    const podiumExact = await loadPodium(meetingDate, from, venue, surface, distance, classKey)
-    const exactRaces = new Set(podiumExact.map((row) => row.raceKey)).size
-    const podiumBand =
-      exactRaces >= 8
-        ? ([] as PodiumSnap[])
-        : await loadPodiumBand(meetingDate, from, surface, distance, classKey)
-    return { podiumExact, podiumBand }
-  })()
+  const podiumTask = fetchBaselinePodiumMaterials(meetingDate, from, venue, surface, distance, classKey)
 
   const startsAndBroodTask = (async () => {
     const startsByHorse = await loadStarts(meetingDate, names)
@@ -960,6 +1070,9 @@ async function fetchStatMaterials(
   return {
     podiumExact: podiumResult.podiumExact,
     podiumBand: podiumResult.podiumBand,
+    podiumVenueOpen: podiumResult.podiumVenueOpen,
+    podiumSurfaceOpen: podiumResult.podiumSurfaceOpen,
+    podiumNear: podiumResult.podiumNear,
     jockeyRuns,
     trainerRuns,
     sireRuns,
@@ -996,12 +1109,12 @@ const readCachedStatMaterials = unstable_cache(
       trainersKey ? trainersKey.split("\n") : [],
       siresKey ? siresKey.split("\n") : []
     )
-    if (materials.podiumExact.length === 0 && materials.podiumBand.length === 0) {
+    if (!hasBaselinePodiumData(materials)) {
       throw new Error("EMPTY_STAT_MATERIALS")
     }
     return materials
   },
-  ["stat-materials-v1-csi15"],
+  ["stat-materials-v2-baseline-tiered"],
   { revalidate: MATERIALS_REVALIDATE_SECONDS }
 )
 
@@ -1014,8 +1127,21 @@ export async function loadStatBoardForRace(
   marks: MarkPick[] = []
 ): Promise<StatBoard> {
   const viewed = oddsRace(race, lockedOdds)
-  if (isMaidenOrJumpRace(viewed) || !viewed.meetingDate || viewed.horses.length === 0) {
+  if (!viewed.meetingDate || viewed.horses.length === 0) {
     return buildStatBoard(viewed, evalMap(evaluated), ai, emptyMaterials(), marks)
+  }
+  if (isMaidenOrJumpRace(viewed)) {
+    const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
+    const classKey = raceClassKey(viewed)
+    const podiums = await fetchBaselinePodiumMaterials(
+      viewed.meetingDate,
+      from,
+      viewed.venue,
+      viewed.surface,
+      viewed.distance,
+      classKey
+    )
+    return buildStatBoard(viewed, evalMap(evaluated), ai, { ...emptyMaterials(), ...podiums }, marks)
   }
   const from = yearsAgo(viewed.meetingDate, isGradedCard(viewed) ? 10 : 5)
   const classKey = raceClassKey(viewed)
@@ -1059,7 +1185,7 @@ export async function loadStatBoardForRace(
         )
       }
     },
-    (value) => value.podiumExact.length === 0 && value.podiumBand.length === 0,
+    (value) => !hasBaselinePodiumData(value),
     emptyMaterials(),
     false
   )

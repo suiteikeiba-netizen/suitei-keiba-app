@@ -66,6 +66,8 @@ import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type Upcomi
  */
 
 const BASELINE_MIN_RACES = 8
+const BASELINE_FALLBACK_MIN_RACES = 3
+const BASELINE_LAST_RESORT_MIN_RACES = 1
 const SIRE_COURSE_MIN = 20
 const JOCKEY_COURSE_MIN = 15
 const JOCKEY_DANGER_MIN = 10
@@ -107,7 +109,12 @@ export type StatPlanView = {
 }
 
 export type StatBoard = {
-  baseline: { value: number | null; races: number; source: "exact" | "band" | "none"; label: string }
+  baseline: {
+    value: number | null
+    races: number
+    source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "none"
+    label: string
+  }
   upset: { on: boolean; guard: string; reasons: string[] }
   horses: StatHorseView[]
   kenkon: StatPlanView
@@ -163,6 +170,12 @@ export type TrainerRunSnap = {
 export type StatMaterials = {
   podiumExact: PodiumSnap[]
   podiumBand: PodiumSnap[]
+  /** 優先2：同場・同トラック・同距離（新馬除く・全クラス） */
+  podiumVenueOpen: PodiumSnap[]
+  /** 優先3：同トラック・同距離（全場・新馬除く） */
+  podiumSurfaceOpen: PodiumSnap[]
+  /** 優先4：同トラック・距離±200m（新馬除く） */
+  podiumNear: PodiumSnap[]
   jockeyRuns: JockeyRunSnap[]
   trainerRuns?: TrainerRunSnap[]
   sireRuns: PedigreeRunSnap[]
@@ -337,6 +350,88 @@ function baselineFrom(runs: PodiumSnap[]) {
   if (means.length === 0) return { value: null as number | null, races: 0 }
   const avg = means.reduce((sum, value) => sum + value, 0) / means.length
   return { value: Math.round(avg), races: means.length }
+}
+
+function resolveCourseBaseline(
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance">,
+  classKey: string,
+  band: ReturnType<typeof distanceBand>,
+  materials: Pick<
+    StatMaterials,
+  "podiumExact" | "podiumBand" | "podiumVenueOpen" | "podiumSurfaceOpen" | "podiumNear"
+  >
+) {
+  const tiers: {
+    source: StatBoard["baseline"]["source"]
+    snaps: PodiumSnap[]
+    min: number
+    label: (races: number, sparse: boolean) => string
+  }[] = [
+    {
+      source: "exact",
+      snaps: materials.podiumExact,
+      min: BASELINE_MIN_RACES,
+      label: (races, sparse) =>
+        `${race.venue}${race.surface}${race.distance}m・${classKey}（${races}レースの上位3頭平均${sparse ? "・少数サンプル" : ""}）`,
+    },
+    {
+      source: "band",
+      snaps: materials.podiumBand,
+      min: BASELINE_MIN_RACES,
+      label: (races, sparse) =>
+        `${race.surface}${band}・${classKey}で補完（${races}レースの上位3頭平均${sparse ? "・少数サンプル" : ""}）`,
+    },
+    {
+      source: "venue-open",
+      snaps: materials.podiumVenueOpen,
+      min: BASELINE_FALLBACK_MIN_RACES,
+      label: (races, sparse) =>
+        `${race.venue}${race.surface}${race.distance}m・クラス横断（新馬除く・${races}レース${sparse ? "・少数サンプル" : ""}）`,
+    },
+    {
+      source: "surface-open",
+      snaps: materials.podiumSurfaceOpen,
+      min: BASELINE_FALLBACK_MIN_RACES,
+      label: (races, sparse) =>
+        `全場${race.surface}${race.distance}m・クラス横断（新馬除く・${races}レース${sparse ? "・少数サンプル" : ""}）`,
+    },
+    {
+      source: "near",
+      snaps: materials.podiumNear,
+      min: BASELINE_FALLBACK_MIN_RACES,
+      label: (races, sparse) =>
+        `${race.surface}${Math.max(800, race.distance - 200)}〜${race.distance + 200}m・クラス横断（新馬除く・${races}レース${sparse ? "・少数サンプル" : ""}）`,
+    },
+  ]
+  for (const tier of tiers) {
+    const stats = baselineFrom(tier.snaps)
+    if (stats.value !== null && stats.races >= tier.min) {
+      return {
+        value: stats.value,
+        races: stats.races,
+        source: tier.source,
+        label: tier.label(stats.races, false),
+      }
+    }
+  }
+  for (const tier of tiers) {
+    const stats = baselineFrom(tier.snaps)
+    if (stats.value !== null && stats.races >= BASELINE_LAST_RESORT_MIN_RACES) {
+      return {
+        value: stats.value,
+        races: stats.races,
+        source: tier.source,
+        label: tier.label(stats.races, true),
+      }
+    }
+  }
+  const exact = baselineFrom(materials.podiumExact)
+  return {
+    value: null as number | null,
+    races: exact.races,
+    source: "none" as const,
+    label: "基準点を出せる過去レースが足りません",
+  }
 }
 
 function styleGroup(style: string): "front" | "back" | null {
@@ -923,20 +1018,7 @@ export function buildStatBoard(
   const aiTitle = gradeInfo ? `【重賞専用プラン】${gradeInfo.label}` : "【AI推奨・最適買い目プラン】"
   const classKey = raceClassKey(race)
   const band = distanceBand(race.distance)
-  const exact = baselineFrom(materials.podiumExact)
-  const bandBase = baselineFrom(materials.podiumBand)
-  const useExact = exact.races >= BASELINE_MIN_RACES && exact.value !== null
-  const useBand = !useExact && bandBase.races >= BASELINE_MIN_RACES && bandBase.value !== null
-  const baseline = {
-    value: useExact ? exact.value : useBand ? bandBase.value : null,
-    races: useExact ? exact.races : useBand ? bandBase.races : exact.races,
-    source: useExact ? ("exact" as const) : useBand ? ("band" as const) : ("none" as const),
-    label: useExact
-      ? `${race.venue}${race.surface}${race.distance}m・${classKey}（${exact.races}レースの上位3頭平均）`
-      : useBand
-        ? `${race.surface}${band}・${classKey}で補完（${bandBase.races}レースの上位3頭平均）`
-        : "基準点を出せる過去レースが足りません",
-  }
+  const baseline = resolveCourseBaseline(race, classKey, band, materials)
 
   const active = race.horses.filter((horse) => !horse.scratched)
   const pasts = new Map(
@@ -1868,6 +1950,9 @@ export function emptyMaterials(): StatMaterials {
   return {
     podiumExact: [],
     podiumBand: [],
+    podiumVenueOpen: [],
+    podiumSurfaceOpen: [],
+    podiumNear: [],
     jockeyRuns: [],
     trainerRuns: [],
     sireRuns: [],
