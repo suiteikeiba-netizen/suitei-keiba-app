@@ -87,21 +87,32 @@ function spotlightShowsCompleteTen(data: { days?: SpotlightDayResult[] } | null 
 }
 
 function SpotlightTenExplainer() {
+  const [open, setOpen] = useState(false)
   return (
-    <details className="rounded-xl border border-[#D8E2DC] bg-[#F4F7F5] px-3 py-2.5 text-left text-sm text-[#4A5568]">
-      <summary className="cursor-pointer list-none font-semibold text-[#1B4332] hover:text-[#143527]">
-        注目馬10選の仕組み・公開タイミングの説明
-      </summary>
-      <div className="mt-2 space-y-2 leading-relaxed">
-        <p>
-          ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
-        </p>
-        <p>
-          ・【選出ロジック】全平地レース（新馬・障害・見送り対象除く）から、前半5頭［鉄板軸：総合実力上位］＋後半5頭［妙味穴：純粋15軸高得点・お宝フィルター合致］の計10頭を自動厳選します。
-        </p>
-        <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
-      </div>
-    </details>
+    <div className="overflow-hidden rounded-xl border border-[#B7791F]/40 bg-[#FDF6E7] text-left text-sm text-[#4A5568] shadow-[0_1px_6px_rgba(27,67,50,0.05)]">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="flex min-h-12 w-full cursor-pointer items-center justify-between gap-3 px-4 py-3 text-left font-semibold text-[#1B4332] transition-colors hover:bg-[#F8ECD4] active:bg-[#F3E2BE]"
+      >
+        <span className="min-w-0 flex-1 leading-snug">注目馬10選の仕組み・公開タイミングの説明</span>
+        <span aria-hidden className="shrink-0 text-base leading-none text-[#975A16]">
+          {open ? "▲" : "▼"}
+        </span>
+      </button>
+      {open ? (
+        <div className="space-y-2 border-t border-[#E8DCC4] px-4 py-3 leading-relaxed">
+          <p>
+            ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
+          </p>
+          <p>
+            ・【選出ロジック】全レース（新馬・障害・見送り対象除く）から、前半5頭［鉄板軸：総合実力上位］＋後半5頭［妙味穴：純粋15軸高得点・お宝フィルター合致］の計10頭を自動厳選します。
+          </p>
+          <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
+        </div>
+      ) : null}
+    </div>
   )
 }
 
