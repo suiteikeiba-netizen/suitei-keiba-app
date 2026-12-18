@@ -113,7 +113,7 @@ export function StatPlanPanel({
           )}
         >
           <p className="text-xs leading-snug font-bold tracking-[0.04em] sm:text-sm">{headingTitle}</p>
-          {(isGraded || isGradedPass) && gradeLabel ? (
+          {isGraded && gradeLabel ? (
             <span className="shrink-0 rounded border border-[#FEF3C7]/45 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-[#FEF3C7]">
               {gradeLabel}
             </span>
@@ -135,12 +135,6 @@ export function StatPlanPanel({
             </div>
           ) : isGradedPass ? (
             <div className="space-y-1.5">
-              <p className="text-sm leading-6 font-bold text-[#1E293B]">
-                【重賞・統計見送り（参考印のみ公開）】
-              </p>
-              {selected.passReason ? (
-                <p className="text-xs leading-5 text-[#475569]">統計見送り根拠：{selected.passReason}</p>
-              ) : null}
               <p className="text-xs leading-5 text-[#64748B]">
                 ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
               </p>
