@@ -728,14 +728,20 @@ export function CardBoard({
   const fullFetchStartedRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
-    if (initialRace && initialRace.horses.some((h) => h.name !== "")) {
-      setRacesCache((prev) => {
-        if (prev.has(initialRace.id)) return prev
-        const next = new Map(prev)
-        next.set(initialRace.id, initialRace)
-        return next
-      })
-    }
+    setRacesCache((prev) => {
+      let changed = false
+      const next = new Map(prev)
+      const incoming =
+        initialRace && initialRace.horses.some((horse) => horse.name !== "") ? [initialRace, ...races] : races
+      for (const race of incoming) {
+        if (!race.horses.some((horse) => horse.name !== "")) continue
+        const current = next.get(race.id)
+        if (current?.horses.some((horse) => horse.name !== "")) continue
+        next.set(race.id, race)
+        changed = true
+      }
+      return changed ? next : prev
+    })
     if (initialRace && initialAnalysis) {
       setAnalysisCache((prev) => {
         if (prev.has(initialRace.id)) return prev
@@ -752,7 +758,7 @@ export function CardBoard({
         return next
       })
     }
-  }, [initialAiPrediction, initialAnalysis, initialRace])
+  }, [initialAiPrediction, initialAnalysis, initialRace, races])
 
 function formatDiagnosisReasons(comment: string, strategySummary?: string): string[] {
   const rawParts = comment
@@ -1169,7 +1175,9 @@ function pushRaceHistory(id: string) {
         writeRacePayload(peeked, false)
       }
     }
-    const existing = racesCache.get(raceId) ?? peeked?.race ?? null
+    const listed = races.find((item) => item.id === raceId)
+    const listedRace = listed && listed.horses.some((horse) => horse.name !== "") ? listed : null
+    const existing = racesCache.get(raceId) ?? peeked?.race ?? listedRace ?? null
     const existingAnalysis = analysisCache.get(raceId) ?? peeked?.analysis ?? null
     const hasConfirmedResult = Boolean(
       (existing?.payouts && existing.payouts.length > 0) || (existing?.results && existing.results.length > 0)
@@ -1281,7 +1289,7 @@ function pushRaceHistory(id: string) {
       stopTimer()
       document.removeEventListener("visibilitychange", onVisibility)
     }
-  }, [raceId, raceRetryTick])
+  }, [raceId, raceRetryTick, races])
 
   const recent = useMemo(() => {
     const base = [...(scoreEntries ?? entries), ...raceScoreEntries]

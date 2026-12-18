@@ -96,6 +96,43 @@ const WEEK_INDEX_COLUMNS = [
   "horse_number",
 ] as const
 
+/** 初期表示の出馬表。upcoming_races の基本列だけ。過去成績テーブルは読まない。 */
+const BOARD_CARD_COLUMNS = [
+  "race_id",
+  "race_label",
+  "venue",
+  "race_no",
+  "surface",
+  "distance",
+  "direction",
+  "track_condition",
+  "gate",
+  "horse_number",
+  "horse",
+  "sex",
+  "age",
+  "impost",
+  "jockey",
+  "trainer",
+  "sire",
+  "prev_finish",
+  "running_style",
+  "interval",
+  "ride_streak",
+  "prev_speed_index",
+  "distance_change",
+  "popularity",
+  "win_odds",
+  "best_course_time_sec",
+  "best_course_going",
+  "prev_margin_sec",
+  "prev_margin_label",
+  "body_weight",
+  "body_weight_diff",
+  "is_scratched",
+] as const
+const BOARD_PAGE_WAVE = 4
+
 type WeekIndexCache = {
   at: number
   summaries: UpcomingRace[]
@@ -468,19 +505,72 @@ function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[]
 let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
 
+function boardRacesFromRows(rows: Record<string, unknown>[]): UpcomingRace[] {
+  return racesFromRows(rows)
+    .map((race) => ({
+      ...race,
+      payouts: null,
+      results: null,
+      horseCount: race.horses.length,
+    }))
+    .sort(
+      (a, b) => a.meetingDate.localeCompare(b.meetingDate) || a.venue.localeCompare(b.venue, "ja") || a.raceNo - b.raceNo
+    )
+}
+
 /**
- * 開催一覧の初回表示。保存済みインデックスがあればそれを使い、無ければ今日以降の出走を1クエリだけ読む。
- * 週全体のページ走査と過去走の補完はしない。
+ * 出馬表の基本行を、ページを直列に待たずまとめて読む。
+ * 列が無いときの再試行は欠けた列を1つ外すだけにし、過去成績は取らない。
+ */
+async function readBoardCardRows(fromDate: string, toDate: string): Promise<Record<string, unknown>[] | null> {
+  const supabase = createSupabase()
+  let columns: string[] = [...BOARD_CARD_COLUMNS]
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const loadWave = async (pageStart: number) => {
+      const pages = await Promise.all(
+        Array.from({ length: BOARD_PAGE_WAVE }, (_, index) => {
+          const from = (pageStart + index) * PAGE_SIZE
+          return supabase
+            .from("upcoming_races")
+            .select(columns.join(","))
+            .gte("race_id", fromDate)
+            .lt("race_id", toDate)
+            .order("race_id", { ascending: true })
+            .order("horse_number", { ascending: true })
+            .range(from, from + PAGE_SIZE - 1)
+        })
+      )
+      for (const page of pages) {
+        if (page.error) return { rows: null as Record<string, unknown>[] | null, missing: missingColumn(page.error.message) }
+      }
+      const rows: Record<string, unknown>[] = []
+      for (const page of pages) {
+        const chunk = (page.data ?? []) as unknown as Record<string, unknown>[]
+        rows.push(...chunk)
+        if (chunk.length < PAGE_SIZE) break
+      }
+      return { rows, missing: "" }
+    }
+    const first = await loadWave(0)
+    if (first.rows) {
+      if (first.rows.length < BOARD_PAGE_WAVE * PAGE_SIZE) return first.rows
+      const second = await loadWave(BOARD_PAGE_WAVE)
+      if (!second.rows) return first.rows
+      return [...first.rows, ...second.rows]
+    }
+    if (!first.missing || !columns.includes(first.missing)) return null
+    columns = columns.filter((column) => column !== first.missing)
+  }
+  return null
+}
+
+/**
+ * 出走表の初回表示。枠順と出馬表の基本列だけを一括で返す。
+ * 馬名ごとの過去成績・成績表・スコア集計はここでは読まない。
  */
 export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace[]; source: "database" | "sample" }> {
   const now = Date.now()
-  if (weekRawCache && now - weekRawCache.at < SERVER_CACHE_MS && weekRawCache.summaries.length > 0) {
-    return { summaries: weekRawCache.summaries, source: weekRawCache.source }
-  }
-  if (weekIndexCache && now - weekIndexCache.at < SERVER_CACHE_MS && weekIndexCache.summaries.length > 0) {
-    return { summaries: weekIndexCache.summaries, source: weekIndexCache.source }
-  }
-  if (boardIndexCache && now - boardIndexCache.at < SERVER_CACHE_MS) {
+  if (boardIndexCache && now - boardIndexCache.at < SERVER_CACHE_MS && boardIndexCache.summaries.length > 0) {
     return { summaries: boardIndexCache.summaries, source: boardIndexCache.source }
   }
   if (boardIndexPending) return boardIndexPending
@@ -490,20 +580,7 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
     try {
       const today = todayInTokyo()
       const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      const supabase = createSupabase()
-      const futureRows = await readPages(async (page) => {
-        const from = page * PAGE_SIZE
-        const { data, error } = await supabase
-          .from("upcoming_races")
-          .select(WEEK_INDEX_COLUMNS.join(","))
-          .gte("race_id", fromDate)
-          .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
-          .order("race_id", { ascending: true })
-          .order("horse_number", { ascending: true })
-          .range(from, from + PAGE_SIZE - 1)
-        if (error || !data) return null
-        return data as unknown as Record<string, unknown>[]
-      })
+      const futureRows = await readBoardCardRows(fromDate, addIsoDays(fromDate, LOOKAHEAD_DAYS))
       if (!futureRows) return empty
       let rows = futureRows
       // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）を直接1クエリで特定して自動フォールバックする
@@ -513,7 +590,7 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
             ? windowCache.window
             : null
         if (!fallbackWindow) {
-          const latestPast = await supabase
+          const latestPast = await createSupabase()
             .from("upcoming_races")
             .select("race_id")
             .lt("race_id", fromDate)
@@ -532,25 +609,13 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
           }
         }
         if (fallbackWindow) {
-          const pastRows = await readPages(async (page) => {
-            const from = page * PAGE_SIZE
-            const pastRes = await supabase
-              .from("upcoming_races")
-              .select(WEEK_INDEX_COLUMNS.join(","))
-              .gte("race_id", fallbackWindow.meetingDate)
-              .lt("race_id", fallbackWindow.weekEnd)
-              .order("race_id", { ascending: true })
-              .order("horse_number", { ascending: true })
-              .range(from, from + PAGE_SIZE - 1)
-            if (pastRes.error || !pastRes.data) return null
-            return pastRes.data as unknown as Record<string, unknown>[]
-          })
+          const pastRows = await readBoardCardRows(fallbackWindow.meetingDate, fallbackWindow.weekEnd)
           if (pastRows) rows = pastRows
         }
       }
       const built: WeekIndexCache = {
         at: Date.now(),
-        summaries: summariesFromIndexRows(rows),
+        summaries: boardRacesFromRows(rows),
         source: "database",
       }
       boardIndexCache = built

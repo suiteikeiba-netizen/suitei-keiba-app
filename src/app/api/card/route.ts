@@ -48,8 +48,6 @@ const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=30, stale-while-revalidate
 const EDGE_CACHE_LOCKED = "public, s-maxage=86400, stale-while-revalidate=604800"
 const CACHE_NO_STORE = "private, no-store"
 const RESPONSE_CACHE_MS = 60 * 1000
-/** 初期表示。オッズを含むため短めに再検証する。 */
-const LIVE_REVALIDATE_SECONDS = 120
 /**
  * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
  * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
@@ -384,15 +382,14 @@ function emptyBoard(source: "database" | "sample") {
 }
 
 /**
- * 開催一覧は軽量クエリだけを返す。過去走・14項目・AIスコアはここでは計算しない。
- * 同期直後の事前計算があるレースだけ、そのスナップショットを添える。
+ * 開催一覧と出馬表の基本行だけを返す。過去成績・14項目・AIスコアはここでは計算しない。
+ * 成績表は馬ごとのモーダル取得に任せ、初回応答には載せない。
  */
 async function buildBoardPayload(
   target: string,
   asOf: string,
   preloaded?: { summaries: UpcomingRace[]; source: "database" | "sample" }
 ) {
-  void asOf
   const week = preloaded ?? (await loadBoardMeetingIndex())
   if (week.summaries.length === 0) return emptyBoard(week.source)
 
@@ -402,20 +399,16 @@ async function buildBoardPayload(
   } else {
     targetId = defaultFeaturedRaceId(week.summaries, asOf)
   }
-  let initial: RacePayload | null = null
-  if (targetId) {
-    const hit = computedRaceCache.get(targetId)
-    if (hit && Date.now() - hit.at < RESPONSE_CACHE_MS && hasScoreHistory(hit.data)) initial = hit.data
-    else initial = await readWarmRace(targetId)
-  }
+  const featured = targetId ? (week.summaries.find((race) => race.id === targetId) ?? null) : null
+  const initialRace = featured && featured.horses.some((horse) => horse.name !== "") ? featured : null
   return {
     entries: [] as never[],
     scoreEntries: [] as never[],
     payouts: [] as never[],
     races: week.summaries,
-    initialRace: initial?.race ?? null,
-    initialAnalysis: initial?.analysis ?? null,
-    initialAiPrediction: initial?.aiPrediction ?? null,
+    initialRace,
+    initialAnalysis: null as ComputedRaceAnalysis | null,
+    initialAiPrediction: null as RaceAiPredictionBundle | null,
     source: week.source,
     error: null as null,
   }
@@ -535,16 +528,6 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
   publishRaces(items)
   return items
 }
-
-const getCachedBoard = unstable_cache(
-  async (target: string, asOf: string) => {
-    const body = await buildBoardPayload(target, asOf)
-    if (body.races.length === 0) throw new Error("EMPTY_BOARD")
-    return body
-  },
-  ["card-board-v2-csi15"],
-  { revalidate: LIVE_REVALIDATE_SECONDS }
-)
 
 const getCachedRace = unstable_cache(
   async (raceId: string, asOf: string) => {
@@ -1068,24 +1051,8 @@ function warmupJson(body: unknown) {
   })
 }
 
-const OVERLAY_BOARD_TIMEOUT_MS = 3_500
 const LAST_GOOD_BOARD_TTL_MS = 10 * 60 * 1000
 const lastGoodBoardCache = new Map<string, { at: number; data: Awaited<ReturnType<typeof buildBoardPayload>> }>()
-
-async function overlayBoard<T extends { initialRace: UpcomingRace | null }>(body: T): Promise<T> {
-  if (!body.initialRace?.id) return body
-  try {
-    const patches = await Promise.race([
-      loadLiveRacePatches([body.initialRace.id]),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), OVERLAY_BOARD_TIMEOUT_MS)),
-    ])
-    if (!patches) return body
-    const patch = patches.get(body.initialRace.id)
-    return patch ? { ...body, initialRace: applyLiveRacePatch(body.initialRace, patch) } : body
-  } catch {
-    return body
-  }
-}
 
 function revalidateRaceInBackground(raceId: string) {
   if (!RACE_ID.test(raceId)) return
@@ -1457,35 +1424,18 @@ export async function GET(request: Request) {
     return null
   }
   try {
-    // 事前計算・開催インデックスを1回だけ並列取得し、重複フェッチを回避する。
-    const [index, week] = await Promise.all([readWarmIndex(), loadBoardMeetingIndex()])
-    const board =
-      index || week.summaries.length > 0
-        ? await buildBoardPayload(target, asOf, week)
-        : await getCachedBoard(target, asOf)
+    // 枠順と出馬表の基本列だけ。過去成績・事前計算・ライブ差分の待ちは初回応答に載せない。
+    const week = await loadBoardMeetingIndex()
+    const board = await buildBoardPayload(target, asOf, week)
     if (board.races.length === 0) {
       const stale = fallbackBoard()
       return json(stale ?? emptyBoard(board.source), EDGE_CACHE_BOARD)
     }
-    const overlaid = await overlayBoard(board)
-    lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: overlaid })
-    if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: overlaid })
-    return json(overlaid, EDGE_CACHE_BOARD)
-  } catch (error) {
-    if (errorText(error).includes("EMPTY_BOARD")) {
-      const stale = fallbackBoard()
-      return json(stale ?? emptyBoard("database"), EDGE_CACHE_BOARD)
-    }
-    try {
-      const rebuilt = await overlayBoard(await buildBoardPayload(target, asOf))
-      if (rebuilt.races.length > 0) {
-        lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: rebuilt })
-        return json(rebuilt, EDGE_CACHE_BOARD)
-      }
-      return json(fallbackBoard() ?? rebuilt, EDGE_CACHE_BOARD)
-    } catch {
-      return json(fallbackBoard() ?? emptyBoard("database"), EDGE_CACHE_BOARD)
-    }
+    lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: board })
+    if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: board })
+    return json(board, EDGE_CACHE_BOARD)
+  } catch {
+    return json(fallbackBoard() ?? emptyBoard("database"), EDGE_CACHE_BOARD)
   }
 }
 
