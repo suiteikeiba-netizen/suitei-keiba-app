@@ -1542,11 +1542,11 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
-    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 9_000")) {
-      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が9秒ではない")
+    if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 25_000")) {
+      c11Failures.push("client-cache の出走表向けタイムアウト(FAST_FETCH_TIMEOUT_MS)が25秒ではない")
     }
-    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 10_000")) {
-      c11Failures.push("client-cache の通常タイムアウトが10秒ではない")
+    if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 25_000")) {
+      c11Failures.push("client-cache の通常タイムアウトが25秒ではない")
     }
     const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
     if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("EMPTY_BOARD_INDEX")) {
@@ -1602,7 +1602,7 @@ async function main() {
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
       c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
-    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 9/10秒 ／ board共有キャッシュOK")
+    c11Details.push("fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ client-cache 25秒 ／ board共有キャッシュOK")
   }
   results.push({
     id: "11",

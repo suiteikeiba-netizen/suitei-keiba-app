@@ -12,8 +12,8 @@ if (LIVE_TTL_MS > 120 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = "7"
 const STATIC_TTL_MS = 15 * 60 * 1000
-const FAST_FETCH_TIMEOUT_MS = 9_000
-const DEFAULT_FETCH_TIMEOUT_MS = 10_000
+const FAST_FETCH_TIMEOUT_MS = 25_000
+const DEFAULT_FETCH_TIMEOUT_MS = 25_000
 const FAST_FETCH_MAX_ATTEMPTS = 1
 const DEFAULT_FETCH_MAX_ATTEMPTS = 1
 const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
@@ -141,7 +141,7 @@ function sleepMs(ms: number): Promise<void> {
 /**
  * 同じURLの取得結果を一時保存して再利用する。
  * 当日更新される出走表・オッズ・AI予測は120秒で自動更新し、過去集計は15分間再利用する。
- * 出走表・注目馬は9秒、それ以外は10秒で打ち切り、無限読み込みフリーズを防止する。
+ * 出走表・注目馬を含む取得は25秒で打ち切り、無限読み込みフリーズを防止する。
  */
 function liveCardUrl(url: string): string {
   if (!url.startsWith("/api/card") || /[?&]lv=/.test(url)) return url

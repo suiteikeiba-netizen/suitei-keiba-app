@@ -471,7 +471,8 @@ function analysisFromSnapshot(
 }
 
 /**
- * 開いた1レースだけを、upcoming_races と保存済み推論から返す。
+ * 開いた1レースの初回表示用。upcoming_races の枠・馬名・オッズだけを即返す。
+ * 印・AI評価・保存済みスナップショットは読まない（第2段階の race/stat 取得に任せる）。
  * 未ロックは45秒、発走10分前ロック済みは長時間メモリに残す。
  */
 export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
@@ -484,49 +485,11 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   if (pending) return pending
 
   const task = (async (): Promise<FastRaceCard> => {
-    const [raw, frozen] = await Promise.all([
-      loadUpcomingRaceRaw(raceId),
-      loadFrozenRaceSnapshot(raceId).catch(() => null),
-    ])
+    const raw = await loadUpcomingRaceRaw(raceId)
     if (!raw) return empty
     const race = { ...raw, horseCount: raw.horses.length }
-    const snap = frozen?.analysis ?? null
-    if (!frozen || !snapshotCovers(race, snap)) {
-      const snapAi = snap?.aiPrediction ?? null
-      const body: FastRaceCard = { race, analysis: null, aiPrediction: snapAi, partial: true }
-      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
-      if (!snapAi) {
-        void loadAiPredictionsForRace(raceId, { includeModels: false })
-          .then((loaded) => {
-            if (!loaded) return
-            const cached = fastCardCache.get(raceId)
-            if (!cached || cached.body.analysis) return
-            fastCardCache.set(raceId, {
-              at: cached.at,
-              ttl: cached.ttl,
-              body: { ...cached.body, aiPrediction: loaded },
-            })
-          })
-          .catch(() => {})
-      }
-      return body
-    }
-    let ai = snap?.aiPrediction ?? null
-    if (!ai) {
-      ai = await loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null)
-    }
-    const analysis = analysisFromSnapshot(race, frozen, ai)
-    const body: FastRaceCard = {
-      race,
-      analysis,
-      aiPrediction: analysis.aiPrediction ?? ai,
-      partial: false,
-    }
-    fastCardCache.set(raceId, {
-      at: Date.now(),
-      ttl: analysis.lockStatus.locked ? FAST_CARD_LOCKED_TTL_MS : FAST_CARD_TTL_MS,
-      body,
-    })
+    const body: FastRaceCard = { race, analysis: null, aiPrediction: null, partial: true }
+    fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
     return body
   })().finally(() => {
     if (fastCardPending.get(raceId) === task) fastCardPending.delete(raceId)
