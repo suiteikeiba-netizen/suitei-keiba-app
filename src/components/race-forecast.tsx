@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { displayedExpectedRoi } from "@/components/horse-detail-modal"
 import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
-import type { RaceForecast } from "@/lib/forecast"
+import type { RaceForecast, TicketName, TicketRoi } from "@/lib/forecast"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
 import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
@@ -12,6 +12,57 @@ import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResu
 import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
+
+function ForecastTicketRoiBars({ tickets, best }: { tickets: TicketRoi[]; best: TicketName }) {
+  const rows = tickets.filter((item) => Number.isFinite(item.roi)).slice(0, 6)
+  if (rows.length === 0) {
+    return <p className="mt-2 text-sm font-medium text-[#4A5568]">集計中です</p>
+  }
+  const scale = Math.max(130, 100, ...rows.map((ticket) => ticket.roi))
+
+  return (
+    <ul className="mt-2 space-y-2.5" aria-label="券種別期待回収率">
+      {rows.map((ticket) => {
+        const roi = ticket.roi
+        const hot = roi >= 100
+        const isBest = ticket.name === best
+        const fillWidth = `${Math.min(100, Math.max(0, (roi / scale) * 100)).toFixed(2)}%`
+        const baselineLeft = `${Math.min(100, (100 / scale) * 100).toFixed(2)}%`
+        return (
+          <li key={ticket.name} className="grid grid-cols-[3.25rem_1fr_3.5rem] items-center gap-2 sm:grid-cols-[3.5rem_1fr_4rem]">
+            <span
+              className={cn(
+                "text-xs font-bold leading-none",
+                isBest ? "text-[#B7791F]" : "text-[#1A202C]",
+              )}
+            >
+              {ticket.name}
+            </span>
+            <div className="relative h-3.5 overflow-hidden rounded-md bg-[#E8EDE6] ring-1 ring-[#C5D4CB]/80">
+              <span
+                className={cn("absolute inset-y-0 left-0 rounded-md", hot ? "bg-[#2D6A4F]" : "bg-[#94A3B8]")}
+                style={{ width: fillWidth }}
+              />
+              <span
+                className="pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 -translate-x-1/2 bg-[#B7791F]"
+                style={{ left: baselineLeft }}
+                aria-hidden
+              />
+            </div>
+            <span
+              className={cn(
+                "text-right text-xs font-bold tabular-nums leading-none",
+                hot ? "text-[#15803D]" : "text-[#4A5568]",
+              )}
+            >
+              {roi.toFixed(1)}%
+            </span>
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
 
 export function RaceForecastPanel({
   forecast,
@@ -227,7 +278,10 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
-            <p className="mt-1.5 text-sm leading-relaxed text-[#4A5568]">{forecast.basis}</p>
+            <ForecastTicketRoiBars tickets={forecast.tickets} best={forecast.best} />
+            {forecast.basis ? (
+              <p className="mt-2 text-[11px] leading-relaxed text-[#4A5568]">{forecast.basis}</p>
+            ) : null}
           </section>
       </div>
       {snsModalOpen && snsSource ? (
