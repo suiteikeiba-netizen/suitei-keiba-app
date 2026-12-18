@@ -34,6 +34,7 @@ import {
   applyLiveRacePatch,
   defaultFeaturedRaceId,
   loadLiveRacePatches,
+  BOARD_MEETING_INDEX_CACHE_TAG,
   loadBoardMeetingIndex,
   loadFastRaceCard,
   loadUpcomingRaceRaw,
@@ -594,8 +595,12 @@ const getSharedMeeting = unstable_cache(
 )
 
 const getSharedBoardIndex = unstable_cache(
-  async (_asOf: string) => loadBoardMeetingIndex(),
-  ["card-board-index-v3-csi15"],
+  async (_asOf: string) => {
+    const result = await loadBoardMeetingIndex()
+    if (result.summaries.length === 0) throw new Error("EMPTY_BOARD_INDEX")
+    return result
+  },
+  [BOARD_MEETING_INDEX_CACHE_TAG],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -1378,7 +1383,11 @@ export async function GET(request: Request) {
   }
   try {
     // 枠順と出馬表の基本列だけ。過去成績・事前計算・ライブ差分の待ちは初回応答に載せない。
-    const week = await getSharedBoardIndex(asOf)
+    let week = await getSharedBoardIndex(asOf).catch((error: unknown) => {
+      if (errorText(error).includes("EMPTY_BOARD_INDEX")) return null
+      throw error
+    })
+    if (!week) week = await loadBoardMeetingIndex()
     const board = await buildBoardPayload(target, asOf, week)
     if (board.races.length === 0) {
       const stale = fallbackBoard()

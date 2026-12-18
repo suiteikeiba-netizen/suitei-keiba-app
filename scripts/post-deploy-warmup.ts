@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
-const CARD_LIVE_CACHE_VERSION = "5"
+const CARD_LIVE_CACHE_VERSION = "6"
 
 function readEnv(name: string): string {
   const envPath = resolve(root, ".env.local")

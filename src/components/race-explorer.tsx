@@ -663,7 +663,13 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     }
     let retryTimer: ReturnType<typeof setTimeout> | null = null
     const fetchBoard = (attempt: number) => {
-      cachedJson<BoardPayload>(boardUrl)
+      cachedJson<BoardPayload>(
+        boardUrl,
+        "high",
+        undefined,
+        undefined,
+        (data) => Array.isArray(data.races) && data.races.length > 0
+      )
         .then((data) => {
           if (cancel) return
           setCardBundle(data)

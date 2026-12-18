@@ -73,6 +73,8 @@ const LOOKAHEAD_DAYS = 14
 /** 出走表タブ一覧のみ。全馬行の14日横断は遅いため開催週＋数日内に限定する。 */
 const BOARD_INDEX_LOOKAHEAD_DAYS = 3
 const BOARD_WARM_RACE_CHUNK = 35
+/** 空出走表の共有キャッシュ固着を避けるため、タグ変更時は必ず世代を上げる。 */
+export const BOARD_MEETING_INDEX_CACHE_TAG = "card-board-index-v4-csi15-empty-guard"
 const SERVER_CACHE_MS = 60 * 1000
 
 let resolvedUpcomingColumns: string[] | null = null
@@ -340,8 +342,7 @@ async function loadWeekRaw(): Promise<WeekRawCache> {
         rawRaces,
         source: "database",
       }
-      weekRawCache = built
-      return built
+      return commitWeekRawCache(built)
     } catch {
       return empty
     }
@@ -559,6 +560,53 @@ export async function loadUpcomingVenueRacesRaw(meetingDate: string, venue: stri
   }
 }
 
+/** ウォーム索引が「前週末だけ」で今週末未登録のときに誤採用しない。過去開催フォールバック表示時のみ許可する。 */
+function shouldPreferWarmSummaries(
+  summaries: UpcomingRace[],
+  today: string,
+  window: MeetingWindow | null
+): boolean {
+  if (summaries.length === 0) return false
+  const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+  if (newest >= today) return true
+  if (!window?.isFallbackPast) return false
+  const oldest = summaries.reduce((min, race) => (race.meetingDate < min ? race.meetingDate : min), newest)
+  return oldest >= window.meetingDate && newest < today
+}
+
+function commitBoardIndexCache(built: WeekIndexCache): WeekIndexCache {
+  if (built.summaries.length > 0) boardIndexCache = built
+  return built
+}
+
+function commitWeekRawCache(built: WeekRawCache): WeekRawCache {
+  if (built.rawRaces.length > 0) weekRawCache = built
+  return built
+}
+
+async function readBoardIndexWithFallbacks(today: string, window: MeetingWindow | null): Promise<UpcomingRace[] | null> {
+  let fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+  let toDate = addIsoDays(fromDate, BOARD_INDEX_LOOKAHEAD_DAYS)
+  if (window) {
+    fromDate = window.meetingDate
+    toDate = window.weekEnd
+  }
+  let summaries = await readBoardIndexRows(fromDate, toDate)
+  if (summaries === null) {
+    summaries = await readBoardIndexRows(fromDate < LIVE_CARD_FROM ? LIVE_CARD_FROM : today, addIsoDays(today, LOOKAHEAD_DAYS))
+  }
+  if (summaries && summaries.length === 0) {
+    const wideFrom = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
+    const wide = await readBoardIndexRows(wideFrom, addIsoDays(wideFrom, LOOKAHEAD_DAYS))
+    if (wide && wide.length > 0) summaries = wide
+  }
+  if (summaries && summaries.length === 0 && window?.isFallbackPast) {
+    const past = await readBoardIndexRows(window.meetingDate, window.weekEnd)
+    if (past && past.length > 0) summaries = past
+  }
+  return summaries
+}
+
 function summariesFromIndexRows(rows: Record<string, unknown>[]): UpcomingRace[] {
   const groups = new Map<string, UpcomingRace & { horseCount: number; preDraw: boolean }>()
   for (const row of rows) {
@@ -681,43 +729,30 @@ export async function loadBoardMeetingIndex(): Promise<{ summaries: UpcomingRace
   boardIndexPending = (async (): Promise<WeekIndexCache> => {
     const empty: WeekIndexCache = { at: Date.now(), summaries: [], source: "database" }
     try {
+      const today = todayInTokyo()
+      const meetingWindow = await resolveMeetingWindow()
       const fromWarm = await loadSummariesFromWarmIndex()
-      if (fromWarm && fromWarm.length > 0) {
+      if (fromWarm && fromWarm.length > 0 && shouldPreferWarmSummaries(fromWarm, today, meetingWindow)) {
         const newestWarm = fromWarm.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
         const builtWarm: WeekIndexCache = {
           at: Date.now(),
-          holdMs: newestWarm && newestWarm < todayInTokyo() ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
+          holdMs: newestWarm && newestWarm < today ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
           summaries: fromWarm,
           source: "database",
         }
-        boardIndexCache = builtWarm
-        return builtWarm
+        return commitBoardIndexCache(builtWarm)
       }
 
-      const today = todayInTokyo()
-      const meetingWindow = await resolveMeetingWindow()
-      let fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-      let toDate = addIsoDays(fromDate, BOARD_INDEX_LOOKAHEAD_DAYS)
-      if (meetingWindow) {
-        fromDate = meetingWindow.meetingDate
-        toDate = meetingWindow.weekEnd
-      }
-      let summaries = await readBoardIndexRows(fromDate, toDate)
+      const summaries = await readBoardIndexWithFallbacks(today, meetingWindow)
       if (!summaries) return empty
-      // 当日以降の開催が未登録なら、直近過去開催週（前週末の土・日等）へ自動フォールバックする
-      if (summaries.length === 0 && meetingWindow?.isFallbackPast) {
-        const pastRows = await readBoardIndexRows(meetingWindow.meetingDate, meetingWindow.weekEnd)
-        if (pastRows) summaries = pastRows
-      }
       const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
       const built: WeekIndexCache = {
         at: Date.now(),
-        holdMs: newest && newest < todayInTokyo() ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
+        holdMs: newest && newest < today ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
         summaries,
         source: "database",
       }
-      boardIndexCache = built
-      return built
+      return commitBoardIndexCache(built)
     } catch {
       return empty
     }
@@ -771,7 +806,7 @@ export async function loadUpcomingWeekIndex(): Promise<{ summaries: UpcomingRace
         summaries: summariesFromIndexRows(rows),
         source: "database",
       }
-      weekIndexCache = built
+      if (built.summaries.length > 0) weekIndexCache = built
       return built
     } catch {
       return empty

@@ -2,7 +2,17 @@ import { cachedJson } from "@/lib/client-cache"
 
 export function prefetchBoardBundle(boardFocus?: string | null) {
   const targetQuery = boardFocus ? `&target=${encodeURIComponent(boardFocus)}` : ""
-  void cachedJson(`/api/card?part=board${targetQuery}`, "low").catch(() => {})
+  void cachedJson(
+    `/api/card?part=board${targetQuery}`,
+    "low",
+    undefined,
+    undefined,
+    (data) => {
+      if (!data || typeof data !== "object") return false
+      const races = (data as { races?: unknown[] }).races
+      return Array.isArray(races) && races.length > 0
+    }
+  ).catch(() => {})
 }
 
 export function prefetchSpotlightBundle() {

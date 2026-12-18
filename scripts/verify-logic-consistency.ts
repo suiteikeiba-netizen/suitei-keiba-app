@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
-import { isHybridTop10Complete, topExpectancyByRace } from "../src/lib/expectancy"
+import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
 import { hasPopularityData, isPreDrawRace, raceMeta } from "../src/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
@@ -334,6 +334,115 @@ async function measureColdCardDbMs(): Promise<{ boardMs: number; fastMs: number;
     fastMs = Math.round(performance.now() - fastT0)
   }
   return { boardMs, fastMs, raceId, skipped: false }
+}
+
+type LiveBoardGuardResult = {
+  skipped: boolean
+  failures: string[]
+  details: string[]
+}
+
+/** 本番 upcoming_races を用い、開催一覧・1レース評価・注目馬抽出が空崩れしないことを門番する。 */
+async function verifyLiveBoardGuard(): Promise<LiveBoardGuardResult> {
+  const failures: string[] = []
+  const details: string[] = []
+  const url = readEnv("NEXT_PUBLIC_SUPABASE_URL").replace(/\/$/, "")
+  const key = readEnv("SUPABASE_SERVICE_ROLE_KEY") || readEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY")
+  if (!url || !key) {
+    return { skipped: true, failures, details: ["Supabase未設定のため実データ門番をスキップ"] }
+  }
+
+  const headers = { apikey: key, Authorization: `Bearer ${key}` }
+  const rest = async (path: string, timeoutMs = 45_000) => {
+    const res = await fetch(`${url}/rest/v1/${path}`, { headers, signal: AbortSignal.timeout(timeoutMs) })
+    if (!res.ok) {
+      const body = await res.text().catch(() => "")
+      throw new Error(`HTTP ${res.status} ${body.slice(0, 160)}`)
+    }
+    return res.json()
+  }
+
+  const today = todayInTokyo()
+  const fromDate = today < "2026-12-01" ? "2026-12-01" : today
+  const toDate = addIsoDays(fromDate, 14)
+  const indexCols =
+    "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,horse_number,horse,sex,age,jockey,trainer,sire,prev_finish,running_style,interval,ride_streak,prev_speed_index,distance_change,popularity,win_odds,best_course_time_sec,best_course_going,prev_margin_sec,prev_margin_label,gate"
+
+  try {
+    const rows = (await rest(
+      `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&limit=2500`
+    )) as Record<string, unknown>[]
+    const races = racesFromRows(rows)
+    const meetingDates = [...new Set(races.map((race) => race.meetingDate))].sort()
+    if (races.length === 0) {
+      failures.push(`開催一覧実データが0レース (range ${fromDate}..${toDate})`)
+    } else {
+      details.push(`開催一覧 ${races.length}レース 開催日=${meetingDates.join("、")}`)
+      if (today < "2026-12-19" && !meetingDates.some((date) => date >= "2026-12-19")) {
+        failures.push("今週末(2026-12-19以降)の出走表行が1件も見つからない")
+      }
+    }
+
+    const target =
+      races.find((race) => race.horses.length >= 10 && !isPreDrawRace(race) && race.surface !== "障害") ??
+      races.find((race) => race.horses.length >= 6 && !isPreDrawRace(race)) ??
+      races[0]
+    if (!target) {
+      failures.push("評価検証用レースを1件も特定できない")
+    } else {
+      const ai = makeAiBundle(
+        target.id,
+        target.horses.slice(0, 6).map((horse, idx) => ({
+          number: horse.number,
+          name: horse.name,
+          prob: 0.4 - idx * 0.05,
+          odds: horse.winOdds > 0 ? horse.winOdds : 5 + idx,
+        }))
+      )
+      const evaluated = evaluateRace(target, [], ai)
+      if (evaluated.length === 0) {
+        failures.push(`evaluateRace が0頭 (${target.id})`)
+      } else {
+        const marks = selectMarks(evaluated, ai)
+        const axisMarks = marks.filter((mark) => AXIS_MARKS.has(mark.mark))
+        if (axisMarks.length === 0 && !isMaidenOrJumpRace(target)) {
+          failures.push(`本番1レースで印が0件 (${target.id})`)
+        }
+        const speedMissing = evaluated.filter(
+          (row) => row.evaluation.prevSpeedIndex === null || !Number.isFinite(row.evaluation.prevSpeedIndex ?? Number.NaN)
+        ).length
+        if (speedMissing > evaluated.length - 1) {
+          failures.push(`スピード指数がほぼ全頭欠損 (${target.id})`)
+        }
+        details.push(`1レース評価 OK id=${target.id} 頭数=${evaluated.length} 印=${axisMarks.length}`)
+      }
+    }
+
+  const statDates = meetingDates.filter((date) => date >= ROI_STATS_START)
+  if (statDates.length > 0) {
+      const spotlightRaces = races.filter((race) => statDates.includes(race.meetingDate) && !isMaidenOrJumpRace(race))
+      const oddsRaces = spotlightRaces.filter((race) => hasPopularityData(race.horses))
+      if (oddsRaces.length > 0) {
+        try {
+          const picks = topExpectancy(oddsRaces.slice(0, 24), [], new Map())
+          details.push(`注目馬抽出 対象${oddsRaces.length}レース 抽出${picks.length}頭`)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          failures.push(`注目馬抽出ロジック例外: ${message}`)
+        }
+      } else {
+        details.push("注目馬抽出: オッズ未発表日のため計算対象外")
+      }
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/timeout|aborted/i.test(message)) {
+      return { skipped: true, failures, details: [`実データ門番: タイムアウトのためスキップ (${message})`] }
+    }
+    failures.push(`実データ門番失敗: ${message}`)
+  }
+
+  return { skipped: false, failures, details }
 }
 
 async function fetchRecentRealRaces(): Promise<{
@@ -1439,10 +1548,16 @@ async function main() {
     if (!clientCacheSrc.includes("DEFAULT_FETCH_TIMEOUT_MS = 30_000")) {
       c11Failures.push("client-cache の通常タイムアウトが30秒ではない")
     }
-    if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("card-board-index-v3-csi15")) {
-      c11Failures.push("part=board の Next.js 共有キャッシュ(getSharedBoardIndex)が欠落")
-    }
     const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    if (!cardRouteSrc.includes("getSharedBoardIndex") || !cardRouteSrc.includes("EMPTY_BOARD_INDEX")) {
+      c11Failures.push("part=board の Next.js 共有キャッシュ(getSharedBoardIndex / 空インデックス拒否)が欠落")
+    }
+    if (!upcomingLoadSrc.includes("shouldPreferWarmSummaries") || !upcomingLoadSrc.includes("commitBoardIndexCache")) {
+      c11Failures.push("出走表インデックスの空キャッシュ固着防止(shouldPreferWarmSummaries / commitBoardIndexCache)が欠落")
+    }
+    if (!upcomingLoadSrc.includes("BOARD_MEETING_INDEX_CACHE_TAG") || !upcomingLoadSrc.includes("empty-guard")) {
+      c11Failures.push("BOARD_MEETING_INDEX_CACHE_TAG の世代更新(空キャッシュ無効化)が欠落")
+    }
     if (!upcomingLoadSrc.includes("loadSummariesFromWarmIndex")) {
       c11Failures.push("loadBoardMeetingIndex のウォーム索引経路(loadSummariesFromWarmIndex)が欠落")
     }
@@ -1471,8 +1586,8 @@ async function main() {
     ) {
       c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
     }
-    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "5"')) {
-      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "5" ではない（null基準statBoardのブラウザキャッシュ破棄未実施）')
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "6"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "6" ではない（空出走表キャッシュ破棄未実施）')
     }
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     if (!cardBoardSrc.includes("isStatBoardBaselineReady")) {
@@ -3767,6 +3882,34 @@ async function main() {
     passed: c26Failures.length === 0,
     details: c26Details,
     failures: c26Failures,
+  })
+
+  const c27Failures: string[] = []
+  const c27Details: string[] = []
+  try {
+    const live = await verifyLiveBoardGuard()
+    if (live.skipped && live.details.length > 0) {
+      c27Details.push(...live.details)
+    } else if (live.skipped) {
+      c27Details.push("実データ門番: 設定不足のためスキップ")
+    } else {
+      c27Details.push(...live.details)
+      c27Failures.push(...live.failures)
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    if (/timeout|aborted/i.test(message)) {
+      c27Details.push(`実データ門番: タイムアウトのためスキップ (${message})`)
+    } else {
+      c27Failures.push(`実データ門番の実行に失敗: ${message}`)
+    }
+  }
+  results.push({
+    id: "27",
+    title: "実データ門番（開催一覧非空・1レース評価・注目馬抽出）",
+    passed: c27Failures.length === 0,
+    details: c27Details,
+    failures: c27Failures,
   })
 
   // --- 結果出力 ---
