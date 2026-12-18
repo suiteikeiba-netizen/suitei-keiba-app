@@ -6,9 +6,14 @@ export function blogPostUrl(slug: string) {
   return base ? `${base}/blog/${encodeURIComponent(slug)}` : `/blog/${encodeURIComponent(slug)}`
 }
 
+/** Xシェア1投稿目用（URLはツリー2投稿目へ。intentのtext／urlパラメータに記事URLは含めない） */
+export function blogTweetText(post: { title: string }) {
+  const title = post.title || "無題"
+  return `【ブログ更新】\n${title}\n\n（詳細はリプライ欄のURLからご覧ください）\n\n#競馬データ #翠蹄 #JRA`
+}
+
 export function blogTweetHref(post: { title: string; slug: string }) {
-  const url = blogPostUrl(post.slug)
-  const text = `【ブログ更新】\n${post.title || "無題"}\n\n記事はこちらから\n${url}\n\n#競馬データ #翠蹄 #JRA`
+  const text = blogTweetText(post)
   return `https://twitter.com/intent/tweet?${new URLSearchParams({ text }).toString()}`
 }
 
