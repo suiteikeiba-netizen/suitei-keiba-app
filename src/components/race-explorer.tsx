@@ -12,6 +12,7 @@ import type { PedigreeKind } from "@/lib/pedigree-catalog"
 import { findStakesById } from "@/lib/stakes-catalog"
 import { boardTargetFromLocation } from "@/lib/share"
 import { cachedJson, peekCachedJson } from "@/lib/client-cache"
+import { prefetchBoardBundle, prefetchSpotlightBundle } from "@/lib/card-prefetch"
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { AiTicketRace, RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
@@ -267,6 +268,8 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const prefetchedCardRef = useRef(false)
 
   function prefetchCardBoard() {
+    prefetchBoardBundle(boardFocus)
+    prefetchSpotlightBundle()
     if (prefetchedCardRef.current) return
     prefetchedCardRef.current = true
     void import("@/components/card-board").catch(() => {
@@ -848,6 +851,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     type="button"
                     aria-pressed={view === "racecard"}
                     onClick={openRaceCard}
+                    onMouseEnter={prefetchCardBoard}
                     onPointerEnter={prefetchCardBoard}
                     onTouchStart={prefetchCardBoard}
                     className="pill-shine pill-shine-gold inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
@@ -867,6 +871,9 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     aria-expanded={isTop10Open}
                     aria-controls="expectancy-spotlight"
                     onClick={toggleTop10}
+                    onMouseEnter={prefetchSpotlightBundle}
+                    onPointerEnter={prefetchSpotlightBundle}
+                    onTouchStart={prefetchSpotlightBundle}
                     className="pill-shine pill-shine-turf inline-flex min-h-12 w-full cursor-pointer items-center justify-center rounded-full px-3 text-[13px] font-bold whitespace-nowrap active:translate-y-px sm:min-h-[52px] sm:px-5 sm:text-sm lg:text-base"
                   >
                     <span aria-hidden="true" className="pill-gloss" />

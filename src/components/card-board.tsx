@@ -31,6 +31,7 @@ import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/l
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { cachedJson, peekCachedJson } from "@/lib/client-cache"
+import { prefetchCareerTable, prefetchMeetingVenue, prefetchRaceCard } from "@/lib/card-prefetch"
 import { courseKey, isKnownVenue } from "@/lib/courses"
 import type { JockeyReport } from "@/lib/profile-agg"
 import { detectValueAlerts } from "@/lib/value-alerts"
@@ -876,6 +877,11 @@ function pushRaceHistory(id: string) {
       through: race?.meetingDate ?? "",
       marginHint: careerMarginHint(horse),
     })
+  }
+  function careerPrefetchProps(horse: UpcomingHorse) {
+    const through = race?.meetingDate ?? ""
+    const run = () => prefetchCareerTable(horse.name, through)
+    return { onMouseEnter: run, onPointerEnter: run, onTouchStart: run }
   }
   const preDraw = Boolean(race && isPreDrawRace(race))
   const sort: CardSort = userSort ?? (preDraw ? "score" : "number")
@@ -1804,12 +1810,14 @@ function pushRaceHistory(id: string) {
                 const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
                 if (next) openRace(next.id)
               }}
+              onPrefetchVenue={(item) => prefetchMeetingVenue(item.key)}
             />
           </div>
           <RaceQuickNav
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
+            onPrefetch={prefetchRaceCard}
             label="レース番号（上部）"
           />
           <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -1966,12 +1974,14 @@ function pushRaceHistory(id: string) {
                 const next = item.races.find((raceItem) => raceItem.raceNo === currentNo) ?? item.races[0]
                 if (next) openRace(next.id)
               }}
+              onPrefetchVenue={(item) => prefetchMeetingVenue(item.key)}
             />
           </div>
           <RaceQuickNav
             races={meeting.races}
             currentNo={races.find((r) => r.id === raceId)?.raceNo ?? 1}
             onSelect={openRace}
+            onPrefetch={prefetchRaceCard}
             label="レース番号（上部）"
           />
           {raceLoadError ? (
@@ -2636,6 +2646,7 @@ function pushRaceHistory(id: string) {
                           event.stopPropagation()
                           openCareerTable(horse)
                         }}
+                        {...careerPrefetchProps(horse)}
                         className="inline-flex h-5 items-center rounded border border-[#1B4332] bg-white px-1.5 text-[10px] leading-none font-bold text-[#1B4332]"
                       >
                         成績表
@@ -3214,6 +3225,7 @@ function pushRaceHistory(id: string) {
                               event.stopPropagation()
                               openCareerTable(horse)
                             }}
+                            {...careerPrefetchProps(horse)}
                             className="inline-flex h-6 cursor-pointer items-center justify-center rounded border border-[#1B4332] bg-white px-1.5 text-[10px] font-bold whitespace-nowrap text-[#1B4332] transition-colors hover:bg-[#E7EFEA]"
                           >
                             成績表
@@ -3393,6 +3405,7 @@ function pushRaceHistory(id: string) {
             races={meeting.races}
             currentNo={race.raceNo}
             onSelect={openRace}
+            onPrefetch={prefetchRaceCard}
             label="レース番号（下部）"
           />
         </div>

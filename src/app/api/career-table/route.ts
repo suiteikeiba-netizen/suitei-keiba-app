@@ -3,7 +3,7 @@ import { loadCareerTable } from "@/lib/career-table-load"
 
 export const maxDuration = 30
 
-const CACHE_CONTROL = "public, s-maxage=300, stale-while-revalidate=3600"
+const CACHE_CONTROL = "public, s-maxage=3600, stale-while-revalidate=86400"
 
 function safeHorseName(value: string | null) {
   const name = (value ?? "").normalize("NFKC").trim()

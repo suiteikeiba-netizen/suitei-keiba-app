@@ -44,9 +44,9 @@ import { horseIdentityKey, type UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
 // Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
-const EDGE_CACHE_LIVE = "public, s-maxage=300, stale-while-revalidate=3600"
-const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=30, stale-while-revalidate=30"
-const EDGE_CACHE_LOCKED = "public, s-maxage=86400, stale-while-revalidate=604800"
+const EDGE_CACHE_LIVE = "public, s-maxage=20, stale-while-revalidate=40"
+const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=20, stale-while-revalidate=40"
+const EDGE_CACHE_LOCKED = "public, s-maxage=3600, stale-while-revalidate=86400"
 const CACHE_NO_STORE = "private, no-store"
 const RESPONSE_CACHE_MS = 60 * 1000
 /**
@@ -272,16 +272,22 @@ function rememberRace(payload: RacePayload) {
 }
 
 function shouldPersistRace(payload: RacePayload) {
-  return (
-    isOpenMeetingDate(payload.race.meetingDate) &&
-    !payload.analysis.lockStatus.locked &&
-    payload.analysis.referenceCount > 0
-  )
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return false
+  if (payload.analysis.lockStatus.locked) {
+    return (
+      (payload.analysis.forecast?.marks?.length ?? 0) > 0 &&
+      (payload.analysis.evaluated?.length ?? 0) > 0
+    )
+  }
+  return payload.analysis.referenceCount > 0
 }
 
 /** 過去走0件ガードを通過した評価を、その場で共有キャッシュへ上書きする。 */
 function publishRace(payload: RacePayload) {
   rememberRace(payload)
+  if (payload.analysis.lockStatus.locked && isFullyImmutableSnapshot(payload)) {
+    saveImmutableSnapshot(payload)
+  }
   if (!shouldPersistRace(payload)) return payload
   void writeCardCacheEntries([{ raceId: payload.race.id, payload }]).catch(() => {})
   return payload
@@ -332,7 +338,9 @@ async function computeSingleRacePayload(
 ): Promise<RacePayload> {
   const frozenSnapshot =
     preloadedFrozen !== undefined ? preloadedFrozen : await loadFrozenRaceSnapshot(rawRace.id).catch(() => null)
-  if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) return frozenRacePayload(rawRace, asOf, frozenSnapshot)
+  if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) {
+    return publishRace(frozenRacePayload(rawRace, asOf, frozenSnapshot))
+  }
   if (isOpenMeetingDate(rawRace.meetingDate)) {
     const pinned = sealedOpenRaces.get(rawRace.id)
     if (pinned) return pinned
@@ -1165,7 +1173,11 @@ async function buildFastRaceResponse(raceId: string) {
   ) {
     return fastRaceBody(saved.payload)
   }
-  return loadFastRaceCard(raceId)
+  const loaded = await loadFastRaceCard(raceId)
+  if (loaded.race && loaded.analysis && !loaded.partial) {
+    publishRace({ race: loaded.race, analysis: loaded.analysis, aiPrediction: loaded.aiPrediction })
+  }
+  return loaded
 }
 
 const readSharedSpotlight = unstable_cache(

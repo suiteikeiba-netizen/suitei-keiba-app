@@ -1418,6 +1418,20 @@ async function main() {
     if (!existsSync(resolve(root, "src/instrumentation.ts"))) {
       c11Failures.push("サーバー起動ウォームアップ用 src/instrumentation.ts がない")
     }
+    if (!cardRouteSrc.includes('EDGE_CACHE_LIVE = "public, s-maxage=20, stale-while-revalidate=40"')) {
+      c11Failures.push("EDGE_CACHE_LIVE が東京エッジ即時配信向け s-maxage=20 設定ではない")
+    }
+    if (!cardRouteSrc.includes('EDGE_CACHE_LOCKED = "public, s-maxage=3600, stale-while-revalidate=86400"')) {
+      c11Failures.push("EDGE_CACHE_LOCKED がロック済み長期エッジキャッシュ設定ではない")
+    }
+    const prefetchSrc = readFileSync(resolve(root, "src/lib/card-prefetch.ts"), "utf8")
+    if (
+      !prefetchSrc.includes("prefetchBoardBundle") ||
+      !prefetchSrc.includes("prefetchSpotlightBundle") ||
+      !prefetchSrc.includes("prefetchRaceCard")
+    ) {
+      c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
+    }
     if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "5"')) {
       c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "5" ではない（null基準statBoardのブラウザキャッシュ破棄未実施）')
     }
