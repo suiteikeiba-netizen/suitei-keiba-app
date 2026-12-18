@@ -1599,8 +1599,11 @@ async function main() {
     ) {
       c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
     }
-    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "9"')) {
-      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "9" ではない（空出走表キャッシュ破棄未実施）')
+    if (prefetchSrc.includes('part=race&race=${encoded}`, "low")')) {
+      c11Failures.push("prefetchRaceCard が fast なしの重い part=race 先読みを行っている（DB渋滞の原因）")
+    }
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "10"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "10" ではない（空出走表キャッシュ破棄未実施）')
     }
     if (!cardRouteSrc.includes("BOARD_INDEX_REVALIDATE_SECONDS = 3600")) {
       c11Failures.push("開催一覧の Next.js 共有キャッシュ(BOARD_INDEX_REVALIDATE_SECONDS=3600)が欠落")

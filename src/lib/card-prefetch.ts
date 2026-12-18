@@ -23,7 +23,6 @@ export function prefetchRaceCard(raceId: string) {
   if (!raceId) return
   const encoded = encodeURIComponent(raceId)
   void cachedJson(`/api/card?part=race&race=${encoded}&fast=1`, "high").catch(() => {})
-  void cachedJson(`/api/card?part=race&race=${encoded}`, "low").catch(() => {})
   void cachedJson(`/api/ai-predictions?race=${encoded}`, "low").catch(() => {})
 }
 

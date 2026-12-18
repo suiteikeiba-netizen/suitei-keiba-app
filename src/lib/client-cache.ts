@@ -10,9 +10,9 @@ const LIVE_TTL_MS = 600 * 1000
 if (LIVE_TTL_MS > 600 * 1000) {
   throw new Error("出走表の画面側キャッシュは600秒を超えられません。")
 }
-const CARD_LIVE_CACHE_VERSION = "9"
+const CARD_LIVE_CACHE_VERSION = "10"
 const STATIC_TTL_MS = 15 * 60 * 1000
-const RACE_FAST_FETCH_TIMEOUT_MS = 10_000
+export const RACE_FAST_FETCH_TIMEOUT_MS = 10_000
 const FAST_FETCH_TIMEOUT_MS = 25_000
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000
 const FAST_FETCH_MAX_ATTEMPTS = 1
@@ -190,7 +190,8 @@ export function cachedJson<T>(
     return Promise.resolve(stored.data as T)
   }
   const pending = inflight.get(requestUrl)
-  if (pending) return pending as Promise<T>
+  // fast=1 の初回出走表は共有待ちにぶら下がると打ち切りが効かずスピナーが固まるため、常に独立して10秒打ち切りする。
+  if (pending && !url.includes("fast=1")) return pending as Promise<T>
 
   const limitMs = timeoutMs ?? defaultTimeoutFor(url)
   const attempts = maxAttemptsFor(url)

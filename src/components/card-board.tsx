@@ -31,7 +31,7 @@ import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/l
 import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { BOARD_BUSY_MESSAGE } from "@/lib/board-user-messages"
-import { cachedJson, dropCachedJson, peekCachedJson } from "@/lib/client-cache"
+import { cachedJson, dropCachedJson, peekCachedJson, RACE_FAST_FETCH_TIMEOUT_MS } from "@/lib/client-cache"
 import { prefetchCareerTable, prefetchMeetingVenue, prefetchRaceCard } from "@/lib/card-prefetch"
 import { courseKey, isKnownVenue } from "@/lib/courses"
 import type { JockeyReport } from "@/lib/profile-agg"
@@ -1270,7 +1270,32 @@ function pushRaceHistory(id: string) {
 
     setLoadingRaceId(raceId)
     setRaceLoadError("")
+    const fastUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`
+    const showFastLoadFailure = () => {
+      setRaceLoadError(BOARD_BUSY_MESSAGE)
+      setLoadingRaceId((current) => (current === raceId ? null : current))
+    }
+    let fastUiSettled = false
+    const settleFastUi = () => {
+      fastUiSettled = true
+    }
+    let fastWatchdog: number | null = window.setTimeout(() => {
+      fastWatchdog = null
+      dropCachedJson(fastUrl)
+      if (!fastUiSettled) {
+        showFastLoadFailure()
+        settleFastUi()
+      }
+    }, RACE_FAST_FETCH_TIMEOUT_MS)
+    const clearFastWatchdog = () => {
+      if (fastWatchdog !== null) {
+        window.clearTimeout(fastWatchdog)
+        fastWatchdog = null
+      }
+    }
     const applyFastPayload = (data: RaceApiPayload) => {
+      clearFastWatchdog()
+      settleFastUi()
       if (cancel) return
       const hasHorseRows = Boolean(data.race?.horses.some((horse) => horse.name !== ""))
       if (!data.race || !hasHorseRows) {
@@ -1294,26 +1319,29 @@ function pushRaceHistory(id: string) {
       else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
     }
     const fetchFastRace = () => {
-      cachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`, "high")
+      cachedJson<RaceApiPayload>(fastUrl, "high", undefined, RACE_FAST_FETCH_TIMEOUT_MS)
         .then((data) => {
           applyFastPayload(data)
         })
         .catch(() => {
-          if (cancel) return
+          clearFastWatchdog()
           const peeked =
-            peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`) ??
+            peekCachedJson<RaceApiPayload>(fastUrl) ??
             peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
-          if (peeked?.race?.horses.some((horse) => horse.name !== "")) {
+          if (!cancel && peeked?.race?.horses.some((horse) => horse.name !== "")) {
             applyFastPayload(peeked)
             return
           }
-          setRaceLoadError(BOARD_BUSY_MESSAGE)
-          setLoadingRaceId((current) => (current === raceId ? null : current))
+          if (!fastUiSettled) {
+            showFastLoadFailure()
+            settleFastUi()
+          }
         })
     }
     fetchFastRace()
     return () => {
       cancel = true
+      clearFastWatchdog()
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       stopTimer()
       document.removeEventListener("visibilitychange", onVisibility)
