@@ -13,6 +13,7 @@ import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
 import { ShareLink } from "@/components/share-link"
+import { pickRaceAiBundle, raceAiBundleHasUsableProbs, resolveRaceAiBundle } from "@/lib/ai-bundle"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, rideDisplayLabel, type CardRank, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
@@ -602,7 +603,12 @@ function saveRaceMemory(id: string, data: RaceApiPayload) {
   const merged: RaceApiPayload = {
     race: data.race ?? prev?.race ?? null,
     analysis: data.analysis ?? prev?.analysis ?? null,
-    aiPrediction: data.aiPrediction ?? prev?.aiPrediction ?? null,
+    aiPrediction:
+      pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction) ??
+      pickRaceAiBundle(prev?.aiPrediction, prev?.analysis?.aiPrediction) ??
+      data.aiPrediction ??
+      prev?.aiPrediction ??
+      null,
     statBoard: isStatBoardBaselineReady(data.statBoard ?? null)
       ? data.statBoard!
       : isStatBoardBaselineReady(prev?.statBoard ?? null)
@@ -712,10 +718,10 @@ export function CardBoard({
   const [aiPredictionsCache, setAiPredictionsCache] = useState<Map<string, RaceAiPredictionBundle>>(() => {
     const map = new Map<string, RaceAiPredictionBundle>()
     for (const [id, entry] of raceMemoryCache) {
-      if (entry.payload.aiPrediction) map.set(id, entry.payload.aiPrediction)
+      if (raceAiBundleHasUsableProbs(entry.payload.aiPrediction)) map.set(id, entry.payload.aiPrediction!)
     }
-    if (initialRace && initialAiPrediction) {
-      map.set(initialRace.id, initialAiPrediction)
+    if (initialRace && raceAiBundleHasUsableProbs(initialAiPrediction)) {
+      map.set(initialRace.id, initialAiPrediction!)
     }
     return map
   })
@@ -911,11 +917,19 @@ function pushRaceHistory(id: string) {
     [hasCustomMarks, markMap, race]
   )
   const cachedAiBundle = race ? (aiPredictionsCache.get(race.id) ?? null) : null
-  // 発走10分前ロック済みのレースは、スナップショット内の確定AI予測（勝率・期待値）を最優先で使用する
   const currentAiBundle = useMemo(
-    () => (currentAnalysis?.lockStatus.locked && currentAnalysis.aiPrediction ? currentAnalysis.aiPrediction : cachedAiBundle),
+    () =>
+      resolveRaceAiBundle({
+        locked: Boolean(currentAnalysis?.lockStatus.locked),
+        cachedAi: cachedAiBundle,
+        analysisAi: currentAnalysis?.aiPrediction ?? null,
+      }),
     [cachedAiBundle, currentAnalysis]
   )
+  const clientAiReady = raceAiBundleHasUsableProbs(currentAiBundle)
+  const serverAnalysisHadAi = raceAiBundleHasUsableProbs(currentAnalysis?.aiPrediction)
+  const shouldRecomputeEvaluated =
+    Boolean(race && clientAiReady && !currentAnalysis?.lockStatus.locked && !serverAnalysisHadAi)
   const lockedOddsByNumber = currentAnalysis?.lockStatus.locked ? (currentAnalysis.lockedOddsByNumber ?? null) : null
   const alertsByNumber = currentAnalysis?.alertsByNumber ?? null
   const aiLookup = useMemo(() => {
@@ -963,11 +977,19 @@ function pushRaceHistory(id: string) {
         return next
       })
     }
-    if (data.aiPrediction) {
+    const payloadAi = pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction)
+    if (payloadAi) {
       setAiPredictionsCache((prev) => {
-        if (!replace && prev.has(id)) return prev
+        if (!replace && raceAiBundleHasUsableProbs(prev.get(id))) return prev
         const next = new Map(prev)
-        next.set(id, data.aiPrediction!)
+        next.set(id, payloadAi)
+        return next
+      })
+    } else if (replace && (data.aiPrediction !== undefined || data.analysis?.aiPrediction !== undefined)) {
+      setAiPredictionsCache((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Map(prev)
+        next.delete(id)
         return next
       })
     }
@@ -1055,6 +1077,14 @@ function pushRaceHistory(id: string) {
           setAnalysisCache((prev) => {
             const next = new Map(prev)
             next.set(id, data.analysis!)
+            return next
+          })
+        }
+        const statAi = pickRaceAiBundle(data.analysis?.aiPrediction)
+        if (statAi) {
+          setAiPredictionsCache((prev) => {
+            const next = new Map(prev)
+            next.set(id, statAi)
             return next
           })
         }
@@ -1221,8 +1251,14 @@ function pushRaceHistory(id: string) {
     }
     armTimer()
     document.addEventListener("visibilitychange", onVisibility)
-    const hasLockedSnapshotAi = Boolean(existingAnalysis?.lockStatus.locked && existingAnalysis.aiPrediction)
-    const hasAi = hasLockedSnapshotAi || aiPredictionsCache.has(raceId) || Boolean(peeked?.aiPrediction)
+    const hasLockedSnapshotAi = Boolean(
+      existingAnalysis?.lockStatus.locked && raceAiBundleHasUsableProbs(existingAnalysis.aiPrediction)
+    )
+    const hasAi =
+      hasLockedSnapshotAi ||
+      raceAiBundleHasUsableProbs(aiPredictionsCache.get(raceId)) ||
+      raceAiBundleHasUsableProbs(peeked?.aiPrediction) ||
+      raceAiBundleHasUsableProbs(peeked?.analysis?.aiPrediction)
     const loadedAt = raceLoadedAtRef.current.get(raceId) ?? raceMemoryCache.get(raceId)?.at ?? 0
     const liveStale = loadedAt === 0 || Date.now() - loadedAt >= CARD_LIVE_REFRESH_MS
     const hasFullRace = Boolean(existing && existing.horses.some((h) => h.name !== ""))
@@ -1245,7 +1281,8 @@ function pushRaceHistory(id: string) {
           .then((bundle) => {
             if (cancelAi) return
             setAiPredictionsCache((prev) => {
-              if (prev.has(raceId)) return prev
+              if (raceAiBundleHasUsableProbs(prev.get(raceId))) return prev
+              if (!raceAiBundleHasUsableProbs(bundle)) return prev
               const next = new Map(prev)
               next.set(raceId, bundle)
               return next
@@ -1380,7 +1417,7 @@ function pushRaceHistory(id: string) {
   }, [analysisCache, meeting, race, racesCache, recent])
   const evaluated = useMemo(() => {
     if (!race) return []
-    if (currentAnalysis) {
+    if (!shouldRecomputeEvaluated && currentAnalysis) {
       const byKey = new Map<string, (typeof currentAnalysis.evaluated)[number]["evaluation"]>()
       for (const item of currentAnalysis.evaluated) {
         if (item.horseNumber > 0) byKey.set(String(item.horseNumber), item.evaluation)
@@ -1394,15 +1431,17 @@ function pushRaceHistory(id: string) {
       }
     }
     return evaluateRace(race, recent, currentAiBundle)
-  }, [currentAiBundle, currentAnalysis, race, recent])
-  const diagnosis = useMemo(
-    () => (race ? (currentAnalysis?.diagnosis ?? diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)) : null),
-    [currentAnalysis, diagnoses, evaluated, race, recent]
-  )
-  const forecast = useMemo(
-    () => (race && diagnosis ? (currentAnalysis?.forecast ?? buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)) : null),
-    [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent]
-  )
+  }, [currentAiBundle, currentAnalysis, race, recent, shouldRecomputeEvaluated])
+  const diagnosis = useMemo(() => {
+    if (!race) return null
+    if (!shouldRecomputeEvaluated && currentAnalysis?.diagnosis) return currentAnalysis.diagnosis
+    return diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)
+  }, [currentAnalysis, diagnoses, evaluated, race, recent, shouldRecomputeEvaluated])
+  const forecast = useMemo(() => {
+    if (!race || !diagnosis) return null
+    if (!shouldRecomputeEvaluated && currentAnalysis?.forecast) return currentAnalysis.forecast
+    return buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)
+  }, [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent, shouldRecomputeEvaluated])
   const isDataPassRace = Boolean(
     race && (isMaidenOrJumpRace(race) || isCompletePassSelection(selectedStatPlan))
   )

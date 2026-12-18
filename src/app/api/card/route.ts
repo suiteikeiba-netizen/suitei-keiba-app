@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
+import { pickRaceAiBundle, raceAiBundleHasUsableProbs, racePayloadHasUsableAi } from "@/lib/ai-bundle"
 import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
 import { configuredPassword } from "@/lib/blog-auth"
 import {
@@ -115,6 +116,8 @@ function heavyInputsFresh(race: UpcomingRace) {
   if (heavy.signature !== lineupSignature(race)) return false
   // 斤量列の参照失敗で過去走が空のまま残った未ロックレースは、再取得する。
   if (isOpenMeetingDate(race.meetingDate) && heavy.scoreEntries.length === 0) return false
+  // AI 推論後に ai_win_prob が入っても、空の aiPrediction 付き heavy は6時間再利用しない。
+  if (isOpenMeetingDate(race.meetingDate) && !raceAiBundleHasUsableProbs(heavy.aiPrediction)) return false
   return true
 }
 
@@ -322,7 +325,11 @@ function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = todayInToky
       isOpenMeetingDate(rawRace.meetingDate) &&
       !hit.data.analysis.lockStatus.locked &&
       isRacePastCutoff(rawRace)
-    if (!pastOpenCutoff) return Promise.resolve(hit.data)
+    const openWithoutAi =
+      isOpenMeetingDate(rawRace.meetingDate) &&
+      !hit.data.analysis.lockStatus.locked &&
+      !racePayloadHasUsableAi(hit.data)
+    if (!pastOpenCutoff && !openWithoutAi) return Promise.resolve(hit.data)
   }
   const pending = raceInflight.get(rawRace.id)
   if (pending) return pending
@@ -375,8 +382,12 @@ async function computeSingleRacePayload(
   const race = { ...annotateJockeySamples(enriched, samples), horseCount: enriched.horses.length }
   const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
   const effectiveAiPrediction =
-    analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-  rememberHeavyInputs(race, scoreEntries, aiPrediction, frozenSnapshot)
+    pickRaceAiBundle(
+      analysis.lockStatus.locked ? analysis.aiPrediction : null,
+      aiPrediction,
+      analysis.aiPrediction
+    ) ?? aiPrediction
+  rememberHeavyInputs(race, scoreEntries, effectiveAiPrediction, frozenSnapshot)
   return holdOpenRace({ race, analysis, aiPrediction: effectiveAiPrediction })
 }
 
@@ -473,8 +484,14 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
   for (const race of rawRaces) {
     const hit = computedRaceCache.get(race.id)
     if (hit && now - hit.at < RESPONSE_CACHE_MS && !needsLiveSeal(hit.data) && hasScoreHistory(hit.data)) {
-      ready.push(Promise.resolve(hit.data))
-      continue
+      const openWithoutAi =
+        isOpenMeetingDate(race.meetingDate) &&
+        !hit.data.analysis.lockStatus.locked &&
+        !racePayloadHasUsableAi(hit.data)
+      if (!openWithoutAi) {
+        ready.push(Promise.resolve(hit.data))
+        continue
+      }
     }
     const pending = raceInflight.get(race.id)
     if (pending) {
@@ -528,8 +545,12 @@ async function computeMeetingItems(date: string, venue: string, asOf: string): P
         const frozenSnapshot = frozenMap.get(race.id) ?? null
         const analysis = computeRaceAnalysis(race, scoreEntries, asOf, aiPrediction, frozenSnapshot)
         const effectiveAiPrediction =
-          analysis.lockStatus.locked && analysis.aiPrediction ? analysis.aiPrediction : aiPrediction
-        rememberHeavyInputs(race, scoreEntries, aiPrediction, frozenSnapshot)
+          pickRaceAiBundle(
+            analysis.lockStatus.locked ? analysis.aiPrediction : null,
+            aiPrediction,
+            analysis.aiPrediction
+          ) ?? aiPrediction
+        rememberHeavyInputs(race, scoreEntries, effectiveAiPrediction, frozenSnapshot)
         return holdOpenRace(rememberRace({ race, analysis, aiPrediction: effectiveAiPrediction }))
       })
   }
@@ -1164,11 +1185,8 @@ function revalidateMeetingInBackground(date: string, venue: string) {
   meetingRefreshInflight.set(cacheKey, task)
 }
 
-/**
- * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
- * 出馬表・確定ロック・保存済みAI予測を同時に1往復で読む。確定ロックと再計算結果はここへ書かない。
- */
-async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
+/** ウォームインデックス経由の保存済みペイロード（fast=1 では短タイムアウトで同時取得のみ）。 */
+async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> {
   try {
     const index = await Promise.race([
       readWarmIndex(),
@@ -1181,11 +1199,19 @@ async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
       cachedPreparedRace(raceId, index.rev)(),
       new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
     ])
-    if (isRacePayload(payload) && payload.race.id === raceId) return payload.race
+    if (isRacePayload(payload) && payload.race.id === raceId) return payload
   } catch {
     /* ウォーム未取得時は次の経路へ */
   }
   return null
+}
+
+/**
+ * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
+ * 出馬表・確定ロック・保存済みAI予測を同時に1往復で読む。確定ロックと再計算結果はここへ書かない。
+ */
+async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
+  return (await warmPreparedPayload(raceId))?.race ?? null
 }
 
 async function buildFastRaceResponse(raceId: string) {
@@ -1200,15 +1226,43 @@ async function buildFastRaceResponse(raceId: string) {
       partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
     }
   }
-  const [warmBody, fastBody] = await Promise.all([
-    (async () => {
-      const warmRace = await warmRaceShell(raceId)
-      if (!warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) return null
-      return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
-    })(),
+  const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
+  if (cachedPayload && racePayloadHasUsableAi(cachedPayload) && hasScoreHistory(cachedPayload)) {
+    return fastRaceBody(publishRace(cachedPayload))
+  }
+  const [fastBody, warmPrepared] = await Promise.all([
     loadFastRaceCard(raceId),
+    Promise.race([
+      warmPreparedPayload(raceId),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
+    ]),
   ])
-  if (warmBody?.race) return warmBody
+  if (warmPrepared && racePayloadHasUsableAi(warmPrepared) && hasScoreHistory(warmPrepared)) {
+    return fastRaceBody(publishRace(warmPrepared))
+  }
+  const sidecarAi = pickRaceAiBundle(
+    warmPrepared?.aiPrediction,
+    warmPrepared?.analysis?.aiPrediction,
+    cachedPayload?.aiPrediction,
+    cachedPayload?.analysis?.aiPrediction
+  )
+  if (fastBody.race && sidecarAi) {
+    return { ...fastBody, aiPrediction: sidecarAi, partial: fastBody.partial !== false }
+  }
+  if (fastBody.race) return fastBody
+  const warmRace = warmPrepared?.race ?? (await warmRaceShell(raceId))
+  if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
+    const ai = pickRaceAiBundle(warmPrepared?.aiPrediction, warmPrepared?.analysis?.aiPrediction)
+    if (ai) {
+      return {
+        race: warmRace,
+        analysis: warmPrepared?.analysis ?? null,
+        aiPrediction: ai,
+        partial: !(warmPrepared?.analysis?.forecast && warmPrepared.analysis.evaluated.length > 0),
+      }
+    }
+    return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
+  }
   return fastBody
 }
 
