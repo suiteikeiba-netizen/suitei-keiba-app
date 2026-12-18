@@ -1,6 +1,6 @@
 import { cacheLife, cacheTag } from "next/cache"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { BLOG_SEED } from "@/lib/blog-seed"
+import { BLOG_SEED, BLOG_SEED_REVISION } from "@/lib/blog-seed"
 import { blogImageSrc, CATEGORIES, type BlogBlock, type BlogPost, type CategoryId } from "@/lib/blog-content"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { supabaseEnv } from "@/lib/supabase"
@@ -71,9 +71,11 @@ function withoutBody(post: BlogPost): BlogPost {
 
 function merge(stored: BlogPost[] | null) {
   const posts = new Map<string, BlogPost>()
-  for (const post of stored ?? []) posts.set(post.slug, post)
   for (const post of BLOG_SEED) {
-    if (!posts.has(post.slug)) posts.set(post.slug, post)
+    if (post.status === "published") posts.set(post.slug, post)
+  }
+  for (const post of stored ?? []) {
+    if (post.status === "published") posts.set(post.slug, post)
   }
   return [...posts.values()].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
 }
@@ -86,8 +88,8 @@ export async function listPublishedPosts() {
   "use cache"
   // ビルドでは接続しない。接続待ちが 50 秒を超えると Vercel のデプロイ自体が失敗する。
   cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
-  cacheTag("blog-posts")
-  if (duringProductionBuild()) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
+  cacheTag("blog-posts", `blog-seed-${BLOG_SEED_REVISION}`)
+  if (duringProductionBuild()) return merge(null).map(withoutBody)
   try {
     const client = anonClient()
     if (!client) return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
@@ -112,7 +114,7 @@ export async function listAllPosts() {
 export async function getPublishedPost(slug: string) {
   "use cache"
   cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
-  cacheTag("blog-posts", `blog-post-${slug}`)
+  cacheTag("blog-posts", `blog-seed-${BLOG_SEED_REVISION}`, `blog-post-${slug}`)
   if (duringProductionBuild()) return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
   try {
     const client = anonClient()
