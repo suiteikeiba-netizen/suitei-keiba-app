@@ -105,15 +105,6 @@ export function SubpageNavBar({
           ) : null}
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          {onOpenTop10 ? (
-            <button
-              type="button"
-              onClick={onOpenTop10}
-              className={navBtnClass(top10Active)}
-            >
-              注目馬10選
-            </button>
-          ) : null}
           {onOpenTop ? (
             <button
               type="button"
