@@ -5,12 +5,12 @@ type CacheEntry = { at: number; data: unknown }
 const memory = new Map<string, CacheEntry>()
 const inflight = new Map<string, Promise<unknown>>()
 
-// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-const LIVE_TTL_MS = 120 * 1000
-if (LIVE_TTL_MS > 120 * 1000) {
-  throw new Error("出走表の画面側キャッシュは120秒を超えられません。当日の馬体重・オッズ・払い戻しが古いままになります。")
+// 未ロック（発走10分前まで）の出走表・AI評価は10分間メモリに保持し、再訪問時のDB往復を減らす。ロック済み確定データは別経路で即反映。
+const LIVE_TTL_MS = 600 * 1000
+if (LIVE_TTL_MS > 600 * 1000) {
+  throw new Error("出走表の画面側キャッシュは600秒を超えられません。")
 }
-const CARD_LIVE_CACHE_VERSION = "7"
+const CARD_LIVE_CACHE_VERSION = "8"
 const STATIC_TTL_MS = 15 * 60 * 1000
 const FAST_FETCH_TIMEOUT_MS = 25_000
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000

@@ -55,10 +55,10 @@ const RESPONSE_CACHE_MS = 60 * 1000
  * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
  * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
  */
-// 【変更厳禁】当日の速報馬体重・最新オッズ・確定払い戻しのリアルタイム反映を維持するため、120秒を超えるキャッシュ延長は禁止。
-const CARD_REVALIDATE_SECONDS = 120
-if (CARD_REVALIDATE_SECONDS > 120) {
-  throw new Error("CARD_REVALIDATE_SECONDS は120秒を超えられません。当日の速報馬体重・最新オッズ・確定払い戻しが古いままになります。")
+// 未ロック（発走10分前まで）のサーバー計算結果は10分保持。発走10分前ロック後は EDGE_CACHE_LOCKED 等で即確定データを返す。
+const CARD_REVALIDATE_SECONDS = 600
+if (CARD_REVALIDATE_SECONDS > 600) {
+  throw new Error("CARD_REVALIDATE_SECONDS は600秒を超えられません。")
 }
 /** 開催一覧だけは長めに保持。個別レースのオッズ・馬体重は CARD_REVALIDATE_SECONDS のまま。 */
 const BOARD_INDEX_REVALIDATE_SECONDS = 3600

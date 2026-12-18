@@ -109,7 +109,7 @@ const WEEK_INDEX_COLUMNS = [
   "horse_number",
 ] as const
 
-const FAST_CARD_TTL_MS = 45 * 1000
+const FAST_CARD_TTL_MS = 600 * 1000
 const FAST_CARD_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
 
 type WeekIndexCache = {
@@ -473,7 +473,7 @@ function analysisFromSnapshot(
 /**
  * 開いた1レースの初回表示用。upcoming_races の枠・馬名・オッズだけを即返す。
  * 印・AI評価・保存済みスナップショットは読まない（第2段階の race/stat 取得に任せる）。
- * 未ロックは45秒、発走10分前ロック済みは長時間メモリに残す。
+ * 未ロックは600秒、発走10分前ロック済みは長時間メモリに残す。
  */
 export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   const empty: FastRaceCard = { race: null, analysis: null, aiPrediction: null }

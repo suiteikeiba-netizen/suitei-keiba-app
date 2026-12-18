@@ -1454,8 +1454,8 @@ async function main() {
     c9Failures.push(`TICKET_START が 2026-12-19 ではない (${TICKET_START})`)
   }
   const cardRouteSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
-  if (!/const\s+CARD_REVALIDATE_SECONDS\s*=\s*120\b/.test(cardRouteSrc)) {
-    c9Failures.push("src/app/api/card/route.ts の CARD_REVALIDATE_SECONDS が 120 ではない")
+  if (!/const\s+CARD_REVALIDATE_SECONDS\s*=\s*600\b/.test(cardRouteSrc)) {
+    c9Failures.push("src/app/api/card/route.ts の CARD_REVALIDATE_SECONDS が 600 ではない")
   }
   const lockedCoreFiles = [
     "src/lib/recovery-judgment.ts",
@@ -1477,10 +1477,10 @@ async function main() {
       c9Failures.push(`${rel} の1行目に [LOCKED CORE LOGIC] 変更厳禁宣言がない`)
     }
   }
-  c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=120 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
+  c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=600 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
   results.push({
     id: "9",
-    title: "統計開始日(2026-12-19)・120秒キャッシュ・心臓部ロック宣言の維持",
+    title: "統計開始日(2026-12-19)・未ロック600秒キャッシュ・心臓部ロック宣言の維持",
     passed: c9Failures.length === 0,
     details: c9Details,
     failures: c9Failures,
@@ -1586,8 +1586,8 @@ async function main() {
     ) {
       c11Failures.push("src/lib/card-prefetch.ts の先読みAPIフックが不足")
     }
-    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "7"')) {
-      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "7" ではない（空出走表キャッシュ破棄未実施）')
+    if (!clientCacheSrc.includes('CARD_LIVE_CACHE_VERSION = "8"')) {
+      c11Failures.push('client-cache の CARD_LIVE_CACHE_VERSION が "8" ではない（空出走表キャッシュ破棄未実施）')
     }
     if (!cardRouteSrc.includes("BOARD_INDEX_REVALIDATE_SECONDS = 3600")) {
       c11Failures.push("開催一覧の Next.js 共有キャッシュ(BOARD_INDEX_REVALIDATE_SECONDS=3600)が欠落")
@@ -1606,7 +1606,7 @@ async function main() {
   }
   results.push({
     id: "11",
-    title: "高速化ルール保護（初期表示の軽量維持・タイムアウトガード・120秒キャッシュ）",
+    title: "高速化ルール保護（初期表示の軽量維持・タイムアウトガード・未ロック600秒キャッシュ）",
     passed: c11Failures.length === 0,
     details: c11Details,
     failures: c11Failures,
