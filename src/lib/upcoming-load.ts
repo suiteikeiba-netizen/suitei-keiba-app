@@ -36,7 +36,6 @@ const UPCOMING_BASE = [
   "horse",
   "sex",
   "age",
-  "impost",
   "jockey",
   "trainer",
   "sire",
@@ -56,6 +55,7 @@ const UPCOMING_BASE = [
 
 /** 実テーブルに存在するオプショナル列のみ（未存在列への無駄なリトライ往復を防ぐ） */
 const UPCOMING_OPTIONAL = [
+  "impost",
   "body_weight",
   "body_weight_diff",
   "cushion_value",
@@ -152,7 +152,8 @@ async function queryUpcomingRows(
   buildQuery: (columns: string) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>
 ): Promise<Record<string, unknown>[] | null> {
   let columns = resolvedUpcomingColumns ? [...resolvedUpcomingColumns] : [...UPCOMING_BASE, ...UPCOMING_OPTIONAL]
-  for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 1; attempt += 1) {
+  if (!columns.includes("impost")) columns.push("impost")
+  for (let attempt = 0; attempt < UPCOMING_OPTIONAL.length + 2; attempt += 1) {
     const result = await buildQuery(columns.join(","))
     if (!result.error) {
       resolvedUpcomingColumns = columns

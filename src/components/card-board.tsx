@@ -59,7 +59,7 @@ import {
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import type { CareerMarginHint } from "@/lib/career-table"
-import { applyLiveRacePatch, formatBodyWeight, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { applyLiveRacePatch, formatBodyWeight, formatImpostKg, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -2362,7 +2362,7 @@ function pushRaceHistory(id: string) {
                       >
                         {horse.jockey}
                       </button>
-                      <span className="tabular-nums">({horse.impost}kg)</span>
+                      <span className="tabular-nums">({formatImpostKg(horse.impost, true)})</span>
                     </span>
                   </p>
 
@@ -2772,7 +2772,7 @@ function pushRaceHistory(id: string) {
                         </div>
                       </td>
                       <td className={cn(bodyCell, "text-right text-[11px] whitespace-nowrap tabular-nums text-[#1A202C]")}>
-                        {horse.impost}
+                        {formatImpostKg(horse.impost)}
                       </td>
                       <td className={cn(bodyCell, "text-right text-[11px] whitespace-nowrap tabular-nums text-[#1A202C]")}>
                         {horse.scratched ? "取消" : formatBodyWeight(horse.bodyWeight, horse.bodyWeightDiff)}

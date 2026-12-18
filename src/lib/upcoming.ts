@@ -399,6 +399,21 @@ function optionalNum(row: UpcomingRow, key: string) {
   return Number.isFinite(parsed) ? parsed : null
 }
 
+/** 出走表の斤量（kg）。未取得・不正値は －。 */
+export function formatImpostKg(impost: number | null | undefined, withUnit = false) {
+  if (impost === null || impost === undefined || !Number.isFinite(impost) || impost <= 0 || impost > 70) {
+    return "－"
+  }
+  const text = Number.isInteger(impost) ? String(impost) : impost.toFixed(1)
+  return withUnit ? `${text}kg` : text
+}
+
+function readImpost(row: UpcomingRow) {
+  const value = optionalNum(row, "impost")
+  if (value === null || value <= 0 || value > 70) return 0
+  return value
+}
+
 /** 出走表の馬体重。未発表は —。例: 482kg (+4) */
 export function formatBodyWeight(kg: number | null, diff: number | null) {
   if (kg === null) return "—"
@@ -465,7 +480,7 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
       name: text(row, "horse").trim(),
       sex: canonicalSex(text(row, "sex")),
       age: num(row, "age"),
-      impost: num(row, "impost"),
+      impost: readImpost(row),
       jockey: text(row, "jockey").trim(),
       trainer: text(row, "trainer").trim(),
       sire: text(row, "sire").trim(),
