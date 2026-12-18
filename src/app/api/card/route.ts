@@ -1211,9 +1211,17 @@ const readSharedRoi = unstable_cache(
 )
 
 export async function GET(request: Request) {
-  await connection()
   const url = new URL(request.url)
   const part = url.searchParams.get("part")
+
+  if (part === "race" && url.searchParams.get("fast") === "1") {
+    const raceId = url.searchParams.get("race") ?? ""
+    const body = await buildFastRaceResponse(raceId)
+    const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
+    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+  }
+
+  await connection()
 
   if (part === "stat") {
     const raceId = url.searchParams.get("race") ?? ""
@@ -1266,11 +1274,6 @@ export async function GET(request: Request) {
   if (part === "race") {
     const raceId = url.searchParams.get("race") ?? ""
     const asOf = todayInTokyo()
-    if (url.searchParams.get("fast") === "1") {
-      const body = await buildFastRaceResponse(raceId)
-      const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
-    }
     if (!RACE_ID.test(raceId)) {
       return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
     }
