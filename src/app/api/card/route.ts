@@ -247,6 +247,8 @@ function copyLiveOntoFormed(formed: UpcomingRace, live: UpcomingRace): UpcomingR
       if (!next) return horse
       return {
         ...horse,
+        number: next.number > 0 ? next.number : horse.number,
+        gate: next.gate > 0 ? next.gate : horse.gate,
         winOdds: next.winOdds,
         popularity: next.popularity,
         bodyWeight: next.bodyWeight,

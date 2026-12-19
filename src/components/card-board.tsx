@@ -48,7 +48,7 @@ import { GateBadge } from "@/components/gate-badge"
 import { StatPlanPanel } from "@/components/stat-plan-panel"
 import { TicketRoiChart } from "@/components/ticket-roi-chart"
 import { baseSpeedForDistance, formatBestTime, formatFinishTime, isCloseLoss } from "@/lib/time"
-import { todayInTokyo } from "@/lib/window"
+import { addIsoDays, todayInTokyo } from "@/lib/window"
 import type { RaceEntry, Surface } from "@/lib/types"
 import { formatPedigreeTurfBadge, isPedigreeTurfSuperHole } from "@/lib/pedigree-turf-filter"
 import { formatCushionPedigreeBadge } from "@/lib/cushion-pedigree-filter"
@@ -1314,7 +1314,11 @@ function pushRaceHistory(id: string) {
     const isImmutableRace = Boolean(
       existing && (existing.meetingDate < asOf || (existingAnalysis?.lockStatus.locked && hasConfirmedResult))
     )
-    const isTodayRace = existing?.meetingDate === asOf
+    const isLiveRefreshRace = Boolean(
+      existing?.meetingDate &&
+        existing.meetingDate >= asOf &&
+        existing.meetingDate <= addIsoDays(asOf, 2)
+    )
     let timer: number | null = null
     const stopTimer = () => {
       if (timer !== null) window.clearInterval(timer)
@@ -1322,7 +1326,7 @@ function pushRaceHistory(id: string) {
     }
     const armTimer = () => {
       stopTimer()
-      if (isImmutableRace || !isTodayRace || document.visibilityState === "hidden") return
+      if (isImmutableRace || !isLiveRefreshRace || document.visibilityState === "hidden") return
       timer = window.setInterval(refreshLive, CARD_LIVE_REFRESH_MS)
     }
     const onVisibility = () => {
@@ -1330,7 +1334,7 @@ function pushRaceHistory(id: string) {
         stopTimer()
         return
       }
-      if (!isImmutableRace && isTodayRace) refreshLive()
+      if (!isImmutableRace && isLiveRefreshRace) refreshLive()
       armTimer()
     }
     armTimer()
@@ -1356,7 +1360,7 @@ function pushRaceHistory(id: string) {
       }
       if (!storedReady && showingPartial) {
         startFullRaceFetch(raceId, Boolean(existingAnalysis?.lockStatus.locked))
-      } else if (!isImmutableRace && isTodayRace && liveStale) {
+      } else if (!isImmutableRace && isLiveRefreshRace && liveStale) {
         refreshLive()
       }
       if (!hasAi) {

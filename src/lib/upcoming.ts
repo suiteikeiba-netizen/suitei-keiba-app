@@ -521,6 +521,8 @@ export function racesFromRows(rows: UpcomingRow[]): UpcomingRace[] {
 
 export type LiveHorsePatch = {
   number: number
+  name?: string
+  gate?: number
   winOdds: number
   popularity: number
   bodyWeight: number | null
@@ -552,11 +554,41 @@ export type LiveRacePatch = {
  * ロック後に入った単勝オッズ・人気だけを載せる。0 は未取得なので、既にある正の値は消さない。
  * 印・AI勝率・14項目はここへ書かない。
  */
+function mergeLiveHorsePatch(
+  horse: UpcomingHorse,
+  live: LiveHorsePatch,
+  patch: Pick<LiveRacePatch, "hasBodyWeight" | "hasScratched">
+): UpcomingHorse {
+  const winOdds = live.winOdds > 0 ? live.winOdds : horse.winOdds
+  const popularity = live.popularity > 0 ? live.popularity : horse.popularity
+  const number = live.number > 0 ? live.number : horse.number
+  const gate = (live.gate ?? 0) > 0 ? (live.gate as number) : horse.gate
+  return {
+    ...horse,
+    number,
+    gate,
+    winOdds,
+    popularity,
+    ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
+    ...(patch.hasScratched ? { scratched: live.scratched } : {}),
+  }
+}
+
 export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | undefined): UpcomingRace {
   if (!patch) return race
-  const byNumber = new Map(patch.horses.map((horse) => [horse.number, horse]))
+  const byNumber = new Map(patch.horses.filter((horse) => horse.number > 0).map((horse) => [horse.number, horse]))
+  const byName = new Map(patch.horses.filter((horse) => horse.name).map((horse) => [horse.name as string, horse]))
+  const mergedHorses = race.horses.map((horse) => {
+    const live =
+      (horse.number > 0 ? byNumber.get(horse.number) : undefined) ??
+      (horse.name ? byName.get(horse.name) : undefined)
+    if (!live) return horse
+    return mergeLiveHorsePatch(horse, live, patch)
+  })
+  const preDraw = mergedHorses.length > 0 && mergedHorses.some((horse) => !Number.isFinite(horse.number) || horse.number <= 0)
   return {
     ...race,
+    preDraw,
     payouts: patch.hasPayouts ? patch.payouts : race.payouts,
     results: patch.hasPayouts ? patch.results : race.results,
     ...(patch.hasTrack && patch.trackCondition ? { trackCondition: patch.trackCondition } : {}),
@@ -564,18 +596,8 @@ export function applyLiveRacePatch(race: UpcomingRace, patch: LiveRacePatch | un
     ...(patch.hasGoingDirt ? { goingDirt: patch.goingDirt } : {}),
     ...(patch.hasCushion ? { cushionValue: patch.cushionValue } : {}),
     ...(patch.hasMoisture ? { moisture: patch.moisture } : {}),
-    horses: race.horses.map((horse) => {
-      const live = byNumber.get(horse.number)
-      if (!live) return horse
-      const winOdds = live.winOdds > 0 ? live.winOdds : horse.winOdds
-      const popularity = live.popularity > 0 ? live.popularity : horse.popularity
-      return {
-        ...horse,
-        winOdds,
-        popularity,
-        ...(patch.hasBodyWeight ? { bodyWeight: live.bodyWeight, bodyWeightDiff: live.bodyWeightDiff } : {}),
-        ...(patch.hasScratched ? { scratched: live.scratched } : {}),
-      }
-    }),
+    horses: preDraw
+      ? [...mergedHorses].sort((a, b) => a.name.localeCompare(b.name, "ja"))
+      : [...mergedHorses].sort((a, b) => a.number - b.number || a.name.localeCompare(b.name, "ja")),
   }
 }

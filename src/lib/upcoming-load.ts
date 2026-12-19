@@ -1147,7 +1147,7 @@ export async function loadUpcomingRaces(): Promise<{ races: UpcomingRace[]; sour
   return loadUpcomingRaceSummaries()
 }
 
-const LIVE_BASE = ["race_id", "horse_number", "horse", "win_odds", "popularity", "track_condition"] as const
+const LIVE_BASE = ["race_id", "horse_number", "horse", "gate", "win_odds", "popularity", "track_condition"] as const
 const LIVE_OPTIONAL = ["body_weight", "body_weight_diff", "is_scratched", "payouts", "going_turf", "going_dirt", "cushion_value", "moisture_content"] as const
 let resolvedLiveColumns: string[] | null = null
 const liveInflight = new Map<string, Promise<Map<string, LiveRacePatch>>>()
@@ -1237,6 +1237,8 @@ async function fetchLiveRacePatches(ids: string[]): Promise<Map<string, LiveRace
       if (hasMoisture && patch.moisture === null) patch.moisture = liveOptionalNumber(row, "moisture_content")
       patch.horses.push({
         number: liveNumber(row, "horse_number"),
+        name: String(row.horse ?? "").trim(),
+        gate: liveNumber(row, "gate"),
         winOdds: liveNumber(row, "win_odds"),
         popularity: liveNumber(row, "popularity"),
         bodyWeight: hasBodyWeight ? liveOptionalNumber(row, "body_weight") : null,
