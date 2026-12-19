@@ -9,6 +9,7 @@ import {
   racePayloadHasUsableAi,
 } from "@/lib/ai-bundle"
 import {
+  isFastRaceCardFetch,
   loadAiPredictionsForDate,
   loadAiPredictionsForRace,
   setFastRaceCardFetch,
@@ -195,7 +196,12 @@ async function discardRaceCaches(raceId: string) {
   await discardCardCacheEntry(raceId).catch(() => {})
 }
 
+function fastRacePayloadHasHorseRows(payload: RacePayload): boolean {
+  return Boolean(payload.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== ""))
+}
+
 async function isRacePayloadAiStale(raceId: string, payload: RacePayload): Promise<boolean> {
+  if (isFastRaceCardFetch()) return false
   if (!isOpenMeetingDate(raceId.slice(0, 10))) return false
   if (payload.analysis.lockStatus.locked) return false
   const cacheMs = racePayloadAiPredictedAtMs(payload)
@@ -206,6 +212,9 @@ async function isRacePayloadAiStale(raceId: string, payload: RacePayload): Promi
 }
 
 async function acceptCachedRacePayload(raceId: string, payload: RacePayload): Promise<RacePayload | null> {
+  if (isFastRaceCardFetch()) {
+    return fastRacePayloadHasHorseRows(payload) ? payload : null
+  }
   if (!hasScoreHistory(payload)) return null
   if (!openRaceCacheable(payload)) {
     await discardRaceCaches(raceId)
@@ -1478,19 +1487,26 @@ async function buildRacePartJson(payload: RacePayload) {
 
 async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
+  try {
+    setFastRaceCardFetch(true)
+    return await buildFastRaceResponseInner(raceId)
+  } finally {
+    setFastRaceCardFetch(false)
+  }
+}
+
+async function buildFastRaceResponseInner(raceId: string) {
   const immutable = immutableSnapshotCache.get(raceId)
   if (immutable && isCompleteDisplayPack(immutable)) {
     const acceptedImmutable = await acceptCachedRacePayload(raceId, immutable)
     if (acceptedImmutable) return fastRaceBody(acceptedImmutable)
   }
-  if (raceId.slice(0, 10) <= todayInTokyo()) {
-    const sealedPack = await readSealedCompletePackFast(raceId)
-    if (sealedPack) {
-      rememberRace(sealedPack)
-      saveImmutableSnapshot(sealedPack)
-      persistCompletePack(sealedPack)
-      return fastRaceBody(sealedPack)
-    }
+  const sealedPack = await readSealedCompletePackFast(raceId)
+  if (sealedPack) {
+    rememberRace(sealedPack)
+    saveImmutableSnapshot(sealedPack)
+    persistCompletePack(sealedPack)
+    return fastRaceBody(sealedPack)
   }
   const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
   if (cachedPayload) {
@@ -1505,13 +1521,7 @@ async function buildFastRaceResponse(raceId: string) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
     if (acceptedWarm) return fastRaceBody(acceptedWarm)
   }
-  let fastBody: Awaited<ReturnType<typeof loadFastRaceCard>>
-  try {
-    setFastRaceCardFetch(true)
-    fastBody = await loadFastRaceCard(raceId)
-  } finally {
-    setFastRaceCardFetch(false)
-  }
+  const fastBody = await loadFastRaceCard(raceId)
   const sidecarAi = pickRaceAiBundle(
     fastBody.aiPrediction,
     fastBody.analysis?.aiPrediction,

@@ -1548,10 +1548,10 @@ async function main() {
   const c11Failures: string[] = []
   const c11Details: string[] = []
   {
-    const fastFnMatch = /async function buildFastRaceResponse[\s\S]*?\n\}/.exec(cardRouteSrc)
+    const fastFnMatch = /async function buildFastRaceResponseInner[\s\S]*?\n\}/.exec(cardRouteSrc)
     const fastFnBody = fastFnMatch?.[0] ?? ""
     if (!fastFnBody) {
-      c11Failures.push("src/app/api/card/route.ts に buildFastRaceResponse が見つからない")
+      c11Failures.push("src/app/api/card/route.ts に buildFastRaceResponseInner が見つからない")
     } else {
       for (const heavyCall of ["loadPlanRoiRaces", "loadRoiRecords", "loadStatBoardForRace", "attachHorseForm"]) {
         if (fastFnBody.includes(heavyCall)) {
@@ -1578,7 +1578,7 @@ async function main() {
     if (!clientCacheSrc.includes("LIVE_TTL_MS = 600 * 1000")) {
       c11Failures.push("client-cache の LIVE_TTL_MS が未ロック600秒ではない")
     }
-    const fastRaceRespMatch = /async function buildFastRaceResponse[\s\S]*?\n\}/.exec(cardRouteSrc)
+    const fastRaceRespMatch = /async function buildFastRaceResponseInner[\s\S]*?\n\}/.exec(cardRouteSrc)
     if (fastRaceRespMatch?.[0].includes("readWarmRace")) {
       c11Failures.push("buildFastRaceResponse(fast=1) が readWarmRace を待って初回表示を遅延させている")
     }
@@ -1884,7 +1884,7 @@ async function main() {
     if (readWarmFn.includes("return payload") && !readWarmFn.includes("acceptCachedRacePayload")) {
       c11dFailures.push("readWarmRace が AI 未検証のまま早期 return している")
     }
-    const buildFastFn = /async function buildFastRaceResponse\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
+    const buildFastFn = /async function buildFastRaceResponseInner\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
     if (!buildFastFn.includes("acceptCachedRacePayload")) {
       c11dFailures.push("buildFastRaceResponse が acceptCachedRacePayload を経由していない")
     }
@@ -1980,10 +1980,30 @@ async function main() {
     ) {
       c11eFailures.push("ai-predictions の fast=1 時 inflight 早期切り上げ(Promise.race)が欠落")
     }
-    if (!routeFastSrc.includes("setFastRaceCardFetch(true)")) {
-      c11eFailures.push("buildFastRaceResponse が setFastRaceCardFetch(true) を使っていない")
+    if (
+      !/async function buildFastRaceResponse[\s\S]*?setFastRaceCardFetch\(true\)[\s\S]*?buildFastRaceResponseInner/.test(
+        routeFastSrc
+      )
+    ) {
+      c11eFailures.push("buildFastRaceResponse が fast 全体を setFastRaceCardFetch(true) で包んでいない")
     }
-    const buildFastFnE = /async function buildFastRaceResponse\([\s\S]*?\n\}/.exec(routeFastSrc)?.[0] ?? ""
+  const staleFn =
+      /async function isRacePayloadAiStale\([\s\S]*?\n\}/.exec(routeFastSrc)?.[0] ?? ""
+    if (!staleFn.includes("isFastRaceCardFetch()") || !staleFn.includes("return false")) {
+      c11eFailures.push("isRacePayloadAiStale が fast=1 時に8秒AI鮮度取得をスキップしていない")
+    }
+    const acceptFn =
+      /async function acceptCachedRacePayload\([\s\S]*?\n\}/.exec(routeFastSrc)?.[0] ?? ""
+    if (!acceptFn.includes("isFastRaceCardFetch()") || !acceptFn.includes("fastRacePayloadHasHorseRows")) {
+      c11eFailures.push("acceptCachedRacePayload が fast=1 時の軽量キャッシュ即採用を欠落")
+    }
+    if (
+      staleFn.includes("loadAiPredictionsForRace") &&
+      !staleFn.includes("isFastRaceCardFetch()")
+    ) {
+      c11eFailures.push("isRacePayloadAiStale が fast=1 ガード無しで loadAiPredictionsForRace を呼べる")
+    }
+    const buildFastFnE = /async function buildFastRaceResponseInner\([\s\S]*?\n\}/.exec(routeFastSrc)?.[0] ?? ""
     if (buildFastFnE.includes("buildRacePartJson")) {
       c11eFailures.push("buildFastRaceResponse に重い buildRacePartJson(overlay)が復活している")
     }
@@ -2019,7 +2039,7 @@ async function main() {
     }
 
     c11eDetails.push(
-      "基準日2026-12-19統一 ／ 画面10秒打ち切り維持 ／ fast DB+AI短縮+競合打ち切り ／ partial短期キャッシュ維持"
+      "基準日2026-12-19統一 ／ 画面10秒打ち切り維持 ／ fast DB+AI短縮+競合打ち切り ／ fast=1鮮度8秒待ち遮断 ／ partial短期キャッシュ維持"
     )
   }
   results.push({
