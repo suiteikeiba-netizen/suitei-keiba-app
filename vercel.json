@@ -4,5 +4,18 @@
       "path": "/api/card?part=board&lv=5",
       "schedule": "0 21 * * *"
     }
+  ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "suitei-keiba-app-seven.vercel.app"
+        }
+      ],
+      "destination": "https://suitei-keiba.jp/:path*",
+      "permanent": true
+    }
   ]
 }
