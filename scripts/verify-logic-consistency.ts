@@ -2069,6 +2069,10 @@ async function main() {
     if (!upcomingLoadSrc.includes("isStaleOpenDrawRace")) {
       c11fFailures.push("upcoming-load が古い枠順前メモリ・週次キャッシュを採用できる")
     }
+    const leanFn = /async function loadUpcomingRaceRawLean\([\s\S]*?\n\}/.exec(upcomingLoadSrc)?.[0] ?? ""
+    if (leanFn.includes("isStaleOpenDrawRace(body)) return null")) {
+      c11fFailures.push("loadUpcomingRaceRawLean が枠順前の正規データまで null で捨てる")
+    }
     if (!/number: horse\.number > 0 \? horse\.number : old\.number/.test(cardBoardSrc)) {
       c11fFailures.push("mergeUpcomingRaceSnapshot が枠番・馬番を0で上書きできる")
     }

@@ -1562,7 +1562,14 @@ async function buildFastRaceResponseInner(raceId: string) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
     if (acceptedWarm) return fastRaceBody(acceptedWarm)
   }
-  const fastBody = await loadFastRaceCard(raceId)
+  let fastBody = await loadFastRaceCard(raceId)
+  if (!fastBody.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
+    const fallback =
+      (await reloadUpcomingRaceDrawFromDatabase(raceId)) ?? (await loadUpcomingRaceRaw(raceId))
+    if (fallback?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
+      fastBody = { ...fastBody, race: { ...fallback, horseCount: fallback.horses.length }, partial: true }
+    }
+  }
   const sidecarAi = pickRaceAiBundle(
     fastBody.aiPrediction,
     fastBody.analysis?.aiPrediction,

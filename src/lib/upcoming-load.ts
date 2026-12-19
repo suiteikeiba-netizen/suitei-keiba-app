@@ -528,13 +528,19 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
       })(),
       fetchLeanRaceRowsFromDb(raceId, leanColumns, leanTimeoutMs),
     ])
-    let body =
-      fromCard && !isStaleOpenDrawRace(fromCard) ? fromCard : fromLeanDb && !isStaleOpenDrawRace(fromLeanDb) ? fromLeanDb : null
+    const preferFreshDraw = (candidate: UpcomingRace | null) =>
+      candidate && !isStaleOpenDrawRace(candidate) ? candidate : null
+    let body = preferFreshDraw(fromCard) ?? preferFreshDraw(fromLeanDb) ?? fromLeanDb ?? fromCard
     if (!body) {
       body = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, ultraTimeoutMs)
+    } else if (isStaleOpenDrawRace(body)) {
+      const fresher = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, ultraTimeoutMs)
+      if (fresher) body = fresher
     }
-    if (!body || isStaleOpenDrawRace(body)) return null
-    raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
+    if (!body?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return null
+    if (!isStaleOpenDrawRace(body)) {
+      raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
+    }
     return body
   })().finally(() => {
     if (raceRawLeanPending.get(raceId) === task) raceRawLeanPending.delete(raceId)
@@ -647,7 +653,7 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   if (pending) return pending
 
   const task = (async (): Promise<FastRaceCard> => {
-    const [raw, aiPrediction] = await Promise.all([
+    const [leanRaw, aiPrediction] = await Promise.all([
       loadUpcomingRaceRawLean(raceId),
       loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => ({
         racePrediction: null,
@@ -656,7 +662,11 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
         source: "error" as const,
       })),
     ])
-    if (!raw) return empty
+    const raw =
+      leanRaw ??
+      (await reloadUpcomingRaceDrawFromDatabase(raceId)) ??
+      (await loadUpcomingRaceRaw(raceId))
+    if (!raw?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return empty
     const race = { ...raw, horseCount: raw.horses.length }
     const usableAi = raceAiBundleHasUsableProbs(aiPrediction) ? aiPrediction : null
     const asOf = todayInTokyo()
