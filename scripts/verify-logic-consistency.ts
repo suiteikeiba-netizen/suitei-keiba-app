@@ -2255,8 +2255,11 @@ async function main() {
     if (!cardBoardSrc.includes("【データ見送り対象】") || !cardBoardSrc.includes("passMode={isDataPassRace}")) {
       c12Failures.push("card-board.tsx に見送り対象バッジまたは印「－」非表示化(passMode)が未実装")
     }
-    if (!forecastPanelSrc.includes("isDataPassRace") || !forecastPanelSrc.includes("見送りレースのため推奨印なし（全馬「－」）")) {
+    if (!forecastPanelSrc.includes("isDataPassRace") || !forecastPanelSrc.includes("見送りレースのため推奨印なし")) {
       c12Failures.push("race-forecast.tsx に見送りレースの推奨印非表示化が未実装")
+    }
+    if (forecastPanelSrc.includes("（全馬「－」）")) {
+      c12Failures.push("race-forecast.tsx に見送り推奨印メッセージの括弧書きが残っている")
     }
     if (!statPanelSrc.includes("isCompletePassSelection") || !statPanelSrc.includes("【見送りレース】")) {
       c12Failures.push("stat-plan-panel.tsx に見送りレース1枠表示が未実装")

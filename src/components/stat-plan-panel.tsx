@@ -92,7 +92,7 @@ export function StatPlanPanel({
           isDataPass || isGradedPass
             ? "border-[#CBD5CE] bg-[#F8FAFC]"
             : isKenkonHit
-              ? "border-2 border-[#B7791F] bg-gradient-to-br from-[#FEF2F2] via-[#FDF6E7] to-[#FEF3C7]"
+              ? "border border-[#C9A3A3] bg-[#FDFBFB]"
               : isGraded
                 ? "border-[#1B4332]/40 bg-[#F4F8F5]"
                 : "border-[#B7791F]/30 bg-[#F8F9F6]",
@@ -100,29 +100,29 @@ export function StatPlanPanel({
       >
         <div
           className={cn(
-            "flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5",
+            "flex flex-col items-center justify-center gap-1.5 px-3.5 py-2.5 text-center",
             isDataPass
               ? "border-b border-[#CBD5CE] bg-[#334155] text-white"
               : isGradedPass
                 ? "border-b border-[#1B4332]/30 bg-[#1E293B] text-[#FEF3C7]"
                 : isKenkonHit
-                  ? "border-b border-[#B7791F]/40 bg-[#991B1B] text-[#FEF3C7]"
+                  ? "border-b border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
                   : isGraded
                     ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
                     : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
           )}
         >
-          <p className="text-xs leading-snug font-bold tracking-[0.04em] sm:text-sm">{headingTitle}</p>
+          <p className="w-full text-base leading-snug font-bold tracking-[0.04em] sm:text-lg">{headingTitle}</p>
           {isGraded && gradeLabel ? (
-            <span className="shrink-0 rounded border border-[#FEF3C7]/45 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-[#FEF3C7]">
+            <span className="rounded border border-[#FEF3C7]/45 bg-white/10 px-2 py-0.5 text-[11px] leading-none font-bold text-[#FEF3C7]">
               {gradeLabel}
             </span>
           ) : null}
         </div>
 
         <div className="px-3.5 py-3">
-          {selected.upsetReasons.length > 0 ? (
-            <p className="text-xs leading-5 font-bold text-[#7F1D1D]">
+          {selected.upsetReasons.length > 0 && !isKenkonHit && !isDataPass && !isGradedPass ? (
+            <p className="text-xs leading-5 font-bold text-[#975A16]">
               波乱スイッチON根拠：{selected.upsetReasons.join(" ／ ")}
             </p>
           ) : null}
@@ -130,7 +130,7 @@ export function StatPlanPanel({
           {isDataPass ? (
             <div className="space-y-1.5">
               {selected.passReason ? (
-                <p className="text-xs leading-5 text-[#475569]">見送り根拠：{selected.passReason}</p>
+                <p className="text-xs leading-5 text-[#475569]">{selected.passReason}</p>
               ) : null}
             </div>
           ) : isGradedPass ? (
@@ -139,24 +139,17 @@ export function StatPlanPanel({
                 ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
               </p>
             </div>
-          ) : !isGraded && selected.plan.summary ? (
-            <p className="mt-1.5 text-sm leading-6 font-semibold text-[#1A202C]">{selected.plan.summary}</p>
           ) : null}
 
           {!isDataPass && !isGradedPass && selected.plan.active ? (
-            <ul className={cn("space-y-2.5", !isGraded && "mt-3")}>
+            <ul className={cn("space-y-2.5", isGraded && "mt-0")}>
               {selected.plan.lines.map((line) => {
                 const parsed = parseBetLine(line)
                 if (!parsed) {
                   return (
                     <li
                       key={line}
-                      className={cn(
-                        "border-t pt-2 text-xs leading-5 font-bold tabular-nums",
-                        isKenkonHit
-                          ? "border-[#B7791F]/25 text-[#7F1D1D]"
-                          : "border-[#E2E8E4]/80 text-[#1B4332]",
-                      )}
+                      className="border-t border-[#E2E8E4]/80 pt-2 text-xs leading-5 font-bold text-[#1B4332] tabular-nums"
                     >
                       {line}
                     </li>
@@ -165,29 +158,10 @@ export function StatPlanPanel({
                 return (
                   <li key={line}>
                     <div className="flex flex-wrap items-baseline gap-x-1">
-                      <span
-                        className={cn(
-                          "text-sm leading-snug font-bold",
-                          isKenkonHit ? "text-[#7F1D1D]" : "text-[#1B4332]",
-                        )}
-                      >
-                        {parsed.title}
-                      </span>
-                      <span
-                        className={cn(
-                          "text-xs leading-snug font-medium tabular-nums",
-                          isKenkonHit ? "text-[#991B1B]/80" : "text-[#4A5568]",
-                        )}
-                      >
-                        {parsed.points}
-                      </span>
+                      <span className="text-sm leading-snug font-bold text-[#1B4332]">{parsed.title}</span>
+                      <span className="text-xs leading-snug font-medium text-[#4A5568] tabular-nums">{parsed.points}</span>
                     </div>
-                    <p
-                      className={cn(
-                        "mt-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight tabular-nums break-words",
-                        isKenkonHit ? "text-[#7F1D1D]" : "text-[#1A202C]",
-                      )}
-                    >
+                    <p className="mt-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight text-[#1A202C] tabular-nums break-words">
                       {parsed.body}
                     </p>
                   </li>

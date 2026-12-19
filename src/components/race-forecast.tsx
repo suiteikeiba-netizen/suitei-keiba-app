@@ -40,19 +40,24 @@ function ForecastTicketRoiBars({ tickets, best }: { tickets: TicketRoi[]; best: 
             </span>
             <div className="relative h-3.5 overflow-hidden rounded-md bg-[#E8EDE6] ring-1 ring-[#C5D4CB]/80">
               <span
-                className={cn("absolute inset-y-0 left-0 rounded-md", hot ? "bg-[#2D6A4F]" : "bg-[#94A3B8]")}
-                style={{ width: fillWidth }}
+                className="absolute inset-y-0 left-0 rounded-md"
+                style={{
+                  width: fillWidth,
+                  background: hot
+                    ? "linear-gradient(90deg, #C59B27 0%, #9E7312 100%)"
+                    : "linear-gradient(90deg, #D4AF37 0%, #C59B27 100%)",
+                }}
               />
               <span
-                className="pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 -translate-x-1/2 bg-[#B7791F]"
-                style={{ left: baselineLeft }}
+                className="pointer-events-none absolute bottom-0 top-0 z-10 w-0.5 -translate-x-1/2"
+                style={{ left: baselineLeft, backgroundColor: "#7A5608" }}
                 aria-hidden
               />
             </div>
             <span
               className={cn(
                 "text-right text-xs font-bold tabular-nums leading-none",
-                hot ? "text-[#15803D]" : "text-[#4A5568]",
+                hot ? "text-[#7A5608]" : "text-[#4A5568]",
               )}
             >
               {roi.toFixed(1)}%
@@ -194,7 +199,7 @@ export function RaceForecastPanel({
             </div>
             {isDataPassRace ? (
               <div className="mt-2 rounded-xl border border-[#CBD5CE] bg-[#F8FAFC] px-3.5 py-3">
-                <p className="text-xs font-bold text-[#334155]">見送りレースのため推奨印なし（全馬「－」）</p>
+                <p className="text-xs font-bold text-[#334155]">見送りレースのため推奨印なし</p>
               </div>
             ) : forecast.marks.length === 0 ? (
               <p className="mt-2 text-sm text-muted-foreground">印を付けられる馬がいません。</p>
