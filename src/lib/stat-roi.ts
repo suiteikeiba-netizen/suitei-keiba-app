@@ -16,7 +16,7 @@ let planCache: { at: number; races: PlanRoiRace[] } | null = null
 let planPending: Promise<PlanRoiRace[]> | null = null
 
 /**
- * 2026-12-19以降の確定レースについて、別枠プランだけの回収を読む。
+ * 本番統計開始日以降の確定レースについて、別枠プランだけの回収を読む。
  * 固定買い目の集計と発走ロックの保存内容は変更しない。
  */
 export async function loadPlanRoiRaces(): Promise<PlanRoiRace[]> {

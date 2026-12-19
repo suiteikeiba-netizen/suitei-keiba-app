@@ -8,11 +8,17 @@ import { blogWriteClient, normalizePost, toRow } from "@/lib/blog"
 import { supabaseFailureDetail } from "@/lib/supabase"
 import type { BlogPost } from "@/lib/blog-content"
 
+function cookieSecure() {
+  if (process.env.SUITEI_EDGE_HOST === "cloudflare") return true
+  if (process.env.VERCEL) return true
+  return process.env.NODE_ENV === "production"
+}
+
 function cookieOptions() {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
-    secure: process.env.NODE_ENV === "production",
+    secure: cookieSecure(),
     path: "/",
     maxAge: 60 * 60 * 24 * 14,
   }

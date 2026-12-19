@@ -89,7 +89,11 @@ function errorText(error: unknown) {
 }
 
 function json(body: unknown, cacheControl: string = EDGE_CACHE_LIVE) {
-  return Response.json(body, { headers: { "Cache-Control": cacheControl } })
+  const headers: Record<string, string> = { "Cache-Control": cacheControl }
+  if (process.env.SUITEI_EDGE_HOST === "cloudflare") {
+    headers["CDN-Cache-Control"] = cacheControl
+  }
+  return Response.json(body, { headers })
 }
 
 // 1開催場の事前計算が60秒を超えることがある。馬体重・オッズの再検証秒数とは別。

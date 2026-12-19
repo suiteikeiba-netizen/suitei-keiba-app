@@ -608,7 +608,7 @@ async function fetchRecentRealRaces(): Promise<{
           failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(◎〜☆)に一致しない`)
         }
 
-        // 本番開始日（ROI_STATS_START = 2026-12-19）以前のプレ稼働ロック済みレースは危険混入チェック対象外
+        // 本番開始日（ROI_STATS_START）以前のプレ稼働・移行期間のロック済みレースは危険混入チェック対象外
         if (race.meetingDate >= ROI_STATS_START) {
           for (const num of extractAllNumbers(board.aiPlan.tickets)) {
             const horse = race.horses.find((h) => h.number === num)
@@ -922,16 +922,17 @@ async function main() {
     failures: c2Failures,
   })
 
-  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-19 ---
+  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26 ---
   const c3Failures: string[] = []
   const c3Details: string[] = []
-  if (ROI_STATS_START !== "2026-12-19") {
-    c3Failures.push(`ROI_STATS_START が 2026-12-19 ではない (${ROI_STATS_START})`)
+  const statsStart = "2026-12-26"
+  if (ROI_STATS_START !== statsStart) {
+    c3Failures.push(`ROI_STATS_START が ${statsStart} ではない (${ROI_STATS_START})`)
   }
-  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2027-01-01"]) {
+  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-25", "2027-01-01"]) {
     const from = retainedRoiFrom(probeDate)
-    if (from !== "2026-12-19") {
-      c3Failures.push(`retainedRoiFrom(${probeDate}) が 2026-12-19 ではない (${from})`)
+    if (from !== statsStart) {
+      c3Failures.push(`retainedRoiFrom(${probeDate}) が ${statsStart} ではない (${from})`)
     }
   }
   const statRoiSrc = readFileSync(resolve(root, "src/lib/stat-roi.ts"), "utf8")
@@ -939,13 +940,16 @@ async function main() {
   if (!statRoiSrc.includes("ROI_STATS_START")) {
     c3Failures.push("src/lib/stat-roi.ts が ROI_STATS_START を参照していない")
   }
-  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-19"')) {
-    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-19" 定義がない')
+  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-26"')) {
+    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-26" 定義がない')
+  }
+  if (!expectancyRoiSrc.includes("本番統計公式スタート")) {
+    c3Failures.push("src/lib/expectancy-roi.ts に本番統計公式スタート表記がない")
   }
   c3Details.push(`ROI_STATS_START=${ROI_STATS_START} ／ 3区分(stat-roi.ts)・注目馬10選(expectancy-roi.ts)ともに一致`)
   results.push({
     id: "3",
-    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-19",
+    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26",
     passed: c3Failures.length === 0,
     details: c3Details,
     failures: c3Failures,
@@ -1470,8 +1474,8 @@ async function main() {
   // --- チェック⑨：(d) TICKET_START・CARD_REVALIDATE_SECONDS=120・心臓部ロック宣言維持 ---
   const c9Failures: string[] = []
   const c9Details: string[] = []
-  if (TICKET_START !== "2026-12-19") {
-    c9Failures.push(`TICKET_START が 2026-12-19 ではない (${TICKET_START})`)
+  if (TICKET_START !== ROI_STATS_START) {
+    c9Failures.push(`TICKET_START が ROI_STATS_START と一致しない (${TICKET_START} / ${ROI_STATS_START})`)
   }
   const cardRouteSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
   if (!/const\s+CARD_REVALIDATE_SECONDS\s*=\s*600\b/.test(cardRouteSrc)) {
@@ -1500,7 +1504,7 @@ async function main() {
   c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=600 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
   results.push({
     id: "9",
-    title: "統計開始日(2026-12-19)・未ロック600秒キャッシュ・心臓部ロック宣言の維持",
+    title: "統計開始日(2026-12-26)・未ロック600秒キャッシュ・心臓部ロック宣言の維持",
     passed: c9Failures.length === 0,
     details: c9Details,
     failures: c9Failures,

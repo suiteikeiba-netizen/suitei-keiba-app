@@ -808,7 +808,8 @@ export function CardBoard({
     }
     return map
   })())
-  const fullFetchStartedRef = useRef<Set<string>>(new Set())
+  const statFetchStartedRef = useRef<Set<string>>(new Set())
+  const fullRaceFetchStartedRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     setRacesCache((prev) => {
@@ -1097,8 +1098,8 @@ function pushRaceHistory(id: string) {
   }
 
   function startStatBoardFetch(id: string) {
-    if (fullFetchStartedRef.current.has(id)) return
-    fullFetchStartedRef.current.add(id)
+    if (statFetchStartedRef.current.has(id)) return
+    statFetchStartedRef.current.add(id)
     setStatFailedRaceIds((prev) => {
       if (!prev.has(id)) return prev
       const next = new Set(prev)
@@ -1120,7 +1121,7 @@ function pushRaceHistory(id: string) {
     )
       .then((data) => {
         if (!isStatBoardBaselineReady(data.statBoard ?? null)) {
-          fullFetchStartedRef.current.delete(id)
+          statFetchStartedRef.current.delete(id)
           const attempts = statRetryCountRef.current.get(id) ?? 0
           if (attempts < 2) {
             statRetryCountRef.current.set(id, attempts + 1)
@@ -1168,11 +1169,11 @@ function pushRaceHistory(id: string) {
           next.delete(id)
           return next
         })
-        fullFetchStartedRef.current.delete(id)
+        statFetchStartedRef.current.delete(id)
       })
       .catch(() => {
         // 第2段階の統計取得がDB負荷やタイムアウトで失敗しても、表示済みの出走表・印・買い目は絶対に消さない
-        fullFetchStartedRef.current.delete(id)
+        statFetchStartedRef.current.delete(id)
         markStatFailed(id)
       })
   }
@@ -1182,8 +1183,8 @@ function pushRaceHistory(id: string) {
       startStatBoardFetch(id)
       return
     }
-    if (fullFetchStartedRef.current.has(id)) return
-    fullFetchStartedRef.current.add(id)
+    if (fullRaceFetchStartedRef.current.has(id)) return
+    fullRaceFetchStartedRef.current.add(id)
     setStatFailedRaceIds((prev) => {
       if (!prev.has(id)) return prev
       const next = new Set(prev)
@@ -1200,17 +1201,17 @@ function pushRaceHistory(id: string) {
     )
       .then((data) => {
         if (!data.race) {
-          fullFetchStartedRef.current.delete(id)
+          fullRaceFetchStartedRef.current.delete(id)
           return
         }
         if (!shouldApplyRacePayload(data)) {
-          fullFetchStartedRef.current.delete(id)
+          fullRaceFetchStartedRef.current.delete(id)
           return
         }
         writeRacePayload(data, true)
         if (isMissingRequiredStatBoard(data)) {
           if (isRaceAnalysisReady(data)) startStatBoardFetch(id)
-          fullFetchStartedRef.current.delete(id)
+          fullRaceFetchStartedRef.current.delete(id)
           return
         }
         statRetryCountRef.current.delete(id)
@@ -1222,11 +1223,11 @@ function pushRaceHistory(id: string) {
             return next
           })
         }
-        fullFetchStartedRef.current.delete(id)
+        fullRaceFetchStartedRef.current.delete(id)
       })
       .catch(() => {
         // 第2段階が失敗しても表示済みの出走表・印・買い目は絶対に保持し、エラー画面に落とさない
-        fullFetchStartedRef.current.delete(id)
+        fullRaceFetchStartedRef.current.delete(id)
         markStatFailed(id)
       })
   }
@@ -1362,7 +1363,7 @@ function pushRaceHistory(id: string) {
             if (cancelAi) return
             if (!raceAiBundleHasUsableProbs(bundle)) {
               dropCachedJson(aiUrl)
-              if (!fullFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
+              if (!fullRaceFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
               return
             }
             setAiPredictionsCache((prev) => {
@@ -1374,7 +1375,7 @@ function pushRaceHistory(id: string) {
           })
           .catch(() => {
             dropCachedJson(aiUrl)
-            if (!fullFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
+            if (!fullRaceFetchStartedRef.current.has(raceId)) startFullRaceFetch(raceId)
           })
         return () => {
           cancel = true
@@ -1469,6 +1470,9 @@ function pushRaceHistory(id: string) {
         })
     }
     fetchFastRace()
+    if (!isStatBoardBaselineReady(statBoardCache.get(raceId) ?? null) && !statFailedRaceIds.has(raceId)) {
+      startStatBoardFetch(raceId)
+    }
     return () => {
       cancel = true
       clearFastWatchdog()
@@ -3520,7 +3524,9 @@ function pushRaceHistory(id: string) {
           failed={!statBoard && statFailedRaceIds.has(race.id)}
           onRetry={() => {
             statRetryCountRef.current.delete(race.id)
-            fullFetchStartedRef.current.delete(race.id)
+            statFetchStartedRef.current.delete(race.id)
+            fullRaceFetchStartedRef.current.delete(race.id)
+            startStatBoardFetch(race.id)
             startFullRaceFetch(race.id, Boolean(currentAnalysis?.lockStatus.locked))
           }}
           gradeLabel={gradeInfo?.label ?? null}

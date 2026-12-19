@@ -39,12 +39,29 @@ function Get-Status([string]$Path, [int]$TimeoutSec = 120) {
 
 Write-Host "点検先: $base"
 
+$blogList = Get-Status "/blog" 90
+Write-Host "公式ブログ一覧: HTTP $blogList"
+if ($blogList -lt 200 -or $blogList -ge 400) { throw "公式ブログ一覧がエラー（HTTP $blogList）です。" }
+
+$blogAdmin = Get-Status "/blog/admin" 90
+Write-Host "ブログ管理画面: HTTP $blogAdmin"
+if ($blogAdmin -lt 200 -or $blogAdmin -ge 400) { throw "ブログ管理画面がエラー（HTTP $blogAdmin）です。" }
+
 $homeStatus = Get-Status "/" 90
 Write-Host "トップ画面: HTTP $homeStatus"
 if ($homeStatus -lt 200 -or $homeStatus -ge 400) { throw "トップ画面がエラー（HTTP $homeStatus）です。" }
 
+$swBoard = [System.Diagnostics.Stopwatch]::StartNew()
 $board = Get-Json "/api/card?part=board&$lv"
-Write-Host "出走一覧: HTTP $($board.Status)"
+$board1Ms = $swBoard.ElapsedMilliseconds
+Write-Host "出走一覧(1回目): HTTP $($board.Status) (${board1Ms}ms)"
+$swBoard.Restart()
+$board2 = Get-Json "/api/card?part=board&$lv"
+$board2Ms = $swBoard.ElapsedMilliseconds
+Write-Host "出走一覧(2回目・配信記憶): HTTP $($board2.Status) (${board2Ms}ms)"
+if ($board2Ms -gt 200) {
+  Write-Host "注意: 2回目の一覧が200ms超（配信記憶が十分でない可能性）"
+}
 $raceId = $null
 foreach ($race in @($board.Body.races)) {
   if (-not $race.id) { continue }
@@ -114,9 +131,22 @@ $pickCount = 0
 foreach ($day in @($spot.Body.days)) {
   foreach ($p in @($day.picks)) { $pickCount++ }
 }
-if ($pickCount -eq 0 -and $spot.Body.oddsPending -ne $true) {
-  throw "注目馬10選の応答に馬が含まれていません。"
+$statsStart = "2026-12-26"
+if ($pickCount -eq 0) {
+  if ($today -lt $statsStart) {
+    Write-Host "注目馬10選: 本番統計開始前（$statsStart）のため0件（12/19〜25移行期間は表示対象外・正常）"
+  } elseif ($spot.Body.oddsPending -eq $true) {
+    Write-Host "注目馬10選: オッズ待機中（応答は正常）"
+  } else {
+    throw "注目馬10選の応答に馬が含まれていません。"
+  }
+} else {
+  Write-Host "注目馬10選: ${pickCount}件"
 }
-if ($pickCount -gt 0) { Write-Host "注目馬10選: ${pickCount}件" }
+
+$authScript = Join-Path $PSScriptRoot "verify_blog_auth.ts"
+npx --yes tsx $authScript
+if ($LASTEXITCODE -ne 0) { throw "ブログ管理画面のログイン設定の点検に失敗しました。" }
+Write-Host "ブログ管理ログイン設定: OK（管理画面は $base/blog/admin ）"
 
 Write-Host "点検OK"

@@ -10,7 +10,9 @@ export const SERVICE_START = "2026-12-12"
  * 回収率統計の集計開始日。
  * 12月12日〜13日の確定ロックは削除せず残し、統計の分母・分子には入れない。
  */
-export const ROI_STATS_START = "2026-12-19"
+export const ROI_STATS_START = "2026-12-26"
+/** 画面の案内・グラフ説明で使う本番統計開始の表記（コードと必ず一致させる）。 */
+export const ROI_STATS_PUBLIC_LABEL = "2026年12月26日（土）本番統計公式スタート"
 const ROI_FIRST_YEAR = 2026
 const ROI_KEEP_YEARS = 5
 
@@ -24,7 +26,7 @@ export function retainedRoiYears(asOf = todayInTokyo()) {
   return years
 }
 
-/** 回収率に残す最初の日。2026-12-19 と、実行日から5年前の遅い方。 */
+/** 回収率に残す最初の日。ROI_STATS_START と、実行日から5年前の遅い方。 */
 export function retainedRoiFrom(asOf = todayInTokyo()) {
   const byAge = yearsAgo(asOf, ROI_KEEP_YEARS)
   return byAge > ROI_STATS_START ? byAge : ROI_STATS_START
@@ -533,7 +535,7 @@ export type Top10RoiRecord = {
   placePayout: number
 }
 
-/** 確定済みの注目馬10選レコード（2026-12-19以降）から年・月ごとの成績・回収率を集計する。 */
+/** 確定済みの注目馬10選レコード（ROI_STATS_START以降）から年・月ごとの成績・回収率を集計する。 */
 export function summarizeTop10Records(records: Top10RoiRecord[], year: string, month: number): Summary {
   let starts = 0
   let wins = 0

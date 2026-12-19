@@ -34,6 +34,9 @@ $blogKey = Read-DotEnvValue "BLOG_ADMIN_PASSWORD"
 if (-not $pubUrl -or -not $pubKey -or -not $svcKey) {
   throw ".env.local に NEXT_PUBLIC_SUPABASE_URL / 公開用鍵 / SUPABASE_SERVICE_ROLE_KEY が必要です。"
 }
+if (-not $blogKey) {
+  throw ".env.local に BLOG_ADMIN_PASSWORD（ブログ管理画面のログイン用）が必要です。"
+}
 if (-not $env:CLOUDFLARE_API_TOKEN) {
   $who = npx wrangler whoami 2>&1
   if ($LASTEXITCODE -ne 0) {
@@ -47,9 +50,7 @@ if (-not $env:CLOUDFLARE_API_TOKEN) {
 
 Write-Host "公開用設定を新サーバーへ登録します（秘密鍵は画面に出しません）..."
 $svcKey | npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-if ($blogKey) {
-  $blogKey | npx wrangler secret put BLOG_ADMIN_PASSWORD
-}
+$blogKey | npx wrangler secret put BLOG_ADMIN_PASSWORD
 # 画面に見える接続先はビルド時に .env.local から埋め込み済み。裏側読み取り用に実行時環境へも登録する。
 $pubUrl | npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
 $pubKey | npx wrangler secret put NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY

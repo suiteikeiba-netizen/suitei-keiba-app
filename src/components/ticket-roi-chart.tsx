@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState, useSyncExternalStore } from "react"
-import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
+import { ROI_STATS_PUBLIC_LABEL, type AiTicketRace, type RacePayout } from "@/lib/expectancy-roi"
 import type { PlanRoiCategory, PlanRoiRace, StatTicketKind } from "@/lib/stat-plan"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
@@ -19,7 +19,7 @@ const CATEGORIES: { id: PlanRoiCategory; label: string }[] = [
   { id: "graded", label: "重賞専用" },
 ]
 
-const EMPTY_RACES = "0レース（2026年12月19日開催より集計開始）"
+const EMPTY_RACES = `0レース（${ROI_STATS_PUBLIC_LABEL}より集計）`
 
 type PlanGroup = {
   id: string
@@ -234,7 +234,7 @@ export function TicketRoiChart({
           <div className="space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
             <p>
               <span className="font-bold text-[#1B4332]">集計ルール：</span>
-              2026年12月19日（土）開催分より新規集計スタート（プレ稼働期間の12月12日〜13日分は集計対象外）。発走10分前に確定ロックされた各区分の買い目を1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。
+              {ROI_STATS_PUBLIC_LABEL}（プレ稼働の12月12日〜13日・移行期間の12月19日〜25日は集計対象外）。発走10分前に確定ロックされた各区分の買い目を1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。
             </p>
             <div>
               <p className="font-bold text-[#1B4332]">各区分の特徴・狙い</p>

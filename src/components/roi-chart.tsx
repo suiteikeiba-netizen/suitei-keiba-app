@@ -1,7 +1,13 @@
 "use client"
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
-import { expectancySummary, historicalExpectancyStarts, summarizeTop10Records, type Top10RoiRecord } from "@/lib/expectancy-roi"
+import {
+  ROI_STATS_PUBLIC_LABEL,
+  expectancySummary,
+  historicalExpectancyStarts,
+  summarizeTop10Records,
+  type Top10RoiRecord,
+} from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -103,7 +109,7 @@ export function RoiChart({
           <div className="space-y-1.5 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
             <p>
               <span className="font-bold text-[#1B4332]">集計開始時期：</span>
-              2026年12月19日（土）開催分より新規集計スタート（プレ稼働期間の12月12日〜13日分は集計対象外）。
+              {ROI_STATS_PUBLIC_LABEL}（プレ稼働の12月12日〜13日・移行期間の12月19日〜25日は集計対象外）。
             </p>
             <p>
               <span className="font-bold text-[#1B4332]">集計方法：</span>
@@ -191,7 +197,7 @@ export function RoiChart({
         </div>
         {summary.starts === 0 ? (
           <p className="py-8 text-center text-sm font-semibold leading-relaxed text-[#1A202C]">
-            0レース（2026年12月19日開催より集計開始）
+            {`0レース（${ROI_STATS_PUBLIC_LABEL}より集計）`}
           </p>
         ) : (
           <>

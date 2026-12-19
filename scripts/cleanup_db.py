@@ -4,7 +4,7 @@
 - race_entries / race_payouts / ai_model_runs / blog_posts / race_comments / クッション値DB（本スクリプトの対象外）
 - ai_mark_logs の確定印ログ (kind='marks') ・注目馬10選ログ (kind='top10') ・現行ウォーム索引 (id='warm|index-v2-csi15')
 - プレ稼働レコード (2026-12-12 〜 2026-12-13)
-- 本番統計・買い目・印確定レコード (ROI_STATS_START = '2026-12-19' 以降すべて永久保護)
+- 本番統計・買い目・印確定レコード (ROI_STATS_START = '2026-12-26' 以降すべて永久保護)
 - upcoming_races の直近2開催週分（継続表示フォールバック保護）
 
 使用例:
@@ -43,8 +43,8 @@ ACTIVE_CARD_CACHE_KIND = "card-cache-v2-csi15"
 ACTIVE_WARMUP_INDEX_ID = "warm|index-v2-csi15"
 
 PROTECTED_PRELAUNCH_DATES = frozenset({"2026-12-12", "2026-12-13"})
-ROI_STATS_START = "2026-12-19"
-TICKET_START = "2026-12-19"
+ROI_STATS_START = "2026-12-26"
+TICKET_START = "2026-12-26"
 PRODUCTION_PROTECT_FROM = min(ROI_STATS_START, TICKET_START)
 
 DEFAULT_RETENTION_DAYS = 30
