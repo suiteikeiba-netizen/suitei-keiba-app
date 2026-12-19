@@ -1491,7 +1491,8 @@ async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   try {
     setFastRaceCardFetch(true)
-    return await buildFastRaceResponseInner(raceId)
+    const body = await buildFastRaceResponseInner(raceId)
+    return await attachLiveRaceFields(body)
   } finally {
     setFastRaceCardFetch(false)
   }
