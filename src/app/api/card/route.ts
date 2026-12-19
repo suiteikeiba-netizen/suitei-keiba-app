@@ -1499,8 +1499,16 @@ async function attachLiveRaceFields<
     }
     const patches = await loadLiveRacePatches([race.id])
     const patch = patches.get(race.id)
-    if (!patch) return race === body.race ? body : { ...body, race }
-    return { ...body, race: applyLiveRacePatch(race, patch) }
+    let merged = patch ? applyLiveRacePatch(race, patch) : race
+    if (isOpenMeetingDate(merged.meetingDate) && !locked && isPreDrawRace(merged)) {
+      const retry = await reloadUpcomingRaceDrawFromDatabase(merged.id)
+      if (retry && !isPreDrawRace(retry)) {
+        merged = { ...merged, ...retry, horses: retry.horses, preDraw: retry.preDraw }
+        if (patch) merged = applyLiveRacePatch(merged, patch)
+      }
+    }
+    if (merged === body.race) return body
+    return { ...body, race: merged }
   } catch {
     return body
   }

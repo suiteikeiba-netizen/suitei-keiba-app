@@ -1261,11 +1261,43 @@ function pushRaceHistory(id: string) {
       const current = racesCache.get(raceId) ?? raceMemoryCache.get(raceId)?.payload.race ?? null
       const hasAnalysis = analysisCache.has(raceId) || Boolean(raceMemoryCache.get(raceId)?.payload.analysis)
       const needsDrawRefresh = racePayloadNeedsDrawRefresh(current)
-      if (current && current.horses.some((horse) => horse.name !== "") && (hasAnalysis || needsDrawRefresh)) {
+      const pullRaceJson = (url: string) =>
+        cachedJson<RaceApiPayload>(
+          url,
+          "high",
+          undefined,
+          undefined,
+          (data) => retainRaceCardJson(url, data)
+        )
+      if (needsDrawRefresh) {
+        const fastUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`
+        const refreshRaceUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}`
+        dropCachedJson(fastUrl)
+        dropCachedJson(refreshRaceUrl)
+        pullRaceJson(fastUrl)
+          .then((data) => {
+            if (cancel || !data.race) return
+            if (!racePayloadNeedsDrawRefresh(data.race)) {
+              writeRacePayload(data, true)
+              return
+            }
+            return pullRaceJson(refreshRaceUrl).then((full) => {
+              if (cancel || !full.race) return
+              if (!racePayloadNeedsDrawRefresh(full.race) || shouldApplyRacePayload(full)) {
+                writeRacePayload(full, true)
+              }
+            })
+          })
+          .catch(() => {})
+        return
+      }
+      if (current && current.horses.some((horse) => horse.name !== "") && hasAnalysis) {
         cachedJson<{ patch: LiveRacePatch | null }>(`/api/card?part=live&race=${encodeURIComponent(raceId)}`, "high")
           .then((data) => {
             if (cancel || !data.patch) return
-            writeRacePayload({ race: applyLiveRacePatch(current, data.patch) }, false)
+            const nextRace = applyLiveRacePatch(current, data.patch)
+            if (racePayloadNeedsDrawRefresh(nextRace)) return
+            writeRacePayload({ race: nextRace }, false)
           })
           .catch(() => {})
         return
