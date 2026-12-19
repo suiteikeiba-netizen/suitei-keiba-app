@@ -34,7 +34,7 @@ export const BLOG_POSTS_20261219: BlogPost[] = [
         id: "a03",
         type: "heading",
         level: 2,
-        text: "1. 阪神芝1600m・2歳G1で押さえるコースの読み",
+        text: "1. 阪神芝1600m・2歳最高峰重賞で押さえるコースの読み",
       },
       {
         id: "a04",
