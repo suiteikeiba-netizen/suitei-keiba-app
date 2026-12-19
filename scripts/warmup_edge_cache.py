@@ -1,9 +1,9 @@
-"""全レース2段階キャッシュ（part=race / part=stat）＆ Vercel Edge CDN 一括ウォームアップスクリプト。
+"""開催日全レースの完成パック事前生成と高速記憶への一括流し込み。
 
 【設計方針】
-- Supabase 無料枠（Disk IO / Egress）保護のため同時並列数を 2〜3 並列に厳格制限する。
-- ブラウザ側（client-cache.ts の lv=3）と完全一致するクエリURLを巡回し、初回アクセスから Edge CDN HIT（50ms以下）を実現する。
-- ネットワーク障害等で個別レースが失敗しても処理を中断せず、呼び出し元の JRA-VAN 取り込みを失敗扱いにしない。
+- 開催場ごとの事前完成は裏側で並列実行し、全36レースの一発表示データを先に作る。
+- 画面と同じ問い合わせURLを並列巡回し、開いた瞬間に高速記憶から返す。
+- 個別レースが失敗しても処理を中断せず、呼び出し元の取り込みを失敗扱いにしない。
 
 使用例:
   python scripts/warmup_edge_cache.py --date 2026-12-12 --date 2026-12-13
@@ -37,9 +37,10 @@ def resolve_site_url(env: dict[str, str]) -> str:
         if value:
             return value
     return DEFAULT_SITE.rstrip("/")
-CARD_LIVE_CACHE_VERSION = "10"
-DEFAULT_CONCURRENCY = 2
-MAX_CONCURRENCY = 3
+CARD_LIVE_CACHE_VERSION = "11"
+DEFAULT_CONCURRENCY = 12
+MAX_CONCURRENCY = 18
+POST_VENUE_CONCURRENCY = 2
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
@@ -133,6 +134,7 @@ def warm_server_snapshots(site: str, dates: list[str], warmup_key: str) -> list[
     seen: set[str] = set()
     warmed_any = False
 
+    venue_jobs: list[tuple[str, str, str]] = []
     for target_date in dates:
         list_url = f"{site}/api/card?part=warmup&phase=list&date={urllib.parse.quote(target_date)}"
         status, _, body, ms = http_json(list_url, method="POST", headers=headers, timeout=45)
@@ -153,21 +155,33 @@ def warm_server_snapshots(site: str, dates: list[str], warmup_key: str) -> list[
             venue_str = str(venue)
             encoded = urllib.parse.quote(venue_str)
             venue_url = f"{site}/api/card?part=warmup&phase=venue&date={urllib.parse.quote(target_date)}&venue={encoded}&rev={rev}"
-            v_status, _, v_body, v_ms = http_json(venue_url, method="POST", headers=headers, timeout=280)
-            if v_status == 200 and isinstance(v_body, dict):
-                warmed_any = True
-                r_ids = v_body.get("raceIds") or []
-                for rid in r_ids:
-                    s = str(rid)
-                    if s and s not in seen:
-                        seen.add(s)
-                        collected_race_ids.append(s)
-                print(
-                    f"・[POST venue 完了] {target_date} {venue_str}: "
-                    f"{v_body.get('races', 0)}R (skip={v_body.get('skippedLocked', 0)} / stat={v_body.get('computedStat', 0)}) {v_ms}ms"
-                )
-            else:
-                print(f"・[POST venue 失敗] {target_date} {venue_str} status={v_status} ({v_ms}ms)")
+            venue_jobs.append((target_date, venue_str, venue_url))
+
+    def run_venue(job: tuple[str, str, str]) -> tuple[str, str, int, Any, int]:
+        target_date, venue_str, venue_url = job
+        v_status, _, v_body, v_ms = http_json(venue_url, method="POST", headers=headers, timeout=280)
+        return target_date, venue_str, v_status, v_body, v_ms
+
+    if venue_jobs:
+        workers = max(1, min(POST_VENUE_CONCURRENCY, len(venue_jobs)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(run_venue, job) for job in venue_jobs]
+            for fut in as_completed(futures):
+                target_date, venue_str, v_status, v_body, v_ms = fut.result()
+                if v_status == 200 and isinstance(v_body, dict):
+                    warmed_any = True
+                    r_ids = v_body.get("raceIds") or []
+                    for rid in r_ids:
+                        s = str(rid)
+                        if s and s not in seen:
+                            seen.add(s)
+                            collected_race_ids.append(s)
+                    print(
+                        f"・[POST venue 完了] {target_date} {venue_str}: "
+                        f"{v_body.get('races', 0)}R (skip={v_body.get('skippedLocked', 0)} / stat={v_body.get('computedStat', 0)}) {v_ms}ms"
+                    )
+                else:
+                    print(f"・[POST venue 失敗] {target_date} {venue_str} status={v_status} ({v_ms}ms)")
 
     if warmed_any:
         spot_url = f"{site}/api/card?part=warmup&phase=spotlight&rev={rev}"
@@ -290,7 +304,7 @@ def parse_args() -> argparse.Namespace:
         "--concurrency",
         type=int,
         default=DEFAULT_CONCURRENCY,
-        help="同時並列数（Supabase負荷保護のため 1〜3 に制限、既定: 2）",
+        help="出走表の同時並列数（既定: 12、上限: 18）",
     )
     parser.add_argument("--skip-post", action="store_true", help="POST warmup をスキップして GET Edge 巡回のみ実行")
     parser.add_argument("--dry-run", action="store_true", help="対象レース数の確認のみ実行")

@@ -1679,8 +1679,46 @@ async function main() {
     if (!upcomingLoadSrc.includes("builtBoardIndexFromSnapshot") || !upcomingLoadSrc.includes("scheduleBoardIndexDatabaseRefresh")) {
       c11Failures.push("upcoming-load の初回軽量表示(スナップショット即返却・DB追い込み非同期)が欠落")
     }
+    const cardWarmupSrcForPack = readFileSync(resolve(root, "src/lib/card-warmup.ts"), "utf8")
+    if (!cardWarmupSrcForPack.includes("export async function readCompletePackEntry")) {
+      c11Failures.push("card-warmup.ts に完成パック読込(readCompletePackEntry)がない")
+    }
+    if (!cardWarmupSrcForPack.includes("export async function writeCompletePackEntries")) {
+      c11Failures.push("card-warmup.ts に完成パック保存(writeCompletePackEntries)がない")
+    }
+    if (!cardWarmupSrcForPack.includes("export async function readCompletePacksForDate")) {
+      c11Failures.push("card-warmup.ts に完成パック一括取得(readCompletePacksForDate)がない")
+    }
+    if (!fastFnBody.includes("readSealedCompletePackFast") || !fastFnBody.includes("acceptCachedRacePayload")) {
+      c11Failures.push("buildFastRaceResponse が完成パック即時返却(readSealedCompletePackFast)を使っていない")
+    }
+    if (!cardRouteSrc.includes("writeCompletePackEntries") || !cardRouteSrc.includes("persistCompletePack")) {
+      c11Failures.push("card/route.ts が完成パック保存(persistCompletePack / writeCompletePackEntries)を使っていない")
+    }
+    if (!cardRouteSrc.includes("restoreMeetingFromCompletePacks")) {
+      c11Failures.push("開催場一覧が完成パック一括復元(restoreMeetingFromCompletePacks)を使っていない")
+    }
+    const horseFormLoadSrc = readFileSync(resolve(root, "src/lib/horse-form-load.ts"), "utf8")
+    if (!horseFormLoadSrc.includes("fetchHorseHistoryRows") || horseFormLoadSrc.includes("fetchDirectPriors(")) {
+      c11Failures.push("horse-form-load の直近走とキャリア履歴が二重問い合わせのまま")
+    }
+    const warmupPySrc = readFileSync(resolve(root, "scripts/warmup_edge_cache.py"), "utf8")
+    if (!/DEFAULT_CONCURRENCY\s*=\s*1[2-9]/.test(warmupPySrc) && !/DEFAULT_CONCURRENCY\s*=\s*[2-9]\d/.test(warmupPySrc)) {
+      c11Failures.push("warmup_edge_cache.py の出走表並列数が12未満")
+    }
+    if (!warmupPySrc.includes("POST_VENUE_CONCURRENCY")) {
+      c11Failures.push("warmup_edge_cache.py の開催場並列事前完成(POST_VENUE_CONCURRENCY)が欠落")
+    }
+    const postDeploySrc = readFileSync(resolve(root, "scripts/post-deploy-warmup.ts"), "utf8")
+    if (!postDeploySrc.includes("GET_CONCURRENCY") || !postDeploySrc.includes("warmVenues")) {
+      c11Failures.push("post-deploy-warmup.ts が開催日全レースの並列事前完成になっていない")
+    }
+    const autoUpdateSrc = readFileSync(resolve(root, "scripts/auto_update_jravan.ps1"), "utf8")
+    if (autoUpdateSrc.includes("--skip-post --concurrency 2")) {
+      c11Failures.push("auto_update_jravan.ps1 が旧2並列・事後巡回のみの事前完成のまま")
+    }
     c11Details.push(
-      "fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ fast=1は10秒・追い込み25秒 ／ 未ロック600秒キャッシュ ／ board共有キャッシュOK ／ lv>=10・10秒UIガード維持"
+      "fast=1 重クエリ混入0件 ／ overlay タイムアウトOK ／ fast=1は10秒・追い込み25秒 ／ 未ロック600秒キャッシュ ／ board共有キャッシュOK ／ lv>=10・10秒UIガード維持 ／ 完成パック即時返却OK"
     )
   }
   results.push({

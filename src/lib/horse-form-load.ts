@@ -15,7 +15,8 @@ import type { HorseCareerHistory, UpcomingHorse, UpcomingRace } from "@/lib/upco
 
 const CACHE_MS = 15 * 60 * 1000
 const LOOKBACK_DAYS = 380
-const COLUMNS = [
+const CAREER_LOOKBACK_DAYS = 1825
+const HISTORY_COLUMNS = [
   "date",
   "horse",
   "jockey",
@@ -28,6 +29,8 @@ const COLUMNS = [
   "track_condition",
   "interval",
   "pci",
+  "direction",
+  "impost",
 ].join(",")
 
 const FORM_REVALIDATE_SECONDS = 6 * 60 * 60
@@ -58,40 +61,12 @@ async function mapPool<T, R>(items: T[], limit: number, task: (item: T) => Promi
   return results
 }
 
-/** 対象馬の直近過去走をインデックス (horse, date) 直撃の並列クエリで高速取得する。41,512走の全件スキャンや多重クエリを排除。 */
-async function fetchDirectPriors(date: string, names: string[], throwOnError = false): Promise<Record<string, unknown>[]> {
-  if (names.length === 0) return []
-  const supabase = createSupabase()
-  const from = addIsoDays(date, -LOOKBACK_DAYS)
-  const CHUNK_SIZE = 50
-  const chunks: string[][] = []
-  for (let i = 0; i < names.length; i += CHUNK_SIZE) {
-    chunks.push(names.slice(i, i + CHUNK_SIZE))
-  }
-  const pages = await mapPool(chunks, 6, async (chunk) => {
-    const { data, error } = await supabase
-      .from("race_entries")
-      .select(COLUMNS)
-      .in("horse", chunk)
-      .gte("date", from)
-      .lt("date", date)
-      .gt("finish", 0)
-      .limit(1000)
-    if (error || !data) {
-      if (throwOnError) throw new Error(error?.message || "prior form failed")
-      return [] as Record<string, unknown>[]
-    }
-    return data as unknown as Record<string, unknown>[]
-  })
-  return pages.flat()
-}
-
-async function fetchJockeyHistoryPage(date: string, from: string, chunk: string[], page: number, throwOnError = false) {
+async function fetchHistoryPage(date: string, from: string, chunk: string[], page: number, throwOnError = false) {
   const start = page * 1000
   const supabase = createSupabase()
   const { data, error } = await supabase
     .from("race_entries")
-    .select("date,horse,jockey,venue,distance,surface,direction")
+    .select(HISTORY_COLUMNS)
     .in("horse", chunk)
     .gte("date", from)
     .lt("date", date)
@@ -99,18 +74,50 @@ async function fetchJockeyHistoryPage(date: string, from: string, chunk: string[
     .order("date", { ascending: false })
     .range(start, start + 999)
   if (error || !data) {
-    if (throwOnError) throw new Error(error?.message || "jockey history failed")
+    if (throwOnError) throw new Error(error?.message || "horse history failed")
     return [] as Record<string, unknown>[]
   }
-  return data as Record<string, unknown>[]
+  return data as unknown as Record<string, unknown>[]
 }
 
-/** 直近5年のキャリア履歴（騎乗歴・開催場・回り・平地距離・前走条件）。追加クエリなしで一括構築する。 */
-async function fetchPriorCareerHistory(
-  date: string,
-  names: string[],
-  throwOnError = false
-): Promise<{ jockeys: Map<string, string[]>; careers: Map<string, HorseCareerHistory> }> {
+/** 直近5年の成績を1回の一括取得で取り、直近走とキャリア履歴の二重問い合わせをやめる。 */
+async function fetchHorseHistoryRows(date: string, names: string[], throwOnError = false): Promise<Record<string, unknown>[]> {
+  if (names.length === 0) return []
+  const from = addIsoDays(date, -CAREER_LOOKBACK_DAYS)
+  const chunks: string[][] = []
+  for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40))
+  const pages = await mapPool(chunks, 6, async (chunk) => {
+    const rows: Record<string, unknown>[][] = []
+    const first = await fetchHistoryPage(date, from, chunk, 0, throwOnError)
+    rows.push(first)
+    if (first.length >= 1000) {
+      for (let page = 1; page < 8; ) {
+        const count = Math.min(4, 8 - page)
+        const wave = await Promise.all(
+          Array.from({ length: count }, (_, index) => fetchHistoryPage(date, from, chunk, page + index, throwOnError))
+        )
+        let done = false
+        for (const part of wave) {
+          rows.push(part)
+          if (part.length < 1000) {
+            done = true
+            break
+          }
+        }
+        if (done) break
+        page += count
+      }
+    }
+    return rows.flat()
+  })
+  return pages.flat()
+}
+
+/** 一括取得した成績行から、騎乗歴・開催場・回り・平地距離・前走条件を組み立てる。追加問い合わせなし。 */
+function careerFromHistoryRows(rows: Record<string, unknown>[]): {
+  jockeys: Map<string, string[]>
+  careers: Map<string, HorseCareerHistory>
+} {
   const foundJockeys = new Map<string, string[]>()
   const accum = new Map<
     string,
@@ -123,80 +130,51 @@ async function fetchPriorCareerHistory(
       prevDate: string
     }
   >()
-  if (names.length === 0) return { jockeys: foundJockeys, careers: new Map() }
-  const from = addIsoDays(date, -1825)
-  const chunks: string[][] = []
-  for (let i = 0; i < names.length; i += 40) chunks.push(names.slice(i, i + 40))
-  await mapPool(chunks, 6, async (chunk) => {
-    const pages: Record<string, unknown>[][] = []
-    const first = await fetchJockeyHistoryPage(date, from, chunk, 0, throwOnError)
-    pages.push(first)
-    if (first.length >= 1000) {
-      for (let page = 1; page < 8; ) {
-        const count = Math.min(4, 8 - page)
-        const wave = await Promise.all(
-          Array.from({ length: count }, (_, index) => fetchJockeyHistoryPage(date, from, chunk, page + index, throwOnError))
-        )
-        let done = false
-        for (const rows of wave) {
-          pages.push(rows)
-          if (rows.length < 1000) {
-            done = true
-            break
-          }
-        }
-        if (done) break
-        page += count
+  for (const row of rows) {
+    const horse = String(row.horse ?? "").trim()
+    if (!horse) continue
+    const norm = normalizeHorseName(horse)
+    const jockey = String(row.jockey ?? "").trim()
+    const venue = String(row.venue ?? "").trim()
+    const surface = String(row.surface ?? "").trim()
+    const direction = String(row.direction ?? "").trim()
+    const distance = Number(row.distance ?? 0)
+    const rowDate = String(row.date ?? "").slice(0, 10)
+
+    if (jockey) {
+      const jList = foundJockeys.get(norm) ?? []
+      jList.push(jockey)
+      foundJockeys.set(norm, jList)
+    }
+
+    let item = accum.get(norm)
+    if (!item) {
+      item = {
+        venues: new Set<string>(),
+        directions: new Set<string>(),
+        flatDistances: new Set<number>(),
+        jockeys: [],
+        prev: null,
+        prevDate: "",
+      }
+      accum.set(norm, item)
+    }
+    if (venue) item.venues.add(venue)
+    if (jockey) item.jockeys.push(jockey)
+    if (surface !== "障害") {
+      if (direction === "右" || direction === "左") item.directions.add(direction)
+      if (Number.isFinite(distance) && distance > 0) item.flatDistances.add(distance)
+    }
+    if (rowDate && (!item.prev || rowDate > item.prevDate)) {
+      item.prevDate = rowDate
+      item.prev = {
+        venue,
+        surface,
+        distance: Number.isFinite(distance) ? distance : 0,
+        jockey,
       }
     }
-    for (const data of pages) {
-      for (const row of data) {
-        const horse = String(row.horse ?? "").trim()
-        if (!horse) continue
-        const norm = normalizeHorseName(horse)
-        const jockey = String(row.jockey ?? "").trim()
-        const venue = String(row.venue ?? "").trim()
-        const surface = String(row.surface ?? "").trim()
-        const direction = String(row.direction ?? "").trim()
-        const distance = Number(row.distance ?? 0)
-        const rowDate = String(row.date ?? "").slice(0, 10)
-
-        if (jockey) {
-          const jList = foundJockeys.get(norm) ?? []
-          jList.push(jockey)
-          foundJockeys.set(norm, jList)
-        }
-
-        let item = accum.get(norm)
-        if (!item) {
-          item = {
-            venues: new Set<string>(),
-            directions: new Set<string>(),
-            flatDistances: new Set<number>(),
-            jockeys: [],
-            prev: null,
-            prevDate: "",
-          }
-          accum.set(norm, item)
-        }
-        if (venue) item.venues.add(venue)
-        if (jockey) item.jockeys.push(jockey)
-        if (surface !== "障害") {
-          if (direction === "右" || direction === "左") item.directions.add(direction)
-          if (Number.isFinite(distance) && distance > 0) item.flatDistances.add(distance)
-        }
-        if (rowDate && (!item.prev || rowDate > item.prevDate)) {
-          item.prevDate = rowDate
-          item.prev = {
-            venue,
-            surface,
-            distance: Number.isFinite(distance) ? distance : 0,
-            jockey,
-          }
-        }
-      }
-    }
-  })
+  }
   const careers = new Map<string, HorseCareerHistory>()
   for (const [norm, item] of accum.entries()) {
     careers.set(norm, {
@@ -213,14 +191,13 @@ async function fetchPriorCareerHistory(
 const readFormBundle = unstable_cache(
   async (date: string, namesKey: string): Promise<FormBundle> => {
     const names = namesKey.split("\n").filter(Boolean)
-    const [rows, { jockeys: history, careers }] = await Promise.all([
-      fetchDirectPriors(date, names, true),
-      fetchPriorCareerHistory(date, names, true),
-    ])
+    const rows = await fetchHorseHistoryRows(date, names, true)
+    const priorFrom = addIsoDays(date, -LOOKBACK_DAYS)
+    const { jockeys: history, careers } = careerFromHistoryRows(rows)
     const priorsByHorse = new Map<string, PriorStart[]>()
     for (const row of rows) {
       const start = priorFromRow(row)
-      if (!start) continue
+      if (!start || start.date < priorFrom) continue
       const norm = normalizeHorseName(start.horse)
       const list = priorsByHorse.get(norm) ?? []
       list.push(start)
@@ -237,7 +214,7 @@ const readFormBundle = unstable_cache(
     }
     return bundle
   },
-  ["horse-form-bundle-v3-csi15"],
+  ["horse-form-bundle-v4-csi15-one-query"],
   { revalidate: FORM_REVALIDATE_SECONDS }
 )
 

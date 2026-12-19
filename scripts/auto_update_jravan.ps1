@@ -326,91 +326,34 @@ function Invoke-WarmupPost([string]$Uri, [int]$TimeoutSec, [string]$Key) {
 
 function Invoke-CardWarmup {
   if ($code -ne 0) { return }
-  $warmupKey = Read-DotEnvValue "BLOG_ADMIN_PASSWORD"
-  if (-not $warmupKey) {
-    $skip = "出走表ウォームアップをスキップしました。BLOG_ADMIN_PASSWORD がありません。"
+  $edgeScript = Join-Path $root "scripts\warmup_edge_cache.py"
+  if (-not (Test-Path $edgeScript)) {
+    $skip = "出走表の事前完成をスキップしました。事前完成用の台本がありません。"
     Write-Host $skip
     Append-JvlinkLog( "$skip`r`n")
     return
   }
-  $site = Read-DotEnvValue "WARMUP_SITE_URL"
-  if (-not $site) { $site = Read-DotEnvValue "NEXT_PUBLIC_SITE_URL" }
-  if (-not $site) { $site = "https://suitei-keiba.jp" }
-  $site = $site.TrimEnd("/")
-  $rev = Get-Date -Format "yyyyMMddHHmmss"
-  $cursor = $raceFrom
-  $warmed = $false
-  while ($cursor -le $raceTo) {
-    $date = $cursor.ToString("yyyy-MM-dd")
-    try {
-      $listUri = "$site/api/card?part=warmup&phase=list&date=$date"
-      $list = Invoke-WarmupPost $listUri 40 $warmupKey
-      $venues = @($list.venues) | Where-Object { $_ }
-      if ($venues.Count -eq 0) {
-        $none = "出走表ウォームアップ: $date にレースがありません。"
-        Write-Host $none
-        Append-JvlinkLog( "$none`r`n")
-      }
-      foreach ($venue in $venues) {
-        $encoded = [Uri]::EscapeDataString([string]$venue)
-        $venueUri = "$site/api/card?part=warmup&phase=venue&date=$date&venue=$encoded&rev=$rev"
-        Write-Host "出走表を事前計算します $date $venue"
-        Append-JvlinkLog( "---- Card Warmup $date $venue ----`r`n")
-        $result = Invoke-WarmupPost $venueUri 280 $warmupKey
-        $done = "出走表ウォームアップ完了 $date $venue レース $($result.races)"
-        Write-Host $done
-        Append-JvlinkLog( "$done`r`n")
-        $warmed = $true
-      }
-    } catch {
-      $fail = "出走表ウォームアップに失敗しました ${date}: $($_.Exception.Message)"
-      Write-Host $fail
-      Append-JvlinkLog( "$fail`r`n")
-    }
-    $cursor = $cursor.AddDays(1)
+  $edgeDateArgs = @()
+  $edgeCursor = $raceFrom
+  while ($edgeCursor -le $raceTo) {
+    $edgeDateArgs += "--date"
+    $edgeDateArgs += $edgeCursor.ToString("yyyy-MM-dd")
+    $edgeCursor = $edgeCursor.AddDays(1)
   }
-  if ($warmed) {
-    try {
-      $spotUri = "$site/api/card?part=warmup&phase=spotlight&rev=$rev"
-      Write-Host "注目馬10選を事前計算します"
-      Append-JvlinkLog( "---- Spotlight Warmup ----`r`n")
-      $spot = Invoke-WarmupPost $spotUri 280 $warmupKey
-      $spotDone = "注目馬10選ウォームアップ完了 日数 $($spot.days)"
-      Write-Host $spotDone
-      Append-JvlinkLog( "$spotDone`r`n")
-    } catch {
-      $spotFail = "注目馬10選ウォームアップに失敗しました: $($_.Exception.Message)"
-      Write-Host $spotFail
-      Append-JvlinkLog( "$spotFail`r`n")
-    }
-  }
-
-  # Vercel Edge CDN（part=race&fast=1 / part=stat）を2並列で軽量巡回し、初回アクセスから50ms以下で返す
-  $edgeScript = Join-Path $root "scripts\warmup_edge_cache.py"
-  if (Test-Path $edgeScript) {
-    $edgeDateArgs = @()
-    $edgeCursor = $raceFrom
-    while ($edgeCursor -le $raceTo) {
-      $edgeDateArgs += "--date"
-      $edgeDateArgs += $edgeCursor.ToString("yyyy-MM-dd")
-      $edgeCursor = $edgeCursor.AddDays(1)
-    }
-    if ($edgeDateArgs.Count -gt 0) {
-      $prevErrEdge = $ErrorActionPreference
-      $ErrorActionPreference = "Continue"
-      try {
-        $argLine = ($edgeDateArgs -join " ")
-        Write-Host "Edge CDN（part=race / part=stat）の2並列ウォームアップを実行します..."
-        Append-JvlinkLog( "---- Edge CDN Warmup ($Mode) ----`r`n")
-        cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --skip-post --concurrency 2 $argLine >> `"$log`" 2>&1"
-      } catch {
-        $edgeFail = "Edge CDN ウォームアップに失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
-        Write-Host $edgeFail
-        Append-JvlinkLog( "$edgeFail`r`n")
-      } finally {
-        $ErrorActionPreference = $prevErrEdge
-      }
-    }
+  if ($edgeDateArgs.Count -eq 0) { return }
+  $prevErrEdge = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $argLine = ($edgeDateArgs -join " ")
+    Write-Host "開催日全レースの完成パックを裏側で並列生成し、高速記憶へ流し込みます..."
+    Append-JvlinkLog( "---- Card Warmup parallel ($Mode) ----`r`n")
+    cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --concurrency 12 $argLine >> `"$log`" 2>&1"
+  } catch {
+    $edgeFail = "出走表の事前完成に失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
+    Write-Host $edgeFail
+    Append-JvlinkLog( "$edgeFail`r`n")
+  } finally {
+    $ErrorActionPreference = $prevErrEdge
   }
 }
 

@@ -13,7 +13,7 @@ const LIVE_TTL_MS = 600 * 1000
 if (LIVE_TTL_MS > 600 * 1000) {
   throw new Error("出走表の画面側キャッシュは600秒を超えられません。")
 }
-const CARD_LIVE_CACHE_VERSION = "10"
+const CARD_LIVE_CACHE_VERSION = "11"
 const STATIC_TTL_MS = 15 * 60 * 1000
 export const RACE_FAST_FETCH_TIMEOUT_MS = 10_000
 const FAST_FETCH_TIMEOUT_MS = 25_000

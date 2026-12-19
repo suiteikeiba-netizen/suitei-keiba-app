@@ -15,12 +15,16 @@ import {
   markWarmSpotlight,
   meetingKey,
   mergeWarmMeeting,
-  readCardCacheEntry,
   readCardCacheMeeting,
   discardCardCacheEntry,
+  readCompletePackEntry,
+  readCompletePackMemory,
+  readCompletePacksForDate,
   readWarmIndex,
   warmRaceRef,
   writeCardCacheEntries,
+  writeCompletePackEntries,
+  isCompletePackPayload,
   WARM_HOLD_SECONDS,
 } from "@/lib/card-warmup"
 import { isHybridTop10Complete } from "@/lib/expectancy"
@@ -424,6 +428,14 @@ async function computeSingleRacePayload(
   asOf: string,
   preloadedFrozen?: FrozenRaceSnapshot | null
 ): Promise<RacePayload> {
+  if (!isOpenMeetingDate(rawRace.meetingDate) || isRacePastCutoff(rawRace)) {
+    const sealedPack = await readSealedCompletePackFast(rawRace.id)
+    if (sealedPack) {
+      rememberRace(sealedPack)
+      saveImmutableSnapshot(sealedPack)
+      return sealedPack
+    }
+  }
   const frozenSnapshot =
     preloadedFrozen !== undefined ? preloadedFrozen : await loadFrozenRaceSnapshot(rawRace.id).catch(() => null)
   if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) {
@@ -557,12 +569,29 @@ function buildMeetingItems(date: string, venue: string, asOf: string, refresh = 
 async function computeMeetingItems(date: string, venue: string, asOf: string): Promise<RacePayload[]> {
   const rawRaces = await loadUpcomingVenueRacesRaw(date, venue)
   if (rawRaces.length === 0) return []
-  const frozenMap = await loadFrozenRaceSnapshotsForDate(date).catch(() => new Map<string, FrozenRaceSnapshot>())
+  const [frozenMap, packRows] = await Promise.all([
+    loadFrozenRaceSnapshotsForDate(date).catch(() => new Map<string, FrozenRaceSnapshot>()),
+    readCompletePacksForDate(date).catch(() => [] as { id: string; payload: unknown; at: number }[]),
+  ])
+  const packById = new Map<string, RacePayload>()
+  for (const row of packRows) {
+    const payload = asRacePayload(row.payload)
+    if (payload && payload.race.id === row.id && isSealedCompletePack(payload, asOf)) {
+      packById.set(row.id, payload)
+    }
+  }
 
   const ready: Promise<RacePayload>[] = []
   const todo: UpcomingRace[] = []
   const now = Date.now()
   for (const race of rawRaces) {
+    const packed = packById.get(race.id)
+    if (packed) {
+      rememberRace(packed)
+      saveImmutableSnapshot(packed)
+      ready.push(Promise.resolve(packed))
+      continue
+    }
     const hit = computedRaceCache.get(race.id)
     if (hit && now - hit.at < RESPONSE_CACHE_MS && !needsLiveSeal(hit.data) && hasScoreHistory(hit.data)) {
       const openWithoutAi =
@@ -805,6 +834,93 @@ function isFullyImmutableSnapshot(payload: RacePayload, asOf = todayInTokyo()) {
   return payload.race.meetingDate < asOf || (payload.analysis.lockStatus.locked && hasConfirmedRaceResult(payload.race))
 }
 
+function isCompleteDisplayPack(payload: RacePayload) {
+  return (
+    Boolean(payload.race?.id) &&
+    Boolean(payload.analysis?.forecast) &&
+    (payload.analysis.evaluated?.length ?? 0) > 0 &&
+    isStatBoardBaselineReady(payload.statBoard ?? null) &&
+    isCompletePackPayload(payload)
+  )
+}
+
+function isSealedCompletePack(payload: RacePayload, asOf = todayInTokyo()) {
+  if (!isCompleteDisplayPack(payload)) return false
+  return (
+    payload.analysis.lockStatus.locked ||
+    hasConfirmedRaceResult(payload.race) ||
+    payload.race.meetingDate < asOf
+  )
+}
+
+const completePackWritten = new Set<string>()
+
+function persistCompletePack(payload: RacePayload, force = false) {
+  if (!isSealedCompletePack(payload)) return
+  saveImmutableSnapshot(payload)
+  if (!force && completePackWritten.has(payload.race.id)) return
+  completePackWritten.add(payload.race.id)
+  void writeCompletePackEntries([{ raceId: payload.race.id, payload }]).catch(() => {})
+}
+
+function asRacePayload(value: unknown): RacePayload | null {
+  if (!value || typeof value !== "object") return null
+  const payload = value as RacePayload
+  if (!payload.race?.id || !payload.analysis) return null
+  if (!isCompleteDisplayPack(payload)) return null
+  return payload
+}
+
+const PACK_READ_TIMEOUT_MS = 2_000
+
+const readSharedCompletePack = unstable_cache(
+  async (raceId: string) => {
+    const row = await readCompletePackEntry(raceId)
+    if (!row || !isCompletePackPayload(row.payload)) throw new Error("PACK_MISS")
+    return row.payload
+  },
+  ["card-complete-pack-v1"],
+  { revalidate: 3600 }
+)
+
+async function readSealedCompletePackFast(raceId: string): Promise<RacePayload | null> {
+  const remembered = asRacePayload(readCompletePackMemory(raceId))
+  if (remembered && isSealedCompletePack(remembered)) {
+    const accepted = await acceptCachedRacePayload(raceId, remembered)
+    if (accepted) return accepted
+  }
+  try {
+    const raw = await Promise.race([
+      readSharedCompletePack(raceId),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), PACK_READ_TIMEOUT_MS)),
+    ])
+    const payload = asRacePayload(raw)
+    if (!payload || payload.race.id !== raceId || !isSealedCompletePack(payload)) return null
+    const accepted = await acceptCachedRacePayload(raceId, payload)
+    return accepted
+  } catch {
+    return null
+  }
+}
+
+async function restoreMeetingFromCompletePacks(date: string, venue: string): Promise<RacePayload[] | null> {
+  const [rawRaces, packs] = await Promise.all([
+    loadUpcomingVenueRacesRaw(date, venue),
+    readCompletePacksForDate(date).catch(() => []),
+  ])
+  if (rawRaces.length === 0) return null
+  const byId = new Map(packs.map((row) => [row.id, row.payload]))
+  const items: RacePayload[] = []
+  for (const race of rawRaces) {
+    const payload = asRacePayload(byId.get(race.id))
+    if (!payload || payload.race.id !== race.id || !isSealedCompletePack(payload)) return null
+    const accepted = await acceptCachedRacePayload(race.id, payload)
+    if (!accepted) return null
+    items.push(accepted)
+  }
+  return items
+}
+
 function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: ComputedRaceAnalysis | null } | null | undefined) {
   if (!payload?.race || !payload.analysis) return EDGE_CACHE_LIVE
   return payload.analysis.lockStatus.locked || payload.race.meetingDate < todayInTokyo()
@@ -813,7 +929,8 @@ function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: Comp
 }
 
 function saveImmutableSnapshot(payload: RacePayload) {
-  if (!isStatBoardBaselineReady(payload.statBoard ?? null) || !isFullyImmutableSnapshot(payload)) return
+  if (!isStatBoardBaselineReady(payload.statBoard ?? null)) return
+  if (!isSealedCompletePack(payload) && !isFullyImmutableSnapshot(payload)) return
   if (immutableSnapshotCache.size >= IMMUTABLE_CACHE_MAX && !immutableSnapshotCache.has(payload.race.id)) {
     const firstKey = immutableSnapshotCache.keys().next().value
     if (firstKey) immutableSnapshotCache.delete(firstKey)
@@ -951,7 +1068,14 @@ function applySpeedIndexFromStatBoard(race: UpcomingRace, statBoard: StatBoard):
 
 async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): Promise<RacePayload> {
   const immutableHit = immutableSnapshotCache.get(payload.race.id)
-  if (immutableHit && isStatBoardBaselineReady(immutableHit.statBoard ?? null)) return immutableHit
+  if (immutableHit && isStatBoardBaselineReady(immutableHit.statBoard ?? null)) {
+    persistCompletePack(immutableHit)
+    return immutableHit
+  }
+  if (isSealedCompletePack(payload)) {
+    persistCompletePack(payload)
+    return payload
+  }
   let finished = payload
   const skipPatch = skipLivePatch || isFullyImmutableSnapshot(payload)
   if (skipPatch) {
@@ -1005,11 +1129,13 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
         const merged = { ...withLiveMarks(updated), statBoard }
         if (isImmutableRace(merged)) saveImmutableStatBoard(merged.race.id, statBoard)
         saveImmutableSnapshot(merged)
+        persistCompletePack(merged)
         return merged
       }
       const merged = { ...finished, race: raceWithSpeed, statBoard }
       saveImmutableStatBoard(merged.race.id, statBoard)
       saveImmutableSnapshot(merged)
+      persistCompletePack(merged)
       return merged
     }
     void statTask.catch(() => {})
@@ -1339,15 +1465,30 @@ async function attachLiveRaceFields<
 
 async function buildRacePartJson(payload: RacePayload) {
   const published = publishRace(payload)
+  if (isSealedCompletePack(published)) {
+    persistCompletePack(published)
+    return fastRaceBody(published)
+  }
   const overlaid = await overlayRacePayload(published, isFullyImmutableSnapshot(published))
+  persistCompletePack(overlaid)
   return fastRaceBody(overlaid)
 }
 
 async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   const immutable = immutableSnapshotCache.get(raceId)
-  if (immutable) {
-    return buildRacePartJson(immutable)
+  if (immutable && isCompleteDisplayPack(immutable)) {
+    const acceptedImmutable = await acceptCachedRacePayload(raceId, immutable)
+    if (acceptedImmutable) return buildRacePartJson(acceptedImmutable)
+  }
+  if (raceId.slice(0, 10) <= todayInTokyo()) {
+    const sealedPack = await readSealedCompletePackFast(raceId)
+    if (sealedPack) {
+      rememberRace(sealedPack)
+      saveImmutableSnapshot(sealedPack)
+      persistCompletePack(sealedPack)
+      return buildRacePartJson(sealedPack)
+    }
   }
   const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
   if (cachedPayload) {
@@ -1456,9 +1597,16 @@ export async function GET(request: Request) {
 
   if (part === "race" && url.searchParams.get("fast") === "1") {
     const raceId = url.searchParams.get("race") ?? ""
-    const body = await attachLiveRaceFields(await buildFastRaceResponse(raceId))
+    const body = await buildFastRaceResponse(raceId)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    const sealed =
+      locked &&
+      body.race &&
+      "statBoard" in body &&
+      isStatBoardBaselineReady((body as { statBoard?: StatBoard | null }).statBoard ?? null) &&
+      body.partial !== true
+    const served = sealed ? body : await attachLiveRaceFields(body)
+    return json(served, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }
 
   await connection()
@@ -1475,6 +1623,12 @@ export async function GET(request: Request) {
     const pinnedBoard = immutableStatBoardCache.get(raceId)
     if (pinnedBoard && isStatBoardBaselineReady(pinnedBoard)) {
       return json({ raceId, statBoard: pinnedBoard, locked: true }, EDGE_CACHE_LOCKED)
+    }
+    const sealedPack = await readSealedCompletePackFast(raceId)
+    if (sealedPack?.statBoard && isStatBoardBaselineReady(sealedPack.statBoard)) {
+      rememberRace(sealedPack)
+      saveImmutableSnapshot(sealedPack)
+      return json({ raceId, statBoard: sealedPack.statBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
     const asOf = todayInTokyo()
     let base: RacePayload | null = computedRaceCache.get(raceId)?.data ?? null
@@ -1520,6 +1674,13 @@ export async function GET(request: Request) {
     if (!RACE_ID.test(raceId)) {
       return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
     }
+    const sealedPack = await readSealedCompletePackFast(raceId)
+    if (sealedPack) {
+      rememberRace(sealedPack)
+      saveImmutableSnapshot(sealedPack)
+      const body = await buildRacePartJson(sealedPack)
+      return json(body, EDGE_CACHE_LOCKED)
+    }
     const warm = await readWarmRace(raceId)
     if (warm && openRaceCacheable(warm)) {
       const body = await buildRacePartJson(warm)
@@ -1550,6 +1711,11 @@ export async function GET(request: Request) {
       if (Date.now() - hit.at >= CARD_REVALIDATE_SECONDS * 1000) revalidateMeetingInBackground(date, venue)
       const overlaid = await overlayMeetingItems(hit.items)
       return json({ items: overlaid }, meetingCacheHeader(overlaid))
+    }
+    const packedMeeting = await restoreMeetingFromCompletePacks(date, venue).catch(() => null)
+    if (packedMeeting && packedMeeting.length > 0 && packedMeeting.every((item) => isSealedCompletePack(item))) {
+      computedMeetingCache.set(cacheKey, { at: Date.now(), items: packedMeeting })
+      return json({ items: packedMeeting }, meetingCacheHeader(packedMeeting))
     }
     const warmItems = await readWarmMeeting(date, venue)
     if (warmItems && warmItems.length > 0 && !warmItems.some((item) => needsLiveSeal(item) || !hasScoreHistory(item))) {
@@ -1651,6 +1817,7 @@ export async function GET(request: Request) {
 }
 
 const WARMUP_STAT_CONCURRENCY = 2
+const WARMUP_STAT_BATCH = 4
 
 async function warmVenueStatBoards(items: RacePayload[]): Promise<{
   warmed: RacePayload[]
@@ -1658,30 +1825,44 @@ async function warmVenueStatBoards(items: RacePayload[]): Promise<{
   computedStat: number
 }> {
   const results = new Array<RacePayload>(items.length)
-  let nextIndex = 0
   let skippedLocked = 0
   let computedStat = 0
 
-  async function worker() {
-    while (true) {
-      const idx = nextIndex
-      nextIndex += 1
-      if (idx >= items.length) return
-      const item = items[idx]!
-      const snap = immutableSnapshotCache.get(item.race.id)
-      if (snap?.statBoard && isStatBoardBaselineReady(snap.statBoard)) {
-        results[idx] = snap
-        skippedLocked += 1
-        continue
+  for (let start = 0; start < items.length; start += WARMUP_STAT_BATCH) {
+    const end = Math.min(start + WARMUP_STAT_BATCH, items.length)
+    let nextIndex = start
+    async function worker() {
+      while (true) {
+        const idx = nextIndex
+        nextIndex += 1
+        if (idx >= end) return
+        const item = items[idx]!
+        const snap = immutableSnapshotCache.get(item.race.id)
+        if (snap?.statBoard && isStatBoardBaselineReady(snap.statBoard)) {
+          results[idx] = snap
+          skippedLocked += 1
+          continue
+        }
+        if (isSealedCompletePack(item) || isCompleteDisplayPack(item)) {
+          results[idx] = item
+          persistCompletePack(item, true)
+          skippedLocked += 1
+          continue
+        }
+        const packed = await readSealedCompletePackFast(item.race.id).catch(() => null)
+        if (packed) {
+          results[idx] = packed
+          skippedLocked += 1
+          continue
+        }
+        const overlaid = await overlayRacePayload(item, isFullyImmutableSnapshot(item)).catch(() => item)
+        results[idx] = overlaid
+        if (isStatBoardBaselineReady(overlaid.statBoard ?? null)) computedStat += 1
       }
-      const overlaid = await overlayRacePayload(item, isFullyImmutableSnapshot(item)).catch(() => item)
-      results[idx] = overlaid
-      if (isStatBoardBaselineReady(overlaid.statBoard ?? null)) computedStat += 1
     }
+    const workers = Array.from({ length: Math.min(WARMUP_STAT_CONCURRENCY, end - start) }, () => worker())
+    await Promise.all(workers)
   }
-
-  const workers = Array.from({ length: Math.min(WARMUP_STAT_CONCURRENCY, items.length) }, () => worker())
-  await Promise.all(workers)
   return { warmed: results, skippedLocked, computedStat }
 }
 
@@ -1716,6 +1897,13 @@ export async function POST(request: Request) {
       for (const item of warmed) {
         if (!openRaceCacheable(item)) continue
         preparedRaces.set(`${rev}|${item.race.id}`, item)
+      }
+      const sealedRows = warmed
+        .filter((item) => isSealedCompletePack(item) || (isCompleteDisplayPack(item) && item.analysis.lockStatus.locked))
+        .map((item) => ({ raceId: item.race.id, payload: item }))
+      if (sealedRows.length > 0) {
+        await writeCompletePackEntries(sealedRows).catch(() => {})
+        for (const row of sealedRows) completePackWritten.add(row.raceId)
       }
       try {
         await Promise.all(warmed.map((item) => cachedPreparedRace(item.race.id, rev)()))

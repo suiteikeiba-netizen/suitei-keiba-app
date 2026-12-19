@@ -209,6 +209,117 @@ export async function writeCardCacheEntries(rows: { raceId: string; payload: unk
   if (error) throw new Error(error.message)
 }
 
+/** 発走10分前ロック済み／確定払戻済みの完成パック。過去走の再計算をせず全項目をそのまま返す。 */
+const COMPLETE_PACK_KIND = "card-pack-v1"
+const COMPLETE_PACK_MEMORY_MS = 6 * 60 * 60 * 1000
+const completePackMemory = new Map<string, { at: number; payload: unknown }>()
+
+export function completePackId(raceId: string) {
+  return `pack|${raceId}`
+}
+
+function packRaceDate(raceId: string) {
+  const date = raceId.slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""
+}
+
+/** 基準指数・印・評価が揃った完成パックか。数値の再計算はここではしない。 */
+export function isCompletePackPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false
+  const row = payload as {
+    race?: { id?: unknown }
+    analysis?: { forecast?: unknown; evaluated?: unknown; lockStatus?: { locked?: unknown } }
+    statBoard?: { baseline?: { source?: unknown; value?: unknown } }
+  }
+  if (typeof row.race?.id !== "string" || !row.race.id) return false
+  if (!row.analysis?.forecast || !Array.isArray(row.analysis.evaluated) || row.analysis.evaluated.length === 0) {
+    return false
+  }
+  const baseline = row.statBoard?.baseline
+  if (baseline?.source === "skipped") return true
+  return typeof baseline?.value === "number" && Number.isFinite(baseline.value)
+}
+
+function rememberCompletePack(raceId: string, payload: unknown) {
+  if (completePackMemory.size >= 400 && !completePackMemory.has(raceId)) {
+    const firstKey = completePackMemory.keys().next().value
+    if (firstKey) completePackMemory.delete(firstKey)
+  }
+  completePackMemory.set(raceId, { at: Date.now(), payload })
+}
+
+export function readCompletePackMemory(raceId: string): unknown | null {
+  const hit = completePackMemory.get(raceId)
+  if (!hit) return null
+  if (Date.now() - hit.at >= COMPLETE_PACK_MEMORY_MS) {
+    completePackMemory.delete(raceId)
+    return null
+  }
+  return hit.payload
+}
+
+/** 完成パック1件。日付制限なし（12/12以前の確定レースも再計算せず返す）。 */
+export async function readCompletePackEntry(raceId: string): Promise<{ payload: unknown; at: number } | null> {
+  if (!raceId || !packRaceDate(raceId)) return null
+  const remembered = readCompletePackMemory(raceId)
+  if (remembered) return { payload: remembered, at: Date.now() }
+  const supabase = serviceClient() ?? createServerSupabase()
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("payload, frozen_at")
+    .eq("id", completePackId(raceId))
+    .eq("kind", COMPLETE_PACK_KIND)
+    .maybeSingle()
+  if (error || !data) return null
+  const row = data as { payload?: unknown; frozen_at?: unknown }
+  const at = typeof row.frozen_at === "string" ? Date.parse(row.frozen_at) : Number.NaN
+  if (!isCompletePackPayload(row.payload) || !Number.isFinite(at)) return null
+  rememberCompletePack(raceId, row.payload)
+  return { payload: row.payload, at }
+}
+
+/** 開催日の完成パックを一括取得。場ごとの再問い合わせを避ける。 */
+export async function readCompletePacksForDate(
+  date: string
+): Promise<{ id: string; payload: unknown; at: number }[]> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return []
+  const supabase = serviceClient() ?? createServerSupabase()
+  const { data, error } = await supabase
+    .from("ai_mark_logs")
+    .select("id, payload, frozen_at")
+    .eq("kind", COMPLETE_PACK_KIND)
+    .eq("race_date", date)
+    .limit(80)
+  if (error || !Array.isArray(data)) return []
+  const rows: { id: string; payload: unknown; at: number }[] = []
+  for (const item of data as { id?: unknown; payload?: unknown; frozen_at?: unknown }[]) {
+    const id = typeof item.id === "string" ? item.id.slice("pack|".length) : ""
+    const at = typeof item.frozen_at === "string" ? Date.parse(item.frozen_at) : Number.NaN
+    if (!id || !isCompletePackPayload(item.payload) || !Number.isFinite(at)) continue
+    rememberCompletePack(id, item.payload)
+    rows.push({ id, payload: item.payload, at })
+  }
+  return rows
+}
+
+export async function writeCompletePackEntries(rows: { raceId: string; payload: unknown }[]): Promise<void> {
+  const client = serviceClient()
+  const ready = rows.filter((row) => packRaceDate(row.raceId) && isCompletePackPayload(row.payload))
+  if (!client || ready.length === 0) return
+  const frozenAt = new Date().toISOString()
+  const { error } = await client.from("ai_mark_logs").upsert(
+    ready.map((row) => ({
+      id: completePackId(row.raceId),
+      kind: COMPLETE_PACK_KIND,
+      race_date: packRaceDate(row.raceId),
+      payload: row.payload,
+      frozen_at: frozenAt,
+    }))
+  )
+  if (error) throw new Error(error.message)
+  for (const row of ready) rememberCompletePack(row.raceId, row.payload)
+}
+
 /** その日の開催場とレース id。馬ごとの行が並ぶので id だけに潰す。 */
 export async function listMeetingVenues(date: string): Promise<{ venue: string; raceIds: string[] }[]> {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return []
