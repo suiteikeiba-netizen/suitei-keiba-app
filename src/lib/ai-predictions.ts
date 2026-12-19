@@ -33,6 +33,10 @@ export function setFastRaceCardFetch(active: boolean) {
   fastRaceCardFetch = active
 }
 
+export function isFastRaceCardFetch(): boolean {
+  return fastRaceCardFetch
+}
+
 function aiRaceFetchTimeoutMs(): number {
   return fastRaceCardFetch ? AI_RACE_FETCH_FAST_TIMEOUT_MS : AI_RACE_FETCH_TIMEOUT_MS
 }
@@ -414,6 +418,15 @@ export async function loadAiPredictionsForRace(
   }
   const inflight = racePredictionPending.get(raceId)
   if (inflight) {
+    if (fastRaceCardFetch) {
+      const data = await Promise.race([
+        inflight,
+        new Promise<RaceAiPredictionBundle>((resolve) => {
+          setTimeout(() => resolve(emptyAiErrorBundle()), AI_RACE_FETCH_FAST_TIMEOUT_MS)
+        }),
+      ])
+      return !includeModels && data.models.length > 0 ? { ...data, models: [] } : data
+    }
     const data = await inflight
     return !includeModels && data.models.length > 0 ? { ...data, models: [] } : data
   }

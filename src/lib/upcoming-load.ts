@@ -1,4 +1,5 @@
-import { loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
+import { isFastRaceCardFetch, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
+import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { buildRaceLockStatus } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
@@ -115,10 +116,14 @@ const WEEK_INDEX_COLUMNS = [
 ] as const
 
 const FAST_CARD_TTL_MS = 600 * 1000
+const FAST_CARD_PARTIAL_NO_AI_TTL_MS = 45 * 1000
 const FAST_CARD_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
 /** 初回 fast=1 専用。巨大JSON(payouts等)を1頭ごとに重複転送しない。 */
 const FAST_RACE_UPCOMING_COLUMNS = [...UPCOMING_BASE, "impost", "is_scratched"] as const
 const FAST_RACE_DB_TIMEOUT_MS = 6_000
+const FAST_RACE_DB_TIMEOUT_FAST_MS = 1_500
+const FAST_RACE_DB_ULTRA_TIMEOUT_FAST_MS = 1_000
+const FAST_RACE_CARD_CACHE_TIMEOUT_FAST_MS = 1_500
 const FAST_RACE_ULTRA_COLUMNS =
   "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,gate,horse_number,horse,jockey,win_odds,popularity,is_scratched" as const
 
@@ -475,21 +480,26 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
     if (serverHit && now - serverHit.at < SERVER_CACHE_MS && serverHit.race) {
       return { ...serverHit.race, horseCount: serverHit.race.horses.length }
     }
+    const fastLean = isFastRaceCardFetch()
     const leanColumns = FAST_RACE_UPCOMING_COLUMNS.join(",")
+    const leanTimeoutMs = fastLean ? FAST_RACE_DB_TIMEOUT_FAST_MS : FAST_RACE_DB_TIMEOUT_MS
+    const cardTimeoutMs = fastLean ? FAST_RACE_CARD_CACHE_TIMEOUT_FAST_MS : 5_000
+    const ultraTimeoutMs = fastLean ? FAST_RACE_DB_ULTRA_TIMEOUT_FAST_MS : 4_000
     const [fromCard, fromLeanDb] = await Promise.all([
       (async () => {
+        if (fastLean) return null
         try {
-          const cached = await withQueryTimeout(readCardCacheEntry(raceId), 5_000)
+          const cached = await withQueryTimeout(readCardCacheEntry(raceId), cardTimeoutMs)
           return cached ? raceFromCardCachePayload(cached.payload) : null
         } catch {
           return null
         }
       })(),
-      fetchLeanRaceRowsFromDb(raceId, leanColumns, FAST_RACE_DB_TIMEOUT_MS),
+      fetchLeanRaceRowsFromDb(raceId, leanColumns, leanTimeoutMs),
     ])
     let body = fromCard ?? fromLeanDb
     if (!body) {
-      body = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, 4_000)
+      body = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, ultraTimeoutMs)
     }
     if (!body) return null
     raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
@@ -624,10 +634,9 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
       aiPrediction: usableAi,
       partial: true,
     }
-    const openWithoutAi = race.meetingDate > "2026-12-12" && !usableAi
-    if (!openWithoutAi) {
-      fastCardCache.set(raceId, { at: Date.now(), ttl: FAST_CARD_TTL_MS, body })
-    }
+    const openWithoutAi = isOpenMeetingCalendarDate(race.meetingDate) && !usableAi
+    const ttl = openWithoutAi ? FAST_CARD_PARTIAL_NO_AI_TTL_MS : FAST_CARD_TTL_MS
+    fastCardCache.set(raceId, { at: Date.now(), ttl, body })
     return body
   })().finally(() => {
     if (fastCardPending.get(raceId) === task) fastCardPending.delete(raceId)

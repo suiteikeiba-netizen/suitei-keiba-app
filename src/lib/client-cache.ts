@@ -15,6 +15,8 @@ if (LIVE_TTL_MS > 600 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = "11"
 const STATIC_TTL_MS = 15 * 60 * 1000
+/** fast=1 で AI・評価未同梱の出走馬のみ応答を短期保持（再読み込みは dropCachedJson で破棄）。 */
+const FAST_PARTIAL_RACE_TTL_MS = 25_000
 export const RACE_FAST_FETCH_TIMEOUT_MS = 10_000
 const FAST_FETCH_TIMEOUT_MS = 25_000
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000
@@ -129,6 +131,24 @@ type CardRaceJson = {
   source?: string
 }
 
+function fastPartialRacePayload(url: string, data: unknown): boolean {
+  if (!url.includes("fast=1") || !data || typeof data !== "object") return false
+  const payload = data as CardRaceJson
+  if (!payload.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return false
+  const ai = pickRaceAiBundle(payload.aiPrediction, payload.analysis?.aiPrediction)
+  if (raceAiBundleHasUsableProbs(ai)) return false
+  const evaluated = payload.analysis?.evaluated
+  if (Array.isArray(evaluated) && evaluated.length > 0) return false
+  return true
+}
+
+function resolveCardJsonTtl(url: string, data: unknown, ttlMs?: number): number {
+  if (ttlMs !== undefined) return ttlMs
+  if (isFinishedCache(url, data)) return FINISHED_TTL_MS
+  if (fastPartialRacePayload(url, data)) return FAST_PARTIAL_RACE_TTL_MS
+  return defaultTtlFor(url)
+}
+
 /** AI 未同梱・評価未算出の速報レスポンスを 600 秒保持しない。 */
 export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolean {
   if (!data || typeof data !== "object") return false
@@ -149,7 +169,9 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
   if (raceAiBundleHasUsableProbs(ai)) return true
   const evaluated = payload.analysis?.evaluated
   if (Array.isArray(evaluated) && evaluated.length > 0) return true
-  if (url.includes("fast=1")) return false
+  if (url.includes("fast=1")) {
+    return payload.race.horses.some((horse) => String(horse.name ?? "").trim() !== "")
+  }
   return false
 }
 
@@ -227,7 +249,7 @@ export function cachedJson<T>(
     memory.delete(requestUrl)
     stored = undefined
   }
-  const ttl = isFinishedCache(requestUrl, stored?.data) ? FINISHED_TTL_MS : (ttlMs ?? defaultTtlFor(url))
+  const ttl = resolveCardJsonTtl(requestUrl, stored?.data, ttlMs)
   if (stored !== undefined && Date.now() - stored.at < ttl) {
     if (!memory.has(requestUrl)) memory.set(requestUrl, stored)
     return Promise.resolve(stored.data as T)

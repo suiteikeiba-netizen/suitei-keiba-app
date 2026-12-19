@@ -640,7 +640,11 @@ function shouldApplyRacePayload(data: RaceApiPayload): boolean {
 }
 
 function retainRaceCardJson(url: string, data: RaceApiPayload): boolean {
-  return shouldRetainCardJsonInMemory(url, data) && shouldApplyRacePayload(data)
+  if (!shouldRetainCardJsonInMemory(url, data)) return false
+  if (url.includes("fast=1") && data.race?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
+    return true
+  }
+  return shouldApplyRacePayload(data)
 }
 
 /** ブラウザ内インメモリSWRキャッシュ。再訪・再マウント時に0msで即時描画する。 */

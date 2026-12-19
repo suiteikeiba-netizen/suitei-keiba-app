@@ -14,6 +14,7 @@ import {
   setFastRaceCardFetch,
   type RaceAiPredictionBundle,
 } from "@/lib/ai-predictions"
+import { LOCKED_HISTORY_THROUGH } from "@/lib/locked-history-through"
 import { configuredPassword } from "@/lib/blog-auth"
 import {
   listMeetingVenues,
@@ -254,8 +255,6 @@ function payloadFromHeavy(heavy: HeavyRaceInputs, rawRace: UpcomingRace, asOf: s
   return holdOpenRace({ race, analysis, aiPrediction })
 }
 
-/** この日以前の確定ロックは配信も再計算も変えない。 */
-const LOCKED_HISTORY_THROUGH = "2026-12-19"
 const sealedOpenRaces = new Map<string, RacePayload>()
 
 function isOpenMeetingDate(date: string) {
@@ -1482,7 +1481,7 @@ async function buildFastRaceResponse(raceId: string) {
   const immutable = immutableSnapshotCache.get(raceId)
   if (immutable && isCompleteDisplayPack(immutable)) {
     const acceptedImmutable = await acceptCachedRacePayload(raceId, immutable)
-    if (acceptedImmutable) return buildRacePartJson(acceptedImmutable)
+    if (acceptedImmutable) return fastRaceBody(acceptedImmutable)
   }
   if (raceId.slice(0, 10) <= todayInTokyo()) {
     const sealedPack = await readSealedCompletePackFast(raceId)
@@ -1490,13 +1489,13 @@ async function buildFastRaceResponse(raceId: string) {
       rememberRace(sealedPack)
       saveImmutableSnapshot(sealedPack)
       persistCompletePack(sealedPack)
-      return buildRacePartJson(sealedPack)
+      return fastRaceBody(sealedPack)
     }
   }
   const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
   if (cachedPayload) {
     const accepted = await acceptCachedRacePayload(raceId, cachedPayload)
-    if (accepted) return buildRacePartJson(accepted)
+    if (accepted) return fastRaceBody(accepted)
   }
   const warmPrepared = await Promise.race([
     warmPreparedPayload(raceId),
@@ -1504,7 +1503,7 @@ async function buildFastRaceResponse(raceId: string) {
   ])
   if (warmPrepared) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
-    if (acceptedWarm) return buildRacePartJson(acceptedWarm)
+    if (acceptedWarm) return fastRaceBody(acceptedWarm)
   }
   let fastBody: Awaited<ReturnType<typeof loadFastRaceCard>>
   try {
@@ -1532,7 +1531,7 @@ async function buildFastRaceResponse(raceId: string) {
       analysis: fastBody.analysis,
       aiPrediction,
     })
-    return buildRacePartJson(payload)
+    return fastRaceBody(payload)
   }
   if (fastBody.race) {
     const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
@@ -1548,7 +1547,7 @@ async function buildFastRaceResponse(raceId: string) {
   if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
     const ai = pickRaceAiBundle(warmPrepared?.aiPrediction, warmPrepared?.analysis?.aiPrediction)
     if (warmPrepared?.analysis?.forecast && warmPrepared.analysis.evaluated.length > 0) {
-      return buildRacePartJson(
+      return fastRaceBody(
         rememberRace({
           race: warmRace,
           analysis: warmPrepared.analysis,

@@ -1,5 +1,6 @@
 import { createServerSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
 import { supabaseEnv } from "@/lib/supabase"
+import { LOCKED_HISTORY_THROUGH } from "@/lib/locked-history-through"
 import { todayInTokyo } from "@/lib/window"
 
 /** 事前計算の索引を電話側が参照できる時間。同期のたびに書き換える。オッズ自体の再検証秒数ではない。 */
@@ -131,7 +132,6 @@ export async function markWarmSpotlight(rev: string) {
 }
 
 const CARD_CACHE_KIND = "card-cache-v2-csi15"
-const LOCKED_HISTORY_THROUGH = "2026-12-12"
 
 export function cardCacheId(raceId: string) {
   return `card|${raceId}`
