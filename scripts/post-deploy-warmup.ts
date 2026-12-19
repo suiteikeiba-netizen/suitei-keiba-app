@@ -72,8 +72,25 @@ async function main() {
   }
   if (raceId) {
     const encoded = encodeURIComponent(raceId)
-    const fast = await warmGet(`/api/card?part=race&race=${encoded}&fast=1&${lv}`, 45_000)
-    console.log(`post-deploy-warmup: fast race status=${fast.status} (${fast.ms}ms) id=${raceId}`)
+    const path = `/api/card?part=race&race=${encoded}&fast=1&${lv}`
+    const started = performance.now()
+    const res = await fetch(`${site}${path}`, {
+      headers: { Accept: "application/json", "User-Agent": "suitei-post-deploy-warmup/1.0" },
+      signal: AbortSignal.timeout(45_000),
+    })
+    const fastMs = Math.round(performance.now() - started)
+    const body = (await res.json().catch(() => null)) as {
+      statBoard?: { baseline?: { value?: number | null; source?: string } }
+      partial?: boolean
+    } | null
+    const baseline = body?.statBoard?.baseline
+    const statReady =
+      baseline?.source === "skipped" ||
+      (baseline?.value !== null && baseline?.value !== undefined && Number.isFinite(baseline.value))
+    const complete = Boolean(body && statReady && body.partial !== true)
+    console.log(
+      `post-deploy-warmup: 出走表1レース status=${res.status} (${fastMs}ms) id=${raceId} 全項目一発=${complete ? "OK" : "未完"}`
+    )
   }
 
   await warmGet(`/api/card?part=spotlight&${lv}`, 45_000).catch(() => null)

@@ -897,7 +897,7 @@ function loadCachedStatBoard(
   return task
 }
 
-/** 初期表示。統計集計は待たず、保存済みの出走表だけを返す（確定済スナップショットがあればstatBoardも即添付）。 */
+/** レース1件の返却形。基準指数・バッジ付き statBoard が揃うまで partial=true とし、後出し描画を防ぐ。 */
 function fastRaceBody(payload: RacePayload) {
   const shown = finishDisplayedRace(payload)
   const cachedCandidate =
@@ -906,24 +906,26 @@ function fastRaceBody(payload: RacePayload) {
     statBoardCache.get(shown.race.id)?.board ??
     null
   const cachedBoard = isStatBoardBaselineReady(cachedCandidate) ? cachedCandidate : null
+  const hasAnalysis = Boolean(shown.analysis?.forecast && shown.analysis.evaluated?.length)
+  const statReady = isStatBoardBaselineReady(cachedBoard)
   if (cachedBoard) {
     return {
       race: shown.race,
       analysis: shown.analysis,
       aiPrediction: shown.aiPrediction,
       statBoard: cachedBoard,
-      partial: !shown.analysis.lockStatus.locked && !hasScoreHistory(shown),
+      partial: !hasAnalysis || (!statReady && !shown.analysis.lockStatus.locked),
     }
   }
   return {
     race: shown.race,
     analysis: shown.analysis,
     aiPrediction: shown.aiPrediction,
-    partial: true as const,
+    partial: !hasAnalysis || !shown.analysis.lockStatus.locked,
   }
 }
 
-const STAT_BOARD_OVERLAY_TIMEOUT_MS = 12_000
+const STAT_BOARD_OVERLAY_TIMEOUT_MS = 25_000
 
 function applySpeedIndexFromStatBoard(race: UpcomingRace, statBoard: StatBoard): UpcomingRace {
   let changed = false
@@ -1294,14 +1296,14 @@ async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> 
   try {
     const index = await Promise.race([
       readWarmIndex(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
     ])
     if (!index) return null
     const known = Object.values(index.meetings).some((ids) => ids.includes(raceId))
     if (!known) return null
     const payload = await Promise.race([
       cachedPreparedRace(raceId, index.rev)(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 3_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
     ])
     if (isRacePayload(payload) && payload.race.id === raceId) {
       return await acceptCachedRacePayload(raceId, payload)
@@ -1345,30 +1347,22 @@ async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   const immutable = immutableSnapshotCache.get(raceId)
   if (immutable) {
-    return {
-      race: immutable.race,
-      analysis: immutable.analysis,
-      aiPrediction: immutable.aiPrediction,
-      statBoard: isStatBoardBaselineReady(immutable.statBoard ?? null) ? immutable.statBoard! : null,
-      partial: !isStatBoardBaselineReady(immutable.statBoard ?? null),
-    }
+    return buildRacePartJson(immutable)
   }
   const cachedPayload = computedRaceCache.get(raceId)?.data ?? null
   if (cachedPayload) {
     const accepted = await acceptCachedRacePayload(raceId, cachedPayload)
-    if (accepted) return fastRaceBody(publishRace(accepted))
+    if (accepted) return buildRacePartJson(accepted)
   }
-  const [fastBody, warmPrepared] = await Promise.all([
-    loadFastRaceCard(raceId),
-    Promise.race([
-      warmPreparedPayload(raceId),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 800)),
-    ]),
+  const warmPrepared = await Promise.race([
+    warmPreparedPayload(raceId),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
   ])
   if (warmPrepared) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
-    if (acceptedWarm) return fastRaceBody(publishRace(acceptedWarm))
+    if (acceptedWarm) return buildRacePartJson(acceptedWarm)
   }
+  const fastBody = await loadFastRaceCard(raceId)
   const sidecarAi = pickRaceAiBundle(
     fastBody.aiPrediction,
     fastBody.analysis?.aiPrediction,
@@ -1377,11 +1371,24 @@ async function buildFastRaceResponse(raceId: string) {
     cachedPayload?.aiPrediction,
     cachedPayload?.analysis?.aiPrediction
   )
+  if (
+    fastBody.race &&
+    fastBody.analysis?.forecast &&
+    fastBody.analysis.evaluated.length > 0
+  ) {
+    const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
+    const payload = rememberRace({
+      race: fastBody.race,
+      analysis: fastBody.analysis,
+      aiPrediction,
+    })
+    return buildRacePartJson(payload)
+  }
   if (fastBody.race) {
     const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
     const analysis = fastBody.analysis ?? warmPrepared?.analysis ?? null
     return {
-      ...fastBody,
+      race: fastBody.race,
       aiPrediction,
       analysis,
       partial: true as const,
@@ -1390,12 +1397,21 @@ async function buildFastRaceResponse(raceId: string) {
   const warmRace = warmPrepared?.race ?? (await warmRaceShell(raceId))
   if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
     const ai = pickRaceAiBundle(warmPrepared?.aiPrediction, warmPrepared?.analysis?.aiPrediction)
+    if (warmPrepared?.analysis?.forecast && warmPrepared.analysis.evaluated.length > 0) {
+      return buildRacePartJson(
+        rememberRace({
+          race: warmRace,
+          analysis: warmPrepared.analysis,
+          aiPrediction: ai ?? warmPrepared.aiPrediction,
+        })
+      )
+    }
     if (ai) {
       return {
         race: warmRace,
         analysis: warmPrepared?.analysis ?? null,
         aiPrediction: ai,
-        partial: !(warmPrepared?.analysis?.forecast && warmPrepared.analysis.evaluated.length > 0),
+        partial: true as const,
       }
     }
     return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }

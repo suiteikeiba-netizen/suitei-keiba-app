@@ -180,16 +180,31 @@ def warm_server_snapshots(site: str, dates: list[str], warmup_key: str) -> list[
     return collected_race_ids
 
 
+def _race_payload_complete(body: Any) -> bool:
+    if not isinstance(body, dict):
+        return False
+    stat = body.get("statBoard")
+    if not isinstance(stat, dict):
+        return False
+    baseline = stat.get("baseline")
+    if not isinstance(baseline, dict):
+        return False
+    source = baseline.get("source")
+    value = baseline.get("value")
+    stat_ready = source == "skipped" or (
+        value is not None and isinstance(value, (int, float))
+    )
+    return bool(body.get("race")) and stat_ready and body.get("partial") is not True
+
+
 def warm_single_race_edge(site: str, race_id: str) -> dict[str, Any]:
     encoded = urllib.parse.quote(race_id, safe="")
     race_url = f"{site}/api/card?part=race&race={encoded}&fast=1&lv={CARD_LIVE_CACHE_VERSION}"
-    stat_url = f"{site}/api/card?part=stat&race={encoded}&lv={CARD_LIVE_CACHE_VERSION}"
 
-    r_status, r_headers, r_body, r_ms = http_json(race_url, timeout=40)
-    s_status, s_headers, s_body, s_ms = http_json(stat_url, timeout=60)
+    r_status, r_headers, r_body, r_ms = http_json(race_url, timeout=60)
 
-    has_stat = isinstance(s_body, dict) and s_body.get("statBoard") is not None
     has_race = isinstance(r_body, dict) and r_body.get("race") is not None
+    complete = _race_payload_complete(r_body)
     return {
         "race_id": race_id,
         "race_status": r_status,
@@ -197,11 +212,7 @@ def warm_single_race_edge(site: str, race_id: str) -> dict[str, Any]:
         "race_cc": r_headers.get("cache-control", "-"),
         "race_ms": r_ms,
         "has_race": has_race,
-        "stat_status": s_status,
-        "stat_cache": s_headers.get("x-vercel-cache", "-"),
-        "stat_cc": s_headers.get("cache-control", "-"),
-        "stat_ms": s_ms,
-        "has_stat": has_stat,
+        "complete": complete,
     }
 
 
@@ -251,25 +262,21 @@ def run_warmup(
 
     results.sort(key=lambda item: item["race_id"])
     ok_race = sum(1 for r in results if r["race_status"] == 200 and r["has_race"])
-    ok_stat = sum(1 for r in results if r["stat_status"] == 200 and r["has_stat"])
+    ok_complete = sum(1 for r in results if r["race_status"] == 200 and r.get("complete"))
     hit_race = sum(1 for r in results if r["race_cache"] == "HIT")
-    hit_stat = sum(1 for r in results if r["stat_cache"] == "HIT")
     avg_race_ms = int(sum(r["race_ms"] for r in results) / len(results)) if results else 0
-    avg_stat_ms = int(sum(r["stat_ms"] for r in results) / len(results)) if results else 0
 
     print(
         f"【Edge CDN ウォームアップ完了】対象 {len(results)}R ／ "
-        f"part=race 成功 {ok_race}/{len(results)} (HIT={hit_race}, 平均{avg_race_ms}ms) ／ "
-        f"part=stat 成功 {ok_stat}/{len(results)} (HIT={hit_stat}, 平均{avg_stat_ms}ms)"
+        f"出走表応答 成功 {ok_race}/{len(results)} ／ "
+        f"全項目一発 {ok_complete}/{len(results)} (CDN-HIT={hit_race}, 平均{avg_race_ms}ms)"
     )
     return {
         "races": len(results),
         "ok_race": ok_race,
-        "ok_stat": ok_stat,
+        "ok_complete": ok_complete,
         "hit_race": hit_race,
-        "hit_stat": hit_stat,
         "avg_race_ms": avg_race_ms,
-        "avg_stat_ms": avg_stat_ms,
         "results": results,
     }
 

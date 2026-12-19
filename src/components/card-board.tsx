@@ -958,6 +958,12 @@ function pushRaceHistory(id: string) {
   const sortOptions = preDraw ? PRE_DRAW_SORTS : SORTS
   const currentAnalysis = race ? (analysisCache.get(race.id) ?? null) : null
   const statBoard = race ? (statBoardCache.get(race.id) ?? null) : null
+  const raceEvalReady = Boolean(currentAnalysis?.forecast && currentAnalysis.evaluated.length > 0)
+  const raceStatReady =
+    !race || statFailedRaceIds.has(race.id) || isStatBoardBaselineReady(statBoard)
+  const raceCardWaiting = Boolean(
+    raceId && race && raceEvalReady && !raceStatReady && !raceLoadError && loadingRaceId !== raceId
+  )
   const selectedStatPlan = useMemo(
     () => (statBoard ? resolveStatPlanSelection(statBoard) : null),
     [statBoard]
@@ -1167,12 +1173,14 @@ function pushRaceHistory(id: string) {
           next.delete(id)
           return next
         })
+        setLoadingRaceId((current) => (current === id ? null : current))
         statFetchStartedRef.current.delete(id)
       })
       .catch(() => {
         // 第2段階の統計取得がDB負荷やタイムアウトで失敗しても、表示済みの出走表・印・買い目は絶対に消さない
         statFetchStartedRef.current.delete(id)
         markStatFailed(id)
+        setLoadingRaceId((current) => (current === id ? null : current))
       })
   }
 
@@ -1427,6 +1435,7 @@ function pushRaceHistory(id: string) {
         return
       }
       const storedReady = Boolean(data.analysis?.forecast && data.analysis.evaluated.length > 0)
+      const statReady = isStatBoardBaselineReady(data.statBoard ?? null)
       const needStage2 = !storedReady && Boolean(data.partial)
       setPartialRaceIds((prev) => {
         const has = prev.has(raceId)
@@ -1436,6 +1445,12 @@ function pushRaceHistory(id: string) {
         else next.delete(raceId)
         return next
       })
+      if (storedReady && !statReady && !statFailedRaceIds.has(raceId)) {
+        writeRacePayload(data, true)
+        setLoadingRaceId(raceId)
+        startStatBoardFetch(raceId)
+        return
+      }
       writeRacePayload(data, true)
       setLoadingRaceId((current) => (current === raceId ? null : current))
       if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
@@ -2093,7 +2108,7 @@ function pushRaceHistory(id: string) {
             </div>
           </div>
         </div>
-      ) : raceId && (loadingRaceId === raceId || Boolean(raceLoadError)) ? (
+      ) : raceId && (loadingRaceId === raceId || raceCardWaiting || Boolean(raceLoadError)) ? (
         <div id="race-eval-top" className="scroll-mt-4 rounded-2xl border border-[#E2E8E4] bg-white p-4 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:p-5">
           <button
             type="button"
