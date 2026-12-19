@@ -1,5 +1,7 @@
 import type { NextConfig } from "next";
 
+const cloudflareBuild = process.env.OPENNEXT_CLOUDFLARE === "1"
+
 const nextConfig: NextConfig = {
   /* config options here */
   images: {
@@ -8,8 +10,9 @@ const nextConfig: NextConfig = {
       { pathname: "**", search: "" },
     ],
   },
-  cacheComponents: true,
-  partialPrefetching: true,
+  // 新サーバー向け変換ビルドではプレビュー設定読込が落ちるためオフ。従来の公開先は従来どおり。
+  cacheComponents: !cloudflareBuild,
+  partialPrefetching: !cloudflareBuild,
   turbopack: {
     rules: {
       "*.css": {

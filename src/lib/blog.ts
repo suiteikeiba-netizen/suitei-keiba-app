@@ -1,6 +1,6 @@
-import { cacheLife, cacheTag } from "next/cache"
+import { cache } from "react"
 import type { SupabaseClient } from "@supabase/supabase-js"
-import { BLOG_SEED, BLOG_SEED_REVISION } from "@/lib/blog-seed"
+import { BLOG_SEED } from "@/lib/blog-seed"
 import { blogImageSrc, CATEGORIES, type BlogBlock, type BlogPost, type CategoryId } from "@/lib/blog-content"
 import { createServerSupabaseClient } from "@/lib/supabase-server"
 import { supabaseEnv } from "@/lib/supabase"
@@ -84,11 +84,8 @@ function duringProductionBuild() {
   return process.env.NEXT_PHASE === "phase-production-build"
 }
 
-export async function listPublishedPosts() {
-  "use cache"
-  // ビルドでは接続しない。接続待ちが 50 秒を超えると Vercel のデプロイ自体が失敗する。
-  cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
-  cacheTag("blog-posts", `blog-seed-${BLOG_SEED_REVISION}`)
+async function listPublishedPostsImpl() {
+  // ビルドでは接続しない。接続待ちが 50 秒を超えると従来の公開先のデプロイ自体が失敗する。
   if (duringProductionBuild()) return merge(null).map(withoutBody)
   try {
     const client = anonClient()
@@ -99,6 +96,8 @@ export async function listPublishedPosts() {
     return BLOG_SEED.filter((post) => post.status === "published").map(withoutBody)
   }
 }
+
+export const listPublishedPosts = cache(listPublishedPostsImpl)
 
 export async function listAllPosts() {
   try {
@@ -111,10 +110,7 @@ export async function listAllPosts() {
   }
 }
 
-export async function getPublishedPost(slug: string) {
-  "use cache"
-  cacheLife({ stale: 360, revalidate: 360, expire: 86_400 })
-  cacheTag("blog-posts", `blog-seed-${BLOG_SEED_REVISION}`, `blog-post-${slug}`)
+async function getPublishedPostImpl(slug: string) {
   if (duringProductionBuild()) return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
   try {
     const client = anonClient()
@@ -135,6 +131,8 @@ export async function getPublishedPost(slug: string) {
   }
   return BLOG_SEED.find((post) => post.slug === slug && post.status === "published") ?? null
 }
+
+export const getPublishedPost = cache(getPublishedPostImpl)
 
 export function toRow(post: BlogPost) {
   return {

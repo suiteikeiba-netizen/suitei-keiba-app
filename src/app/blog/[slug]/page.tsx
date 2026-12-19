@@ -8,8 +8,6 @@ import { blogPostUrl, blogShareImage } from "@/lib/blog-share"
 
 type Params = { slug: string }
 
-export const instant = false
-
 export async function generateMetadata({ params }: { params: Promise<Params> }): Promise<Metadata> {
   const { slug } = await params
   const post = await getPublishedPost(slug)

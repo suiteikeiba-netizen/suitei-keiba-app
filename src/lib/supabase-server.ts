@@ -1,27 +1,61 @@
 import "server-only"
 import { createClient, type SupabaseClient } from "@supabase/supabase-js"
-import { Agent, fetch as undiciFetch, type RequestInit as UndiciRequestInit } from "undici"
+import type { RequestInit as UndiciRequestInit } from "undici"
 import { cleanEnvValue, describeError, supabaseEnv, supabaseFailureDetail, supabaseProjectUrl } from "@/lib/supabase"
 
-// 本番の Next が差し替える fetch は、Vercel から Supabase へ繋ぐときに
-// TypeError: fetch failed になる。Node の fetch を IPv4 指定でそのまま使う。
-// 既定のヘッダ待ちは 300 秒。ビルド中の use cache は 50 秒で打ち切られデプロイが失敗する。
+// 従来の公開サーバー（Vercel）から保存場所へ繋ぐときだけ、IPv4 固定の通信層を使う。
+// 新月額5ドルの Edge 公開では標準の fetch を使う（専用通信層は初期化時に落ちるため）。
 const SUPABASE_FETCH_TIMEOUT_MS = 25_000
 
-const dispatcher = new Agent({
-  connect: { family: 4 },
-  connectTimeout: 12_000,
-  headersTimeout: SUPABASE_FETCH_TIMEOUT_MS,
-  bodyTimeout: SUPABASE_FETCH_TIMEOUT_MS,
-})
+function isCloudflareWorkersHost(): boolean {
+  return cleanEnvValue(process.env.SUITEI_EDGE_HOST ?? "") === "cloudflare"
+}
+
+function requestAbortSignal(init?: RequestInit): AbortSignal {
+  const timeout = AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS)
+  const incoming = init?.signal
+  if (!incoming) return timeout
+  if (typeof AbortSignal.any === "function") return AbortSignal.any([incoming, timeout])
+  return timeout
+}
+
+type UndiciAgent = import("undici").Agent
+type UndiciFetch = typeof import("undici").fetch
+
+let undiciAgent: UndiciAgent | null | undefined
+let undiciFetchImpl: UndiciFetch | null | undefined
+
+function loadUndici(): { agent: UndiciAgent; fetch: UndiciFetch } | null {
+  if (isCloudflareWorkersHost()) return null
+  if (undiciAgent && undiciFetchImpl) return { agent: undiciAgent, fetch: undiciFetchImpl }
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const undici = require("undici") as typeof import("undici")
+    undiciAgent = new undici.Agent({
+      connect: { family: 4 },
+      connectTimeout: 12_000,
+      headersTimeout: SUPABASE_FETCH_TIMEOUT_MS,
+      bodyTimeout: SUPABASE_FETCH_TIMEOUT_MS,
+    })
+    undiciFetchImpl = undici.fetch
+    return { agent: undiciAgent, fetch: undiciFetchImpl }
+  } catch {
+    undiciAgent = null
+    undiciFetchImpl = null
+    return null
+  }
+}
 
 export async function supabaseServerFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
-  const timeout = AbortSignal.timeout(SUPABASE_FETCH_TIMEOUT_MS)
-  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+  const signal = requestAbortSignal(init)
+  const undici = loadUndici()
   try {
-    const request = await undiciFetch(input as Parameters<typeof undiciFetch>[0], {
+    if (!undici) {
+      return fetch(input, { ...init, signal })
+    }
+    const request = await undici.fetch(input as Parameters<UndiciFetch>[0], {
       ...(init as UndiciRequestInit | undefined),
-      dispatcher,
+      dispatcher: undici.agent,
       signal,
     })
     return request as unknown as Response
