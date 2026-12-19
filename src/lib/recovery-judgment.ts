@@ -19,6 +19,15 @@ export const MODAL15_HOT_BADGE_MAX_COLD = 1
 
 export const JOCKEY_GATE_DANGER_LABEL = "騎手枠脚質危険"
 
+/** 評価オブジェクトと統計バッジの両方から騎手枠脚質危険を判定（どちらか片方だけ参照すると表示が消える）。 */
+export function resolveJockeyGateDanger(
+  evaluation?: { jockeyGateDanger?: boolean } | null,
+  statBadges?: readonly { label: string }[] | null
+): boolean {
+  if (evaluation?.jockeyGateDanger) return true
+  return (statBadges ?? []).some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)
+}
+
 /**
  * ピンポイントコース5軸（本番レースと同一の開催場×芝ダート×厳密同一距離・最低10走）。
  * この5軸のうち回収率100%超え（狙い目）が2軸以上ある馬は、

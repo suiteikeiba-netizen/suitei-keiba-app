@@ -69,9 +69,9 @@ import {
   isModalHotCluster,
   isModalMinefield,
   isPopularCaution2Rescued,
-  JOCKEY_GATE_DANGER_LABEL,
   modalHotHitCount,
   recoveryHitCount,
+  resolveJockeyGateDanger,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import type { CareerMarginHint } from "@/lib/career-table"
@@ -2417,7 +2417,7 @@ function pushRaceHistory(id: string) {
             const displayedRoi = displayedExpectedRoi(aiHorse?.aiWinProb, displayWinOdds)
             const runningStyleLabel = formatRunningStyleLabel(horse)
             const mobileStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
-            const hasJockeyGateDanger = mobileStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
+            const hasJockeyGateDanger = resolveJockeyGateDanger(evaluation, mobileStatBadges)
             return (
               <div
                 key={hKey}
@@ -2876,7 +2876,7 @@ function pushRaceHistory(id: string) {
                 const hasRowOdds = rowOdds.winOdds > 0
                 const rowRoi = displayedExpectedRoi(rowAi?.aiWinProb, rowOdds.winOdds)
                 const rowStatBadges = statBoard ? statBadgesFor(statBoard, horse.number, horse.name) : []
-                const rowHasJockeyGateDanger = rowStatBadges.some((b) => b.label === JOCKEY_GATE_DANGER_LABEL)
+                const rowHasJockeyGateDanger = resolveJockeyGateDanger(evaluation, rowStatBadges)
                 return (
                   <Fragment key={hKey}>
                     <tr

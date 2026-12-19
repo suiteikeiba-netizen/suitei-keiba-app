@@ -31,9 +31,9 @@ import {
   isModalMinefield,
   isPopularCaution2Rescued,
   isRecoveryOrMeasuredDanger,
-  JOCKEY_GATE_DANGER_LABEL,
   modalHotHitCount,
   recoveryHitCount,
+  resolveJockeyGateDanger,
 } from "@/lib/recovery-judgment"
 import { horseIdentityKey, isPreDrawHorse, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
@@ -347,7 +347,7 @@ export function HorseDetailModal({
   const weightText = formatMobileBodyWeight(horse.bodyWeight, horse.bodyWeightDiff, horse.scratched)
   const bestTimeText = formatBestTime(horse.bestCourseTimeSec, horse.bestCourseGoing)
   const isFastest = fastestTime !== null && horse.bestCourseTimeSec === fastestTime
-  const hasJockeyGateDanger = statBadges.some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)
+  const hasJockeyGateDanger = resolveJockeyGateDanger(evaluation, statBadges)
   const rescueCtx = buildCautionRescueContext(evaluation)
   const overpopular = overpopularNotice({
     scratched: horse.scratched,

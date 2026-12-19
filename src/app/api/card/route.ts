@@ -1106,34 +1106,29 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
     ])
     if (statBoard && isStatBoardBaselineReady(statBoard)) {
       const raceWithSpeed = applySpeedIndexFromStatBoard(finished.race, statBoard)
-      if (!finished.analysis.lockStatus.locked) {
-        const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
-        for (const horseView of statBoard.horses) {
-          if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
-          if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
-        }
-        const nextEvaluated = applyStatBadgesToEvaluated(
-          raceWithSpeed,
-          finished.analysis.evaluated,
-          ai,
-          badgesByKey
-        )
-        const updated: RacePayload = {
-          ...finished,
-          race: raceWithSpeed,
-          analysis: {
-            ...finished.analysis,
-            evaluated: nextEvaluated,
-          },
-        }
-        const merged = { ...withLiveMarks(updated), statBoard }
-        if (isImmutableRace(merged)) saveImmutableStatBoard(merged.race.id, statBoard)
-        saveImmutableSnapshot(merged)
-        persistCompletePack(merged)
-        return merged
+      const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
+      for (const horseView of statBoard.horses) {
+        if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
+        if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
       }
-      const merged = { ...finished, race: raceWithSpeed, statBoard }
-      saveImmutableStatBoard(merged.race.id, statBoard)
+      const nextEvaluated = applyStatBadgesToEvaluated(
+        raceWithSpeed,
+        finished.analysis.evaluated,
+        ai,
+        badgesByKey
+      )
+      const updated: RacePayload = {
+        ...finished,
+        race: raceWithSpeed,
+        analysis: {
+          ...finished.analysis,
+          evaluated: nextEvaluated,
+        },
+      }
+      const merged = finished.analysis.lockStatus.locked
+        ? { ...updated, statBoard }
+        : { ...withLiveMarks(updated), statBoard }
+      if (isImmutableRace(merged)) saveImmutableStatBoard(merged.race.id, statBoard)
       saveImmutableSnapshot(merged)
       persistCompletePack(merged)
       return merged

@@ -12,6 +12,7 @@ import {
   isRecoveryOrMeasuredDanger,
   JOCKEY_GATE_DANGER_LABEL,
   recoveryHitCount,
+  resolveJockeyGateDanger,
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { siteUrl } from "@/lib/share"
@@ -684,9 +685,10 @@ export function buildGradedSnsBundle(
   const allRiskCandidates: SnsDangerHorse[] = activePairs.map((item) => {
     const alerts = readHorseRecord(alertsByNumber, item.horse.number, item.horse.name) ?? []
     const fadeAlerts = alerts.filter((a) => a.type === "fade").map((a) => a.text)
-    const hasJockeyGateDanger =
+    const statJockeyDanger =
       (item.horse.number > 0 && jockeyDangerSet.has(`num:${item.horse.number}`)) ||
       jockeyDangerSet.has(`name:${item.horse.name.trim()}`)
+    const hasJockeyGateDanger = resolveJockeyGateDanger(item.evaluation, statJockeyDanger ? [{ label: JOCKEY_GATE_DANGER_LABEL }] : [])
     const count = recoveryHitCount(item.evaluation)
     const rescueCtx = buildCautionRescueContext(item.evaluation)
     const combinedLowRoi = isRecoveryOrMeasuredDanger(count, hasJockeyGateDanger, item.winOdds, rescueCtx)
