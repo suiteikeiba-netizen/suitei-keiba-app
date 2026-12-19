@@ -114,7 +114,7 @@ async function meetingDayOddsPublished(date: string): Promise<boolean> {
     const nextDate = addIsoDays(date, 1)
     const { data, error } = await supabase
       .from("upcoming_races")
-      .select("race_id,race_label,horse_number,win_odds,popularity,scratched,venue,race_no,surface,distance,direction,track_condition")
+      .select("race_id,race_label,horse_number,win_odds,popularity,is_scratched,venue,race_no,surface,distance,direction,track_condition")
       .gte("race_id", `${date}|`)
       .lt("race_id", `${nextDate}|`)
       .limit(800)

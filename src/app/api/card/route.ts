@@ -23,6 +23,7 @@ import {
   writeCardCacheEntries,
   WARM_HOLD_SECONDS,
 } from "@/lib/card-warmup"
+import { isHybridTop10Complete } from "@/lib/expectancy"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight, type SpotlightBody } from "@/lib/meeting-data"
@@ -1135,6 +1136,17 @@ async function readWarmSpotlight(): Promise<WarmSpotlight | null> {
   }
 }
 
+/** 事前ウォームの注目馬が「オッズ待機・0件」の古い下書きのときは使わず、当日分を再計算する。 */
+function warmSpotlightReadyForServe(body: SpotlightBody): boolean {
+  if (body.oddsPending) return false
+  for (const day of body.days) {
+    if (day.date < ROI_STATS_START) continue
+    if (day.oddsPending) return false
+    if (!isHybridTop10Complete(day.picks)) return false
+  }
+  return body.days.some((day) => day.date >= ROI_STATS_START)
+}
+
 /** 注目馬の順位は事前計算のまま、確定着順と払戻だけを最新行で重ねる。 */
 async function overlayWarmSpotlight(value: WarmSpotlight) {
   try {
@@ -1367,9 +1379,13 @@ const readSharedSpotlight = unstable_cache(
   async (asOf: string) => {
     void asOf
     const warm = await readWarmSpotlight()
-    return warm ? overlayWarmSpotlight(warm) : cachedSpotlight()
+    if (warm) {
+      const overlaid = await overlayWarmSpotlight(warm)
+      if (warmSpotlightReadyForServe(overlaid)) return overlaid
+    }
+    return cachedSpotlight()
   },
-  ["card-spotlight-response-v2-hybrid10"],
+  ["card-spotlight-response-v3-hybrid10"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
