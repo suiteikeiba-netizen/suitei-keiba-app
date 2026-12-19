@@ -1906,6 +1906,130 @@ async function main() {
     failures: c11dFailures,
   })
 
+  // --- チェック⑪e：出走表爆速表示・短期キャッシュ防衛ロック ---
+  const c11eFailures: string[] = []
+  const c11eDetails: string[] = []
+  {
+    const lockedHistorySrc = readFileSync(resolve(root, "src/lib/locked-history-through.ts"), "utf8")
+    const routeFastSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const upcomingFastSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    const warmupFastSrc = readFileSync(resolve(root, "src/lib/card-warmup.ts"), "utf8")
+    const aiPredSrc = readFileSync(resolve(root, "src/lib/ai-predictions.ts"), "utf8")
+    const clientCacheFastSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
+
+    if (!lockedHistorySrc.includes('LOCKED_HISTORY_THROUGH = "2026-12-19"')) {
+      c11eFailures.push('locked-history-through.ts の LOCKED_HISTORY_THROUGH が "2026-12-19" ではない')
+    }
+    for (const [label, src] of [
+      ["src/app/api/card/route.ts", routeFastSrc],
+      ["src/lib/upcoming-load.ts", upcomingFastSrc],
+      ["src/lib/card-warmup.ts", warmupFastSrc],
+    ] as const) {
+      if (src.includes('"2026-12-12"')) {
+        c11eFailures.push(`${label} に古いロック基準日 "2026-12-12" が残存`)
+      }
+    }
+    if (!routeFastSrc.includes('from "@/lib/locked-history-through"')) {
+      c11eFailures.push("card/route.ts が locked-history-through を参照していない")
+    }
+    if (!warmupFastSrc.includes('from "@/lib/locked-history-through"')) {
+      c11eFailures.push("card-warmup.ts が locked-history-through を参照していない")
+    }
+    if (/const\s+LOCKED_HISTORY_THROUGH\s*=/.test(warmupFastSrc)) {
+      c11eFailures.push("card-warmup.ts が LOCKED_HISTORY_THROUGH をローカル再定義している")
+    }
+    if (/const\s+LOCKED_HISTORY_THROUGH\s*=/.test(routeFastSrc)) {
+      c11eFailures.push("card/route.ts が LOCKED_HISTORY_THROUGH をローカル再定義している")
+    }
+    if (!upcomingFastSrc.includes("isOpenMeetingCalendarDate")) {
+      c11eFailures.push("upcoming-load.ts が isOpenMeetingCalendarDate（統一基準日）を使っていない")
+    }
+
+    const raceFastTimeout = /export const RACE_FAST_FETCH_TIMEOUT_MS\s*=\s*([\d_]+)/.exec(clientCacheFastSrc)
+    if (!raceFastTimeout || raceFastTimeout[1].replace(/_/g, "") !== "10000") {
+      c11eFailures.push("client-cache の RACE_FAST_FETCH_TIMEOUT_MS が10秒(10_000)ではない")
+    }
+
+    if (!routeFastSrc.includes("FAST_RACE_WARM_WAIT_MS = 300")) {
+      c11eFailures.push("card/route.ts の FAST_RACE_WARM_WAIT_MS が300msではない")
+    }
+    if (!upcomingFastSrc.includes("FAST_RACE_DB_TIMEOUT_FAST_MS = 1_500")) {
+      c11eFailures.push("upcoming-load の FAST_RACE_DB_TIMEOUT_FAST_MS が1.5秒ではない")
+    }
+    if (!upcomingFastSrc.includes("FAST_RACE_DB_ULTRA_TIMEOUT_FAST_MS = 1_000")) {
+      c11eFailures.push("upcoming-load の FAST_RACE_DB_ULTRA_TIMEOUT_FAST_MS が1秒ではない")
+    }
+    if (!upcomingFastSrc.includes("FAST_RACE_CARD_CACHE_TIMEOUT_FAST_MS = 1_500")) {
+      c11eFailures.push("upcoming-load の FAST_RACE_CARD_CACHE_TIMEOUT_FAST_MS が1.5秒ではない")
+    }
+    if (!upcomingFastSrc.includes("isFastRaceCardFetch()")) {
+      c11eFailures.push("upcoming-load が isFastRaceCardFetch による fast=1 短縮分岐を使っていない")
+    }
+    if (!aiPredSrc.includes("AI_RACE_FETCH_FAST_TIMEOUT_MS = 1_500")) {
+      c11eFailures.push("ai-predictions の AI_RACE_FETCH_FAST_TIMEOUT_MS が1.5秒ではない")
+    }
+    if (!aiPredSrc.includes("export function setFastRaceCardFetch")) {
+      c11eFailures.push("ai-predictions の setFastRaceCardFetch が欠落")
+    }
+    if (!aiPredSrc.includes("export function isFastRaceCardFetch")) {
+      c11eFailures.push("ai-predictions の isFastRaceCardFetch が欠落")
+    }
+    if (
+      !aiPredSrc.includes("fastRaceCardFetch") ||
+      !/if \(inflight\)[\s\S]*?fastRaceCardFetch[\s\S]*?Promise\.race/.test(aiPredSrc)
+    ) {
+      c11eFailures.push("ai-predictions の fast=1 時 inflight 早期切り上げ(Promise.race)が欠落")
+    }
+    if (!routeFastSrc.includes("setFastRaceCardFetch(true)")) {
+      c11eFailures.push("buildFastRaceResponse が setFastRaceCardFetch(true) を使っていない")
+    }
+    const buildFastFnE = /async function buildFastRaceResponse\([\s\S]*?\n\}/.exec(routeFastSrc)?.[0] ?? ""
+    if (buildFastFnE.includes("buildRacePartJson")) {
+      c11eFailures.push("buildFastRaceResponse に重い buildRacePartJson(overlay)が復活している")
+    }
+    if (!buildFastFnE.includes("return fastRaceBody")) {
+      c11eFailures.push("buildFastRaceResponse が fastRaceBody 即返却を使っていない")
+    }
+    const fastGetBlock =
+      /if \(part === "race" && url\.searchParams\.get\("fast"\) === "1"\)[\s\S]*?await connection\(\)/.exec(routeFastSrc)?.[0] ??
+      ""
+    if (fastGetBlock.includes("attachLiveRaceFields")) {
+      c11eFailures.push("fast=1 GET が attachLiveRaceFields 直列待ちを復活させている")
+    }
+
+    if (!upcomingFastSrc.includes("FAST_CARD_PARTIAL_NO_AI_TTL_MS = 45 * 1000")) {
+      c11eFailures.push("upcoming-load の FAST_CARD_PARTIAL_NO_AI_TTL_MS(45秒)が欠落")
+    }
+    if (!upcomingFastSrc.includes("openWithoutAi ? FAST_CARD_PARTIAL_NO_AI_TTL_MS : FAST_CARD_TTL_MS")) {
+      c11eFailures.push("upcoming-load の AI未生成時 fastCardCache 短期保持が欠落")
+    }
+    if (!clientCacheFastSrc.includes("FAST_PARTIAL_RACE_TTL_MS = 25_000")) {
+      c11eFailures.push("client-cache の FAST_PARTIAL_RACE_TTL_MS(25秒)が欠落")
+    }
+    if (!clientCacheFastSrc.includes("function fastPartialRacePayload")) {
+      c11eFailures.push("client-cache の fastPartialRacePayload が欠落")
+    }
+    if (!clientCacheFastSrc.includes("function resolveCardJsonTtl")) {
+      c11eFailures.push("client-cache の resolveCardJsonTtl が欠落")
+    }
+    if (
+      !/if \(url\.includes\("fast=1"\)\)[\s\S]*?return payload\.race\.horses\.some/.test(clientCacheFastSrc)
+    ) {
+      c11eFailures.push("client-cache の fast=1 partial 出走馬あり保持が欠落")
+    }
+
+    c11eDetails.push(
+      "基準日2026-12-19統一 ／ 画面10秒打ち切り維持 ／ fast DB+AI短縮+競合打ち切り ／ partial短期キャッシュ維持"
+    )
+  }
+  results.push({
+    id: "11e",
+    title: "出走表爆速表示・短期キャッシュ防衛ロック",
+    passed: c11eFailures.length === 0,
+    details: c11eDetails,
+    failures: c11eFailures,
+  })
+
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---
   const c12Failures: string[] = []
   const c12Details: string[] = []
