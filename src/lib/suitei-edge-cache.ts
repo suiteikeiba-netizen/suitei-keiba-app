@@ -1,0 +1,144 @@
+const EDGE_CACHE_HEADER = "X-Suitei-Edge-Cache"
+
+type WorkersCacheStorage = CacheStorage & { default: Cache }
+
+function suiteiDefaultCache(): Cache | null {
+  if (typeof caches === "undefined") return null
+  const storage = caches as WorkersCacheStorage
+  if (!storage.default) return null
+  return storage.default
+}
+
+export function suiteiEdgeCacheEnabled(): boolean {
+  return suiteiDefaultCache() !== null
+}
+
+export function suiteiEdgeCacheKey(request: Request): Request {
+  return new Request(request.url, { method: "GET" })
+}
+
+function suiteiPublicOrigin(): string {
+  const fromEnv = (process.env.NEXT_PUBLIC_SITE_URL ?? "").trim().replace(/\/$/, "")
+  return fromEnv || "https://suitei-keiba.jp"
+}
+
+export function suiteiEdgeCacheUrlsForRace(origin: string, raceId: string): string[] {
+  const base = origin.replace(/\/$/, "")
+  const enc = encodeURIComponent(raceId)
+  return [
+    `${base}/api/card?part=race&race=${enc}`,
+    `${base}/api/card?part=race&fast=1&race=${enc}`,
+    `${base}/api/card?part=stat&race=${enc}`,
+    `${base}/api/card?part=live&race=${enc}`,
+    `${base}/api/ai-predictions?race=${enc}`,
+  ]
+}
+
+export function suiteiEdgeCacheUrlsForMeeting(origin: string, date: string, venue: string): string[] {
+  const base = origin.replace(/\/$/, "")
+  const venueEnc = encodeURIComponent(venue)
+  return [`${base}/api/card?part=meeting&date=${encodeURIComponent(date)}&venue=${venueEnc}`]
+}
+
+export function suiteiEdgeCacheSpotlightUrl(origin?: string): string {
+  const base = (origin ?? suiteiPublicOrigin()).replace(/\/$/, "")
+  return `${base}/api/card?part=spotlight`
+}
+
+export async function purgeSuiteiEdgeCacheUrls(urls: string[]): Promise<void> {
+  const cache = suiteiDefaultCache()
+  if (!cache || urls.length === 0) return
+  await Promise.all(
+    urls.map((url) => cache.delete(suiteiEdgeCacheKey(new Request(url, { method: "GET" }))).catch(() => false))
+  )
+}
+
+export async function purgeSuiteiEdgeCacheForRace(raceId: string, origin?: string): Promise<void> {
+  const base = origin ?? suiteiPublicOrigin()
+  await purgeSuiteiEdgeCacheUrls(suiteiEdgeCacheUrlsForRace(base, raceId))
+}
+
+function cacheControlNoStore(cacheControl: string): boolean {
+  const lower = cacheControl.toLowerCase()
+  return lower.includes("no-store") || lower.includes("private")
+}
+
+function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false
+  const record = body as Record<string, unknown>
+  if ("error" in record && record.error != null && record.error !== "") return true
+  const part = url.searchParams.get("part")
+  if (part === "meeting" && Array.isArray(record.items) && record.items.length === 0) return true
+  if (!part && Array.isArray(record.races) && record.races.length === 0) return true
+  return false
+}
+
+export function suiteiEdgeResponseStorable(url: URL, status: number, cacheControl: string, body: unknown): boolean {
+  if (status < 200 || status >= 400) return false
+  if (!cacheControl || cacheControlNoStore(cacheControl)) return false
+  if (suiteiEdgeAbnormalEmpty(url, body)) return false
+  return true
+}
+
+async function readResponseJson(response: Response): Promise<unknown> {
+  try {
+    return await response.clone().json()
+  } catch {
+    return null
+  }
+}
+
+export async function trySuiteiEdgeCacheHit(request: Request): Promise<Response | null> {
+  const cache = suiteiDefaultCache()
+  if (!cache || request.method !== "GET") return null
+  const pathname = new URL(request.url).pathname
+  if (pathname !== "/api/card" && pathname !== "/api/ai-predictions") return null
+  try {
+    const cached = await cache.match(suiteiEdgeCacheKey(request))
+    if (!cached) return null
+    const headers = new Headers(cached.headers)
+    headers.set(EDGE_CACHE_HEADER, "HIT")
+    return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers })
+  } catch {
+    return null
+  }
+}
+
+export async function storeSuiteiEdgeCache(request: Request, response: Response): Promise<Response> {
+  const cache = suiteiDefaultCache()
+  const url = new URL(request.url)
+  const headers = new Headers(response.headers)
+  headers.set(EDGE_CACHE_HEADER, "MISS")
+
+  if (!cache || request.method !== "GET") {
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+  if (url.pathname !== "/api/card" && url.pathname !== "/api/ai-predictions") {
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+
+  const cacheControl = headers.get("Cache-Control") ?? ""
+  const body = await readResponseJson(response)
+  if (!suiteiEdgeResponseStorable(url, response.status, cacheControl, body)) {
+    return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
+  }
+
+  const toStore = new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: new Headers(headers),
+  })
+  try {
+    await cache.put(suiteiEdgeCacheKey(request), toStore.clone())
+  } catch {
+    // ignore cache write errors
+  }
+  return toStore
+}
+
+export async function withSuiteiEdgeCache(request: Request, handler: () => Promise<Response>): Promise<Response> {
+  const hit = await trySuiteiEdgeCacheHit(request)
+  if (hit) return hit
+  const response = await handler()
+  return storeSuiteiEdgeCache(request, response)
+}

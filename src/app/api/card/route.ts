@@ -64,6 +64,14 @@ import {
 } from "@/lib/upcoming-load"
 import type { RaceEntry } from "@/lib/types"
 import { horseIdentityKey, isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
+import {
+  purgeSuiteiEdgeCacheForRace,
+  purgeSuiteiEdgeCacheUrls,
+  suiteiEdgeCacheSpotlightUrl,
+  suiteiEdgeCacheUrlsForMeeting,
+  suiteiEdgeCacheUrlsForRace,
+  withSuiteiEdgeCache,
+} from "@/lib/suitei-edge-cache"
 import { todayInTokyo } from "@/lib/window"
 
 // Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
@@ -195,6 +203,7 @@ function discardLocalRaceCaches(raceId: string) {
 async function discardRaceCaches(raceId: string) {
   discardLocalRaceCaches(raceId)
   await discardCardCacheEntry(raceId).catch(() => {})
+  await purgeSuiteiEdgeCacheForRace(raceId).catch(() => {})
 }
 
 function fastRacePayloadHasHorseRows(payload: RacePayload): boolean {
@@ -1658,6 +1667,10 @@ const readSharedRoi = unstable_cache(
 )
 
 export async function GET(request: Request) {
+  return withSuiteiEdgeCache(request, () => handleCardGet(request))
+}
+
+async function handleCardGet(request: Request) {
   const url = new URL(request.url)
   const part = url.searchParams.get("part")
 
@@ -1975,6 +1988,12 @@ export async function POST(request: Request) {
         venue,
         warmed.filter((item) => openRaceCacheable(item)).map((item) => item.race.id)
       )
+      const warmupOrigin = new URL(request.url).origin
+      const purgeUrls = [
+        ...suiteiEdgeCacheUrlsForMeeting(warmupOrigin, date, venue),
+        ...warmed.flatMap((item) => suiteiEdgeCacheUrlsForRace(warmupOrigin, item.race.id)),
+      ]
+      await purgeSuiteiEdgeCacheUrls(purgeUrls).catch(() => {})
       return warmupJson({
         date,
         venue,
@@ -2016,6 +2035,7 @@ export async function POST(request: Request) {
         }
         throw error
       }
+      await purgeSuiteiEdgeCacheUrls([suiteiEdgeCacheSpotlightUrl(new URL(request.url).origin)]).catch(() => {})
       return warmupJson({ days: body.days.length, races: races.length })
     }
 

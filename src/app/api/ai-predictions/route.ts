@@ -5,6 +5,7 @@ import {
   loadAiPredictionsForRace,
 } from "@/lib/ai-predictions"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { withSuiteiEdgeCache } from "@/lib/suitei-edge-cache"
 
 const CACHE_CONTROL_OK = "public, max-age=20, s-maxage=20, stale-while-revalidate=40"
 const CACHE_CONTROL_NO_STORE = "private, no-store"
@@ -23,6 +24,10 @@ function cacheControlForMeeting(body: { source?: string }): string {
 }
 
 export async function GET(request: Request) {
+  return withSuiteiEdgeCache(request, () => handleAiPredictionsGet(request))
+}
+
+async function handleAiPredictionsGet(request: Request) {
   await connection()
   const url = new URL(request.url)
   const part = url.searchParams.get("part")
