@@ -27,6 +27,35 @@ import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 export { applyLiveRacePatch, type LiveHorsePatch, type LiveRacePatch } from "@/lib/upcoming"
 
+/** 当日・翌日開催で枠順未確定のレースは、週次・メモリ・同梱JSONの古い下書きを使わない。 */
+export function isStaleOpenDrawRace(race: UpcomingRace | null | undefined): boolean {
+  return Boolean(race && isOpenMeetingCalendarDate(race.meetingDate) && isPreDrawRace(race))
+}
+
+/** 枠番・馬番の鮮度確認専用。週次キャッシュを経由せず upcoming_races を1往復で読む。 */
+export async function reloadUpcomingRaceDrawFromDatabase(raceId: string): Promise<UpcomingRace | null> {
+  if (!RACE_ID.test(raceId)) return null
+  try {
+    const supabase = createSupabase()
+    const rows = await queryUpcomingRows((cols) =>
+      supabase
+        .from("upcoming_races")
+        .select(cols)
+        .eq("race_id", raceId)
+        .order("horse_number", { ascending: true })
+        .limit(80)
+    )
+    if (!rows) return null
+    const race = racesFromRows(rows)[0] ?? null
+    if (!race) return null
+    const body = { ...race, horseCount: race.horses.length }
+    raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
+    return body
+  } catch {
+    return null
+  }
+}
+
 const UPCOMING_BASE = [
   "id",
   "race_id",
@@ -462,22 +491,24 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
   if (!RACE_ID.test(raceId)) return null
   const now = Date.now()
   const hit = raceRawLeanCache.get(raceId)
-  if (hit && now - hit.at < FAST_CARD_TTL_MS) return hit.race
+  if (hit && now - hit.at < FAST_CARD_TTL_MS && !isStaleOpenDrawRace(hit.race)) return hit.race
   const inflight = raceRawLeanPending.get(raceId)
   if (inflight) return inflight
 
   const task = (async (): Promise<UpcomingRace | null> => {
     const fromBundled = readFastRaceCardSnapshot(raceId)
-    if (fromBundled) {
+    if (fromBundled && !isStaleOpenDrawRace(fromBundled)) {
       raceRawLeanCache.set(raceId, { at: Date.now(), race: fromBundled })
       return fromBundled
     }
     if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS) {
       const fromWeek = weekRawCache.racesById.get(raceId) ?? null
-      if (fromWeek) return { ...fromWeek, horseCount: fromWeek.horses.length }
+      if (fromWeek && !isStaleOpenDrawRace(fromWeek)) {
+        return { ...fromWeek, horseCount: fromWeek.horses.length }
+      }
     }
     const serverHit = raceServerCache.get(raceId)
-    if (serverHit && now - serverHit.at < SERVER_CACHE_MS && serverHit.race) {
+    if (serverHit && now - serverHit.at < SERVER_CACHE_MS && serverHit.race && !isStaleOpenDrawRace(serverHit.race)) {
       return { ...serverHit.race, horseCount: serverHit.race.horses.length }
     }
     const fastLean = isFastRaceCardFetch()
@@ -497,11 +528,12 @@ async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | n
       })(),
       fetchLeanRaceRowsFromDb(raceId, leanColumns, leanTimeoutMs),
     ])
-    let body = fromCard ?? fromLeanDb
+    let body =
+      fromCard && !isStaleOpenDrawRace(fromCard) ? fromCard : fromLeanDb && !isStaleOpenDrawRace(fromLeanDb) ? fromLeanDb : null
     if (!body) {
       body = await fetchLeanRaceRowsFromDb(raceId, FAST_RACE_ULTRA_COLUMNS, ultraTimeoutMs)
     }
-    if (!body) return null
+    if (!body || isStaleOpenDrawRace(body)) return null
     raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
     return body
   })().finally(() => {
@@ -517,10 +549,10 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
   if (!RACE_ID.test(raceId)) return null
   if (weekRawCache && Date.now() - weekRawCache.at < SERVER_CACHE_MS) {
     const cached = weekRawCache.racesById.get(raceId)
-    if (cached) return cached
+    if (cached && !isStaleOpenDrawRace(cached)) return cached
   }
   const leanHit = raceRawLeanCache.get(raceId)
-  if (leanHit && Date.now() - leanHit.at < FAST_CARD_TTL_MS && leanHit.race) {
+  if (leanHit && Date.now() - leanHit.at < FAST_CARD_TTL_MS && leanHit.race && !isStaleOpenDrawRace(leanHit.race)) {
     return leanHit.race
   }
   try {
@@ -536,7 +568,9 @@ export async function loadUpcomingRaceRaw(raceId: string): Promise<UpcomingRace 
     if (!rows) return null
     const race = racesFromRows(rows)[0] ?? null
     if (!race) return null
-    return { ...race, horseCount: race.horses.length }
+    const body = { ...race, horseCount: race.horses.length }
+    raceRawLeanCache.set(raceId, { at: Date.now(), race: body })
+    return body
   } catch {
     return null
   }
@@ -608,7 +642,7 @@ export async function loadFastRaceCard(raceId: string): Promise<FastRaceCard> {
   if (!RACE_ID.test(raceId)) return empty
   const now = Date.now()
   const hit = fastCardCache.get(raceId)
-  if (hit && now - hit.at < hit.ttl) return hit.body
+  if (hit && now - hit.at < hit.ttl && !isStaleOpenDrawRace(hit.body.race)) return hit.body
   const pending = fastCardPending.get(raceId)
   if (pending) return pending
 

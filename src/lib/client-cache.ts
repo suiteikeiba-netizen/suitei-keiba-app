@@ -1,6 +1,8 @@
 import { pickRaceAiBundle, raceAiBundleHasUsableProbs } from "@/lib/ai-bundle"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
+import { isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
 type CacheEntry = { at: number; data: unknown }
@@ -13,7 +15,7 @@ const LIVE_TTL_MS = 600 * 1000
 if (LIVE_TTL_MS > 600 * 1000) {
   throw new Error("出走表の画面側キャッシュは600秒を超えられません。")
 }
-const CARD_LIVE_CACHE_VERSION = "11"
+const CARD_LIVE_CACHE_VERSION = "12"
 const STATIC_TTL_MS = 15 * 60 * 1000
 /** fast=1 で AI・評価未同梱の出走馬のみ応答を短期保持（再読み込みは dropCachedJson で破棄）。 */
 const FAST_PARTIAL_RACE_TTL_MS = 25_000
@@ -125,10 +127,17 @@ function defaultTtlFor(url: string): number {
 }
 
 type CardRaceJson = {
-  race?: { id?: string; horses?: { name?: string }[] } | null
+  race?: (Pick<UpcomingRace, "id" | "meetingDate" | "horses" | "preDraw"> & { horses?: { name?: string }[] }) | null
   analysis?: ComputedRaceAnalysis | null
   aiPrediction?: RaceAiPredictionBundle | null
   source?: string
+}
+
+function openMeetingPreDrawPayload(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false
+  const race = (data as CardRaceJson).race
+  if (!race?.meetingDate || !race.horses?.length) return false
+  return isOpenMeetingCalendarDate(race.meetingDate) && isPreDrawRace(race as UpcomingRace)
 }
 
 function fastPartialRacePayload(url: string, data: unknown): boolean {
@@ -165,12 +174,13 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
   }
   const payload = data as CardRaceJson
   if (!payload.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return false
+  if (openMeetingPreDrawPayload(data)) return false
   const ai = pickRaceAiBundle(payload.aiPrediction, payload.analysis?.aiPrediction)
   if (raceAiBundleHasUsableProbs(ai)) return true
   const evaluated = payload.analysis?.evaluated
   if (Array.isArray(evaluated) && evaluated.length > 0) return true
   if (url.includes("fast=1")) {
-    return payload.race.horses.some((horse) => String(horse.name ?? "").trim() !== "")
+    return !isPreDrawRace(payload.race as UpcomingRace)
   }
   return false
 }

@@ -75,6 +75,7 @@ import {
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import type { CareerMarginHint } from "@/lib/career-table"
+import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import { applyLiveRacePatch, formatBodyWeight, formatImpostKg, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
@@ -619,6 +620,8 @@ function mergeUpcomingRaceSnapshot(prev: UpcomingRace | null | undefined, next: 
     return {
       ...old,
       ...horse,
+      number: horse.number > 0 ? horse.number : old.number,
+      gate: horse.gate > 0 ? horse.gate : old.gate,
       winOdds: horse.winOdds > 0 ? horse.winOdds : old.winOdds,
       popularity: horse.popularity > 0 ? horse.popularity : old.popularity,
       bodyWeight: horse.bodyWeight ?? old.bodyWeight,
@@ -639,10 +642,18 @@ function shouldApplyRacePayload(data: RaceApiPayload): boolean {
   return Boolean(data.race && (racePayloadHasEvaluated(data) || racePayloadHasUsableAi(data)))
 }
 
+function racePayloadNeedsDrawRefresh(race: UpcomingRace | null | undefined): boolean {
+  return Boolean(race && isOpenMeetingCalendarDate(race.meetingDate) && isPreDrawRace(race))
+}
+
 function retainRaceCardJson(url: string, data: RaceApiPayload): boolean {
   if (!shouldRetainCardJsonInMemory(url, data)) return false
-  if (url.includes("fast=1") && data.race?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
-    return true
+  if (url.includes("fast=1")) {
+    return Boolean(
+      data.race &&
+        !isPreDrawRace(data.race) &&
+        data.race.horses.some((horse) => String(horse.name ?? "").trim() !== "")
+    )
   }
   return shouldApplyRacePayload(data)
 }
@@ -1249,7 +1260,8 @@ function pushRaceHistory(id: string) {
     const refreshLive = () => {
       const current = racesCache.get(raceId) ?? raceMemoryCache.get(raceId)?.payload.race ?? null
       const hasAnalysis = analysisCache.has(raceId) || Boolean(raceMemoryCache.get(raceId)?.payload.analysis)
-      if (current && current.horses.some((horse) => horse.name !== "") && hasAnalysis) {
+      const needsDrawRefresh = racePayloadNeedsDrawRefresh(current)
+      if (current && current.horses.some((horse) => horse.name !== "") && (hasAnalysis || needsDrawRefresh)) {
         cachedJson<{ patch: LiveRacePatch | null }>(`/api/card?part=live&race=${encodeURIComponent(raceId)}`, "high")
           .then((data) => {
             if (cancel || !data.patch) return
@@ -1268,7 +1280,7 @@ function pushRaceHistory(id: string) {
       )
         .then((data) => {
           if (cancel || !data.race) return
-          if (shouldApplyRacePayload(data)) writeRacePayload(data, true)
+          if (shouldApplyRacePayload(data) || racePayloadNeedsDrawRefresh(current)) writeRacePayload(data, true)
           else return
           if (isMissingRequiredStatBoard(data)) {
             if (isRaceAnalysisReady(data)) startStatBoardFetch(raceId)
@@ -1295,9 +1307,18 @@ function pushRaceHistory(id: string) {
         .catch(() => {})
     }
     const memHit = raceMemoryCache.get(raceId)?.payload ?? null
-    const peekedFull = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}`)
-    const peekedFast = peekCachedJson<RaceApiPayload>(`/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`)
-    const peeked = (memHit?.race ? memHit : null) ?? (peekedFull?.race ? peekedFull : null) ?? (peekedFast?.race ? peekedFast : null)
+    const fullRacePeekUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}`
+    const fastRacePeekUrl = `/api/card?part=race&race=${encodeURIComponent(raceId)}&fast=1`
+    const peekedFull = peekCachedJson<RaceApiPayload>(fullRacePeekUrl)
+    const peekedFast = peekCachedJson<RaceApiPayload>(fastRacePeekUrl)
+    if (racePayloadNeedsDrawRefresh(peekedFast?.race ?? null)) dropCachedJson(fastRacePeekUrl)
+    if (racePayloadNeedsDrawRefresh(peekedFull?.race ?? null)) dropCachedJson(fullRacePeekUrl)
+    const peekedStaleDraw = (payload: RaceApiPayload | null | undefined) =>
+      Boolean(payload?.race && racePayloadNeedsDrawRefresh(payload.race))
+    const peeked =
+      (memHit?.race && !peekedStaleDraw(memHit) ? memHit : null) ??
+      (peekedFull?.race && !peekedStaleDraw(peekedFull) ? peekedFull : null) ??
+      (peekedFast?.race && !peekedStaleDraw(peekedFast) ? peekedFast : null)
     if (peeked?.race && peeked.race.horses.some((horse) => horse.name !== "")) {
       const currentStored = racesCache.get(raceId)
       if (!currentStored?.horses.some((horse) => horse.name !== "") || (!analysisCache.has(raceId) && peeked.analysis)) {

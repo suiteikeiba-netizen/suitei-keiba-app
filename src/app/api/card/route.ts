@@ -59,6 +59,7 @@ import {
   loadBoardMeetingIndex,
   loadFastRaceCard,
   loadUpcomingRaceRaw,
+  reloadUpcomingRaceDrawFromDatabase,
   loadUpcomingVenueRacesRaw,
 } from "@/lib/upcoming-load"
 import type { RaceEntry } from "@/lib/types"
@@ -381,6 +382,7 @@ function rememberRace(payload: RacePayload) {
 
 function shouldPersistRace(payload: RacePayload) {
   if (!isOpenMeetingDate(payload.race.meetingDate)) return false
+  if (isPreDrawRace(payload.race)) return false
   if (!racePayloadHasUsableAi(payload)) return false
   if (payload.analysis.lockStatus.locked) {
     return (
@@ -1101,18 +1103,29 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
     persistCompletePack(payload)
     return payload
   }
-  let finished = payload
-  const skipPatch = skipLivePatch || isFullyImmutableSnapshot(payload)
+  let base = payload
+  if (
+    isOpenMeetingDate(payload.race.meetingDate) &&
+    !payload.analysis.lockStatus.locked &&
+    isPreDrawRace(payload.race)
+  ) {
+    const fresh = await reloadUpcomingRaceDrawFromDatabase(payload.race.id)
+    if (fresh && !isPreDrawRace(fresh)) {
+      base = { ...payload, race: { ...payload.race, ...fresh, horses: fresh.horses, preDraw: fresh.preDraw } }
+    }
+  }
+  let finished = base
+  const skipPatch = skipLivePatch || isFullyImmutableSnapshot(base)
   if (skipPatch) {
-    finished = finishDisplayedRace(payload)
+    finished = finishDisplayedRace(base)
   } else {
     try {
-      const patches = await loadLiveRacePatches([payload.race.id])
-      const patch = patches.get(payload.race.id)
-      const next = patch ? { ...payload, race: applyLiveRacePatch(payload.race, patch) } : payload
+      const patches = await loadLiveRacePatches([base.race.id])
+      const patch = patches.get(base.race.id)
+      const next = patch ? { ...base, race: applyLiveRacePatch(base.race, patch) } : base
       finished = finishDisplayedRace(next)
     } catch {
-      finished = finishDisplayedRace(payload)
+      finished = finishDisplayedRace(base)
     }
   }
   try {
@@ -1479,7 +1492,7 @@ async function attachLiveRaceFields<
     let race = body.race
     const locked = Boolean(body.analysis?.lockStatus?.locked)
     if (isOpenMeetingDate(race.meetingDate) && !locked && isPreDrawRace(race)) {
-      const fresh = await loadUpcomingRaceRaw(race.id)
+      const fresh = await reloadUpcomingRaceDrawFromDatabase(race.id)
       if (fresh && !isPreDrawRace(fresh)) {
         race = { ...race, ...fresh, horses: fresh.horses, preDraw: fresh.preDraw }
       }

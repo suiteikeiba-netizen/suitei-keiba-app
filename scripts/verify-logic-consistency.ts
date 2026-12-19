@@ -1873,6 +1873,9 @@ async function main() {
     if (!shouldPersistFn.includes("racePayloadHasUsableAi")) {
       c11dFailures.push("shouldPersistRace が racePayloadHasUsableAi 無しのペイロードを永続化できる")
     }
+    if (!shouldPersistFn.includes("isPreDrawRace")) {
+      c11dFailures.push("shouldPersistRace が枠順確定前の下書きをカードキャッシュへ保存できる")
+    }
     const rememberHeavyFn = /function rememberHeavyInputs\([\s\S]*?\n\}/.exec(cardRouteSrc)?.[0] ?? ""
     if (!rememberHeavyFn.includes("raceAiBundleHasUsableProbs")) {
       c11dFailures.push("rememberHeavyInputs が AI 無し heavyRaceInputs 保存を防いでいない")
@@ -2032,10 +2035,13 @@ async function main() {
     if (!clientCacheFastSrc.includes("function resolveCardJsonTtl")) {
       c11eFailures.push("client-cache の resolveCardJsonTtl が欠落")
     }
+    if (!clientCacheFastSrc.includes("openMeetingPreDrawPayload")) {
+      c11eFailures.push("client-cache が開催中の枠順前応答をメモリ保持しない")
+    }
     if (
-      !/if \(url\.includes\("fast=1"\)\)[\s\S]*?return payload\.race\.horses\.some/.test(clientCacheFastSrc)
+      !/if \(url\.includes\("fast=1"\)\)[\s\S]*?isPreDrawRace/.test(clientCacheFastSrc)
     ) {
-      c11eFailures.push("client-cache の fast=1 partial 出走馬あり保持が欠落")
+      c11eFailures.push("client-cache の fast=1 保持が枠順前を除外していない")
     }
 
     c11eDetails.push(
@@ -2048,6 +2054,40 @@ async function main() {
     passed: c11eFailures.length === 0,
     details: c11eDetails,
     failures: c11eFailures,
+  })
+
+  // --- チェック11f：未ロック枠順前の下書きキャッシュ禁止（画面・サーバー・DB直読み） ---
+  const c11fFailures: string[] = []
+  const c11fDetails: string[] = []
+  {
+    const upcomingLoadSrc = readFileSync(resolve(root, "src/lib/upcoming-load.ts"), "utf8")
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const routeDrawSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    if (!upcomingLoadSrc.includes("reloadUpcomingRaceDrawFromDatabase")) {
+      c11fFailures.push("upcoming-load に枠順確認用のDB直読みがない")
+    }
+    if (!upcomingLoadSrc.includes("isStaleOpenDrawRace")) {
+      c11fFailures.push("upcoming-load が古い枠順前メモリ・週次キャッシュを採用できる")
+    }
+    if (!/number: horse\.number > 0 \? horse\.number : old\.number/.test(cardBoardSrc)) {
+      c11fFailures.push("mergeUpcomingRaceSnapshot が枠番・馬番を0で上書きできる")
+    }
+  const attachLiveFn = /async function attachLiveRaceFields[\s\S]*?\n\}/.exec(routeDrawSrc)?.[0] ?? ""
+    if (!attachLiveFn.includes("reloadUpcomingRaceDrawFromDatabase")) {
+      c11fFailures.push("attachLiveRaceFields が週次キャッシュ経由で枠順を読み直している")
+    }
+    const overlayFn = /async function overlayRacePayload\([\s\S]*?\n\}/.exec(routeDrawSrc)?.[0] ?? ""
+    if (!overlayFn.includes("reloadUpcomingRaceDrawFromDatabase")) {
+      c11fFailures.push("overlayRacePayload が枠順確定前にDB直読みしない")
+    }
+    c11fDetails.push("枠順前の古い下書きを画面メモリ・サーバーメモリ・カードキャッシュ保存から除外し、確定前はDB直読みで上書き")
+  }
+  results.push({
+    id: "11f",
+    title: "未ロック枠順前の下書きキャッシュ禁止",
+    passed: c11fFailures.length === 0,
+    details: c11fDetails,
+    failures: c11fFailures,
   })
 
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---
