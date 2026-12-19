@@ -1,11 +1,13 @@
 import type { BlogPost } from "@/lib/blog-content"
+import { BLOG_POSTS_20261219 } from "@/lib/blog-seed-20261219"
 
 const updated = "2026-12-08T06:00:00.000Z"
 
 /** Supabaseマージ・Nextキャッシュの世代（シード更新時に上げて一覧を再生成させる） */
-export const BLOG_SEED_REVISION = "20261218-2"
+export const BLOG_SEED_REVISION = "20261219-1"
 
 export const BLOG_SEED: BlogPost[] = [
+  ...BLOG_POSTS_20261219,
   {
     slug: "dec18-prelaunch-course-treasure-update-20261218",
     title: "【運営・開発日記】12月19日（土）本番開幕直前アップデート：コース実績連動ロジックと新お宝フィルター実装レポート",
