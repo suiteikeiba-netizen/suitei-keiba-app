@@ -62,7 +62,7 @@ import {
   loadUpcomingVenueRacesRaw,
 } from "@/lib/upcoming-load"
 import type { RaceEntry } from "@/lib/types"
-import { horseIdentityKey, type UpcomingRace } from "@/lib/upcoming"
+import { horseIdentityKey, isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
 import { todayInTokyo } from "@/lib/window"
 
 // Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
@@ -211,7 +211,16 @@ async function isRacePayloadAiStale(raceId: string, payload: RacePayload): Promi
   return raceAiPredictedAtMs(freshAi) > cacheMs + 500
 }
 
+function staleOpenDrawPayload(payload: RacePayload): boolean {
+  return (
+    isOpenMeetingDate(payload.race.meetingDate) &&
+    !payload.analysis.lockStatus.locked &&
+    isPreDrawRace(payload.race)
+  )
+}
+
 async function acceptCachedRacePayload(raceId: string, payload: RacePayload): Promise<RacePayload | null> {
+  if (staleOpenDrawPayload(payload)) return null
   if (isFastRaceCardFetch()) {
     return fastRacePayloadHasHorseRows(payload) ? payload : null
   }
@@ -1467,10 +1476,18 @@ async function attachLiveRaceFields<
 >(body: T): Promise<T> {
   if (!body.race) return body
   try {
-    const patches = await loadLiveRacePatches([body.race.id])
-    const patch = patches.get(body.race.id)
-    if (!patch) return body
-    return { ...body, race: applyLiveRacePatch(body.race, patch) }
+    let race = body.race
+    const locked = Boolean(body.analysis?.lockStatus?.locked)
+    if (isOpenMeetingDate(race.meetingDate) && !locked && isPreDrawRace(race)) {
+      const fresh = await loadUpcomingRaceRaw(race.id)
+      if (fresh && !isPreDrawRace(fresh)) {
+        race = { ...race, ...fresh, horses: fresh.horses, preDraw: fresh.preDraw }
+      }
+    }
+    const patches = await loadLiveRacePatches([race.id])
+    const patch = patches.get(race.id)
+    if (!patch) return race === body.race ? body : { ...body, race }
+    return { ...body, race: applyLiveRacePatch(race, patch) }
   } catch {
     return body
   }

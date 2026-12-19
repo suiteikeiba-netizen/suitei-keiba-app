@@ -1,6 +1,6 @@
 import rawSnapshot from "@/data/fast-race-cards-snapshot.json"
 import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
-import { hasPopularityData, isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
+import { isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
 
 type FastRaceCardsSnapshot = {
   generatedAt?: string
@@ -12,11 +12,11 @@ const SNAPSHOT = rawSnapshot as FastRaceCardsSnapshot
 
 /**
  * デプロイ時点の同梱JSONが枠順・オッズ確定後に古くなっている場合は使わない。
- * 12/13以降の開催で枠順前またはオッズ未発表の同梱データは Supabase 正本へフォールバックする。
+ * 12/13以降の開催で枠順未確定の同梱データは Supabase 正本へフォールバックする（オッズ未発売は枠順表示と分離）。
  */
 export function isBundledFastRaceSnapshotStale(race: UpcomingRace): boolean {
   if (!isOpenMeetingCalendarDate(race.meetingDate)) return false
-  return isPreDrawRace(race) || !hasPopularityData(race.horses)
+  return isPreDrawRace(race)
 }
 
 /** ビルド同梱の fast=1 出走表スナップショット。DB 応答待ちを避ける。 */

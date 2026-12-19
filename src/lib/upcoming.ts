@@ -106,9 +106,9 @@ export type UpcomingHorse = {
   recentStarts?: RecentStartView[]
 }
 
-/** 枠順確定前（馬番または枠番が 0 / 未設定）の馬か判定する。 */
+/** 枠順確定前（馬番が 0 / 未設定）の馬か判定する。オッズ未発売とは独立（枠番のみ未取得のときは馬番表示を優先）。 */
 export function isPreDrawHorse(horse: Pick<UpcomingHorse, "number" | "gate">): boolean {
-  return !Number.isFinite(horse.number) || horse.number <= 0 || !Number.isFinite(horse.gate) || horse.gate <= 0
+  return !Number.isFinite(horse.number) || horse.number <= 0
 }
 
 /** 枠順確定前（馬番未確定）のレースか判定する。サマリー時は preDraw フラグを参照する。 */
