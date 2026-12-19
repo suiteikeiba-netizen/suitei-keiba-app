@@ -222,6 +222,8 @@ def fetch_upcoming_races_from_supabase(
         collected: list[dict[str, Any]] = []
         offset = 0
         page_size = 1000
+        fetch_timeout = 120
+        max_retries = 3
         while True:
             query = (
                 f"{url}/rest/v1/upcoming_races?select={select_expr}{date_filters}"
@@ -231,8 +233,28 @@ def fetch_upcoming_races_from_supabase(
                 query,
                 headers={"apikey": key, "Authorization": f"Bearer {key}"},
             )
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                batch = json.loads(resp.read().decode("utf-8"))
+            batch: list[dict[str, Any]] | None = None
+            last_err: BaseException | None = None
+            for attempt in range(1, max_retries + 1):
+                try:
+                    with urllib.request.urlopen(req, timeout=fetch_timeout) as resp:
+                        batch = json.loads(resp.read().decode("utf-8"))
+                    last_err = None
+                    break
+                except urllib.error.HTTPError as err:
+                    if err.code >= 500 and attempt < max_retries:
+                        last_err = err
+                        time.sleep(2 * attempt)
+                        continue
+                    raise
+                except (TimeoutError, urllib.error.URLError, OSError) as err:
+                    last_err = err
+                    if attempt < max_retries:
+                        time.sleep(2 * attempt)
+                        continue
+            if last_err is not None:
+                raise last_err
+            assert batch is not None
             if not batch:
                 break
             collected.extend(batch)
@@ -1009,8 +1031,8 @@ def _upsert_supabase_table(
     rows: list[dict[str, Any]],
     on_conflict: str,
     chunk_size: int = 150,
-    timeout: int = 60,
-    max_retries: int = 3,
+    timeout: int = 180,
+    max_retries: int = 5,
 ) -> tuple[bool, str]:
     if not rows:
         return True, "0 rows"
@@ -1074,7 +1096,7 @@ def fetch_existing_ai_race_predictions(
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
+            with urllib.request.urlopen(req, timeout=120) as resp:
                 rows = json.loads(resp.read().decode("utf-8"))
         except Exception:
             continue
