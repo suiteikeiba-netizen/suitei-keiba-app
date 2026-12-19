@@ -54,6 +54,11 @@ if ($blogKey) {
 $pubUrl | npx wrangler secret put NEXT_PUBLIC_SUPABASE_URL
 $pubKey | npx wrangler secret put NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
 
+$siteUrl = Read-DotEnvValue "NEXT_PUBLIC_SITE_URL"
+if (-not $siteUrl) { $siteUrl = "https://suitei-keiba.jp" }
+$fallbackSite = "https://suitei-keiba-app.suitei-keiba.workers.dev"
+& (Join-Path $PSScriptRoot "cloudflare_set_site_url.ps1") -SiteUrl $siteUrl
+
 Write-Host "画面プログラムを新サーバー向けに変換して公開します..."
 npm run build:cf
 if ($LASTEXITCODE -ne 0) { throw "build:cf に失敗しました。" }
@@ -61,4 +66,27 @@ if ($LASTEXITCODE -ne 0) { throw "build:cf に失敗しました。" }
 npx opennextjs-cloudflare deploy
 if ($LASTEXITCODE -ne 0) { throw "deploy に失敗しました。" }
 
-Write-Host "公開完了。workers.dev のURLは wrangler の出力を確認してください。"
+Write-Host "公開後の高速キャッシュを温めます..."
+$env:WARMUP_SITE_URL = $siteUrl
+npx --yes tsx scripts/post-deploy-warmup.ts
+if ($LASTEXITCODE -ne 0) {
+  $env:WARMUP_SITE_URL = $fallbackSite
+  npx --yes tsx scripts/post-deploy-warmup.ts
+}
+Remove-Item Env:WARMUP_SITE_URL -ErrorAction SilentlyContinue
+
+$verify = Join-Path $PSScriptRoot "verify_cloudflare_deploy.ps1"
+$verifyOk = $false
+try {
+  & $verify -Site $siteUrl
+  if ($LASTEXITCODE -eq 0) { $verifyOk = $true }
+} catch {
+  Write-Host "注意: 本番ドメイン ($siteUrl) の点検に失敗しました。仮URLで再点検します。"
+}
+if (-not $verifyOk) {
+  & $verify -Site $fallbackSite
+  if ($LASTEXITCODE -ne 0) { throw "公開後の自動点検に失敗しました。" }
+  Write-Host "本番ドメインは未接続の可能性があります。仮URLで点検OK: $fallbackSite"
+}
+
+Write-Host "公開完了: $siteUrl（仮URL: $fallbackSite）"

@@ -335,7 +335,7 @@ function Invoke-CardWarmup {
   }
   $site = Read-DotEnvValue "WARMUP_SITE_URL"
   if (-not $site) { $site = Read-DotEnvValue "NEXT_PUBLIC_SITE_URL" }
-  if (-not $site) { $site = "https://suitei-keiba-app-seven.vercel.app" }
+  if (-not $site) { $site = "https://suitei-keiba.jp" }
   $site = $site.TrimEnd("/")
   $rev = Get-Date -Format "yyyyMMddHHmmss"
   $cursor = $raceFrom

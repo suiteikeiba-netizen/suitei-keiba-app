@@ -5,7 +5,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $base = $Site.Trim().TrimEnd("/")
-$lv = "lv=6"
+$lv = "lv=10"
 $today = (Get-Date).ToString("yyyy-MM-dd")
 
 function Get-Json([string]$Path, [int]$TimeoutSec = 120) {

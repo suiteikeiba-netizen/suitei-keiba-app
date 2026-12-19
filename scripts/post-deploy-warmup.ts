@@ -3,7 +3,7 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
-const CARD_LIVE_CACHE_VERSION = "6"
+const CARD_LIVE_CACHE_VERSION = "10"
 
 function readEnv(name: string): string {
   const envPath = resolve(root, ".env.local")
@@ -22,11 +22,15 @@ function readEnv(name: string): string {
 }
 
 function siteUrl(): string {
-  const explicit = readEnv("WARMUP_SITE_URL") || readEnv("NEXT_PUBLIC_SITE_URL")
+  const explicit =
+    process.env.WARMUP_SITE_URL?.trim() ||
+    process.env.NEXT_PUBLIC_SITE_URL?.trim() ||
+    readEnv("WARMUP_SITE_URL") ||
+    readEnv("NEXT_PUBLIC_SITE_URL")
   if (explicit) return explicit.replace(/\/$/, "")
   const vercel = readEnv("VERCEL_URL")
   if (vercel) return `https://${vercel.replace(/\/$/, "")}`
-  return "https://suitei-keiba-app-seven.vercel.app"
+  return "https://suitei-keiba.jp"
 }
 
 async function warmGet(path: string, timeoutMs: number): Promise<{ status: number; ms: number }> {
@@ -41,8 +45,8 @@ async function warmGet(path: string, timeoutMs: number): Promise<{ status: numbe
 }
 
 async function main() {
-  if (process.env.SKIP_POST_DEPLOY_WARMUP === "1" || process.env.OPENNEXT_CLOUDFLARE === "1") {
-    console.log("post-deploy-warmup: 新サーバー向けビルドのためスキップ")
+  if (process.env.SKIP_POST_DEPLOY_WARMUP === "1") {
+    console.log("post-deploy-warmup: スキップ指定のため省略")
     return
   }
   const site = siteUrl()

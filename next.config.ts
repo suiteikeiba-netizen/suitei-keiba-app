@@ -10,7 +10,7 @@ const nextConfig: NextConfig = {
       { pathname: "**", search: "" },
     ],
   },
-  // 新サーバー向け変換ビルドではプレビュー設定読込が落ちるためオフ。従来の公開先は従来どおり。
+  // 新サーバーでは画面部品の記憶機能が未対応のためオフ。配信の記憶・裏側計算の記憶・公開後予熱で高速化する。
   cacheComponents: !cloudflareBuild,
   partialPrefetching: !cloudflareBuild,
   turbopack: {

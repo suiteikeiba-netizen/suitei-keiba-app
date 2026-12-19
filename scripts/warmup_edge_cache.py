@@ -28,7 +28,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
-DEFAULT_SITE = "https://suitei-keiba-app-seven.vercel.app"
+DEFAULT_SITE = "https://suitei-keiba.jp"
 
 
 def resolve_site_url(env: dict[str, str]) -> str:
@@ -37,7 +37,7 @@ def resolve_site_url(env: dict[str, str]) -> str:
         if value:
             return value
     return DEFAULT_SITE.rstrip("/")
-CARD_LIVE_CACHE_VERSION = "3"
+CARD_LIVE_CACHE_VERSION = "10"
 DEFAULT_CONCURRENCY = 2
 MAX_CONCURRENCY = 3
 ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")

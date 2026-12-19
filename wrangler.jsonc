@@ -5,7 +5,8 @@
   "compatibility_date": "2025-04-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "vars": {
-    "SUITEI_EDGE_HOST": "cloudflare"
+    "SUITEI_EDGE_HOST": "cloudflare",
+    "NEXT_PUBLIC_SITE_URL": "https://suitei-keiba.jp"
   },
   "assets": {
     "directory": ".open-next/assets",

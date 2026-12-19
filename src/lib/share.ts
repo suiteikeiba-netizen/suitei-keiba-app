@@ -2,12 +2,14 @@ function cleanSiteUrl(value: string) {
   return value.trim().replace(/^['"]|['"]$/g, "").replace(/\/+$/, "")
 }
 
+const DEFAULT_SITE_URL = "https://suitei-keiba.jp"
+
 function deploymentSiteUrl() {
   if (typeof window !== "undefined") return ""
   const production = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() ?? ""
   const vercel = production || process.env.VERCEL_URL?.trim() || ""
-  if (!vercel) return ""
-  return `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`
+  if (vercel) return `https://${vercel.replace(/^https?:\/\//, "").replace(/\/+$/, "")}`
+  return DEFAULT_SITE_URL
 }
 
 /** 公開URL。環境変数、今開いているアドレス、Vercelの公開先の順で決める。 */
