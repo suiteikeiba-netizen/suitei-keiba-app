@@ -160,6 +160,25 @@ function parseStrategyKind(payload: unknown): string | null {
   return strategyKindOf(forecast?.strategy)
 }
 
+/** 発走10分前ロック保存の statSelection / strategy と画面の stat-plan 見送り判定を揃え、投資対象外を見る。 */
+function isInvestmentPassPayload(payload: unknown): boolean {
+  const root = asRecord(payload)
+  if (!root) return false
+  const sel = asRecord(root.statSelection)
+  if (sel) {
+    if (sel.isPass === true) return true
+    const mode = typeof sel.mode === "string" ? sel.mode : ""
+    if (mode === "data-pass" || mode === "kenkon-pass") return true
+    if (mode === "graded-pass" || sel.isStatPass === true) return true
+    if (sel.roiCategory === null && (mode === "data-pass" || mode === "kenkon-pass" || mode === "graded-pass")) {
+      return true
+    }
+  }
+  const strategy = asRecord(root.strategy)
+  if (strategy?.kind === "pass") return true
+  return parseStrategyKind(payload) === "pass"
+}
+
 function markNumber(item: unknown): number {
   const row = asRecord(item)
   if (!row) return 0
@@ -415,8 +434,8 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     for (const [raceId, log] of marksByRace) {
       const raceDate = raceDateOf(log)
       const payload = asRecord(log.payload) ?? log.payload
-      // 見送り推奨レース（pass）は除外し、勝負レース（堅実軸・通常・妙味一撃）のみ集計する
-      if (parseStrategyKind(payload) === "pass") continue
+      // 見送り（投資対象外）レースは除外し、3区分の勝負レースのみ旧印ベース集計に載せる（画面は planRaces を正とする）
+      if (isInvestmentPassPayload(payload)) continue
       const confirmed = upcomingByRaceId.get(raceId)
       if (!confirmed || confirmed.tickets.length === 0) continue
       const numbers = parseMarksNumbers(payload).slice(0, 6)

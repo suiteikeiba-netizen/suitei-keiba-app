@@ -17,7 +17,7 @@ import { pickRaceAiBundle, raceAiBundleHasUsableProbs, resolveRaceAiBundle } fro
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, rideDisplayLabel, type CardRank, type HorseEvaluation } from "@/lib/card"
 import { diagnoseField, type ChaosLevel } from "@/lib/chaos"
-import type { AiTicketRace, RacePayout } from "@/lib/expectancy-roi"
+import type { RacePayout } from "@/lib/expectancy-roi"
 import {
   isCompletePassSelection,
   isMaidenOrJumpRace,
@@ -707,7 +707,6 @@ export function CardBoard({
   entries,
   scoreEntries,
   payouts,
-  ticketRoiRaces,
   planRoiRaces,
   races,
   initialRace = null,
@@ -723,7 +722,6 @@ export function CardBoard({
   /** 総合スコア用。回収率グラフは entries のまま。 */
   scoreEntries?: RaceEntry[]
   payouts: RacePayout[]
-  ticketRoiRaces?: AiTicketRace[]
   planRoiRaces?: PlanRoiRace[]
   races: UpcomingRace[]
   initialRace?: UpcomingRace | null
@@ -2274,7 +2272,7 @@ function pushRaceHistory(id: string) {
             })}
           </div>
         </div>
-        <TicketRoiChart entries={entries} payouts={payouts} precomputedRaces={ticketRoiRaces} planRaces={planRoiRaces} />
+        <TicketRoiChart planRaces={planRoiRaces} />
       </>
       )}
 

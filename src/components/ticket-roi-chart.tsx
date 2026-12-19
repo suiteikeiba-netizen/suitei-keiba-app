@@ -1,9 +1,8 @@
 "use client"
 
 import { useMemo, useState, useSyncExternalStore } from "react"
-import { ROI_STATS_PUBLIC_LABEL, type AiTicketRace, type RacePayout } from "@/lib/expectancy-roi"
+import { ROI_STATS_PUBLIC_LABEL } from "@/lib/expectancy-roi"
 import type { PlanRoiCategory, PlanRoiRace, StatTicketKind } from "@/lib/stat-plan"
-import type { RaceEntry } from "@/lib/types"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -162,14 +161,7 @@ function summarizePlan(races: PlanRoiRace[], category: PlanRoiCategory, kind: St
   }
 }
 
-export function TicketRoiChart({
-  planRaces = [],
-}: {
-  entries: RaceEntry[]
-  payouts: RacePayout[]
-  precomputedRaces?: AiTicketRace[]
-  planRaces?: PlanRoiRace[]
-}) {
+export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }) {
   const [year, setYear] = useState("all")
   const [selectedYear, setSelectedYear] = useState<string | null>(null)
   const [month, setMonth] = useState(0)

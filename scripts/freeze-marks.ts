@@ -18,6 +18,8 @@ import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import { isPlausibleClock, speedIndexFromClock } from "../src/lib/time"
 import { canonicalGoing, type RaceEntry, type Surface } from "../src/lib/types"
+import { extractColdAxes, extractCourseHotCount } from "../src/lib/recovery-judgment"
+import { buildStatBoard, emptyMaterials, resolveStatPlanSelection } from "../src/lib/stat-plan"
 import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
 const LOG_START = "2026-12-12"
@@ -424,6 +426,34 @@ async function loadExistingMarkLogs(dates: string[]): Promise<Map<string, Existi
   return map
 }
 
+function evalSnapByScored(scored: ReturnType<typeof evaluateRace>) {
+  const map: Record<string, Parameters<typeof buildStatBoard>[1][string]> = {}
+  for (const row of scored) {
+    const snap = {
+      lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+      highRoiCount: row.evaluation.highRoiCount ?? 0,
+      goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+      pureModalScore: row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0,
+      modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
+      modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
+      modalColdAxes: extractColdAxes(row.evaluation),
+      modalCourseHotCount: extractCourseHotCount(row.evaluation),
+      pedigreeTurf: row.evaluation.pedigreeTurf,
+      cushionPedigree: row.evaluation.cushionPedigree,
+      firstTimeTreasure: row.evaluation.firstTimeTreasure,
+      speedIndexTreasure: row.evaluation.speedIndexTreasure,
+      heavyTurfPci: row.evaluation.heavyTurfPci,
+      paceTreasure: row.evaluation.paceTreasure,
+      reboundFrontRunner: row.evaluation.reboundFrontRunner,
+      gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
+      dirtOuterDebut: row.evaluation.dirtOuterDebut,
+    }
+    map[String(row.horse.number)] = snap
+    if (row.horse.name) map[`name:${row.horse.name}`] = snap
+  }
+  return map
+}
+
 function chooseLockedTimestamp(
   prevPayload: Record<string, unknown>,
   prevFrozenAt: string | null,
@@ -520,6 +550,15 @@ function logsFor(
     const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
     const oddsByNumber = buildOddsByNumber(race)
     const alertsByNumber = buildAlertsByNumber(race, aiPrediction)
+    const statBoard = buildStatBoard(race, evalSnapByScored(scored), aiPrediction, emptyMaterials(), forecast.marks)
+    const statSelection = resolveStatPlanSelection(statBoard)
+    const statSelectionPayload = {
+      mode: statSelection.mode,
+      roiCategory: statSelection.roiCategory,
+      isPass: Boolean(statSelection.isPass),
+      isStatPass: Boolean(statSelection.isStatPass),
+      passReason: statSelection.passReason ?? "",
+    }
 
     logs.push({
       id,
@@ -530,6 +569,16 @@ function logsFor(
         best: forecast.best,
         plan: forecast.plan,
         basis: forecast.basis,
+        statSelection: statSelectionPayload,
+        ...(statSelection.isPass || statSelection.isStatPass
+          ? {
+              strategy: {
+                kind: "pass" as const,
+                mode: statSelection.mode,
+                reason: statSelection.passReason ?? "",
+              },
+            }
+          : {}),
         scores: scored.map((row) => ({
           number: row.horse.number,
           name: row.horse.name,
