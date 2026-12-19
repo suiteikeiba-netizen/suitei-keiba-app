@@ -7,15 +7,26 @@
   ],
   "redirects": [
     {
-      "source": "/:path*",
+      "source": "/",
       "has": [
         {
           "type": "host",
           "value": "suitei-keiba-app-seven.vercel.app"
         }
       ],
-      "destination": "https://suitei-keiba.jp/:path*",
-      "permanent": true
+      "destination": "https://suitei-keiba.jp/",
+      "statusCode": 301
+    },
+    {
+      "source": "/:path+",
+      "has": [
+        {
+          "type": "host",
+          "value": "suitei-keiba-app-seven.vercel.app"
+        }
+      ],
+      "destination": "https://suitei-keiba.jp/:path+",
+      "statusCode": 301
     }
   ]
 }
