@@ -23,6 +23,19 @@ const LOCAL_CACHE_PATH = path.join(process.cwd(), "ml", "artifacts", "latest_upc
 const CACHE_TTL_MS = 60 * 1000
 /** 1レース分の ai_* 取得。超過時は error を返しメモリ・CDN に載せない。 */
 const AI_RACE_FETCH_TIMEOUT_MS = 8_000
+/** fast=1 初回出走表用。合計応答を数秒以内に収める。 */
+const AI_RACE_FETCH_FAST_TIMEOUT_MS = 1_500
+
+let fastRaceCardFetch = false
+
+/** buildFastRaceResponse からのみ有効化。初回 fast=1 の AI 待ちだけ短く打ち切る。 */
+export function setFastRaceCardFetch(active: boolean) {
+  fastRaceCardFetch = active
+}
+
+function aiRaceFetchTimeoutMs(): number {
+  return fastRaceCardFetch ? AI_RACE_FETCH_FAST_TIMEOUT_MS : AI_RACE_FETCH_TIMEOUT_MS
+}
 
 function isAiBundleCacheable(bundle: RaceAiPredictionBundle): boolean {
   return (
@@ -425,7 +438,7 @@ export async function loadAiPredictionsForRace(
         }
         const { raceRes, horseRes, modelsRes } = await withTimeoutReject(
           fetchFromDb(),
-          AI_RACE_FETCH_TIMEOUT_MS,
+          aiRaceFetchTimeoutMs(),
           "ai-predictions-timeout"
         )
         const firstErr = raceRes.error || horseRes.error

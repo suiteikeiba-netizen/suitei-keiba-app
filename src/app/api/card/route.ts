@@ -8,7 +8,12 @@ import {
   racePayloadAiPredictedAtMs,
   racePayloadHasUsableAi,
 } from "@/lib/ai-bundle"
-import { loadAiPredictionsForDate, loadAiPredictionsForRace, type RaceAiPredictionBundle } from "@/lib/ai-predictions"
+import {
+  loadAiPredictionsForDate,
+  loadAiPredictionsForRace,
+  setFastRaceCardFetch,
+  type RaceAiPredictionBundle,
+} from "@/lib/ai-predictions"
 import { configuredPassword } from "@/lib/blog-auth"
 import {
   listMeetingVenues,
@@ -168,6 +173,7 @@ function rememberHeavyInputs(
 /** 12/13以降の未ロックは AI 勝率が無いオッズのみペイロードをキャッシュしない。 */
 function openRaceCacheable(payload: RacePayload) {
   if (!isOpenMeetingDate(payload.race.meetingDate)) return true
+  if (payload.analysis.lockStatus.locked) return true
   return racePayloadHasUsableAi(payload)
 }
 
@@ -249,7 +255,7 @@ function payloadFromHeavy(heavy: HeavyRaceInputs, rawRace: UpcomingRace, asOf: s
 }
 
 /** この日以前の確定ロックは配信も再計算も変えない。 */
-const LOCKED_HISTORY_THROUGH = "2026-12-12"
+const LOCKED_HISTORY_THROUGH = "2026-12-19"
 const sealedOpenRaces = new Map<string, RacePayload>()
 
 function isOpenMeetingDate(date: string) {
@@ -1412,19 +1418,21 @@ function revalidateMeetingInBackground(date: string, venue: string) {
   meetingRefreshInflight.set(cacheKey, task)
 }
 
+const FAST_RACE_WARM_WAIT_MS = 300
+
 /** ウォームインデックス経由の保存済みペイロード（fast=1 では短タイムアウトで同時取得のみ）。 */
 async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> {
   try {
     const index = await Promise.race([
       readWarmIndex(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), FAST_RACE_WARM_WAIT_MS)),
     ])
     if (!index) return null
     const known = Object.values(index.meetings).some((ids) => ids.includes(raceId))
     if (!known) return null
     const payload = await Promise.race([
       cachedPreparedRace(raceId, index.rev)(),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), FAST_RACE_WARM_WAIT_MS)),
     ])
     if (isRacePayload(payload) && payload.race.id === raceId) {
       return await acceptCachedRacePayload(raceId, payload)
@@ -1492,13 +1500,19 @@ async function buildFastRaceResponse(raceId: string) {
   }
   const warmPrepared = await Promise.race([
     warmPreparedPayload(raceId),
-    new Promise<null>((resolve) => setTimeout(() => resolve(null), 8_000)),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), FAST_RACE_WARM_WAIT_MS)),
   ])
   if (warmPrepared) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
     if (acceptedWarm) return buildRacePartJson(acceptedWarm)
   }
-  const fastBody = await loadFastRaceCard(raceId)
+  let fastBody: Awaited<ReturnType<typeof loadFastRaceCard>>
+  try {
+    setFastRaceCardFetch(true)
+    fastBody = await loadFastRaceCard(raceId)
+  } finally {
+    setFastRaceCardFetch(false)
+  }
   const sidecarAi = pickRaceAiBundle(
     fastBody.aiPrediction,
     fastBody.analysis?.aiPrediction,
@@ -1594,14 +1608,7 @@ export async function GET(request: Request) {
     const raceId = url.searchParams.get("race") ?? ""
     const body = await buildFastRaceResponse(raceId)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-    const sealed =
-      locked &&
-      body.race &&
-      "statBoard" in body &&
-      isStatBoardBaselineReady((body as { statBoard?: StatBoard | null }).statBoard ?? null) &&
-      body.partial !== true
-    const served = sealed ? body : await attachLiveRaceFields(body)
-    return json(served, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }
 
   await connection()
