@@ -29,6 +29,14 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
 DEFAULT_SITE = "https://suitei-keiba-app-seven.vercel.app"
+
+
+def resolve_site_url(env: dict[str, str]) -> str:
+    for key in ("WARMUP_SITE_URL", "NEXT_PUBLIC_SITE_URL"):
+        value = (env.get(key) or "").strip().rstrip("/")
+        if value:
+            return value
+    return DEFAULT_SITE.rstrip("/")
 CARD_LIVE_CACHE_VERSION = "3"
 DEFAULT_CONCURRENCY = 2
 MAX_CONCURRENCY = 3
@@ -48,7 +56,13 @@ def load_env(path: Path = ENV_PATH) -> dict[str, str]:
             if len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
                 value = value[1:-1]
             env[key] = value
-    for key in ("BLOG_ADMIN_PASSWORD", "NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"):
+    for key in (
+        "BLOG_ADMIN_PASSWORD",
+        "NEXT_PUBLIC_SUPABASE_URL",
+        "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+        "WARMUP_SITE_URL",
+        "NEXT_PUBLIC_SITE_URL",
+    ):
         if os.environ.get(key):
             env[key] = os.environ[key]
     return env
@@ -262,7 +276,8 @@ def run_warmup(
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="全レース2段階キャッシュ＆Edge CDN 一括ウォームアップ")
-    parser.add_argument("--site", default=DEFAULT_SITE, help="対象本番URL")
+    env = load_env()
+    parser.add_argument("--site", default=resolve_site_url(env), help="対象本番URL")
     parser.add_argument("--date", action="append", default=[], help="対象開催日 YYYY-MM-DD（複数指定可）")
     parser.add_argument(
         "--concurrency",

@@ -41,6 +41,10 @@ async function warmGet(path: string, timeoutMs: number): Promise<{ status: numbe
 }
 
 async function main() {
+  if (process.env.SKIP_POST_DEPLOY_WARMUP === "1" || process.env.OPENNEXT_CLOUDFLARE === "1") {
+    console.log("post-deploy-warmup: 新サーバー向けビルドのためスキップ")
+    return
+  }
   const site = siteUrl()
   if (!site) {
     console.log("post-deploy-warmup: サイトURL未設定のためスキップ")

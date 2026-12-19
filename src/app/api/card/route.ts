@@ -437,12 +437,16 @@ async function computeSingleRacePayload(
     }
   }
 
-  const [enrichedList, scoreEntries, aiPrediction, samples] = await Promise.all([
+  const [enrichedList, scoreEntriesRaw, aiPrediction, samples] = await Promise.all([
     withRaceDbTimeout(attachHorseForm([rawRace]), [rawRace]),
     withRaceDbTimeout(loadRaceScoreEntries(rawRace), []),
     withRaceDbTimeout(loadAiPredictionsForRace(rawRace.id, { includeModels: false }), null),
     withRaceDbTimeout(loadJockeyRideSampleMap(rawRace.meetingDate, jockeySampleNames([rawRace])), new Map()),
   ])
+  let scoreEntries = scoreEntriesRaw
+  if (scoreEntries.length === 0 && isOpenMeetingDate(rawRace.meetingDate)) {
+    scoreEntries = await loadRaceScoreEntries(rawRace).catch(() => [])
+  }
   const enriched = enrichedList[0] ?? rawRace
   const extraNames = jockeySampleNames([enriched]).filter((name) => {
     const key = jockeyCanonicalKey(name)
@@ -1313,6 +1317,26 @@ async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
   return (await warmPreparedPayload(raceId))?.race ?? null
 }
 
+async function attachLiveRaceFields<
+  T extends { race: UpcomingRace | null; analysis?: ComputedRaceAnalysis | null },
+>(body: T): Promise<T> {
+  if (!body.race) return body
+  try {
+    const patches = await loadLiveRacePatches([body.race.id])
+    const patch = patches.get(body.race.id)
+    if (!patch) return body
+    return { ...body, race: applyLiveRacePatch(body.race, patch) }
+  } catch {
+    return body
+  }
+}
+
+async function buildRacePartJson(payload: RacePayload) {
+  const published = publishRace(payload)
+  const overlaid = await overlayRacePayload(published, isFullyImmutableSnapshot(published))
+  return fastRaceBody(overlaid)
+}
+
 async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   const immutable = immutableSnapshotCache.get(raceId)
@@ -1412,7 +1436,7 @@ export async function GET(request: Request) {
 
   if (part === "race" && url.searchParams.get("fast") === "1") {
     const raceId = url.searchParams.get("race") ?? ""
-    const body = await buildFastRaceResponse(raceId)
+    const body = await attachLiveRaceFields(await buildFastRaceResponse(raceId))
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
     return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }
@@ -1478,7 +1502,7 @@ export async function GET(request: Request) {
     }
     const warm = await readWarmRace(raceId)
     if (warm && openRaceCacheable(warm)) {
-      const body = fastRaceBody(publishRace(warm))
+      const body = await buildRacePartJson(warm)
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
       return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
     }
@@ -1487,7 +1511,7 @@ export async function GET(request: Request) {
       return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
     }
     const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
-    const body = fastRaceBody(publishRace(payload))
+    const body = await buildRacePartJson(payload)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
     return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
   }

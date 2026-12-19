@@ -333,7 +333,10 @@ function Invoke-CardWarmup {
     Append-JvlinkLog( "$skip`r`n")
     return
   }
-  $site = "https://suitei-keiba-app-seven.vercel.app"
+  $site = Read-DotEnvValue "WARMUP_SITE_URL"
+  if (-not $site) { $site = Read-DotEnvValue "NEXT_PUBLIC_SITE_URL" }
+  if (-not $site) { $site = "https://suitei-keiba-app-seven.vercel.app" }
+  $site = $site.TrimEnd("/")
   $rev = Get-Date -Format "yyyyMMddHHmmss"
   $cursor = $raceFrom
   $warmed = $false

@@ -609,6 +609,32 @@ function racePayloadHasUsableAi(data: RaceApiPayload): boolean {
   return raceAiBundleHasUsableProbs(pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction))
 }
 
+/** 速報・差分取得で上書きしても、払戻・着順・馬体重・オッズを消さない。 */
+function mergeUpcomingRaceSnapshot(prev: UpcomingRace | null | undefined, next: UpcomingRace): UpcomingRace {
+  if (!prev || prev.id !== next.id) return next
+  const prevByKey = new Map(prev.horses.map((horse) => [horseIdentityKey(horse), horse]))
+  const horses = next.horses.map((horse) => {
+    const old = prevByKey.get(horseIdentityKey(horse))
+    if (!old) return horse
+    return {
+      ...old,
+      ...horse,
+      winOdds: horse.winOdds > 0 ? horse.winOdds : old.winOdds,
+      popularity: horse.popularity > 0 ? horse.popularity : old.popularity,
+      bodyWeight: horse.bodyWeight ?? old.bodyWeight,
+      bodyWeightDiff: horse.bodyWeightDiff ?? old.bodyWeightDiff,
+      scratched: horse.scratched ?? old.scratched,
+    }
+  })
+  return {
+    ...prev,
+    ...next,
+    payouts: next.payouts && next.payouts.length > 0 ? next.payouts : prev.payouts,
+    results: next.results && next.results.length > 0 ? next.results : prev.results,
+    horses: horses.length > 0 ? horses : prev.horses,
+  }
+}
+
 function shouldApplyRacePayload(data: RaceApiPayload): boolean {
   return Boolean(data.race && (racePayloadHasEvaluated(data) || racePayloadHasUsableAi(data)))
 }
@@ -622,8 +648,12 @@ const raceMemoryCache = new Map<string, { at: number; payload: RaceApiPayload }>
 
 function saveRaceMemory(id: string, data: RaceApiPayload) {
   const prev = raceMemoryCache.get(id)?.payload
+  const nextRace = data.race ?? prev?.race ?? null
   const merged: RaceApiPayload = {
-    race: data.race ?? prev?.race ?? null,
+    race:
+      nextRace && prev?.race
+        ? mergeUpcomingRaceSnapshot(prev.race, nextRace)
+        : nextRace,
     analysis: data.analysis ?? prev?.analysis ?? null,
     aiPrediction:
       pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction) ??
@@ -997,21 +1027,22 @@ function pushRaceHistory(id: string) {
     if (!data.race) return
     const id = data.race.id
     saveRaceMemory(id, data)
+    const merged = raceMemoryCache.get(id)?.payload ?? data
     raceLoadedAtRef.current.set(id, Date.now())
     setRacesCache((prev) => {
       const next = new Map(prev)
-      next.set(id, data.race!)
+      if (merged.race) next.set(id, merged.race)
       return next
     })
-    if (data.analysis) {
+    if (merged.analysis) {
       setAnalysisCache((prev) => {
         if (!replace && prev.has(id)) return prev
         const next = new Map(prev)
-        next.set(id, data.analysis!)
+        next.set(id, merged.analysis!)
         return next
       })
     }
-    const payloadAi = pickRaceAiBundle(data.aiPrediction, data.analysis?.aiPrediction)
+    const payloadAi = pickRaceAiBundle(merged.aiPrediction, merged.analysis?.aiPrediction)
     if (payloadAi) {
       setAiPredictionsCache((prev) => {
         if (!replace && raceAiBundleHasUsableProbs(prev.get(id))) return prev
@@ -1019,7 +1050,7 @@ function pushRaceHistory(id: string) {
         next.set(id, payloadAi)
         return next
       })
-    } else if (replace && (data.aiPrediction !== undefined || data.analysis?.aiPrediction !== undefined)) {
+    } else if (replace && (merged.aiPrediction !== undefined || merged.analysis?.aiPrediction !== undefined)) {
       setAiPredictionsCache((prev) => {
         if (!prev.has(id)) return prev
         const next = new Map(prev)
@@ -1027,10 +1058,10 @@ function pushRaceHistory(id: string) {
         return next
       })
     }
-    if (isStatBoardBaselineReady(data.statBoard ?? null)) {
+    if (isStatBoardBaselineReady(merged.statBoard ?? null)) {
       setStatBoardCache((prev) => {
         const next = new Map(prev)
-        next.set(id, data.statBoard!)
+        next.set(id, merged.statBoard!)
         return next
       })
       setStatFailedRaceIds((prev) => {
@@ -1040,10 +1071,10 @@ function pushRaceHistory(id: string) {
         return next
       })
     }
-    if (data.scoreEntries && data.scoreEntries.length > 0) {
+    if (merged.scoreEntries && merged.scoreEntries.length > 0) {
       setRaceScoreEntries((prev) => {
         const seen = new Set(prev.map((entry) => entry.id))
-        const added = data.scoreEntries!.filter((entry) => entry.id && !seen.has(entry.id))
+        const added = merged.scoreEntries!.filter((entry) => entry.id && !seen.has(entry.id))
         return added.length > 0 ? [...prev, ...added] : prev
       })
     }
