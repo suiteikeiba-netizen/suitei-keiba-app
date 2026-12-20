@@ -1800,7 +1800,7 @@ const readSharedRoi = unstable_cache(
     ])
     return { ...body, planRaces }
   },
-  ["card-roi-response-v2-20261219"],
+  ["card-roi-response-v3-20261226"],
   { revalidate: 10 * 60 }
 )
 

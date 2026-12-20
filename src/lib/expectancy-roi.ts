@@ -10,9 +10,9 @@ export const SERVICE_START = "2026-12-12"
  * 回収率統計の集計開始日。
  * 12月12日〜13日の確定ロックは削除せず残し、統計の分母・分子には入れない。
  */
-export const ROI_STATS_START = "2026-12-19"
+export const ROI_STATS_START = "2026-12-26"
 /** 画面の案内・グラフ説明で使う本番統計開始の表記（コードと必ず一致させる）。 */
-export const ROI_STATS_PUBLIC_LABEL = "2026年12月19日（土）本番統計公式スタート"
+export const ROI_STATS_PUBLIC_LABEL = "2026年12月26日（土）本番統計公式スタート"
 const ROI_FIRST_YEAR = 2026
 const ROI_KEEP_YEARS = 5
 
