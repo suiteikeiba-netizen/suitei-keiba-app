@@ -12,6 +12,7 @@ import {
   isFastRaceCardFetch,
   loadAiPredictionsForDate,
   loadAiPredictionsForRace,
+  readBundledAiPredictionForRace,
   setFastRaceCardFetch,
   type RaceAiPredictionBundle,
 } from "@/lib/ai-predictions"
@@ -46,11 +47,17 @@ import { buildRaceLockStatus, isPastLockCutoff } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
 import { loadJockeyRideSampleMap, loadRaceScoreEntries, loadScoreEntriesForRaces, warmCourseHistory } from "@/lib/race-entries"
 import { attachConfirmedToTop10Picks, loadRoiRecords } from "@/lib/roi-records"
-import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
+import {
+  buildCautionRescueContext,
+  extractColdAxes,
+  extractCourseHotCount,
+  resolveEffectiveOdds,
+} from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
-import { isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
 import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
+import { readFastRaceCardSnapshotFallback } from "@/lib/fast-race-snapshot"
 import {
   applyLiveRacePatch,
   defaultFeaturedRaceId,
@@ -1462,7 +1469,70 @@ function revalidateMeetingInBackground(date: string, venue: string) {
 const FAST_RACE_WARM_WAIT_MS = 300
 const FAST_RACE_DB_FALLBACK_TIMEOUT_MS = 2_500
 const FAST_LIVE_PATCH_TIMEOUT_MS = 1_500
+const STAT_DB_RAW_TIMEOUT_MS = 4_000
 const STAT_ENDPOINT_TIMEOUT_MS = 25_000
+
+/** Supabase 無応答・タイムアウト時専用。同梱スナップショット＋同梱AI予測から15軸・買い目・評価一式を算出する。 */
+function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | null {
+  const fallbackRace = readFastRaceCardSnapshotFallback(raceId)
+  if (!fallbackRace) return null
+  const bundledAi = readBundledAiPredictionForRace(raceId, { includeModels: false })
+  const usableAi = raceAiBundleHasUsableProbs(bundledAi) ? bundledAi : null
+  const analysis = computeRaceAnalysis(fallbackRace, [], asOf, usableAi, null)
+  const evalByKey: Record<
+    string,
+    {
+      lowRoiCount: number
+      highRoiCount: number
+      goodFactorCount: number
+      modalHotCount?: number
+      modalColdCount?: number
+      modalColdAxes?: string[]
+      modalCourseHotCount?: number
+      pureModalScore?: number
+      cautionRescue?: ReturnType<typeof buildCautionRescueContext>
+    }
+  > = {}
+  for (const row of analysis.evaluated) {
+    const snap = {
+      lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+      highRoiCount: row.evaluation.highRoiCount ?? 0,
+      goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+      modalHotCount: row.evaluation.modal15?.hotCount,
+      modalColdCount: row.evaluation.modal15?.coldCount,
+      modalColdAxes: extractColdAxes(row.evaluation),
+      modalCourseHotCount: extractCourseHotCount(row.evaluation),
+      pureModalScore: row.evaluation.modal15?.pureScore,
+      cautionRescue: buildCautionRescueContext(row.evaluation),
+    }
+    if (row.horseNumber > 0) evalByKey[String(row.horseNumber)] = snap
+    if (row.horseName) evalByKey[`name:${row.horseName.trim()}`] = snap
+  }
+  const statBoard = buildStatBoard(
+    fallbackRace,
+    evalByKey,
+    usableAi,
+    emptyMaterials(),
+    analysis.forecast.marks
+  )
+  const raceWithSpeed = applySpeedIndexFromStatBoard(fallbackRace, statBoard)
+  const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
+  for (const horseView of statBoard.horses) {
+    if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
+    if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
+  }
+  const nextEvaluated = applyStatBadgesToEvaluated(raceWithSpeed, analysis.evaluated, usableAi, badgesByKey)
+  const updated: RacePayload = {
+    race: raceWithSpeed,
+    analysis: {
+      ...analysis,
+      evaluated: nextEvaluated,
+    },
+    aiPrediction: usableAi,
+    statBoard,
+  }
+  return updated.analysis.lockStatus.locked ? updated : { ...withLiveMarks(updated), statBoard }
+}
 
 function withTimeoutFallback<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -1515,10 +1585,13 @@ async function buildFastRaceLeanFromDb(raceId: string) {
     withTimeoutFallback(loadAiPredictionsForRace(raceId, { includeModels: false }), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null),
     withTimeoutFallback(loadFrozenRaceSnapshot(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null),
   ])
-  const raw =
+  const rawFromDb =
     leanRaw ??
     (await withTimeoutFallback(reloadUpcomingRaceDrawFromDatabase(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null)) ??
     (await withTimeoutFallback(loadUpcomingRaceRaw(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null))
+  const raw = rawFromDb?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")
+    ? rawFromDb
+    : readFastRaceCardSnapshotFallback(raceId)
   if (!raw?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
     return { race: null, analysis: null, aiPrediction: null }
   }
@@ -1526,7 +1599,10 @@ async function buildFastRaceLeanFromDb(raceId: string) {
   if (canServeFrozenAnalysis(race, frozen)) {
     return fastRaceBody(frozenRacePayload(race, todayInTokyo(), frozen))
   }
-  const usableAi = raceAiBundleHasUsableProbs(aiPrediction) ? aiPrediction : null
+  const fallbackAi = raceAiBundleHasUsableProbs(aiPrediction)
+    ? aiPrediction
+    : readBundledAiPredictionForRace(raceId, { includeModels: false })
+  const usableAi = raceAiBundleHasUsableProbs(fallbackAi) ? fallbackAi : null
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
   const lockStatus = isPreDrawRace(race)
     ? {
@@ -1646,9 +1722,9 @@ async function buildFastRaceResponseInner(raceId: string) {
 const readSharedSpotlight = unstable_cache(
   async (asOf: string) => {
     void asOf
-    const warm = await readWarmSpotlight()
+    const warm = await withTimeoutFallback(readWarmSpotlight(), 2_000, null)
     if (warm) {
-      const overlaid = await overlayWarmSpotlight(warm)
+      const overlaid = await withTimeoutFallback(overlayWarmSpotlight(warm), 2_000, warm.body)
       if (warmSpotlightReadyForServe(overlaid)) return overlaid
     }
     return cachedSpotlight()
@@ -1728,8 +1804,22 @@ async function handleCardGet(request: Request) {
         base = await acceptCachedRacePayload(raceId, base)
       }
       if (!base) {
-        const rawRace = await withRaceDbTimeout(loadUpcomingRaceRaw(raceId), null)
-        if (!rawRace) return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
+        const rawRace = await withTimeoutFallback(loadUpcomingRaceRaw(raceId), STAT_DB_RAW_TIMEOUT_MS, null)
+        if (!rawRace) {
+          const fallback = buildFallbackStatPayload(raceId, asOf)
+          if (fallback) {
+            return json(
+              {
+                raceId,
+                statBoard: fallback.statBoard ?? null,
+                analysis: fallback.analysis,
+                locked: fallback.analysis.lockStatus.locked,
+              },
+              CACHE_NO_STORE
+            )
+          }
+          return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
+        }
         const frozen = await withRaceDbTimeout(loadFrozenRaceSnapshot(raceId), null)
         if (canServeFrozenAnalysis(rawRace, frozen)) {
           base = rememberRace(frozenRacePayload(rawRace, asOf, frozen))
@@ -1739,6 +1829,20 @@ async function handleCardGet(request: Request) {
       }
       const overlaid = await overlayRacePayload(base, isFullyImmutableSnapshot(base))
       const hasStat = isStatBoardBaselineReady(overlaid.statBoard ?? null)
+      if (!hasStat) {
+        const fallback = buildFallbackStatPayload(raceId, asOf)
+        if (fallback) {
+          return json(
+            {
+              raceId,
+              statBoard: fallback.statBoard ?? null,
+              analysis: fallback.analysis,
+              locked: fallback.analysis.lockStatus.locked,
+            },
+            CACHE_NO_STORE
+          )
+        }
+      }
       const cacheHeader = hasStat ? raceCacheControl(overlaid) : CACHE_NO_STORE
       if (overlaid.analysis.lockStatus.locked) {
         return json({ raceId, statBoard: overlaid.statBoard ?? null, locked: true }, cacheHeader)
@@ -1753,11 +1857,21 @@ async function handleCardGet(request: Request) {
         cacheHeader
       )
     })()
-    return await withTimeoutFallback(
-      statTask,
-      STAT_ENDPOINT_TIMEOUT_MS,
-      json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
-    )
+    const statTimeoutResult = await withTimeoutFallback(statTask, STAT_ENDPOINT_TIMEOUT_MS, null)
+    if (statTimeoutResult) return statTimeoutResult
+    const fallback = buildFallbackStatPayload(raceId, todayInTokyo())
+    if (fallback) {
+      return json(
+        {
+          raceId,
+          statBoard: fallback.statBoard ?? null,
+          analysis: fallback.analysis,
+          locked: fallback.analysis.lockStatus.locked,
+        },
+        CACHE_NO_STORE
+      )
+    }
+    return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
   }
 
   if (part === "live") {
@@ -1780,15 +1894,19 @@ async function handleCardGet(request: Request) {
       const body = await buildRacePartJson(sealedPack)
       return json(body, EDGE_CACHE_LOCKED)
     }
-    const warm = await readWarmRace(raceId)
+    const warm = await withTimeoutFallback(readWarmRace(raceId), 2_000, null)
     if (warm && openRaceCacheable(warm)) {
       const body = await buildRacePartJson(warm)
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
       return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
     }
-    const rawRace = await loadUpcomingRaceRaw(raceId)
+    const rawRace = await withTimeoutFallback(loadUpcomingRaceRaw(raceId), STAT_DB_RAW_TIMEOUT_MS, null)
     if (!rawRace) {
-      return json({ race: null, analysis: null, aiPrediction: null }, EDGE_CACHE_BOARD)
+      const fallback = buildFallbackStatPayload(raceId, asOf)
+      if (fallback) {
+        return json(fastRaceBody(fallback), CACHE_NO_STORE)
+      }
+      return json({ race: null, analysis: null, aiPrediction: null }, CACHE_NO_STORE)
     }
     const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
     const body = await buildRacePartJson(payload)

@@ -2,6 +2,7 @@ import "server-only"
 
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
+import bundledInferenceJson from "../../ml/artifacts/latest_upcoming_predictions.json"
 import { createServerSupabase } from "@/lib/supabase-server"
 import type {
   AiHorsePredictionRecord,
@@ -25,6 +26,8 @@ const CACHE_TTL_MS = 60 * 1000
 const AI_RACE_FETCH_TIMEOUT_MS = 8_000
 /** fast=1 初回出走表用。合計応答を数秒以内に収める。 */
 const AI_RACE_FETCH_FAST_TIMEOUT_MS = 1_500
+/** 開催日一括 ai_* 取得の上限。超過時はローカル/同梱推論キャッシュへフォールバックする。 */
+const AI_DATE_FETCH_TIMEOUT_MS = 4_000
 
 let fastRaceCardFetch = false
 
@@ -213,26 +216,111 @@ function mapHorseRow(r: RawRow): AiHorsePredictionRecord {
   }
 }
 
-function readLocalInferenceCache(): {
+type ParsedInferenceCache = {
   models: AiModelRunRecord[]
   races: AiRacePredictionRecord[]
   horses: AiHorsePredictionRecord[]
-} | null {
+}
+
+let bundledInferenceCacheMemo: ParsedInferenceCache | null = null
+
+function parseInferenceCacheObject(parsed: {
+  models?: RawRow[]
+  races?: RawRow[]
+  horses?: RawRow[]
+}): ParsedInferenceCache {
+  return {
+    models: Array.isArray(parsed.models) ? parsed.models.map(mapModelRow) : [],
+    races: Array.isArray(parsed.races) ? parsed.races.map(mapRaceRow) : [],
+    horses: Array.isArray(parsed.horses) ? parsed.horses.map(mapHorseRow) : [],
+  }
+}
+
+function readBundledInferenceCache(): ParsedInferenceCache | null {
+  if (bundledInferenceCacheMemo) return bundledInferenceCacheMemo
   try {
-    if (!existsSync(LOCAL_CACHE_PATH)) return null
-    const parsed = JSON.parse(readFileSync(LOCAL_CACHE_PATH, "utf-8")) as {
+    const raw = bundledInferenceJson as unknown as {
       models?: RawRow[]
       races?: RawRow[]
       horses?: RawRow[]
     }
-    return {
-      models: Array.isArray(parsed.models) ? parsed.models.map(mapModelRow) : [],
-      races: Array.isArray(parsed.races) ? parsed.races.map(mapRaceRow) : [],
-      horses: Array.isArray(parsed.horses) ? parsed.horses.map(mapHorseRow) : [],
-    }
+    if (!raw || typeof raw !== "object") return null
+    bundledInferenceCacheMemo = parseInferenceCacheObject(raw)
+    return bundledInferenceCacheMemo
   } catch {
     return null
   }
+}
+
+function readLocalInferenceCache(): ParsedInferenceCache | null {
+  try {
+    if (existsSync(LOCAL_CACHE_PATH)) {
+      const parsed = JSON.parse(readFileSync(LOCAL_CACHE_PATH, "utf-8")) as {
+        models?: RawRow[]
+        races?: RawRow[]
+        horses?: RawRow[]
+      }
+      return parseInferenceCacheObject(parsed)
+    }
+  } catch {
+    // Cloudflare Workers など fs 不可環境では同梱 JSON へフォールバック
+  }
+  return readBundledInferenceCache()
+}
+
+/** DB 無応答・タイムアウト時専用。同梱推論キャッシュから対象レースの AI 予測を即座に返す。 */
+export function readBundledAiPredictionForRace(
+  raceId: string,
+  options?: { includeModels?: boolean }
+): RaceAiPredictionBundle | null {
+  if (!raceId) return null
+  const local = readLocalInferenceCache()
+  if (!local) return null
+  const racePrediction = local.races.find((r) => r.raceId === raceId) ?? null
+  const horses = horsesForModel(
+    local.horses.filter((h) => h.raceId === raceId).sort((a, b) => a.horseNumber - b.horseNumber),
+    racePrediction?.modelVersion ?? ""
+  )
+  if (!racePrediction && horses.length === 0) return null
+  const includeModels = options?.includeModels ?? false
+  return {
+    racePrediction,
+    horses,
+    models: includeModels ? local.models.filter((m) => m.isActive) : [],
+    source: "local-cache",
+  }
+}
+
+/** DB 無応答・タイムアウト時専用。同梱推論キャッシュから指定開催日の AI 予測マップを即座に返す。 */
+export function readBundledAiPredictionsForDate(raceDate: string): Map<string, RaceAiPredictionBundle> {
+  const byRaceId = new Map<string, RaceAiPredictionBundle>()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raceDate)) return byRaceId
+  const local = readLocalInferenceCache()
+  if (!local) return byRaceId
+  const races = local.races.filter((r) => r.raceDate === raceDate)
+  const horses = local.horses.filter((h) => h.raceDate === raceDate)
+  if (races.length === 0 && horses.length === 0) return byRaceId
+  const raceMap = new Map(races.map((r) => [r.raceId, r]))
+  const horsesMap = new Map<string, AiHorsePredictionRecord[]>()
+  for (const h of horses) {
+    const list = horsesMap.get(h.raceId) ?? []
+    list.push(h)
+    horsesMap.set(h.raceId, list)
+  }
+  const ids = new Set<string>([...raceMap.keys(), ...horsesMap.keys()])
+  for (const id of ids) {
+    const racePrediction = raceMap.get(id) ?? null
+    byRaceId.set(id, {
+      racePrediction,
+      horses: horsesForModel(
+        (horsesMap.get(id) ?? []).sort((a, b) => a.horseNumber - b.horseNumber),
+        racePrediction?.modelVersion ?? ""
+      ),
+      models: [],
+      source: "local-cache",
+    })
+  }
+  return byRaceId
 }
 
 function isMissingRelationError(error: { code?: string; message?: string } | null | undefined): boolean {
@@ -294,15 +382,19 @@ export async function loadAiPredictionsForDate(raceDate: string): Promise<Map<st
     if (Date.now() >= supabaseTableMissingUntil) {
       try {
         const supabase = createServerSupabase()
-        const [racesRes, horsesRes] = await Promise.all([
-          supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_date", raceDate),
-          supabase
-            .from("ai_horse_predictions")
-            .select(AI_HORSE_PREDICTION_COLUMNS)
-            .eq("race_date", raceDate)
-            .order("horse_number", { ascending: true })
-            .limit(1000),
-        ])
+        const [racesRes, horsesRes] = await withTimeoutReject(
+          Promise.all([
+            supabase.from("ai_race_predictions").select(AI_RACE_PREDICTION_COLUMNS).eq("race_date", raceDate),
+            supabase
+              .from("ai_horse_predictions")
+              .select(AI_HORSE_PREDICTION_COLUMNS)
+              .eq("race_date", raceDate)
+              .order("horse_number", { ascending: true })
+              .limit(1000),
+          ]),
+          AI_DATE_FETCH_TIMEOUT_MS,
+          "ai-date-predictions-timeout"
+        )
         const firstErr = racesRes.error || horsesRes.error
         if (firstErr) {
           if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
@@ -457,6 +549,8 @@ export async function loadAiPredictionsForRace(
         const firstErr = raceRes.error || horseRes.error
         if (firstErr) {
           if (isMissingRelationError(firstErr)) supabaseTableMissingUntil = Date.now() + CACHE_TTL_MS
+          const fallback = readBundledAiPredictionForRace(raceId, { includeModels })
+          if (fallback) return fallback
           return emptyAiErrorBundle()
         }
         if (raceRes.data || (horseRes.data && horseRes.data.length > 0)) {
@@ -475,6 +569,8 @@ export async function loadAiPredictionsForRace(
         }
         return emptyAiDbBundle()
       } catch {
+        const fallback = readBundledAiPredictionForRace(raceId, { includeModels })
+        if (fallback) return fallback
         return emptyAiErrorBundle()
       }
     }

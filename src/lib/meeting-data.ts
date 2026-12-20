@@ -1,8 +1,9 @@
-import { loadAiPredictionsForDate } from "@/lib/ai-predictions"
+import { loadAiPredictionsForDate, readBundledAiPredictionsForDate } from "@/lib/ai-predictions"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { readCardCacheMeeting } from "@/lib/card-warmup"
 import { isHybridTop10Complete, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
+import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import {
@@ -30,6 +31,23 @@ const SPOTLIGHT_LOCKED_TTL_MS = 6 * 60 * 60 * 1000
 const ODDS_PENDING_PROBE_TTL_MS = 15 * 1000
 const ODDS_PUBLISHED_PROBE_TTL_MS = 60 * 1000
 const SPOTLIGHT_COMPUTE_COOLDOWN_MS = 10 * 60 * 1000
+const SPOTLIGHT_DB_TIMEOUT_MS = 3_000
+
+function withSpotlightTimeout<T>(promise: PromiseLike<T>, fallback: T, ms = SPOTLIGHT_DB_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
 
 type MeetingCache = {
   at: number
@@ -109,27 +127,36 @@ async function meetingDayOddsPublished(date: string): Promise<boolean> {
   if (hit && now - hit.at < (hit.value ? ODDS_PUBLISHED_PROBE_TTL_MS : ODDS_PENDING_PROBE_TTL_MS)) {
     return hit.value
   }
+  const fallbackCheck = () => {
+    const fallbackRaces = readFastRaceCardSnapshotsForDateFallback(date)
+    return fallbackRaces.length > 0 && daySpotlightOddsPublishedFromRaces(fallbackRaces)
+  }
   try {
     const supabase = createServerSupabase()
     const nextDate = addIsoDays(date, 1)
-    const { data, error } = await supabase
-      .from("upcoming_races")
-      .select("race_id,race_label,horse_number,win_odds,popularity,is_scratched,venue,race_no,surface,distance,direction,track_condition")
-      .gte("race_id", `${date}|`)
-      .lt("race_id", `${nextDate}|`)
-      .limit(800)
-    if (error || !data) {
-      oddsPublishedProbeCache.set(date, { at: now, value: false })
-      return false
+    const res = await withSpotlightTimeout(
+      supabase
+        .from("upcoming_races")
+        .select("race_id,race_label,horse_number,win_odds,popularity,is_scratched,venue,race_no,surface,distance,direction,track_condition")
+        .gte("race_id", `${date}|`)
+        .lt("race_id", `${nextDate}|`)
+        .limit(800),
+      null
+    )
+    if (!res || res.error || !res.data) {
+      const published = fallbackCheck()
+      oddsPublishedProbeCache.set(date, { at: now, value: published })
+      return published
     }
     const published = daySpotlightOddsPublishedFromRaces(
-      racesFromRows(data as Record<string, unknown>[])
+      racesFromRows(res.data as Record<string, unknown>[])
     )
     oddsPublishedProbeCache.set(date, { at: now, value: published })
     return published
   } catch {
-    oddsPublishedProbeCache.set(date, { at: now, value: false })
-    return false
+    const published = fallbackCheck()
+    oddsPublishedProbeCache.set(date, { at: now, value: published })
+    return published
   }
 }
 
@@ -179,19 +206,23 @@ function raceFromCardCache(row: { id: string; payload: unknown }): {
 
 async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): Promise<ExpectancyPick[]> {
   const venues = [...new Set(summaries.filter((race) => race.meetingDate === date).map((race) => race.venue))]
-  const races: UpcomingRace[] = []
-  for (const venue of venues) {
-    const batch = await loadUpcomingVenueRacesRaw(date, venue)
-    races.push(...batch)
+  const venueBatches = await Promise.all(
+    venues.map((venue) => withSpotlightTimeout(loadUpcomingVenueRacesRaw(date, venue), [] as UpcomingRace[]))
+  )
+  const races: UpcomingRace[] = venueBatches.flat()
+  if (races.length === 0) {
+    const fallbackRaces = readFastRaceCardSnapshotsForDateFallback(date)
+    if (fallbackRaces.length === 0) return []
+    const bundledAi = readBundledAiPredictionsForDate(date)
+    return topExpectancy(fallbackRaces, [], bundledAi)
   }
-  if (races.length === 0) return []
 
   const rawById = new Map(races.map((race) => [race.id, race]))
   const cachedRaceById = new Map<string, UpcomingRace>()
   const aiByRaceId = new Map<string, RaceAiPredictionBundle>()
   await Promise.all(
     venues.map(async (venue) => {
-      const rows = await readCardCacheMeeting(date, venue).catch(() => [])
+      const rows = await withSpotlightTimeout(readCardCacheMeeting(date, venue).catch(() => []), [])
       for (const row of rows) {
         const hit = raceFromCardCache(row)
         const live = hit ? rawById.get(hit.race.id) : undefined
@@ -203,13 +234,19 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
   )
 
   const needsForm = races.filter((race) => !cachedRaceById.has(race.id))
-  const formed = needsForm.length > 0 ? await attachHorseForm(needsForm) : []
+  const formed = needsForm.length > 0 ? await withSpotlightTimeout(attachHorseForm(needsForm), needsForm) : []
   const formedById = new Map(formed.map((race) => [race.id, race]))
   const withForm = races.map((race) => cachedRaceById.get(race.id) ?? formedById.get(race.id) ?? race)
 
-  const scoreMap = await loadScoreEntriesForRaces(withForm).catch(() => new Map<string, RaceEntry[]>())
+  const scoreMap = await withSpotlightTimeout(
+    loadScoreEntriesForRaces(withForm).catch(() => new Map<string, RaceEntry[]>()),
+    new Map<string, RaceEntry[]>()
+  )
   const entries = withForm.flatMap((race) => scoreMap.get(race.id) ?? [])
-  const aiLoaded = await loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>())
+  const aiLoaded = await withSpotlightTimeout(
+    loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
+    readBundledAiPredictionsForDate(date)
+  )
   for (const [raceId, bundle] of aiLoaded) {
     if (!aiByRaceId.has(raceId)) aiByRaceId.set(raceId, bundle)
   }
@@ -237,7 +274,10 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     )
     const stored =
       statDates.length > 0
-        ? await loadFrozenTop10ForDates(statDates).catch(() => new Map<string, FrozenTop10Snapshot>())
+        ? await withSpotlightTimeout(
+            loadFrozenTop10ForDates(statDates).catch(() => new Map<string, FrozenTop10Snapshot>()),
+            new Map<string, FrozenTop10Snapshot>()
+          )
         : new Map<string, FrozenTop10Snapshot>()
     const days: SpotlightDayResult[] = []
     for (const day of groupedDays) {
@@ -257,7 +297,7 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
             spotlightComputeCooldown.set(day.date, Date.now())
             if (isHybridTop10Complete(refreshed)) {
               picks = refreshed
-              await saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+              void saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
             }
           }
         }
