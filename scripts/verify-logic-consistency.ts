@@ -92,7 +92,6 @@ import {
 } from "../src/lib/stat-plan"
 import { horseIdentityKey, racesFromRows, type UpcomingHorse, type UpcomingRace } from "../src/lib/upcoming"
 import {
-  CUSHION_KENKON_TAG,
   evaluateCushionPedigreeFilter,
   EXCLUDED_WESTERN_TURF_VENUES,
 } from "../src/lib/cushion-pedigree-filter"
@@ -885,12 +884,6 @@ async function main() {
     if (all.includes(5)) {
       c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
     }
-    if (board.upset.on && board.kenkon.active) {
-      const kAxes = extractAxisNumbers(board.kenkon.tickets)
-      if (!kAxes.includes(10)) {
-        c1Failures.push(`ケース1E失敗: 乾坤一擲プランが実測穴馬(10番)を軸にしていない (kenkonAxes=${kAxes.join(",")})`)
-      }
-    }
   }
 
   // 実データ（直近の確定・開催レース）検証
@@ -1031,7 +1024,7 @@ async function main() {
       horses.map((h) => ({
         number: h.number,
         name: h.name,
-        prob: h.number === 1 ? 0.22 : h.number === 8 ? 0.12 : h.number === 9 ? 0.08 : 0.04,
+        prob: h.number === 1 ? 0.25 : h.number === 8 ? 0.12 : h.number === 9 ? 0.08 : 0.04,
         odds: null,
         expectedRoi: null,
         evComputable: false,
@@ -1047,7 +1040,7 @@ async function main() {
       { mark: "▲", number: 8, name: "オッズ到達馬8" },
     ])
     const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
-    if (!board.upset.on || !board.kenkon.active) {
+    if (board.dataPass?.on || !board.aiPlan.active) {
       c5Failures.push("ロック後オッズ到達時に stat-plan 側の期待値再計算（expectedRoi>=100%）が反映されていない")
     }
   }
@@ -1431,21 +1424,16 @@ async function main() {
       c8Failures.push(`ロック後オッズ補完が破損 (${JSON.stringify(lockedFallback)})`)
     }
 
-    // resolveStatPlanSelection の4区分排他テスト
+    // resolveStatPlanSelection の2区分＋見送り排他テスト
     const dummyPlan = { id: "ai" as const, title: "【AI推奨・最適買い目プラン】", active: true, summary: "", lines: ["単勝 1", "複勝 1"], tickets: [], pointCount: 2 }
-    const dummyKenkonOn = { id: "kenkon" as const, title: "【乾坤一擲プラン】", active: true, summary: "", lines: ["単勝 10", "複勝 10"], tickets: [], pointCount: 2 }
-    const dummyKenkonOff = { id: "kenkon" as const, title: "【乾坤一擲プラン】", active: false, summary: "条件を満たす穴馬がいないため見送り", lines: [], tickets: [], pointCount: 0 }
     const baseBoard = { baseline: { value: null, races: 0, source: "none" as const, label: "" }, horses: [] }
-    if (resolveStatPlanSelection({ ...baseBoard, graded: true, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOn, aiPlan: { ...dummyPlan, title: "【重賞専用プラン】G1" } }).roiCategory !== "graded") {
+    if (resolveStatPlanSelection({ ...baseBoard, graded: true, aiPlan: { ...dummyPlan, title: "【重賞専用プラン】G1" } }).roiCategory !== "graded") {
       c8Failures.push("resolveStatPlanSelection: 重賞優先振り分けが破損")
     }
-    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOn, aiPlan: dummyPlan }).roiCategory !== "kenkon") {
-      c8Failures.push("resolveStatPlanSelection: 乾坤一擲振り分けが破損")
+    if (resolveStatPlanSelection({ ...baseBoard, graded: false, dataPass: { on: true, reason: "見送り" }, aiPlan: dummyPlan }).roiCategory !== null) {
+      c8Failures.push("resolveStatPlanSelection: 見送り時に統計除外(null)にならない")
     }
-    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: true, guard: "", reasons: ["x"] }, kenkon: dummyKenkonOff, aiPlan: dummyPlan }).roiCategory !== null) {
-      c8Failures.push("resolveStatPlanSelection: 乾坤一擲見送り時に統計除外(null)にならない")
-    }
-    if (resolveStatPlanSelection({ ...baseBoard, graded: false, upset: { on: false, guard: "", reasons: [] }, kenkon: dummyKenkonOff, aiPlan: dummyPlan }).roiCategory !== "ai-normal") {
+    if (resolveStatPlanSelection({ ...baseBoard, graded: false, aiPlan: dummyPlan }).roiCategory !== "ai-normal") {
       c8Failures.push("resolveStatPlanSelection: 通常レース振り分けが破損")
     }
 
@@ -2887,12 +2875,12 @@ async function main() {
     if (!resCold.eligible || !resCold.isCushionMine || resCold.isCushionPedigreeGood) {
       c15Failures.push(`本州8場Cold地雷判定異常: eligible=${resCold.eligible}, good=${resCold.isCushionPedigreeGood}, mine=${resCold.isCushionMine}`)
     }
-    if (!statPlanSrc.includes("CUSHION_KENKON_TAG") || !statPlanSrc.includes("isCushionMine")) {
-      c15Failures.push(`src/lib/stat-plan.ts に ${CUSHION_KENKON_TAG} または isCushionMine 除外処理がありません`)
+    if (!statPlanSrc.includes("isCushionMine")) {
+      c15Failures.push("src/lib/stat-plan.ts に isCushionMine 除外処理がありません")
     }
 
     c15Details.push('import_jravan.py "cushion": None ハードコード廃止 ＆ enrich_entry_cushion 実装確認済み')
-    c15Details.push("札幌・函館（洋芝2場）除外確認済み ／ 東京硬め(10.1)での好相性Hot・不適注意Cold・乾坤一擲連動すべてOK")
+    c15Details.push("札幌・函館（洋芝2場）除外確認済み ／ 東京硬め(10.1)での好相性Hot・不適注意Cold判定すべてOK")
   }
   results.push({
     id: "15",
@@ -3450,9 +3438,6 @@ async function main() {
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     const meetingDataSrc = readFileSync(resolve(root, "src/lib/meeting-data.ts"), "utf8")
     const expectancySrc = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
-    if (cardBoardSrc.includes('sel.mode === "kenkon-pass") ids.add')) {
-      c20Failures.push("card-board.tsx の kenkonRaceIds に kenkon-pass が混入している")
-    }
     if (!cardBoardSrc.includes("データ見送り") || !cardBoardSrc.includes("重賞見送り")) {
       c20Failures.push("card-board.tsx のレース一覧に データ見送り / 重賞見送り 同期表示がない")
     }
@@ -3463,7 +3448,7 @@ async function main() {
       c20Failures.push("meeting-data.ts の凍結Top10参照開始日が ROI_STATS_START 基準ではない")
     }
     if (!expectancySrc.includes("isCompletePassSelection(sel)") || !expectancySrc.includes('sel.mode === "graded-pass"')) {
-      c20Failures.push("expectancy.ts が resolveStatPlanSelection による data-pass / kenkon-pass / graded-pass 除外を行っていない")
+      c20Failures.push("expectancy.ts が resolveStatPlanSelection による data-pass / graded-pass 除外を行っていない")
     }
 
     // モック検証：graded-pass（期待値不足の重賞）が注目馬10選から完全除外されること
@@ -4364,25 +4349,7 @@ async function main() {
       }
     }
 
-    // 乾坤一擲15点構成検証（3連複7点＋3連単8点＝15点、単複ワイド馬連なし）
-    if (!gBoard.kenkon.active) {
-      c26Failures.push("乾坤一擲テストケースで乾坤一擲プランが発火していない")
-    } else {
-      const kTrio = gBoard.kenkon.tickets.filter((t) => t.kind === "3連複").length
-      const kTrifecta = gBoard.kenkon.tickets.filter((t) => t.kind === "3連単").length
-      const kOther = gBoard.kenkon.tickets.filter((t) => t.kind !== "3連複" && t.kind !== "3連単").length
-      if (gBoard.kenkon.pointCount !== 15 || kTrio !== 7 || kTrifecta !== 8 || kOther !== 0) {
-        c26Failures.push(`乾坤一擲15点構成不一致 (total=${gBoard.kenkon.pointCount}, 3複=${kTrio}, 3単=${kTrifecta}, 他=${kOther})`)
-      }
-      const kLinesJoined = gBoard.kenkon.lines.join("\n")
-      for (const required of ["【3連複フォーメーション】", "【3連単フォーメーション】", "合計：15点"]) {
-        if (!kLinesJoined.includes(required)) {
-          c26Failures.push(`乾坤一擲フォーメーション1行表示に ${required} が欠落`)
-        }
-      }
-    }
-
-    // 3区分回収率統計 settleStatPlan の馬単・3連単着順厳密一致検証
+    // 2区分回収率統計 settleStatPlan の馬単・3連単着順厳密一致検証
     const exactHit = settleStatPlan(gBoard.aiPlan, [
       { type: "単勝", combo: "1", payout: 340, popularity: 1 },
       { type: "複勝", combo: "2", payout: 180, popularity: 2 },
@@ -4422,19 +4389,18 @@ async function main() {
       !ticketRoiChartSrc.includes("総投資額：") ||
       !ticketRoiChartSrc.includes("総払戻金：") ||
       !ticketRoiChartSrc.includes('label: "AI推奨"') ||
-      !ticketRoiChartSrc.includes('label: "乾坤一擲"') ||
       !ticketRoiChartSrc.includes('label: "重賞専用"') ||
       !ticketRoiChartSrc.includes("説明を見る") ||
       !ticketRoiChartSrc.includes("説明を閉じる")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx のシンプル3区分・説明を見る集約・4タブ構成（3連単）・総投資額/総払戻金表示が不足している")
+      c26Failures.push("ticket-roi-chart.tsx のシンプル2区分・説明を見る集約・4タブ構成（3連単）・総投資額/総払戻金表示が不足している")
     }
     if (
       ticketRoiChartSrc.includes("AI推奨（通常）") ||
-      ticketRoiChartSrc.includes("乾坤一擲（穴馬）") ||
+      ticketRoiChartSrc.includes("乾坤一擲") ||
       ticketRoiChartSrc.includes("回収率の算出ルール")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx に旧カッコ付き表記または旧ルールボタン残骸が残存している")
+      c26Failures.push("ticket-roi-chart.tsx に旧カッコ付き表記・乾坤一擲残骸または旧ルールボタン残骸が残存している")
     }
     if (
       !roiChartSrc.includes("説明を見る") ||
@@ -4448,18 +4414,16 @@ async function main() {
     const statPlanPanelSrc26 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
     if (
       !statPlanPanelSrc26.includes('"【AI推奨】"') ||
-      !statPlanPanelSrc26.includes('"【乾坤一擲】"') ||
       !statPlanPanelSrc26.includes('"【重賞専用】"')
     ) {
-      c26Failures.push("stat-plan-panel.tsx の見出しがシンプル表記（【AI推奨】/【乾坤一擲】/【重賞専用】）に統一されていない")
+      c26Failures.push("stat-plan-panel.tsx の見出しがシンプル表記（【AI推奨】/【重賞専用】）に統一されていない")
     }
     if (
-      statPlanPanelSrc26.includes("乾坤一擲区分") ||
-      statPlanPanelSrc26.includes("この買い目は「乾坤一擲」区分の買い目です") ||
+      statPlanPanelSrc26.includes("乾坤一擲") ||
       statPlanPanelSrc26.includes("3区分統計対象") ||
       statPlanPanelSrc26.includes("穴馬狙い・")
     ) {
-      c26Failures.push("stat-plan-panel.tsx に重複サブバッジ・重複案内ピルまたは旧カッコ表記が残存している")
+      c26Failures.push("stat-plan-panel.tsx に乾坤一擲残骸・重複サブバッジまたは旧カッコ表記が残存している")
     }
     if (
       !roiChartSrc.includes("flex items-center justify-between gap-2") ||
@@ -4471,11 +4435,11 @@ async function main() {
     }
 
     c26Details.push("重賞専用27点（単勝1・複勝○1・馬連流し5・馬単流し5・3連複7・3連単8）＆1行フォーメーション表示OK")
-    c26Details.push("乾坤一擲15点（3連複7・3連単8・単複ワイド廃止）＆3区分回収率統計（4タブ・3連単・総投資額/総払戻金・メーター）連動OK")
+    c26Details.push("2区分回収率統計（AI推奨・重賞専用・4タブ・3連単・総投資額/総払戻金・メーター）連動OK")
   }
   results.push({
     id: "26",
-    title: "重賞専用27点＆乾坤一擲15点フォーマット統一・フォーメーション表示・3区分統計連動検証",
+    title: "重賞専用27点フォーマット統一・フォーメーション表示・2区分統計連動検証",
     passed: c26Failures.length === 0,
     details: c26Details,
     failures: c26Failures,

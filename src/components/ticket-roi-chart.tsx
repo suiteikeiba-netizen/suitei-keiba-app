@@ -14,7 +14,6 @@ const getServerToday = () => null
 
 const CATEGORIES: { id: PlanRoiCategory; label: string }[] = [
   { id: "ai-normal", label: "AI推奨" },
-  { id: "kenkon", label: "乾坤一擲" },
   { id: "graded", label: "重賞専用" },
 ]
 
@@ -188,11 +187,11 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
   const planCounted = planStats.reduce((max, item) => Math.max(max, item.summary.races), 0)
 
   return (
-    <section aria-label="3区分回収率統計" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
+    <section aria-label="2区分回収率統計" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
       <div className="mb-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="min-w-0 truncate whitespace-nowrap rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs leading-snug font-bold tracking-[0.04em] text-[#975A16] shadow-xs sm:px-3 sm:py-1.5 sm:text-sm">
-            3区分回収率統計
+            2区分回収率統計
           </h2>
           <button
             type="button"
@@ -203,7 +202,7 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
             {descOpen ? "説明を閉じる" : "説明を見る"}
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-1" role="tablist" aria-label="回収率の区分">
+        <div className="grid grid-cols-2 gap-1" role="tablist" aria-label="回収率の区分">
           {CATEGORIES.map((item) => (
             <button
               key={item.id}
@@ -233,11 +232,7 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
               <dl className="mt-1 divide-y divide-[#E2E8E4]">
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【AI推奨】</dt>
-                  <dd>波乱判定外の通常レースにおけるAI最適買い目プランの回収率</dd>
-                </div>
-                <div className="py-1.5">
-                  <dt className="font-semibold text-[#975A16]">【乾坤一擲】</dt>
-                  <dd>波乱スイッチON＋期待値100%超穴馬（単勝10〜99.9倍）出現レース限定の15点構成（3連複7点・3連単8点）回収率</dd>
+                  <dd>平場レースにおけるAI最適買い目プランの回収率</dd>
                 </div>
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>

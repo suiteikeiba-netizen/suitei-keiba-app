@@ -216,9 +216,9 @@ function isInvestmentPassPayload(payload: unknown): boolean {
   if (sel) {
     if (sel.isPass === true) return true
     const mode = typeof sel.mode === "string" ? sel.mode : ""
-    if (mode === "data-pass" || mode === "kenkon-pass") return true
+    if (mode === "data-pass") return true
     if (mode === "graded-pass" || sel.isStatPass === true) return true
-    if (sel.roiCategory === null && (mode === "data-pass" || mode === "kenkon-pass" || mode === "graded-pass")) {
+    if (sel.roiCategory === null && (mode === "data-pass" || mode === "graded-pass")) {
       return true
     }
   }

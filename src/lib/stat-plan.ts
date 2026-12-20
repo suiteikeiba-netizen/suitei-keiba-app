@@ -2,37 +2,12 @@
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { isRideStreakGe4, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
-import {
-  CUSHION_KENKON_TAG,
-  isCushionKenkonPriorityHit,
-  type CushionPedigreeSummary,
-} from "@/lib/cushion-pedigree-filter"
-import {
-  FIRST_TIME_TREASURE_KENKON_TAG,
-  isFirstTimeTreasureHit,
-  type FirstTimeTreasureSummary,
-} from "@/lib/first-time-treasure"
-import {
-  SPEED_INDEX_TREASURE_KENKON_TAG,
-  isSpeedIndexTreasureHit,
-  type SpeedIndexTreasureSummary,
-} from "@/lib/speed-index-filter"
-import {
-  HEAVY_TURF_PCI_KENKON_TAG,
-  isHeavyTurfPciSuperHoleHit,
-  type HeavyTurfPciSummary,
-} from "@/lib/heavy-turf-pci-filter"
-import {
-  PACE_TREASURE_KENKON_TAG,
-  formatPaceTreasureBadge,
-  isPaceTreasureSuperHoleHit,
-  type PaceTreasureSummary,
-} from "@/lib/pace-treasure-filter"
-import {
-  REBOUND_FRONT_RUNNER_KENKON_TAG,
-  isReboundFrontRunnerSuperHoleHit,
-  type ReboundFrontRunnerSummary,
-} from "@/lib/rebound-front-runner-filter"
+import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
+import type { FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
+import type { SpeedIndexTreasureSummary } from "@/lib/speed-index-filter"
+import type { HeavyTurfPciSummary } from "@/lib/heavy-turf-pci-filter"
+import type { PaceTreasureSummary } from "@/lib/pace-treasure-filter"
+import type { ReboundFrontRunnerSummary } from "@/lib/rebound-front-runner-filter"
 import {
   GRADED_PACE_TREASURE_KENKON_TAG,
   isGradedPaceTreasureHit,
@@ -46,7 +21,6 @@ import {
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import {
   isDangerPopularHorse,
-  isDirtHoleCaution3RouteCException,
   isHoleCaution2Rescued,
   isModalMinefield,
   isPopularCaution2Rescued,
@@ -127,7 +101,7 @@ export type StatTicket = {
 }
 
 export type StatPlanView = {
-  id: "kenkon" | "ai"
+  id: "ai"
   title: string
   active: boolean
   summary: string
@@ -143,14 +117,12 @@ export type StatBoard = {
     source: "exact" | "band" | "venue-open" | "surface-open" | "near" | "surface-wide" | "none" | "skipped"
     label: string
   }
-  upset: { on: boolean; guard: string; reasons: string[] }
   horses: StatHorseView[]
-  kenkon: StatPlanView
   aiPlan: StatPlanView
   graded: boolean
   /** 新馬・障害・期待値不足による完全見送り判定（平場のみ・印非表示） */
   dataPass?: { on: boolean; reason: string }
-  /** 重賞の期待値不足による統計見送り判定（参考印は必ず公開・3区分統計除外） */
+  /** 重賞の期待値不足による統計見送り判定（参考印は必ず公開・回収率統計除外） */
   gradedStatPass?: { on: boolean; reason: string }
 }
 
@@ -257,7 +229,6 @@ type Signal = {
   dangerPopular: boolean
   popularCaution2Rescued: boolean
   holeCaution2Rescued: boolean
-  dirtCaution3RouteC: boolean
   hotBadgeCount: number
   aiProb: number
   pureModalScore: number
@@ -266,20 +237,14 @@ type Signal = {
   pedigreeTurf?: PedigreeTurfSummary
   cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
-  isFirstTimeTreasure: boolean
   speedIndexTreasure?: SpeedIndexTreasureSummary
-  isSpeedIndexTreasure: boolean
   heavyTurfPci?: HeavyTurfPciSummary
-  isHeavyTurfPciSuperHole: boolean
   paceTreasure?: PaceTreasureSummary
-  isPaceTreasureSuperHole: boolean
   reboundFrontRunner?: ReboundFrontRunnerSummary
-  isReboundFrontRunnerSuperHole: boolean
   gradedPaceTreasure?: GradedPaceTreasureSummary
   isGradedPaceTreasure: boolean
   dirtOuterDebut?: DirtOuterDebutSummary
   isDirtOuterDebutTreasure: boolean
-  isCushionKenkonPriority: boolean
 }
 
 function compactName(value: string) {
@@ -324,21 +289,6 @@ export function flatLowEvPassReason(input: {
     return `軸候補の期待値${Math.round(ev)}%（100%未満）かつ実測プラス根拠なしのため完全見送り`
   }
   return ""
-}
-
-export function isHandicapRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">) {
-  return `${race.raceCondition ?? ""} ${race.raceName}`.includes("ハンデ")
-}
-
-export function isTwoYearOldRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">) {
-  return /2歳|２歳/.test(`${race.raceCondition ?? ""} ${race.raceName}`)
-}
-
-export function isOpenRace(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
-  if (resolveGraded(race)) return false
-  const grade = (race.gradeCode ?? "").trim().toUpperCase()
-  if (grade === "L") return true
-  return raceClassKey(race) === "OP"
 }
 
 export function isGradedCard(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">) {
@@ -594,13 +544,6 @@ function meanBand(values: number[]) {
   if (values.length === 0) return null
   const mean = values.reduce((sum, value) => sum + value, 0) / values.length
   return pciBand(mean)
-}
-
-function favoriteHorse(horses: UpcomingHorse[]) {
-  const active = horses.filter((horse) => !horse.scratched && horse.winOdds > 0)
-  const marked = active.find((horse) => horse.popularity === 1)
-  if (marked) return marked
-  return [...active].sort((a, b) => a.winOdds - b.winOdds || a.number - b.number)[0] ?? null
 }
 
 function aiLookup(bundle: RaceAiPredictionBundle | null) {
@@ -894,7 +837,6 @@ function guardStatBoardOutput(
     return {
       ...board,
       graded: false,
-      kenkon: emptyPlan("kenkon", "【データ見送りレース（印・買い目なし）】", board.dataPass.reason),
       aiPlan: emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", board.dataPass.reason),
     }
   }
@@ -990,7 +932,7 @@ function expectedRoi(prob: number, odds: number) {
   return Math.round(prob * 100 * odds)
 }
 
-function emptyPlan(id: "kenkon" | "ai", title: string, summary: string): StatPlanView {
+function emptyPlan(id: "ai", title: string, summary: string): StatPlanView {
   return { id, title, active: false, summary, lines: [], tickets: [], pointCount: 0 }
 }
 
@@ -1076,12 +1018,7 @@ function planLines(tickets: StatTicket[]) {
   return formatStatTicketLines(tickets)
 }
 
-function pointTarget(field: number, mode: "kenkon" | "normal" | "graded") {
-  if (mode === "kenkon") {
-    if (field >= 16) return 12
-    if (field >= 13) return 10
-    return 8
-  }
+function pointTarget(field: number, mode: "normal" | "graded") {
   if (mode === "graded") {
     return 6
   }
@@ -1241,13 +1178,6 @@ export function buildStatBoard(
       pedigreeTurfSpecial: evalSnap.pedigreeTurf?.isSpecial,
       firstTimeJockeyHot: evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch,
     })
-    const dirtCaution3RouteC = isDirtHoleCaution3RouteCException({
-      coldCount: unifiedCold,
-      jockeyGateDanger: jockeyDanger,
-      surface: race.surface,
-      winOdds: horse.winOdds,
-      ev,
-    })
     const badges: StatBadge[] = []
     if (plus3) {
       badges.push({
@@ -1356,7 +1286,6 @@ export function buildStatBoard(
       dangerPopular,
       popularCaution2Rescued,
       holeCaution2Rescued,
-      dirtCaution3RouteC,
       hotBadgeCount,
       aiProb: prob,
       pureModalScore,
@@ -1365,25 +1294,10 @@ export function buildStatBoard(
       pedigreeTurf: modalEvalSnap?.pedigreeTurf,
       cushionPedigree: modalEvalSnap?.cushionPedigree,
       firstTimeTreasure: modalEvalSnap?.firstTimeTreasure,
-      isFirstTimeTreasure:
-        !measuredDanger &&
-        isFirstTimeTreasureHit(modalEvalSnap?.firstTimeTreasure, horse, mark, dangerPopular),
       speedIndexTreasure: modalEvalSnap?.speedIndexTreasure,
-      isSpeedIndexTreasure:
-        !measuredDanger &&
-        isSpeedIndexTreasureHit(modalEvalSnap?.speedIndexTreasure, horse, mark, dangerPopular),
       heavyTurfPci: modalEvalSnap?.heavyTurfPci,
-      isHeavyTurfPciSuperHole:
-        !measuredDanger &&
-        isHeavyTurfPciSuperHoleHit(modalEvalSnap?.heavyTurfPci, horse, mark, dangerPopular),
       paceTreasure: modalEvalSnap?.paceTreasure,
-      isPaceTreasureSuperHole:
-        !measuredDanger &&
-        isPaceTreasureSuperHoleHit(modalEvalSnap?.paceTreasure, horse, mark, dangerPopular),
       reboundFrontRunner: modalEvalSnap?.reboundFrontRunner,
-      isReboundFrontRunnerSuperHole:
-        !measuredDanger &&
-        isReboundFrontRunnerSuperHoleHit(modalEvalSnap?.reboundFrontRunner, horse, dangerPopular),
       gradedPaceTreasure: modalEvalSnap?.gradedPaceTreasure,
       isGradedPaceTreasure:
         !measuredDanger &&
@@ -1405,312 +1319,10 @@ export function buildStatBoard(
           isDangerPopular: dangerPopular,
           isMinefield: minefield,
         }),
-      isCushionKenkonPriority:
-        !measuredDanger &&
-        isCushionKenkonPriorityHit(modalEvalSnap?.cushionPedigree, horse, dangerPopular),
     }
   })
 
   const field = active.length
-  const fav = favoriteHorse(active)
-  const favOdds = fav?.winOdds ?? 0
-  let guard = ""
-  if (field > 0 && field <= 8) guard = "8頭以下"
-  else if (isTwoYearOldRace(race)) guard = "2歳戦"
-  else if (classKey === "新馬") guard = "新馬戦"
-  else if (favOdds > 0 && favOdds <= 1.9) guard = "1番人気1.9倍以下"
-
-  const reasons: string[] = []
-  if (!guard && field > 0) {
-    if (field >= 17 && field <= 18 && favOdds >= 3.5) reasons.push("17〜18頭で1番人気が3.5倍以上")
-    if (field >= 15 && isHandicapRace(race) && race.surface === "芝") reasons.push("15頭以上の芝ハンデ")
-    if (isHandicapRace(race) && favOdds >= 3.5) reasons.push("ハンデ戦で1番人気が3.5倍以上")
-    if (isOpenRace(race) && favOdds >= 3.5) reasons.push("オープン（L含む）で1番人気が3.5倍以上")
-    if (graded && isHandicapRace(race)) {
-      const probs = [...signals].map((item) => item.aiProb).filter((prob) => prob > 0).sort((a, b) => b - a)
-      if (probs.length >= 2 && (probs[0]! - probs[1]!) * 100 < 2) reasons.push("重賞ハンデでAI勝率1位と2位の差が2.0pt未満")
-    }
-    if (!graded && favOdds >= 3.5) {
-      const dangerTop = signals.some(
-        (item) =>
-          item.horse.popularity >= 1 &&
-          item.horse.popularity <= 2 &&
-          item.measuredDanger
-      )
-      const valueHoles = signals.filter((item) => item.ev !== null && item.ev >= 100 && inHoleOdds(item.horse.winOdds)).length
-      if (dangerTop && valueHoles >= 2) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬があり、期待値100%超の穴馬候補が2頭以上")
-      else if (dangerTop) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬がある")
-      else if (valueHoles >= 2) reasons.push("1番人気3.5倍以上で、期待値100%超の穴馬候補が2頭以上")
-    }
-    if (!graded && reasons.length > 0) {
-      const hasTreasureRouteA = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isFirstTimeTreasure &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRouteB = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isCushionKenkonPriority &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRouteSpeed = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isSpeedIndexTreasure &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRouteHeavyTurfPci = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isHeavyTurfPciSuperHole &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRoutePace = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isPaceTreasureSuperHole &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRouteRebound = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isReboundFrontRunnerSuperHole &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      const hasTreasureRouteDirtOuterDebut = signals.some(
-        (item) =>
-          !item.cushionPedigree?.isCushionMine &&
-          item.isDirtOuterDebutTreasure &&
-          !item.measuredDanger &&
-          inHoleOdds(item.horse.winOdds)
-      )
-      if (hasTreasureRouteA && hasTreasureRouteB) {
-        reasons.push("お宝穴ルートA（厳密初条件）＋ルートB（クッション値血統特注）該当馬あり（優先発動）")
-      } else if (hasTreasureRouteA) {
-        reasons.push("お宝穴ルートA（厳密初条件）該当馬あり（優先発動）")
-      } else if (hasTreasureRouteB) {
-        reasons.push("お宝穴ルートB（クッション値血統特注）該当馬あり（優先発動）")
-      }
-      if (hasTreasureRouteSpeed) {
-        reasons.push("お宝穴第4フィルター（穴・スピード指数上位）該当馬あり（優先発動）")
-      }
-      if (hasTreasureRouteHeavyTurfPci) {
-        reasons.push("お宝穴第5フィルター（道悪消耗戦特注）該当馬あり（優先発動）")
-      }
-      if (hasTreasureRoutePace) {
-        reasons.push("お宝穴第6フィルター（展開特注）該当馬あり（優先発動）")
-      }
-      if (hasTreasureRouteRebound) {
-        reasons.push("お宝穴第7フィルター（出遅れ巻き返し特注）該当馬あり（優先発動）")
-      }
-      if (hasTreasureRouteDirtOuterDebut) {
-        reasons.push("お宝穴フィルター（外枠初ダート特注）該当馬あり（優先発動）")
-      }
-    }
-  }
-
-  const usable = (item: Signal) => !item.belowBaseline && item.horse.winOdds < HOLE_ODDS_MAX && item.horse.winOdds > 0
-  const kenkonPool = signals.filter(
-    (item) =>
-      !item.cushionPedigree?.isCushionMine &&
-      ((item.isFirstTimeTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isSpeedIndexTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isHeavyTurfPciSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isPaceTreasureSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isReboundFrontRunnerSuperHole && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isDirtOuterDebutTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isGradedPaceTreasure && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.isCushionKenkonPriority && !item.measuredDanger && inHoleOdds(item.horse.winOdds)) ||
-        (item.holeCaution2Rescued && inHoleOdds(item.horse.winOdds)) ||
-        (item.dirtCaution3RouteC && inHoleOdds(item.horse.winOdds)) ||
-        (!item.measuredDanger &&
-          item.modalColdCount <= 1 &&
-          usable(item) &&
-          item.ev !== null &&
-          item.ev >= 100 &&
-          inHoleOdds(item.horse.winOdds) &&
-          (item.modalHotCount >= 2 ||
-            item.affinity >= 4 ||
-            item.rebound ||
-            item.plus3Rebound ||
-            item.pciFit ||
-            item.youngBlood ||
-            item.broodmareFit)))
-  )
-  kenkonPool.sort((a, b) => {
-    const priorityRank = (item: Signal) => {
-      if (
-        item.isFirstTimeTreasure ||
-        item.isSpeedIndexTreasure ||
-        item.isHeavyTurfPciSuperHole ||
-        item.isPaceTreasureSuperHole ||
-        item.isReboundFrontRunnerSuperHole ||
-        item.isDirtOuterDebutTreasure ||
-        item.isGradedPaceTreasure
-      ) {
-        return 0
-      }
-      if (item.isCushionKenkonPriority && item.cushionPedigree?.isStrongGood) return 1
-      if (item.isCushionKenkonPriority) return 2
-      if (item.holeCaution2Rescued) return 3
-      if (item.dirtCaution3RouteC) return 4
-      return 3
-    }
-    const prioDiff = priorityRank(a) - priorityRank(b)
-    if (prioDiff !== 0) return prioDiff
-    const score = (item: Signal) =>
-      (item.rebound ? 4 : 0) +
-      (item.plus3Rebound ? 4 : 0) +
-      (item.pciFit ? 3 : 0) +
-      (item.youngBlood ? 3 : 0) +
-      (item.broodmareFit ? 3 : 0) +
-      (item.affinity >= 5 ? 2 : item.affinity >= 4 ? 1 : 0) +
-      (item.ev ?? 0) / 100
-    return score(b) - score(a) || b.pureModalScore - a.pureModalScore || b.aiProb - a.aiProb || a.horse.number - b.horse.number
-  })
-
-  const isEligibleKenkonAxis = (item: Signal) =>
-    item.mark !== null &&
-    PARTNER_MARKS.includes(item.mark) &&
-    Number.isFinite(item.horse.winOdds) &&
-    item.horse.winOdds >= 10 &&
-    item.horse.winOdds < 40 &&
-    Number.isFinite(item.aiProb) &&
-    item.aiProb >= 0.045 &&
-    item.ev !== null &&
-    item.ev >= 100
-  const kenkonAxisPool = kenkonPool.filter(isEligibleKenkonAxis)
-
-  const upsetOn = reasons.length > 0
-  let kenkon = emptyPlan("kenkon", "【乾坤一擲プラン】", upsetOn ? "条件を満たす穴馬がいないため見送り" : "波乱スイッチがオフのため見送り")
-  if (upsetOn && kenkonAxisPool.length > 0) {
-    // 乾坤一擲（穴馬）専用15点構成：3連複フォーメーション7点＋3連単フォーメーション8点＝15点（単複ワイド等は廃止）
-    const primaryAxis = kenkonAxisPool[0]!
-    const axes = [primaryAxis]
-    const axisKey = primaryAxis.key
-    const topMarkPartners = (["◎", "○"] as const)
-      .map((mk) => signals.find((item) => item.key !== axisKey && item.mark === mk && item.horse.number > 0))
-      .filter((item): item is Signal => Boolean(item))
-    const midMarkPartners = (["▲", "☆"] as const)
-      .map((mk) =>
-        signals.find(
-          (item) => item.key !== axisKey && item.mark === mk && !item.measuredDanger && item.horse.number > 0
-        )
-      )
-      .filter((item): item is Signal => Boolean(item))
-    const fillers = signals
-      .filter(
-        (item) =>
-          item.key !== axisKey &&
-          (!item.measuredDanger || item.dirtCaution3RouteC) &&
-          usable(item) &&
-          item.horse.winOdds >= 5 &&
-          !(item.horse.popularity === 1 && item.horse.winOdds < 3.5)
-      )
-      .sort((a, b) => (b.ev ?? 0) - (a.ev ?? 0) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
-    const fallbackPartners = signals
-      .filter((item) => item.key !== axisKey && !item.measuredDanger && item.horse.number > 0)
-      .sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
-    const seenKeys = new Set<string>([axisKey])
-    const partnerPool: Signal[] = []
-    for (const list of [topMarkPartners, kenkonPool, midMarkPartners, fillers, fallbackPartners]) {
-      for (const item of list) {
-        if (seenKeys.has(item.key) || item.horse.number <= 0) continue
-        seenKeys.add(item.key)
-        partnerPool.push(item)
-        if (partnerPool.length >= 5) break
-      }
-      if (partnerPool.length >= 5) break
-    }
-    const tickets = buildFormationTrioTickets(primaryAxis, partnerPool)
-    const lines = planLines(tickets)
-    const treasureAxes = axes.filter((item) => item.isFirstTimeTreasure)
-    const speedTreasureAxes = axes.filter((item) => item.isSpeedIndexTreasure)
-    const heavyTurfPciAxes = axes.filter((item) => item.isHeavyTurfPciSuperHole)
-    const paceTreasureAxes = axes.filter((item) => item.isPaceTreasureSuperHole)
-    const reboundAxes = axes.filter((item) => item.isReboundFrontRunnerSuperHole)
-    const dirtOuterAxes = axes.filter((item) => item.isDirtOuterDebutTreasure)
-    const gradedPaceAxes = axes.filter((item) => item.isGradedPaceTreasure)
-    const cushionAxes = axes.filter((item) => item.isCushionKenkonPriority)
-    const summaryParts: string[] = []
-    for (const item of treasureAxes) {
-      const detail = item.firstTimeTreasure?.detailText || "初条件×騎手得意軸+3点 ／ 注意0軸"
-      summaryParts.push(
-        `${FIRST_TIME_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of speedTreasureAxes) {
-      const detail = item.speedIndexTreasure?.detailText || "PIT独自スピード指数(近3走平均)レース内3位以内 ／ 注意0軸"
-      summaryParts.push(
-        `${SPEED_INDEX_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of heavyTurfPciAxes) {
-      const detail = item.heavyTurfPci?.detailText || "本州8場・芝道悪×近3走平均PCI<50.0消耗戦適性合致"
-      summaryParts.push(
-        `${HEAVY_TURF_PCI_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of paceTreasureAxes) {
-      const match = formatPaceTreasureBadge(item.paceTreasure, item.horse, item.mark, item.dangerPopular)
-      const detail = match?.detailText || "展開お宝条件合致"
-      summaryParts.push(
-        `${PACE_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・純粋15軸+${item.pureModalScore}点・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of reboundAxes) {
-      const detail = item.reboundFrontRunner?.detailText || "2〜3走前連続先行→前走追込6着以下からの先行力巻き返し"
-      summaryParts.push(
-        `${REBOUND_FRONT_RUNNER_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of dirtOuterAxes) {
-      const detail = item.dirtOuterDebut?.detailText || "外枠(7〜8枠)×初ダート(前走芝差し追込)×EV100%超"
-      summaryParts.push(
-        `${DIRT_OUTER_DEBUT_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of gradedPaceAxes) {
-      const detail = item.gradedPaceTreasure?.detailText || "重賞展開バイアス×コース100%超×EV80%超"
-      summaryParts.push(
-        `${GRADED_PACE_TREASURE_KENKON_TAG}${item.horse.number}番${item.horse.name}（${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    for (const item of cushionAxes) {
-      const cp = item.cushionPedigree
-      const cVal = cp?.cushionValue !== null && cp?.cushionValue !== undefined ? cp.cushionValue.toFixed(1) : "-"
-      const detail = cp?.detailText || `${cp?.bandLabel || "本州芝"}血統好相性`
-      summaryParts.push(
-        `${CUSHION_KENKON_TAG}${item.horse.number}番${item.horse.name}（クッション値${cVal}・${detail}・単勝${item.horse.winOdds.toFixed(1)}倍）を乾坤一擲最優先軸に選出`
-      )
-    }
-    const dirtRouteCAxes = axes.filter((item) => item.dirtCaution3RouteC)
-    for (const item of dirtRouteCAxes) {
-      summaryParts.push(
-        `【ダート一発穴ルートC例外】${item.horse.number}番${item.horse.name}（ダート×注意${item.modalColdCount}軸×EV${item.ev}%・単勝${item.horse.winOdds.toFixed(1)}倍・OOS単勝139%〜141%帯）を乾坤一擲候補に選出`
-      )
-    }
-    const kenkonSummary = summaryParts.join(" ／ ")
-    if (tickets.length >= 2 && lines.length > 1) {
-      kenkon = {
-        id: "kenkon",
-        title: "【乾坤一擲プラン】",
-        active: true,
-        summary: kenkonSummary,
-        lines,
-        tickets,
-        pointCount: tickets.length,
-      }
-    }
-  }
 
   // 単勝黄金ポケット判定（4戦以上連続騎乗×EV1位100%+×6〜50倍を最優先、次いで芝×AI1〜3位×EV1位100%+×6〜30倍）
   let topEv = 0
@@ -1856,7 +1468,7 @@ export function buildStatBoard(
         gradedStatPass = { on: true, reason: lowEvReason }
       }
     }
-  } else if (!(upsetOn && kenkon.active)) {
+  } else {
     if (head && !pure15WinPick) {
       const lowEvReason = flatLowEvPassReason({
         ev: head.ev,
@@ -1875,17 +1487,14 @@ export function buildStatBoard(
       ? emptyPlan("ai", "【重賞・統計見送り（参考印のみ公開）】", gradedStatPass.reason)
       : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote, pure15WinPick)
 
-  const kenkonQualified = !maidenOrJump && upsetOn && kenkon.active
   const rawBoard: StatBoard = {
     baseline,
-    upset: { on: kenkonQualified, guard, reasons: kenkonQualified ? reasons : [] },
     horses: signals.map((item) => ({
       number: item.horse.number,
       name: item.horse.name,
       badges: item.badges,
       prevSpeedIndex: item.prevSpeedIndex,
     })),
-    kenkon: maidenOrJump ? emptyPlan("kenkon", "【データ見送りレース（印・買い目なし）】", dataPass.reason) : kenkon,
     aiPlan,
     graded,
     dataPass,
@@ -1894,34 +1503,31 @@ export function buildStatBoard(
   return guardStatBoardOutput(rawBoard, signals, race, aiTarget)
 }
 
-export type PlanRoiCategory = "ai-normal" | "kenkon" | "graded"
+export type PlanRoiCategory = "ai-normal" | "graded"
 
-export type ResolvedStatPlanMode = "graded" | "graded-pass" | "kenkon" | "kenkon-pass" | "data-pass" | "ai-normal"
+export type ResolvedStatPlanMode = "graded" | "graded-pass" | "data-pass" | "ai-normal"
 
 export type ResolvedStatPlan = {
   mode: ResolvedStatPlanMode
   roiCategory: PlanRoiCategory | null
   title: string
   plan: StatPlanView
-  upsetReasons: string[]
-  /** 新馬・障害・平場期待値不足・波乱見送りによる完全見送りフラグ（印非表示・統計対象外） */
+  /** 新馬・障害・平場期待値不足による完全見送りフラグ（印非表示・統計対象外） */
   isPass?: boolean
-  /** 重賞の期待値不足による統計見送りフラグ（参考印は必ず公開・3区分統計除外） */
+  /** 重賞の期待値不足による統計見送りフラグ（参考印は必ず公開・2区分統計除外） */
   isStatPass?: boolean
   passReason?: string
 }
 
 export function isCompletePassSelection(selected: ResolvedStatPlan | null | undefined): boolean {
-  return Boolean(selected && (selected.isPass || selected.mode === "data-pass" || selected.mode === "kenkon-pass"))
+  return Boolean(selected && (selected.isPass || selected.mode === "data-pass"))
 }
 
 /**
- * 出走表下部の最適1枠表示と3区分回収率統計の振り分けを完全一致させる唯一の判定関数。
+ * 出走表下部の最適1枠表示と2区分回収率統計の振り分けを完全一致させる唯一の判定関数。
  * 0. 新馬・障害・平場期待値不足 → 【データ見送りレース（印・買い目なし）】（統計見送り）
  * 1. 重賞レース → 【重賞専用プラン】1枠のみ（区分: graded）
- * 2. 波乱スイッチONかつ穴馬条件合致 → 【乾坤一擲プラン】1枠のみ（区分: kenkon）
- * 3. 波乱スイッチONだが穴馬条件なし → 【データ見送りレース（印・買い目なし）】（統計見送り）
- * 4. 上記以外の勝負対象通常レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）
+ * 2. 上記以外の勝負対象平場レース → 【AI推奨・最適買い目プラン】1枠のみ（区分: ai-normal）
  */
 export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
   if (board.dataPass?.on) {
@@ -1934,7 +1540,6 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
         "【データ見送りレース（印・買い目なし）】",
         board.dataPass.reason || "新馬・障害または期待値不足のため購入を見送ります"
       ),
-      upsetReasons: [],
       isPass: true,
       passReason: board.dataPass.reason || "新馬・障害または期待値不足のため購入を見送ります",
     }
@@ -1948,12 +1553,11 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
         plan: emptyPlan(
           "ai",
           "【重賞・統計見送り（参考印のみ公開）】",
-          board.gradedStatPass.reason || "期待値不足のため3区分統計からは見送り（参考印のみ公開）"
+          board.gradedStatPass.reason || "期待値不足のため2区分統計からは見送り（参考印のみ公開）"
         ),
-        upsetReasons: [],
         isPass: false,
         isStatPass: true,
-        passReason: board.gradedStatPass.reason || "期待値不足のため3区分統計からは見送り",
+        passReason: board.gradedStatPass.reason || "期待値不足のため2区分統計からは見送り",
       }
     }
     return {
@@ -1961,34 +1565,8 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
       roiCategory: "graded",
       title: board.aiPlan.title,
       plan: board.aiPlan,
-      upsetReasons: [],
       isPass: false,
       isStatPass: false,
-    }
-  }
-  if (board.upset.on) {
-    if (board.kenkon.active) {
-      return {
-        mode: "kenkon",
-        roiCategory: "kenkon",
-        title: "【乾坤一擲プラン】",
-        plan: { ...board.kenkon, title: "【乾坤一擲プラン】" },
-        upsetReasons: board.upset.reasons,
-        isPass: false,
-      }
-    }
-    return {
-      mode: "kenkon-pass",
-      roiCategory: null,
-      title: "【データ見送りレース（印・買い目なし）】",
-      plan: {
-        ...board.kenkon,
-        title: "【データ見送りレース（印・買い目なし）】",
-        summary: board.kenkon.summary || "条件を満たす穴馬がいないため購入を見送ります",
-      },
-      upsetReasons: board.upset.reasons,
-      isPass: true,
-      passReason: "波乱スイッチONだが穴馬条件未達のため完全見送り",
     }
   }
   return {
@@ -1996,7 +1574,6 @@ export function resolveStatPlanSelection(board: StatBoard): ResolvedStatPlan {
     roiCategory: "ai-normal",
     title: "【AI推奨・最適買い目プラン】",
     plan: { ...board.aiPlan, title: "【AI推奨・最適買い目プラン】" },
-    upsetReasons: [],
     isPass: false,
   }
 }

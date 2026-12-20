@@ -557,7 +557,6 @@ function drawChaosSpeedometer(
 }
 
 function drawStrategyTone(kind: GradedSnsBundle["strategy"]["kind"]) {
-  if (kind === "kenkon") return { bg: "#fef2f2", fg: "#991b1b", border: "#b7791f" }
   if (kind === "graded") return { bg: "#ecfdf5", fg: "#14532d", border: "#1b4332" }
   if (kind === "pass" || kind === "graded-pass") return { bg: "#f1f5f9", fg: "#334155", border: "#94a3b8" }
   return { bg: "#fdf6e7", fg: "#975a16", border: "#b7791f" }

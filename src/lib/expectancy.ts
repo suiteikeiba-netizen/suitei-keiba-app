@@ -137,7 +137,7 @@ export function topExpectancyByRace(
         const probB = (b.horse.number > 0 ? aiByNumber.get(b.horse.number) : aiByName.get(b.horse.name.trim()))?.aiWinProb ?? 0
         return probB - probA || a.horse.number - b.horse.number
       })
-    // stat-plan.ts（resolveStatPlanSelection）を唯一の正とし、完全見送り（data-pass / kenkon-pass）および重賞統計見送り（graded-pass）は注目馬10選から完全除外
+    // stat-plan.ts（resolveStatPlanSelection）を唯一の正とし、完全見送り（data-pass）および重賞統計見送り（graded-pass）は注目馬10選から完全除外
     if (activeNonDanger.length > 0) {
       const evalByKey: Record<string, {
         lowRoiCount: number

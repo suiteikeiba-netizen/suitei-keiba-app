@@ -47,7 +47,7 @@ export function StatPlanPanel({
               {failed
                 ? "詳細統計の取得が混み合っています（出走表・印・スコアはそのまま閲覧できます）。"
                 : loading
-                  ? "波乱スイッチ・買い目プランを判定中…"
+                  ? "買い目プランを判定中…"
                   : "買い目プランの取得待ちです。"}
             </p>
             {failed && onRetry ? (
@@ -66,7 +66,6 @@ export function StatPlanPanel({
   }
 
   const selected = resolveStatPlanSelection(board)
-  const isKenkonHit = selected.mode === "kenkon"
   const isDataPass = isCompletePassSelection(selected)
   const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
@@ -75,11 +74,9 @@ export function StatPlanPanel({
     ? "【見送りレース】"
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
-      : isKenkonHit
-        ? "【乾坤一擲】"
-        : isGraded
-          ? "【重賞専用】"
-          : "【AI推奨】"
+      : isGraded
+        ? "【重賞専用】"
+        : "【AI推奨】"
 
   return (
     <section
@@ -91,11 +88,9 @@ export function StatPlanPanel({
           "overflow-hidden rounded-xl border",
           isDataPass || isGradedPass
             ? "border-[#CBD5CE] bg-[#F8FAFC]"
-            : isKenkonHit
-              ? "border border-[#C9A3A3] bg-[#FDFBFB]"
-              : isGraded
-                ? "border-[#1B4332]/40 bg-[#F4F8F5]"
-                : "border-[#B7791F]/30 bg-[#F8F9F6]",
+            : isGraded
+              ? "border-[#1B4332]/40 bg-[#F4F8F5]"
+              : "border-[#B7791F]/30 bg-[#F8F9F6]",
         )}
       >
         <div
@@ -105,11 +100,9 @@ export function StatPlanPanel({
               ? "border-b border-[#CBD5CE] bg-[#334155] text-white"
               : isGradedPass
                 ? "border-b border-[#1B4332]/30 bg-[#1E293B] text-[#FEF3C7]"
-                : isKenkonHit
-                  ? "border-b border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
-                  : isGraded
-                    ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
-                    : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
+                : isGraded
+                  ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
+                  : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
           )}
         >
           <p className="w-full text-base leading-snug font-bold tracking-[0.04em] sm:text-lg">{headingTitle}</p>
@@ -121,12 +114,6 @@ export function StatPlanPanel({
         </div>
 
         <div className="px-3.5 py-3">
-          {selected.upsetReasons.length > 0 && !isKenkonHit && !isDataPass && !isGradedPass ? (
-            <p className="text-xs leading-5 font-bold text-[#975A16]">
-              波乱スイッチON根拠：{selected.upsetReasons.join(" ／ ")}
-            </p>
-          ) : null}
-
           {isDataPass ? (
             <div className="space-y-1.5">
               {selected.passReason ? (
@@ -136,7 +123,7 @@ export function StatPlanPanel({
           ) : isGradedPass ? (
             <div className="space-y-1.5">
               <p className="text-xs leading-5 text-[#64748B]">
-                ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、3区分回収率統計の投資対象からは除外されます。
+                ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、2区分回収率統計の投資対象からは除外されます。
               </p>
             </div>
           ) : null}

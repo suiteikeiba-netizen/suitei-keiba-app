@@ -702,7 +702,7 @@ export function HorseDetailModal({
                           {FIRST_TIME_TREASURE_BADGE_LABEL}
                         </span>
                         <span className="font-bold text-[#7F1D1D]">
-                          厳密お宝穴条件合致（純粋15軸+{m15Pure}点・乾坤一擲最優先対象）
+                          厳密お宝穴条件合致（純粋15軸+{m15Pure}点）
                         </span>
                       </div>
                       <span className="text-[11px] font-semibold tabular-nums text-[#991B1B]">
@@ -730,7 +730,7 @@ export function HorseDetailModal({
                           {SPEED_INDEX_TREASURE_BADGE_LABEL}
                         </span>
                         <span className="font-bold text-[#744210]">
-                          第4お宝穴フィルター合致（純粋15軸+{m15Pure}点・乾坤一擲最優先対象）
+                          第4お宝穴フィルター合致（純粋15軸+{m15Pure}点）
                         </span>
                       </div>
                       <span className="text-[11px] font-semibold tabular-nums text-[#975A16]">
@@ -774,7 +774,7 @@ export function HorseDetailModal({
                         </span>
                         <span className={cn("font-bold", isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
                           {isSuperHole
-                            ? `超お宝ゾーン合致（純粋15軸+${m15Pure}点・乾坤一擲最優先対象）`
+                            ? `超お宝ゾーン合致（純粋15軸+${m15Pure}点）`
                             : "本州8場・芝道悪 消耗戦耐性フィルター合致"}
                         </span>
                       </div>
@@ -820,7 +820,7 @@ export function HorseDetailModal({
                         </span>
                         <span className={cn("font-bold", pt.isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
                           {pt.isSuperHole
-                            ? `超お宝ゾーン合致（純粋15軸+${m15Pure}点・乾坤一擲最優先対象）`
+                            ? `超お宝ゾーン合致（純粋15軸+${m15Pure}点）`
                             : "展開お宝フィルター合致（独立判定）"}
                         </span>
                       </div>
@@ -862,7 +862,7 @@ export function HorseDetailModal({
                         </span>
                         <span className={cn("font-bold", rb.isSuperHole ? "text-[#7F1D1D]" : "text-[#14532D]")}>
                           {rb.isSuperHole
-                            ? "超お宝ゾーン合致（中穴帯・乾坤一擲最優先対象）"
+                            ? "超お宝ゾーン合致（中穴帯）"
                             : "出遅れ・後方一変巻き返しフィルター合致（参考シグナル）"}
                         </span>
                       </div>
