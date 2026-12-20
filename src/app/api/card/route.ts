@@ -2030,7 +2030,11 @@ async function handleCardGet(request: Request) {
 
   if (part === "spotlight") {
     const body: SpotlightBody = await readSharedSpotlight(todayInTokyo())
-    return Response.json(body, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
+    const complete =
+      !body.oddsPending &&
+      Array.isArray(body.days) &&
+      body.days.some((day) => !day.oddsPending && isHybridTop10Complete(day.picks))
+    return json(body, complete ? EDGE_CACHE_LIVE : CACHE_NO_STORE)
   }
 
   if (part === "roi") {

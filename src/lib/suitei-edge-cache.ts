@@ -79,6 +79,11 @@ function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
   const part = url.searchParams.get("part")
   if (part === "race" && !record.race) return true
   if (part === "stat" && !record.statBoard) return true
+  if (part === "spotlight") {
+    if (record.oddsPending === true) return true
+    const days = Array.isArray(record.days) ? (record.days as { picks?: unknown[]; oddsPending?: boolean }[]) : []
+    if (!days.some((day) => !day.oddsPending && Array.isArray(day.picks) && day.picks.length >= 10)) return true
+  }
   if (part === "meeting" && Array.isArray(record.items) && record.items.length === 0) return true
   if (!part && Array.isArray(record.races) && record.races.length === 0) return true
   return false

@@ -1,5 +1,6 @@
 import { pickRaceAiBundle, raceAiBundleHasUsableProbs } from "@/lib/ai-bundle"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { isHybridTop10Complete, type ExpectancyPick } from "@/lib/expectancy"
 import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
@@ -171,7 +172,13 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
     return raceAiBundleHasUsableProbs(bundle)
   }
   if (!url.includes("/api/card")) return true
-  if (url.includes("part=board") || url.includes("part=spotlight") || url.includes("part=roi") || url.includes("part=live")) {
+  if (url.includes("part=spotlight")) {
+    const body = data as { days?: { picks?: ExpectancyPick[]; oddsPending?: boolean }[]; oddsPending?: boolean }
+    if (body.oddsPending === true) return false
+    if (!Array.isArray(body.days) || body.days.length === 0) return false
+    return body.days.some((day) => !day.oddsPending && Array.isArray(day.picks) && isHybridTop10Complete(day.picks))
+  }
+  if (url.includes("part=board") || url.includes("part=roi") || url.includes("part=live")) {
     return true
   }
   const payload = data as CardRaceJson
