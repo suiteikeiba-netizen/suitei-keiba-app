@@ -2377,14 +2377,20 @@ function pushRaceHistory(id: string) {
             {(() => {
               const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment)
               return diagnosisReasons.length > 0 ? (
-                <ul className="mt-2 space-y-1 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
-                  {diagnosisReasons.map((reason, idx) => (
-                    <li key={`${reason}-${idx}`} className="flex items-start gap-1.5">
-                      <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-[#B7791F]" />
-                      <span className="min-w-0 flex-1">{reason}</span>
-                    </li>
-                  ))}
-                </ul>
+                <details key={race.id} className="group mt-2">
+                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#975A16] transition-colors hover:bg-[#FAF0D7] [&::-webkit-details-marker]:hidden">
+                    <span className="group-open:hidden">▼ 診断の根拠を見る</span>
+                    <span className="hidden group-open:inline">▲ 診断の根拠を閉じる</span>
+                  </summary>
+                  <ul className="mt-2 space-y-1 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
+                    {diagnosisReasons.map((reason, idx) => (
+                      <li key={`${reason}-${idx}`} className="flex items-start gap-1.5">
+                        <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-[#B7791F]" />
+                        <span className="min-w-0 flex-1">{reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               ) : null
             })()}
           </div>

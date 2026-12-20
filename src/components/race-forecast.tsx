@@ -125,12 +125,11 @@ export function RaceForecastPanel({
   }
   return (
     <section className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
-      <div className="flex flex-col gap-3 px-4 py-4 sm:px-5">
+      <div className="flex flex-col gap-2 px-4 py-3.5 sm:px-5">
         <div className="min-w-0 flex-1 text-left">
           <AccentTitle
             as="span"
             title="AI分析・券種別回収率レポート"
-            description="新AIの勝率（7割）とコース適性・買い条件（3割）をもとに自動生成します。"
             titleClassName="text-lg"
           />
         </div>
