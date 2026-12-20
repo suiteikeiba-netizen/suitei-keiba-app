@@ -2,7 +2,7 @@ import { loadAiPredictionsForDate, readBundledAiPredictionsForDate } from "@/lib
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { readCardCacheMeeting } from "@/lib/card-warmup"
 import { isHybridTop10Complete, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
-import { ROI_STATS_START } from "@/lib/expectancy-roi"
+import { ROI_STATS_START, SERVICE_START } from "@/lib/expectancy-roi"
 import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
@@ -266,9 +266,10 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     const index = await loadBoardMeetingIndex()
     const groupedDays = meetingDays(index.summaries)
     const statDates = groupedDays.map((day) => day.date).filter((date) => date >= ROI_STATS_START)
+    const displayDates = groupedDays.map((day) => day.date).filter((date) => date >= SERVICE_START)
     const oddsPublishedByDate = new Map<string, boolean>()
     await Promise.all(
-      statDates.map(async (date) => {
+      displayDates.map(async (date) => {
         oddsPublishedByDate.set(date, await meetingDayOddsPublished(date))
       })
     )
@@ -283,7 +284,7 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     for (const day of groupedDays) {
       let picks: ExpectancyPick[] = []
       let oddsPending = false
-      if (day.date >= ROI_STATS_START) {
+      if (day.date >= SERVICE_START) {
         const oddsPublished = oddsPublishedByDate.get(day.date) === true
         if (!oddsPublished) {
           oddsPending = true
@@ -297,7 +298,9 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
             spotlightComputeCooldown.set(day.date, Date.now())
             if (isHybridTop10Complete(refreshed)) {
               picks = refreshed
-              void saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+              if (day.date >= ROI_STATS_START) {
+                void saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+              }
             }
           }
         }
@@ -307,7 +310,7 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     const body: SpotlightBody = {
       source: index.source,
       days,
-      oddsPending: days.some((day) => day.date >= ROI_STATS_START && day.oddsPending) || undefined,
+      oddsPending: days.some((day) => day.date >= SERVICE_START && day.oddsPending) || undefined,
     }
     const today = todayInTokyo()
     const locked = groupedDays.length > 0 && groupedDays.every((day) => day.date < today)

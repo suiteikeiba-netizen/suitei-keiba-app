@@ -1468,9 +1468,50 @@ function revalidateMeetingInBackground(date: string, venue: string) {
 
 const FAST_RACE_WARM_WAIT_MS = 300
 const FAST_RACE_DB_FALLBACK_TIMEOUT_MS = 2_500
+const FAST_RACE_TOTAL_TIMEOUT_MS = 5_000
 const FAST_LIVE_PATCH_TIMEOUT_MS = 1_500
 const STAT_DB_RAW_TIMEOUT_MS = 4_000
 const STAT_ENDPOINT_TIMEOUT_MS = 25_000
+
+/** fast=1 全体がタイムアウトした際の即時フォールバック応答（同梱スナップショット＋同梱AI予測） */
+function buildFastRaceFallbackBody(raceId: string) {
+  const fallbackRaw = readFastRaceCardSnapshotFallback(raceId)
+  if (!fallbackRaw) return { race: null, analysis: null, aiPrediction: null }
+  const race = { ...fallbackRaw, horseCount: fallbackRaw.horses.length }
+  const bundledAi = readBundledAiPredictionForRace(raceId, { includeModels: false })
+  const usableAi = raceAiBundleHasUsableProbs(bundledAi) ? bundledAi : null
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  const lockStatus = isPreDrawRace(race)
+    ? {
+        locked: false,
+        pastCutoff: false,
+        hasVerifiedSnapshot: false,
+        lockCutoffAt: null,
+        timestampAt: null,
+        timeLabel: "",
+        statusText: "枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます",
+      }
+    : buildRaceLockStatus({
+        meetingDate: race.meetingDate,
+        postTime: race.postTime,
+        hasConfirmedResult,
+        lockedFromDb: false,
+        hasVerifiedSnapshot: false,
+        lockedAt: null,
+        updatedAt: null,
+      })
+  const analysis: ComputedRaceAnalysis = {
+    evaluated: [],
+    diagnosis: { level: "本命戦", comment: "" },
+    forecast: { marks: [], commentary: "", tickets: [], best: "単勝", plan: "", basis: "" },
+    referenceCount: 0,
+    lockStatus,
+    aiPrediction: usableAi,
+    lockedOddsByNumber: null,
+    alertsByNumber: null,
+  }
+  return { race, analysis, aiPrediction: usableAi, partial: true as const }
+}
 
 /** Supabase 無応答・タイムアウト時専用。同梱スナップショット＋同梱AI予測から15軸・買い目・評価一式を算出する。 */
 function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | null {
@@ -1681,10 +1722,15 @@ async function buildFastRaceResponse(raceId: string) {
   if (!RACE_ID.test(raceId)) return { race: null, analysis: null, aiPrediction: null }
   try {
     setFastRaceCardFetch(true)
-    const body = await buildFastRaceResponseInner(raceId)
-    return await attachLiveRaceFields(body)
+    const liveTask = (async () => {
+      const body = await buildFastRaceResponseInner(raceId)
+      return await attachLiveRaceFields(body)
+    })()
+    const resolved = await withTimeoutFallback(liveTask, FAST_RACE_TOTAL_TIMEOUT_MS, null)
+    if (resolved?.race) return resolved
+    return buildFastRaceFallbackBody(raceId)
   } catch {
-    return { race: null, analysis: null, aiPrediction: null }
+    return buildFastRaceFallbackBody(raceId)
   } finally {
     setFastRaceCardFetch(false)
   }
