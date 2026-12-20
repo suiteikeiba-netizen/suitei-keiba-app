@@ -32,7 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2020,8 +2020,11 @@ def race_keys_from_upcoming(rows: list[dict]) -> list[str]:
 
 
 JV_BUSY_CODES = frozenset({-202, -301, -302, -303, -401, -402, -403, -504})
-SUPABASE_RETRY_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
+SUPABASE_RETRY_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 522, 524})
 SUPABASE_UPSERT_CHUNK_SIZE = 80
+FAST_SNAPSHOT_PATH = ROOT / "src" / "data" / "fast-race-cards-snapshot.json"
+LATEST_AI_PREDICTIONS_PATH = ROOT / "ml" / "artifacts" / "latest_upcoming_predictions.json"
+_LAST_LIVE_DB_ABORTED = False
 
 
 def urlopen_with_retry(
@@ -2703,15 +2706,27 @@ def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
         print(f"払戻登録 {start + len(chunk)} / {len(rows)}")
 
 
-def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -> None:
+def upsert_rows(
+    table: str,
+    rows: list[dict],
+    env: dict[str, str],
+    label: str,
+    *,
+    timeout: int = 45,
+    max_attempts: int = 4,
+    base_delay: float = 2.0,
+    chunk_size: int = SUPABASE_UPSERT_CHUNK_SIZE,
+    quiet: bool = False,
+) -> None:
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは登録できません。")
     endpoint = f"{url}/rest/v1/{table}?on_conflict=id"
     start = 0
+    step = max(1, chunk_size)
     while start < len(rows):
-        chunk = rows[start : start + SUPABASE_UPSERT_CHUNK_SIZE]
+        chunk = rows[start : start + step]
         # PostgREST の一括 upsert はキーセットが同一である必要があるため揃える
         all_keys: set[str] = set()
         for item in chunk:
@@ -2729,7 +2744,13 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
             method="POST",
         )
         try:
-            urlopen_with_retry(request, timeout=45, label=f"upsert({table})")
+            urlopen_with_retry(
+                request,
+                timeout=timeout,
+                max_attempts=max_attempts,
+                base_delay=base_delay,
+                label=f"upsert({table})",
+            )
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
@@ -2742,8 +2763,9 @@ def upsert_rows(table: str, rows: list[dict], env: dict[str, str], label: str) -
                 print(f"{table} に {column} 列が無いため、その項目を外して登録します。")
                 continue
             raise RuntimeError(f"{table} への登録に失敗しました（HTTP {error.code}）。{detail}") from error
-        print(f"{label} {start + len(chunk)} / {len(rows)}")
-        start += SUPABASE_UPSERT_CHUNK_SIZE
+        if not quiet:
+            print(f"{label} {start + len(chunk)} / {len(rows)}")
+        start += step
 
 
 def sync_upcoming_rows(upcoming: list[dict], env: dict[str, str]) -> list[dict]:
@@ -3102,39 +3124,339 @@ def fetch_saved_card(env: dict[str, str], start: str, end: str) -> list[dict]:
     return rows
 
 
-def fetch_upcoming_day(env: dict[str, str], start: str, end: str) -> list[dict]:
+def _normalize_horse_name_key(name: str) -> str:
+    return re.sub(r"[\s\u3000]+", "", str(name or "")).strip()
+
+
+def _infer_jra_gate(horse_number: int, field_size: int) -> int:
+    if horse_number <= 0:
+        return 0
+    if field_size <= 8:
+        return min(8, horse_number)
+    extra = field_size - 8
+    single_gates = max(0, 8 - extra)
+    if horse_number <= single_gates:
+        return horse_number
+    rem = horse_number - single_gates
+    if field_size <= 16:
+        return min(8, single_gates + (rem + 1) // 2)
+    triple_gates = field_size - 16
+    double_gates = 8 - triple_gates
+    if horse_number <= double_gates * 2:
+        return (horse_number + 1) // 2
+    return min(8, double_gates + (horse_number - double_gates * 2 + 2) // 3)
+
+
+def _local_race_ids_for_range(start: str, end: str) -> list[str]:
+    """ローカルの事前保存ファイル・AI予測ファイルから対象期間の race_id 一覧を軽量取得する。"""
+    found: set[str] = set()
+    if FAST_SNAPSHOT_PATH.exists():
+        try:
+            snap = json.loads(FAST_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+            races = snap.get("races") if isinstance(snap, dict) else None
+            if isinstance(races, dict):
+                for rid in races.keys():
+                    rdate = str(rid).split("|", 1)[0]
+                    if start <= rdate < end:
+                        found.add(str(rid))
+        except Exception:
+            pass
+    if not found and LATEST_AI_PREDICTIONS_PATH.exists():
+        try:
+            ai = json.loads(LATEST_AI_PREDICTIONS_PATH.read_text(encoding="utf-8"))
+            horses = ai.get("horses") if isinstance(ai, dict) else None
+            if isinstance(horses, list):
+                for h in horses:
+                    if not isinstance(h, dict):
+                        continue
+                    rid = str(h.get("race_id") or "")
+                    rdate = rid.split("|", 1)[0]
+                    if rid and start <= rdate < end:
+                        found.add(rid)
+        except Exception:
+            pass
+    return sorted(found)
+
+
+def _race_ids_from_bundle(bundle: Bundle, start: str, end: str) -> list[str]:
+    """速報 Bundle 内のキーから対象期間の race_id 一覧を抽出する。"""
+    found: set[str] = set()
+    for collection in (bundle.weights, bundle.odds, bundle.jockeys):
+        for horse_id in collection.keys():
+            rid = str(horse_id).rsplit("-", 1)[0]
+            rdate = rid.split("|", 1)[0]
+            if "|" in rid and start <= rdate < end:
+                found.add(rid)
+    for horse_id in bundle.scratches:
+        rid = str(horse_id).rsplit("-", 1)[0]
+        rdate = rid.split("|", 1)[0]
+        if "|" in rid and start <= rdate < end:
+            found.add(rid)
+    return sorted(found)
+
+
+def _dates_in_range(start: str, end: str) -> list[str]:
+    out: list[str] = []
+    try:
+        cur = datetime.strptime(start, "%Y-%m-%d").date()
+        lim = datetime.strptime(end, "%Y-%m-%d").date()
+    except ValueError:
+        return out
+    while cur < lim and len(out) < 14:
+        out.append(cur.strftime("%Y-%m-%d"))
+        cur += timedelta(days=1)
+    return out
+
+
+def fetch_upcoming_race_ids_by_venue(env: dict[str, str], start: str, end: str) -> list[str]:
+    """開催日・開催場単位の軽量クエリで race_id 一覧を取得する。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        return []
+    found: set[str] = set()
+    for iso_day in _dates_in_range(start, end):
+        for venue in VENUES.values():
+            prefix = urllib.parse.quote(f"{iso_day}|{venue}|", safe="|")
+            request = urllib.request.Request(
+                f"{url}/rest/v1/upcoming_races?select=race_id&race_id=like.{prefix}*&limit=300",
+                headers={"apikey": key, "Authorization": f"Bearer {key}"},
+            )
+            try:
+                raw_body = urlopen_with_retry(
+                    request,
+                    timeout=15,
+                    max_attempts=2,
+                    base_delay=1.5,
+                    label=f"upcoming_races(ids:{iso_day}|{venue})",
+                )
+                payload = json.loads(raw_body.decode("utf-8"))
+            except Exception:
+                continue
+            if isinstance(payload, list):
+                for item in payload:
+                    if isinstance(item, dict) and item.get("race_id"):
+                        found.add(str(item["race_id"]))
+    return sorted(found)
+
+
+def fetch_upcoming_race(env: dict[str, str], race_id: str, *, timeout: int = 20, max_attempts: int = 3) -> list[dict]:
+    """1レース単位（race_id=eq）で upcoming_races を軽量取得する。"""
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
     if not url or not key:
         raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは更新できません。")
+    encoded = urllib.parse.quote(race_id, safe="|")
+    request = urllib.request.Request(
+        f"{url}/rest/v1/upcoming_races?select=*&race_id=eq.{encoded}&limit=40",
+        headers={"apikey": key, "Authorization": f"Bearer {key}"},
+    )
+    raw_body = urlopen_with_retry(
+        request,
+        timeout=timeout,
+        max_attempts=max_attempts,
+        base_delay=1.5,
+        label=f"upcoming_races({race_id})",
+    )
+    payload = json.loads(raw_body.decode("utf-8"))
+    if not isinstance(payload, list):
+        return []
+    return [item for item in payload if isinstance(item, dict)]
+
+
+def fetch_upcoming_day(env: dict[str, str], start: str, end: str, race_ids: list[str] | None = None) -> list[dict]:
+    """対象日の出馬表をレース単位の小分けクエリで取得する（statement timeout 回避）。"""
+    url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
+    key = service_key(env)
+    if not url or not key:
+        raise RuntimeError("SUPABASE_SERVICE_ROLE_KEY が .env.local にありません。公開キーでは更新できません。")
+    target_ids = sorted(set(race_ids)) if race_ids else _local_race_ids_for_range(start, end)
+    if not target_ids:
+        target_ids = fetch_upcoming_race_ids_by_venue(env, start, end)
+    if not target_ids:
+        return []
     rows: list[dict] = []
-    offset = 0
-    while offset < 4000:
-        request = urllib.request.Request(
-            f"{url}/rest/v1/upcoming_races?select=*&race_id=gte.{start}&race_id=lt.{end}&order=id.asc&limit=1000&offset={offset}",
-            headers={"apikey": key, "Authorization": f"Bearer {key}"},
-        )
+    failed = 0
+    for rid in target_ids:
         try:
-            raw_body = urlopen_with_retry(request, timeout=45, label="upcoming_races(day)")
-            payload = json.loads(raw_body.decode("utf-8"))
-        except urllib.error.HTTPError as error:
-            detail = error.read().decode("utf-8", errors="ignore")[:300]
-            raise RuntimeError(f"出馬表の確認に失敗しました（HTTP {error.code}）。{detail}") from error
-        if not isinstance(payload, list) or not payload:
-            break
-        rows.extend(item for item in payload if isinstance(item, dict))
-        if len(payload) < 1000:
-            break
-        offset += 1000
+            race_rows = fetch_upcoming_race(env, rid, timeout=20, max_attempts=3)
+            rows.extend(race_rows)
+        except Exception as error:
+            failed += 1
+            print(f"出馬表の小分け取得をスキップしました（{rid}: {error}）。")
+    if failed > 0:
+        print(f"出馬表の小分け取得結果: 成功 {len(target_ids) - failed} / {len(target_ids)} レース（スキップ {failed}）。")
     return rows
 
 
-def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) -> list[str]:
-    """出馬表だけ速報を反映する。成績テーブルは更新しない。"""
-    horses = fetch_upcoming_day(env, start, end)
-    if not horses:
-        print("対象日の出馬表がありません。速報は出馬表の取り込み後に付きます。")
-        return []
+def sync_fast_race_snapshot(bundle: Bundle, start: str, end: str) -> int:
+    """JRA-VANから取得した最新馬体重・オッズ・馬場・取消等をローカル事前保存ファイルへ反映する。"""
+    if not FAST_SNAPSHOT_PATH.exists():
+        return 0
+    try:
+        snapshot = json.loads(FAST_SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    except Exception as error:
+        print(f"事前保存ファイルの読み込みに失敗しました（{error}）。")
+        return 0
+    races = snapshot.get("races") if isinstance(snapshot, dict) else None
+    if not isinstance(races, dict):
+        return 0
+
+    # 枠順未確定の事前保存データを補完するため、同梱AI予測から確定馬番・オッズを読み込む
+    ai_by_race_name: dict[tuple[str, str], dict] = {}
+    if LATEST_AI_PREDICTIONS_PATH.exists():
+        try:
+            ai_data = json.loads(LATEST_AI_PREDICTIONS_PATH.read_text(encoding="utf-8"))
+            for item in ai_data.get("horses") or []:
+                if not isinstance(item, dict):
+                    continue
+                rid = str(item.get("race_id") or "")
+                nkey = _normalize_horse_name_key(str(item.get("horse") or ""))
+                if rid and nkey:
+                    ai_by_race_name[(rid, nkey)] = item
+        except Exception:
+            pass
+
+    confirmed_results = confirmed_results_from_bundle(bundle)
+    updated_horses = 0
+    updated_races = 0
+
+    for race_id, race in races.items():
+        if not isinstance(race, dict):
+            continue
+        rdate = str(race_id).split("|", 1)[0]
+        if not (start <= rdate < end):
+            continue
+        horses = race.get("horses")
+        if not isinstance(horses, list) or not horses:
+            continue
+
+        race_changed = False
+        venue = str(race.get("venue") or "")
+        surface = str(race.get("surface") or "")
+        field_size = len(horses)
+
+        cushion = bundle.cushions.get(venue)
+        if cushion is not None and surface == "芝" and race.get("cushionValue") != cushion:
+            race["cushionValue"] = cushion
+            race_changed = True
+        moist = bundle.moistures.get(venue)
+        if moist:
+            val = moist.get("dirt") if surface == "ダート" else moist.get("turf")
+            if val is not None and race.get("moisture") != val:
+                race["moisture"] = val
+                race_changed = True
+        going = bundle.goings.get((rdate, venue))
+        if going:
+            if going.get("going_turf") and race.get("goingTurf") != going["going_turf"]:
+                race["goingTurf"] = going["going_turf"]
+                race_changed = True
+            if going.get("going_dirt") and race.get("goingDirt") != going["going_dirt"]:
+                race["goingDirt"] = going["going_dirt"]
+                race_changed = True
+            live_going = going.get("going_dirt") if surface == "ダート" else going.get("going_turf")
+            if live_going and race.get("trackCondition") != live_going:
+                race["trackCondition"] = live_going
+                race_changed = True
+            if going.get("weather") and race.get("weather") != going["weather"]:
+                race["weather"] = going["weather"]
+                race_changed = True
+
+        tickets = bundle.confirmed_tickets.get(race_id)
+        if tickets:
+            race["payouts"] = tickets
+            race_changed = True
+        results = confirmed_results.get(race_id)
+        if results:
+            race["results"] = results
+            race_changed = True
+
+        for horse in horses:
+            if not isinstance(horse, dict):
+                continue
+            horse_changed = False
+            number = int(horse.get("number") or 0)
+            name_key = _normalize_horse_name_key(str(horse.get("name") or ""))
+            ai_match = ai_by_race_name.get((race_id, name_key))
+            if number <= 0 and ai_match:
+                ai_num = int(ai_match.get("horse_number") or 0)
+                if ai_num > 0:
+                    number = ai_num
+                    horse["number"] = number
+                    horse_changed = True
+            if number > 0 and int(horse.get("gate") or 0) <= 0:
+                horse["gate"] = _infer_jra_gate(number, field_size)
+                horse_changed = True
+            if number <= 0:
+                if horse_changed:
+                    race_changed = True
+                continue
+
+            horse_id = f"{race_id}-{number}"
+            weight = bundle.weights.get(horse_id)
+            if weight:
+                if horse.get("bodyWeight") != weight["body_weight"] or horse.get("bodyWeightDiff") != weight["body_weight_diff"]:
+                    horse["bodyWeight"] = weight["body_weight"]
+                    horse["bodyWeightDiff"] = weight["body_weight_diff"]
+                    horse_changed = True
+
+            if bundle.saw_meeting:
+                scratched = horse_id in bundle.scratches
+                if bool(horse.get("scratched")) != scratched:
+                    horse["scratched"] = scratched
+                    horse_changed = True
+            elif horse_id in bundle.scratches and not horse.get("scratched"):
+                horse["scratched"] = True
+                horse_changed = True
+
+            change = bundle.jockeys.get(horse_id)
+            if change:
+                if change.get("jockey") and horse.get("jockey") != change["jockey"]:
+                    horse["jockey"] = change["jockey"]
+                    horse["rideStreak"] = "テン乗り"
+                    horse_changed = True
+                if change.get("impost") is not None and horse.get("impost") != change["impost"]:
+                    horse["impost"] = change["impost"]
+                    horse_changed = True
+
+            odds_info = bundle.odds.get(horse_id)
+            if odds_info:
+                if odds_info["win_odds"] > 0 and horse.get("winOdds") != odds_info["win_odds"]:
+                    horse["winOdds"] = odds_info["win_odds"]
+                    horse_changed = True
+                if odds_info["popularity"] > 0 and horse.get("popularity") != odds_info["popularity"]:
+                    horse["popularity"] = odds_info["popularity"]
+                    horse_changed = True
+            elif float(horse.get("winOdds") or 0) <= 0 and ai_match and float(ai_match.get("win_odds") or 0) > 0:
+                horse["winOdds"] = float(ai_match["win_odds"])
+                horse_changed = True
+
+            if horse_changed:
+                updated_horses += 1
+                race_changed = True
+
+        # 馬番が揃っていれば馬番順へ並べ替えて preDraw を解除する
+        if all(int(h.get("number") or 0) > 0 for h in horses if isinstance(h, dict)):
+            horses.sort(key=lambda h: (int(h.get("number") or 0), str(h.get("name") or "")))
+            if race.get("preDraw"):
+                race["preDraw"] = False
+                race_changed = True
+
+        if race_changed:
+            updated_races += 1
+
+    if updated_races > 0 or updated_horses > 0:
+        snapshot["generatedAt"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        FAST_SNAPSHOT_PATH.write_text(json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        print(
+            f"事前保存ファイル（fast-race-cards-snapshot.json）を更新しました。"
+            f"対象レース {updated_races}、更新馬 {updated_horses} 頭（馬体重取得 {len(bundle.weights)} 頭）。"
+        )
+    return updated_horses
+
+
+def _apply_live_fields_to_rows(horses: list[dict], bundle: Bundle) -> list[dict]:
+    """取得済みの upcoming_races 行へ速報フィールドを適用し、変更行を返す。"""
     ready: list[dict] = []
     for horse in horses:
         horse_id = str(horse.get("id") or "")
@@ -3169,7 +3491,7 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
                 row["impost"] = change["impost"]
             changed = True
         race_id = str(horse.get("race_id") or "")
-        date = race_id.split("|", 1)[0]
+        date_str = race_id.split("|", 1)[0]
         venue = str(horse.get("venue") or "")
         surface = str(horse.get("surface") or "")
         cushion = bundle.cushions.get(venue)
@@ -3182,7 +3504,7 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
             if val is not None:
                 row["moisture_content"] = val
                 changed = True
-        going = bundle.goings.get((date, venue))
+        going = bundle.goings.get((date_str, venue))
         if going:
             live = going.get("going_dirt") if surface == "ダート" else going.get("going_turf")
             if live:
@@ -3206,24 +3528,114 @@ def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) 
                 changed = True
         if changed:
             ready.append(row)
-    if not ready:
-        print("反映する速報はありませんでした。race_entries は変更していません。")
+    return ready
+
+
+def apply_live_board(bundle: Bundle, env: dict[str, str], start: str, end: str) -> list[str]:
+    """出馬表だけ速報を反映する。成績テーブルは更新しない。DB高負荷時はレース単位で小分け更新し、事前保存ファイルにも必ず反映する。"""
+    global _LAST_LIVE_DB_ABORTED
+    _LAST_LIVE_DB_ABORTED = False
+    # 1. DB の応答状況にかかわらず、まずローカルの事前保存ファイルへ最新速報を反映する
+    snapshot_updated = sync_fast_race_snapshot(bundle, start, end)
+
+    # 2. 対象レース一覧を集約し、レース単位で小分け読み取り・小分け更新する
+    target_ids = sorted(set(_race_ids_from_bundle(bundle, start, end)) | set(_local_race_ids_for_range(start, end)))
+    if not target_ids:
+        target_ids = fetch_upcoming_race_ids_by_venue(env, start, end)
+    if not target_ids:
+        print("対象日の出馬表がありません。速報は出馬表の取り込み後に付きます。")
         return []
-    try:
-        upsert_rows("upcoming_races", ready, env, "速報")
-    except RuntimeError as error:
-        if "PGRST204" in str(error) or "42703" in str(error):
-            raise RuntimeError(
-                "upcoming_races に速報用の列がありません。"
-                "Supabase の SQL Editor で supabase/upcoming_races.sql を実行してから、もう一度取り込んでください。"
-            ) from error
-        raise
-    dates = sorted({str(item["id"]).split("|", 1)[0] for item in ready})
-    print(
-        f"速報を {len(ready)} 頭に反映しました。"
-        f"馬体重 {len(bundle.weights)}、単勝オッズ {len(bundle.odds)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}、クッション値 {len(bundle.cushions)}。"
-    )
-    return dates
+
+    saved_races = 0
+    saved_horses = 0
+    failed_races = 0
+    consecutive_failures = 0
+    aborted_by_db_load = False
+    saved_dates: set[str] = set()
+
+    for idx, race_id in enumerate(target_ids):
+        try:
+            horses = fetch_upcoming_race(env, race_id, timeout=12, max_attempts=2)
+        except Exception as error:
+            failed_races += 1
+            consecutive_failures += 1
+            print(f"DB小分け取得スキップ（{race_id}: {error}）。")
+            if consecutive_failures >= 3 and saved_races == 0:
+                remaining = len(target_ids) - (idx + 1)
+                if remaining > 0:
+                    failed_races += remaining
+                    aborted_by_db_load = True
+                    print(f"DB無応答が連続したため、残り {remaining} レースのDB直接更新を中断します（事前保存ファイルは更新済み）。")
+                break
+            continue
+        if not horses:
+            continue
+        ready = _apply_live_fields_to_rows(horses, bundle)
+        if not ready:
+            consecutive_failures = 0
+            continue
+        try:
+            upsert_rows(
+                "upcoming_races",
+                ready,
+                env,
+                f"速報({race_id})",
+                timeout=15,
+                max_attempts=2,
+                base_delay=1.5,
+                chunk_size=24,
+                quiet=True,
+            )
+            saved_races += 1
+            saved_horses += len(ready)
+            consecutive_failures = 0
+            saved_dates.add(race_id.split("|", 1)[0])
+        except RuntimeError as error:
+            if "PGRST204" in str(error) or "42703" in str(error):
+                raise RuntimeError(
+                    "upcoming_races に速報用の列がありません。"
+                    "Supabase の SQL Editor で supabase/upcoming_races.sql を実行してから、もう一度取り込んでください。"
+                ) from error
+            failed_races += 1
+            consecutive_failures += 1
+            print(f"DB小分け更新スキップ（{race_id}: {error}）。")
+            if consecutive_failures >= 3 and saved_races == 0:
+                remaining = len(target_ids) - (idx + 1)
+                if remaining > 0:
+                    failed_races += remaining
+                    aborted_by_db_load = True
+                    print(f"DB更新失敗が連続したため、残り {remaining} レースのDB直接更新を中断します（事前保存ファイルは更新済み）。")
+                break
+        except Exception as error:
+            failed_races += 1
+            consecutive_failures += 1
+            print(f"DB小分け更新スキップ（{race_id}: {error}）。")
+            if consecutive_failures >= 3 and saved_races == 0:
+                remaining = len(target_ids) - (idx + 1)
+                if remaining > 0:
+                    failed_races += remaining
+                    aborted_by_db_load = True
+                    print(f"DB更新失敗が連続したため、残り {remaining} レースのDB直接更新を中断します（事前保存ファイルは更新済み）。")
+                break
+
+    if saved_horses > 0:
+        print(
+            f"速報をDBへ反映しました（成功 {saved_races} / {len(target_ids)} レース、{saved_horses} 頭、スキップ {failed_races}）。"
+            f"馬体重 {len(bundle.weights)}、単勝オッズ {len(bundle.odds)}、取消 {len(bundle.scratches)}、騎手変更 {len(bundle.jockeys)}、馬場 {len(bundle.goings)}、クッション値 {len(bundle.cushions)}。"
+        )
+    elif failed_races > 0 or aborted_by_db_load:
+        if aborted_by_db_load:
+            _LAST_LIVE_DB_ABORTED = True
+        print(
+            f"DB高負荷のため upcoming_races への直接更新を {failed_races} / {len(target_ids)} レース見送りました。"
+            f"ローカル事前保存ファイルへの反映（更新馬 {snapshot_updated} 頭）は完了しています。"
+        )
+    else:
+        print("反映する速報はありませんでした。race_entries は変更していません。")
+
+    if not saved_dates and snapshot_updated > 0:
+        saved_dates.update(_dates_in_range(start, end))
+    return sorted(saved_dates)
 
 
 def save_live_results(bundle: Bundle, env: dict[str, str]) -> None:
@@ -3684,12 +4096,18 @@ def main() -> int:
                 print(f"{label} は YYYYMMDD で指定してください。", file=sys.stderr)
                 return 2
         env = load_env(ENV_PATH)
+        start_iso = iso_from_ymd(race_from)
+        end_iso = iso_from_ymd(next_day(race_to))
         target_keys: list[str] = []
-        try:
-            saved_rows = fetch_upcoming_day(env, iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
-            target_keys = race_keys_from_upcoming(saved_rows)
-        except Exception:
-            target_keys = []
+        local_ids = _local_race_ids_for_range(start_iso, end_iso)
+        if local_ids:
+            target_keys = race_keys_from_upcoming([{"race_id": rid} for rid in local_ids])
+        else:
+            try:
+                saved_rows = fetch_upcoming_day(env, start_iso, end_iso)
+                target_keys = race_keys_from_upcoming(saved_rows)
+            except Exception:
+                target_keys = []
         bundle = read_jvlink(opened, race_from, race_to, False, weights_only=True, target_race_keys=target_keys)
         print(
             f"速報を読みました。馬体重 {len(bundle.weights)}、単勝オッズ {len(bundle.odds)}、馬場 {len(bundle.goings)}、"
@@ -3699,13 +4117,16 @@ def main() -> int:
             print("登録はしていません（--dry-run）。")
             return 0
         dates = apply_live_board(bundle, env, iso_from_ymd(race_from), iso_from_ymd(next_day(race_to)))
-        save_live_results(bundle, load_env(ENV_PATH))
-        if not args.skip_freeze:
-            freeze_marks(dates)
-        try:
-            save_confirmed_payouts(opened, race_from, race_to, load_env(ENV_PATH))
-        except Exception as error:
-            print(f"追加確定払戻の確認はスキップしました（{error}）。速報の反映は完了しています。")
+        if _LAST_LIVE_DB_ABORTED:
+            print("DB無応答が続いているため、今回の確定着順・払戻DB登録はスキップします（事前保存ファイルは更新済み）。")
+        else:
+            save_live_results(bundle, load_env(ENV_PATH))
+            if not args.skip_freeze:
+                freeze_marks(dates)
+            try:
+                save_confirmed_payouts(opened, race_from, race_to, load_env(ENV_PATH))
+            except Exception as error:
+                print(f"追加確定払戻の確認はスキップしました（{error}）。速報の反映は完了しています。")
         return 0
     start, flat_start, stakes_start = resolve_window(args.from_date)
     if args.to_date and (len(args.to_date) != 8 or not args.to_date.isdigit()):
