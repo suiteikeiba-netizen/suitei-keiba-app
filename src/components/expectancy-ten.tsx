@@ -64,13 +64,10 @@ export function ExpectancyTen({
   return (
     <div>
       <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2.5">
           <div className="min-w-0">
             <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
-            <p className="text-sm leading-relaxed text-[#4A5568]">
-              {dateLabel}の全開催場・全レースからハイブリッド選出（前半5頭 [鉄板軸] ＋ 後半5頭 [純粋15軸・妙味穴]）
-            </p>
           </div>
           <div className="flex flex-wrap items-start gap-2">
             <div className="flex flex-col items-start gap-1.5">

@@ -3647,6 +3647,7 @@ function pushRaceHistory(id: string) {
           horses={race.horses}
           forecast={forecast}
           userMarks={hasCustomMarks ? customRaceMarks : {}}
+          isDataPassRace={isDataPassRace}
         />
       ) : null}
       {race ? (

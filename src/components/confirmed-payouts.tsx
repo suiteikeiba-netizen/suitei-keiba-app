@@ -99,12 +99,14 @@ export function ConfirmedPayouts({
   horses = [],
   forecast = null,
   userMarks = {},
+  isDataPassRace = false,
 }: {
   tickets: ConfirmedPayout[] | null
   results?: ConfirmedResult[] | null
   horses?: UpcomingHorse[]
   forecast?: RaceForecast | null
   userMarks?: Record<string, string>
+  isDataPassRace?: boolean
 }) {
   const safeTickets = tickets ?? []
   const safeResults = results ?? []
@@ -118,13 +120,15 @@ export function ConfirmedPayouts({
     )
   }
 
+  // 見送りレースは内部に買い目候補・印が残っていても推奨買い目なし・印なしとして扱う
+  const activeForecast = isDataPassRace ? null : forecast
   const horseByNumber = new Map(horses.map((h) => [h.number, h]))
-  const aiMarkByNumber = new Map((forecast?.marks ?? []).map((m) => [m.number, m.mark]))
+  const aiMarkByNumber = new Map((activeForecast?.marks ?? []).map((m) => [m.number, m.mark]))
   const top3 = safeResults.filter((item) => item.finish <= 3)
 
   // 答え合わせラベルの作成（絵文字なし・ゴールド／緑の落ち着いたラベル）
   const reviewBadges: { label: string; tone: "gold" | "green" }[] = []
-  const planCheck = checkPlanHits(forecast, safeTickets)
+  const planCheck = checkPlanHits(activeForecast, safeTickets)
   if (planCheck.bestTicket && planCheck.bestHitPayout > 0) {
     reviewBadges.push({
       label: `推奨買い目的中（${planCheck.bestTicket} ${planCheck.bestHitPayout.toLocaleString("ja-JP")}円）`,
@@ -132,7 +136,7 @@ export function ConfirmedPayouts({
     })
   }
 
-  const aiHonmei = forecast?.marks[0]
+  const aiHonmei = activeForecast?.marks[0]
   if (aiHonmei) {
     const honmeiResult = safeResults.find((r) => r.number === aiHonmei.number)
     if (honmeiResult && honmeiResult.finish === 1) {

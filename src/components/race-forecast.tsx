@@ -45,7 +45,7 @@ function ForecastTicketRoiBars({ tickets, best }: { tickets: TicketRoi[]; best: 
                   width: fillWidth,
                   background: hot
                     ? "linear-gradient(90deg, #C59B27 0%, #9E7312 100%)"
-                    : "linear-gradient(90deg, #D4AF37 0%, #C59B27 100%)",
+                    : "linear-gradient(90deg, #C4BEB3 0%, #ADA79B 100%)",
                 }}
               />
               <span
