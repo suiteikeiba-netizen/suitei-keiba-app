@@ -10,12 +10,20 @@ type ParsedBetLine = {
 
 const BET_LINE_PATTERN = /^【([^】]+)】\s*(.+?)\s*[（(](\d+点)[）)]$/
 
+function normalizeBetBody(body: string): string {
+  return body
+    .replace(/、\s*/g, ", ")
+    .replace(/\s*→\s*/g, " － ")
+    .replace(/\s{2,}/g, " ")
+    .trim()
+}
+
 function parseBetLine(line: string): ParsedBetLine | null {
   const match = BET_LINE_PATTERN.exec(line.trim())
   if (!match) return null
   return {
     title: `【${match[1]}】`,
-    body: match[2].trim(),
+    body: normalizeBetBody(match[2].trim()),
     points: `（${match[3]}）`,
   }
 }
