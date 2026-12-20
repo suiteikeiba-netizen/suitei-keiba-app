@@ -3,6 +3,7 @@ import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { isPreDrawRace, type UpcomingRace } from "@/lib/upcoming"
+import cardLiveCacheVersion from "@/data/card-live-cache-version.json"
 import { todayInTokyo } from "@/lib/window"
 
 type CacheEntry = { at: number; data: unknown }
@@ -15,14 +16,15 @@ const LIVE_TTL_MS = 600 * 1000
 if (LIVE_TTL_MS > 600 * 1000) {
   throw new Error("出走表の画面側キャッシュは600秒を超えられません。")
 }
-const CARD_LIVE_CACHE_VERSION = "12"
+const CARD_LIVE_CACHE_VERSION = cardLiveCacheVersion.version
 const STATIC_TTL_MS = 15 * 60 * 1000
 /** fast=1 で AI・評価未同梱の出走馬のみ応答を短期保持（再読み込みは dropCachedJson で破棄）。 */
 const FAST_PARTIAL_RACE_TTL_MS = 25_000
-export const RACE_FAST_FETCH_TIMEOUT_MS = 10_000
+export const RACE_FAST_FETCH_TIMEOUT_MS = 15_000
+export const STAT_BOARD_FETCH_TIMEOUT_MS = 30_000
 const FAST_FETCH_TIMEOUT_MS = 25_000
 const DEFAULT_FETCH_TIMEOUT_MS = 25_000
-const FAST_FETCH_MAX_ATTEMPTS = 1
+const FAST_FETCH_MAX_ATTEMPTS = 2
 const DEFAULT_FETCH_MAX_ATTEMPTS = 1
 const SESSION_CACHE_PREFIX = "suitei_cc_v1:"
 const SESSION_FALLBACK_MAX_AGE_MS = 30 * 60 * 1000
@@ -191,6 +193,7 @@ function isFastFetchUrl(url: string): boolean {
 
 function defaultTimeoutFor(url: string): number {
   if (url.includes("fast=1")) return RACE_FAST_FETCH_TIMEOUT_MS
+  if (url.includes("part=stat")) return STAT_BOARD_FETCH_TIMEOUT_MS
   if (url.includes("part=race") && !url.includes("fast=1")) return 45_000
   if (url.startsWith("/api/card?part=board") || url.startsWith("/api/card?part=spotlight")) {
     return FAST_FETCH_TIMEOUT_MS
@@ -200,6 +203,7 @@ function defaultTimeoutFor(url: string): number {
 
 function maxAttemptsFor(url: string): number {
   if (isFastFetchUrl(url)) return FAST_FETCH_MAX_ATTEMPTS
+  if (url.includes("part=stat")) return 2
   return DEFAULT_FETCH_MAX_ATTEMPTS
 }
 
@@ -265,7 +269,7 @@ export function cachedJson<T>(
     return Promise.resolve(stored.data as T)
   }
   const pending = inflight.get(requestUrl)
-  // fast=1 の初回出走表は共有待ちにぶら下がると打ち切りが効かずスピナーが固まるため、常に独立して10秒打ち切りする。
+  // fast=1 の初回出走表は共有待ちにぶら下がると打ち切りが効かずスピナーが固まるため、常に独立して15秒打ち切りする。
   if (pending && !url.includes("fast=1")) return pending as Promise<T>
 
   const limitMs = timeoutMs ?? defaultTimeoutFor(url)
@@ -285,6 +289,11 @@ export function cachedJson<T>(
           priority,
           signal: controller?.signal,
         })
+        if (response.status === 202) {
+          await sleepMs(3000)
+          lastError = new Error("処理中")
+          continue
+        }
         if (!response.ok) {
           const body = (await response.json().catch(() => null)) as { error?: unknown } | null
           const detail =

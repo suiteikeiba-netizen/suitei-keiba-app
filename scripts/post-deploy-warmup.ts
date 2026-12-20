@@ -3,7 +3,16 @@ import { resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const root = resolve(fileURLToPath(new URL(".", import.meta.url)), "..")
-const CARD_LIVE_CACHE_VERSION = "11"
+
+function readCardLiveCacheVersion(): string {
+  const raw = readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")
+  const parsed = JSON.parse(raw) as { version?: string }
+  const version = parsed.version?.trim() ?? ""
+  if (!version) throw new Error("card-live-cache-version.json の version が空です")
+  return version
+}
+
+const CARD_LIVE_CACHE_VERSION = readCardLiveCacheVersion()
 const GET_CONCURRENCY = 12
 const POST_VENUE_CONCURRENCY = 2
 
@@ -43,6 +52,8 @@ type TimedJson = {
   status: number
   ms: number
   body: unknown
+  edgeCache: string
+  cfCache: string
 }
 
 async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Promise<TimedJson> {
@@ -50,10 +61,38 @@ async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Pr
   try {
     const response = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })
     const body = await response.json().catch(() => null)
-    return { status: response.status, ms: Math.round(performance.now() - started), body }
+    return {
+      status: response.status,
+      ms: Math.round(performance.now() - started),
+      body,
+      edgeCache: response.headers.get("x-suitei-edge-cache") ?? "-",
+      cfCache: response.headers.get("cf-cache-status") ?? "-",
+    }
   } catch {
-    return { status: 0, ms: Math.round(performance.now() - started), body: null }
+    return { status: 0, ms: Math.round(performance.now() - started), body: null, edgeCache: "-", cfCache: "-" }
   }
+}
+
+function raceEdgeWarmUrls(site: string, raceId: string, lv: string): string[] {
+  const encoded = encodeURIComponent(raceId)
+  const lvQuery = `lv=${encodeURIComponent(lv)}`
+  return [
+    `${site}/api/card?part=race&race=${encoded}&fast=1&${lvQuery}`,
+    `${site}/api/card?part=stat&race=${encoded}&${lvQuery}`,
+  ]
+}
+
+async function warmSingleRaceEdge(
+  site: string,
+  raceId: string,
+  lv: string,
+  init: RequestInit,
+  timeoutMs: number
+) {
+  const [fast, stat] = await Promise.all(
+    raceEdgeWarmUrls(site, raceId, lv).map((url) => timedFetch(url, init, timeoutMs))
+  )
+  return { raceId, fast, stat }
 }
 
 function raceIdsFromBoard(body: unknown): string[] {
@@ -176,31 +215,34 @@ async function main() {
     console.log(`post-deploy-warmup: ${label} status=${result.status} (${result.ms}ms)`)
   }
 
-  const firstPass = await mapPool(raceIds, GET_CONCURRENCY, async (raceId) => {
-    const encoded = encodeURIComponent(raceId)
-    return timedFetch(
-      `${site}/api/card?part=race&race=${encoded}&fast=1&${lv}`,
-      { headers: { Accept: "application/json", "User-Agent": "suitei-post-deploy-warmup/2.0" } },
-      60_000
-    )
-  })
-  const complete = firstPass.filter((item) => item.status === 200 && payloadComplete(item.body)).length
-  const avgFirst = firstPass.length > 0 ? Math.round(firstPass.reduce((sum, item) => sum + item.ms, 0) / firstPass.length) : 0
+  const fetchInit: RequestInit = {
+    headers: { Accept: "application/json", "User-Agent": "suitei-post-deploy-warmup/2.0" },
+  }
+  const firstPass = await mapPool(raceIds, GET_CONCURRENCY, async (raceId) =>
+    warmSingleRaceEdge(site, raceId, CARD_LIVE_CACHE_VERSION, fetchInit, 60_000)
+  )
+  const complete = firstPass.filter((item) => item.fast.status === 200 && payloadComplete(item.fast.body)).length
+  const avgFirst =
+    firstPass.length > 0
+      ? Math.round(firstPass.reduce((sum, item) => sum + item.fast.ms + item.stat.ms, 0) / (firstPass.length * 2))
+      : 0
   console.log(
-    `post-deploy-warmup: 出走表初回 ${firstPass.length}R 全項目一発=${complete}/${firstPass.length} 平均${avgFirst}ms`
+    `post-deploy-warmup: レース初回GET ${firstPass.length}R×2 (fast/stat) 全項目一発=${complete}/${firstPass.length} 平均${avgFirst}ms`
   )
 
-  const secondPass = await mapPool(raceIds, GET_CONCURRENCY, async (raceId) => {
-    const encoded = encodeURIComponent(raceId)
-    return timedFetch(
-      `${site}/api/card?part=race&race=${encoded}&fast=1&${lv}`,
-      { headers: { Accept: "application/json", "User-Agent": "suitei-post-deploy-warmup/2.0" } },
-      45_000
-    )
-  })
-  const avgWarm = secondPass.length > 0 ? Math.round(secondPass.reduce((sum, item) => sum + item.ms, 0) / secondPass.length) : 0
-  const minWarm = secondPass.length > 0 ? Math.min(...secondPass.map((item) => item.ms)) : 0
-  console.log(`post-deploy-warmup: 出走表事前完成の再取得 平均${avgWarm}ms 最速${minWarm}ms`)
+  const secondPass = await mapPool(raceIds, GET_CONCURRENCY, async (raceId) =>
+    warmSingleRaceEdge(site, raceId, CARD_LIVE_CACHE_VERSION, fetchInit, 45_000)
+  )
+  const avgWarm =
+    secondPass.length > 0
+      ? Math.round(secondPass.reduce((sum, item) => sum + item.fast.ms, 0) / secondPass.length)
+      : 0
+  const minWarm = secondPass.length > 0 ? Math.min(...secondPass.map((item) => item.fast.ms)) : 0
+  const edgeHits = secondPass.filter((item) => item.fast.edgeCache === "HIT").length
+  const statHits = secondPass.filter((item) => item.stat.edgeCache === "HIT").length
+  console.log(
+    `post-deploy-warmup: レース再GET fast平均${avgWarm}ms 最速${minWarm}ms ／ Suitei-Edge HIT fast=${edgeHits} stat=${statHits}/${secondPass.length}`
+  )
 }
 
 main().catch((error) => {

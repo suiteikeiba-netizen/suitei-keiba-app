@@ -37,6 +37,7 @@ import {
   dropCachedJson,
   peekCachedJson,
   RACE_FAST_FETCH_TIMEOUT_MS,
+  STAT_BOARD_FETCH_TIMEOUT_MS,
   shouldRetainCardJsonInMemory,
 } from "@/lib/client-cache"
 import { prefetchCareerTable, prefetchMeetingVenue, prefetchRaceCard } from "@/lib/card-prefetch"
@@ -1135,7 +1136,7 @@ function pushRaceHistory(id: string) {
       `/api/card?part=stat&race=${encodeURIComponent(id)}`,
       "low",
       undefined,
-      undefined,
+      STAT_BOARD_FETCH_TIMEOUT_MS,
       (data) => isStatBoardBaselineReady(data.statBoard ?? null)
     )
       .then((data) => {
@@ -1192,8 +1193,15 @@ function pushRaceHistory(id: string) {
         statFetchStartedRef.current.delete(id)
       })
       .catch(() => {
-        // 第2段階の統計取得がDB負荷やタイムアウトで失敗しても、表示済みの出走表・印・買い目は絶対に消さない
         statFetchStartedRef.current.delete(id)
+        const attempts = statRetryCountRef.current.get(id) ?? 0
+        if (attempts < 3) {
+          statRetryCountRef.current.set(id, attempts + 1)
+          window.setTimeout(() => {
+            startStatBoardFetch(id)
+          }, 3000)
+          return
+        }
         markStatFailed(id)
         setLoadingRaceId((current) => (current === id ? null : current))
       })
@@ -1517,18 +1525,26 @@ function pushRaceHistory(id: string) {
       if (needStage2) startFullRaceFetch(raceId, Boolean(data.analysis?.lockStatus.locked))
       else if (storedReady && isMissingRequiredStatBoard(data)) startStatBoardFetch(raceId)
     }
-    const fetchFastRace = () => {
+    let fastRetryUsed = false
+    const fetchFastRace = (useFresh = false) => {
+      const requestUrl = useFresh ? `${fastUrl}&fresh=1` : fastUrl
+      if (useFresh) dropCachedJson(fastUrl)
       cachedJson<RaceApiPayload>(
-        fastUrl,
+        requestUrl,
         "high",
         undefined,
         RACE_FAST_FETCH_TIMEOUT_MS,
-        (data) => retainRaceCardJson(fastUrl, data)
+        (data) => retainRaceCardJson(requestUrl, data)
       )
         .then((data) => {
           applyFastPayload(data)
         })
         .catch(() => {
+          if (!fastRetryUsed && !fastUiSettled && !cancel) {
+            fastRetryUsed = true
+            fetchFastRace(true)
+            return
+          }
           clearFastWatchdog()
           const peeked =
             peekCachedJson<RaceApiPayload>(fastUrl) ??

@@ -29,6 +29,16 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 ENV_PATH = ROOT / ".env.local"
 DEFAULT_SITE = "https://suitei-keiba.jp"
+VERSION_JSON_PATH = ROOT / "src" / "data" / "card-live-cache-version.json"
+
+
+def load_card_live_cache_version() -> str:
+    raw = VERSION_JSON_PATH.read_text(encoding="utf-8")
+    data = json.loads(raw)
+    version = str(data.get("version", "")).strip()
+    if not version:
+        raise ValueError("card-live-cache-version.json の version が空です")
+    return version
 
 
 def resolve_site_url(env: dict[str, str]) -> str:
@@ -37,7 +47,9 @@ def resolve_site_url(env: dict[str, str]) -> str:
         if value:
             return value
     return DEFAULT_SITE.rstrip("/")
-CARD_LIVE_CACHE_VERSION = "11"
+
+
+CARD_LIVE_CACHE_VERSION = load_card_live_cache_version()
 DEFAULT_CONCURRENCY = 12
 MAX_CONCURRENCY = 18
 POST_VENUE_CONCURRENCY = 2
@@ -211,20 +223,43 @@ def _race_payload_complete(body: Any) -> bool:
     return bool(body.get("race")) and stat_ready and body.get("partial") is not True
 
 
-def warm_single_race_edge(site: str, race_id: str) -> dict[str, Any]:
-    encoded = urllib.parse.quote(race_id, safe="")
-    race_url = f"{site}/api/card?part=race&race={encoded}&fast=1&lv={CARD_LIVE_CACHE_VERSION}"
+def _edge_header_summary(headers: dict[str, str]) -> tuple[str, str]:
+    suitei = headers.get("x-suitei-edge-cache", "-")
+    cf = headers.get("cf-cache-status", headers.get("CF-Cache-Status", "-"))
+    return suitei, cf
 
-    r_status, r_headers, r_body, r_ms = http_json(race_url, timeout=60)
+
+def race_edge_warm_urls(site: str, race_id: str) -> tuple[str, str]:
+    encoded = urllib.parse.quote(race_id, safe="")
+    lv = CARD_LIVE_CACHE_VERSION
+    fast_url = f"{site}/api/card?part=race&race={encoded}&fast=1&lv={lv}"
+    stat_url = f"{site}/api/card?part=stat&race={encoded}&lv={lv}"
+    return fast_url, stat_url
+
+
+def warm_single_race_edge(site: str, race_id: str) -> dict[str, Any]:
+    fast_url, stat_url = race_edge_warm_urls(site, race_id)
+
+    r_status, r_headers, r_body, r_ms = http_json(fast_url, timeout=60)
+    stat_status, stat_headers, _, stat_ms = http_json(stat_url, timeout=90)
+
+    suitei_fast, cf_fast = _edge_header_summary(r_headers)
+    suitei_stat, cf_stat = _edge_header_summary(stat_headers)
 
     has_race = isinstance(r_body, dict) and r_body.get("race") is not None
     complete = _race_payload_complete(r_body)
     return {
         "race_id": race_id,
         "race_status": r_status,
+        "stat_status": stat_status,
         "race_cache": r_headers.get("x-vercel-cache", "-"),
         "race_cc": r_headers.get("cache-control", "-"),
         "race_ms": r_ms,
+        "stat_ms": stat_ms,
+        "suitei_fast": suitei_fast,
+        "suitei_stat": suitei_stat,
+        "cf_fast": cf_fast,
+        "cf_stat": cf_stat,
         "has_race": has_race,
         "complete": complete,
     }
@@ -265,7 +300,11 @@ def run_warmup(
         ("spotlight", f"/api/card?part=spotlight&lv={CARD_LIVE_CACHE_VERSION}"),
     ):
         st, hdrs, _, ms = http_json(f"{site}{path}", timeout=60)
-        print(f"・[GET {label}] status={st} cache={hdrs.get('x-vercel-cache', '-')} ({ms}ms)")
+        suitei, cf = _edge_header_summary(hdrs)
+        print(
+            f"・[GET {label}] status={st} Suitei-Edge={suitei} CF={cf} "
+            f"vercel-cache={hdrs.get('x-vercel-cache', '-')} ({ms}ms)"
+        )
 
     results: list[dict[str, Any]] = []
     if race_ids:
@@ -278,12 +317,16 @@ def run_warmup(
     ok_race = sum(1 for r in results if r["race_status"] == 200 and r["has_race"])
     ok_complete = sum(1 for r in results if r["race_status"] == 200 and r.get("complete"))
     hit_race = sum(1 for r in results if r["race_cache"] == "HIT")
+    hit_suitei_fast = sum(1 for r in results if r.get("suitei_fast") == "HIT")
+    hit_suitei_stat = sum(1 for r in results if r.get("suitei_stat") == "HIT")
     avg_race_ms = int(sum(r["race_ms"] for r in results) / len(results)) if results else 0
 
     print(
-        f"【Edge CDN ウォームアップ完了】対象 {len(results)}R ／ "
-        f"出走表応答 成功 {ok_race}/{len(results)} ／ "
-        f"全項目一発 {ok_complete}/{len(results)} (CDN-HIT={hit_race}, 平均{avg_race_ms}ms)"
+        f"【Edge CDN ウォームアップ完了】対象 {len(results)}R×2 ／ "
+        f"fast応答 成功 {ok_race}/{len(results)} ／ "
+        f"全項目一発 {ok_complete}/{len(results)} ／ "
+        f"Suitei-Edge-HIT fast={hit_suitei_fast} stat={hit_suitei_stat} "
+        f"(vercel-HIT={hit_race}, fast平均{avg_race_ms}ms)"
     )
     return {
         "races": len(results),

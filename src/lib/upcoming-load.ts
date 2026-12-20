@@ -487,7 +487,7 @@ export async function loadFeaturedUpcomingRaceId(): Promise<string> {
 /**
  * fast=1 初回表示用の軽量取得。card-cache・週次キャッシュ優先、DBは payouts なし1往復＋短タイムアウト。
  */
-async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | null> {
+export async function loadUpcomingRaceRawLean(raceId: string): Promise<UpcomingRace | null> {
   if (!RACE_ID.test(raceId)) return null
   const now = Date.now()
   const hit = raceRawLeanCache.get(raceId)

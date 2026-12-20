@@ -1,4 +1,7 @@
+import cardLiveCacheVersion from "@/data/card-live-cache-version.json"
+
 const EDGE_CACHE_HEADER = "X-Suitei-Edge-Cache"
+const SUITEI_EDGE_CACHE_KEY = `v${cardLiveCacheVersion.version}`
 
 type WorkersCacheStorage = CacheStorage & { default: Cache }
 
@@ -14,7 +17,13 @@ export function suiteiEdgeCacheEnabled(): boolean {
 }
 
 export function suiteiEdgeCacheKey(request: Request): Request {
-  return new Request(request.url, { method: "GET" })
+  const url = new URL(request.url)
+  url.searchParams.set("suitei_edge_key", SUITEI_EDGE_CACHE_KEY)
+  return new Request(url.toString(), { method: "GET" })
+}
+
+export function suiteiEdgeCacheKeyVersion(): string {
+  return SUITEI_EDGE_CACHE_KEY
 }
 
 function suiteiPublicOrigin(): string {

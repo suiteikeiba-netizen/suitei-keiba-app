@@ -57,8 +57,8 @@ import {
   loadLiveRacePatches,
   BOARD_MEETING_INDEX_CACHE_TAG,
   loadBoardMeetingIndex,
-  loadFastRaceCard,
   loadUpcomingRaceRaw,
+  loadUpcomingRaceRawLean,
   reloadUpcomingRaceDrawFromDatabase,
   loadUpcomingVenueRacesRaw,
 } from "@/lib/upcoming-load"
@@ -1489,8 +1489,54 @@ async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> 
  * キャッシュ未作成の初回表示用。過去走・騎手統計・馬フォームは読まず、
  * 出馬表・確定ロック・保存済みAI予測を同時に1往復で読む。確定ロックと再計算結果はここへ書かない。
  */
-async function warmRaceShell(raceId: string): Promise<UpcomingRace | null> {
-  return (await warmPreparedPayload(raceId))?.race ?? null
+/** fast=1 専用。DBの出走表列とロック状態のみ。15軸・買い目・過去走集計は part=stat へ任せる。 */
+async function buildFastRaceLeanFromDb(raceId: string) {
+  const [leanRaw, aiPrediction] = await Promise.all([
+    loadUpcomingRaceRawLean(raceId),
+    loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null),
+  ])
+  const raw =
+    leanRaw ?? (await reloadUpcomingRaceDrawFromDatabase(raceId)) ?? (await loadUpcomingRaceRaw(raceId))
+  if (!raw?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
+    return { race: null, analysis: null, aiPrediction: null }
+  }
+  const race = { ...raw, horseCount: raw.horses.length }
+  const frozen = await loadFrozenRaceSnapshot(raceId).catch(() => null)
+  if (canServeFrozenAnalysis(race, frozen)) {
+    return fastRaceBody(frozenRacePayload(race, todayInTokyo(), frozen))
+  }
+  const usableAi = raceAiBundleHasUsableProbs(aiPrediction) ? aiPrediction : null
+  const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+  const lockStatus = isPreDrawRace(race)
+    ? {
+        locked: false,
+        pastCutoff: false,
+        hasVerifiedSnapshot: false,
+        lockCutoffAt: null,
+        timestampAt: null,
+        timeLabel: "",
+        statusText: "枠順確定前（AI暫定評価）※金曜の枠順確定後に最終評価へ自動更新されます",
+      }
+    : buildRaceLockStatus({
+        meetingDate: race.meetingDate,
+        postTime: race.postTime,
+        hasConfirmedResult,
+        lockedFromDb: frozen?.locked === true,
+        hasVerifiedSnapshot: Boolean(frozen),
+        lockedAt: frozen?.locked ? frozen.lockedAt : null,
+        updatedAt: frozen?.updatedAt ?? frozen?.frozenAt ?? null,
+      })
+  const analysis: ComputedRaceAnalysis = {
+    evaluated: [],
+    diagnosis: { level: "本命戦", comment: "" },
+    forecast: { marks: [], commentary: "", tickets: [], best: "単勝", plan: "", basis: "" },
+    referenceCount: 0,
+    lockStatus,
+    aiPrediction: usableAi,
+    lockedOddsByNumber: lockStatus.locked ? (frozen?.analysis?.oddsByNumber ?? null) : null,
+    alertsByNumber: null,
+  }
+  return { race, analysis, aiPrediction: usableAi, partial: true as const }
 }
 
 async function attachLiveRaceFields<
@@ -1571,68 +1617,7 @@ async function buildFastRaceResponseInner(raceId: string) {
     const acceptedWarm = await acceptCachedRacePayload(raceId, warmPrepared)
     if (acceptedWarm) return fastRaceBody(acceptedWarm)
   }
-  let fastBody = await loadFastRaceCard(raceId)
-  if (!fastBody.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
-    const fallback =
-      (await reloadUpcomingRaceDrawFromDatabase(raceId)) ?? (await loadUpcomingRaceRaw(raceId))
-    if (fallback?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
-      fastBody = { ...fastBody, race: { ...fallback, horseCount: fallback.horses.length }, partial: true }
-    }
-  }
-  const sidecarAi = pickRaceAiBundle(
-    fastBody.aiPrediction,
-    fastBody.analysis?.aiPrediction,
-    warmPrepared?.aiPrediction,
-    warmPrepared?.analysis?.aiPrediction,
-    cachedPayload?.aiPrediction,
-    cachedPayload?.analysis?.aiPrediction
-  )
-  if (
-    fastBody.race &&
-    fastBody.analysis?.forecast &&
-    fastBody.analysis.evaluated.length > 0
-  ) {
-    const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
-    const payload = rememberRace({
-      race: fastBody.race,
-      analysis: fastBody.analysis,
-      aiPrediction,
-    })
-    return fastRaceBody(payload)
-  }
-  if (fastBody.race) {
-    const aiPrediction = sidecarAi ?? fastBody.aiPrediction ?? null
-    const analysis = fastBody.analysis ?? warmPrepared?.analysis ?? null
-    return {
-      race: fastBody.race,
-      aiPrediction,
-      analysis,
-      partial: true as const,
-    }
-  }
-  const warmRace = warmPrepared?.race ?? (await warmRaceShell(raceId))
-  if (warmRace?.horses.some((horse) => String(horse.name ?? "").trim() !== "")) {
-    const ai = pickRaceAiBundle(warmPrepared?.aiPrediction, warmPrepared?.analysis?.aiPrediction)
-    if (warmPrepared?.analysis?.forecast && warmPrepared.analysis.evaluated.length > 0) {
-      return fastRaceBody(
-        rememberRace({
-          race: warmRace,
-          analysis: warmPrepared.analysis,
-          aiPrediction: ai ?? warmPrepared.aiPrediction,
-        })
-      )
-    }
-    if (ai) {
-      return {
-        race: warmRace,
-        analysis: warmPrepared?.analysis ?? null,
-        aiPrediction: ai,
-        partial: true as const,
-      }
-    }
-    return { race: warmRace, analysis: null, aiPrediction: null, partial: true as const }
-  }
-  return fastBody
+  return await buildFastRaceLeanFromDb(raceId)
 }
 
 const readSharedSpotlight = unstable_cache(

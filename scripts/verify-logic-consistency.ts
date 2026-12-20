@@ -1566,8 +1566,8 @@ async function main() {
     if (!clientCacheSrc.includes("AbortController") || !clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS")) {
       c11Failures.push("src/lib/client-cache.ts の fetch タイムアウトガード(AbortController)が欠落")
     }
-    if (!clientCacheSrc.includes("RACE_FAST_FETCH_TIMEOUT_MS = 10_000")) {
-      c11Failures.push("client-cache の fast=1 初回タイムアウト(RACE_FAST_FETCH_TIMEOUT_MS)が10秒ではない")
+    if (!clientCacheSrc.includes("RACE_FAST_FETCH_TIMEOUT_MS = 15_000")) {
+      c11Failures.push("client-cache の fast=1 初回タイムアウト(RACE_FAST_FETCH_TIMEOUT_MS)が15秒ではない")
     }
     if (!clientCacheSrc.includes("FAST_FETCH_TIMEOUT_MS = 25_000")) {
       c11Failures.push("client-cache の一覧・注目馬タイムアウト(FAST_FETCH_TIMEOUT_MS)が25秒ではない")
@@ -1626,9 +1626,15 @@ async function main() {
     if (prefetchSrc.includes('part=race&race=${encoded}`, "low")')) {
       c11Failures.push("prefetchRaceCard が fast なしの重い part=race 先読みを行っている（DB渋滞の原因）")
     }
-    const cardLiveCacheVer = /CARD_LIVE_CACHE_VERSION\s*=\s*"(\d+)"/.exec(clientCacheSrc)
-    if (!cardLiveCacheVer || Number(cardLiveCacheVer[1]) < 10) {
-      c11Failures.push("client-cache の CARD_LIVE_CACHE_VERSION が10未満（画面キャッシュ世代不足）")
+    const cardLiveVersionPath = resolve(root, "src/data/card-live-cache-version.json")
+    const cardLiveCacheVer = existsSync(cardLiveVersionPath)
+      ? String((JSON.parse(readFileSync(cardLiveVersionPath, "utf8")) as { version?: string }).version ?? "").trim()
+      : ""
+    if (!cardLiveCacheVer || Number(cardLiveCacheVer) < 10) {
+      c11Failures.push("card-live-cache-version.json の version が10未満または欠落（画面キャッシュ世代不足）")
+    }
+    if (!clientCacheSrc.includes('from "@/data/card-live-cache-version.json"')) {
+      c11Failures.push("client-cache.ts が card-live-cache-version.json 単一ソースを参照していない")
     }
     const raceLockSrc = readFileSync(resolve(root, "src/lib/race-lock.ts"), "utf8")
     if (!/LOCK_MINUTES_BEFORE_POST\s*=\s*10\b/.test(raceLockSrc)) {
@@ -1665,7 +1671,7 @@ async function main() {
       c11Failures.push("card-board.tsx に isStatBoardBaselineReady による基準指数キャッシュ検証がない")
     }
     if (!cardBoardSrc.includes("RACE_FAST_FETCH_TIMEOUT_MS")) {
-      c11Failures.push("card-board.tsx が RACE_FAST_FETCH_TIMEOUT_MS による10秒打ち切りを参照していない")
+      c11Failures.push("card-board.tsx が RACE_FAST_FETCH_TIMEOUT_MS による15秒打ち切りを参照していない")
     }
     if (!cardBoardSrc.includes("setLoadingRaceId((current) => (current === raceId ? null : current))")) {
       c11Failures.push("card-board.tsx のスピナー解除(loadingRaceIdクリア)が欠落")
@@ -1949,8 +1955,8 @@ async function main() {
     }
 
     const raceFastTimeout = /export const RACE_FAST_FETCH_TIMEOUT_MS\s*=\s*([\d_]+)/.exec(clientCacheFastSrc)
-    if (!raceFastTimeout || raceFastTimeout[1].replace(/_/g, "") !== "10000") {
-      c11eFailures.push("client-cache の RACE_FAST_FETCH_TIMEOUT_MS が10秒(10_000)ではない")
+    if (!raceFastTimeout || raceFastTimeout[1].replace(/_/g, "") !== "15000") {
+      c11eFailures.push("client-cache の RACE_FAST_FETCH_TIMEOUT_MS が15秒(15_000)ではない")
     }
 
     if (!routeFastSrc.includes("FAST_RACE_WARM_WAIT_MS = 300")) {
@@ -2092,6 +2098,164 @@ async function main() {
     passed: c11fFailures.length === 0,
     details: c11fDetails,
     failures: c11fFailures,
+  })
+
+  // --- チェック11g：爆速キャッシュ＆事前ウォームアップ防衛ロック ---
+  const c11gFailures: string[] = []
+  const c11gDetails: string[] = []
+  const defenseLockAborts: {
+    rule: string
+    file: string
+    actual: string
+    expected: string
+    risk: string
+  }[] = []
+  const pushDefenseAbort = (entry: {
+    rule: string
+    file: string
+    actual: string
+    expected: string
+    risk: string
+  }) => {
+    defenseLockAborts.push(entry)
+    c11gFailures.push(`${entry.rule} (${entry.file}: 実際=${entry.actual} / 期待=${entry.expected})`)
+  }
+  {
+    const lvJsonPath = resolve(root, "src/data/card-live-cache-version.json")
+    let canonicalLv = ""
+    if (!existsSync(lvJsonPath)) {
+      pushDefenseAbort({
+        rule: "キャッシュ合言葉単一ソース欠落",
+        file: "src/data/card-live-cache-version.json",
+        actual: "ファイルなし",
+        expected: "version を持つ JSON が存在すること",
+        risk: "画面とウォームアップの lv 不一致により事前ウォームアップが空振りし初回10秒タイムアウトが再発する",
+      })
+    } else {
+      canonicalLv = String((JSON.parse(readFileSync(lvJsonPath, "utf8")) as { version?: string }).version ?? "").trim()
+      if (!canonicalLv) {
+        pushDefenseAbort({
+          rule: "キャッシュ合言葉の version が空",
+          file: "src/data/card-live-cache-version.json",
+          actual: "(空)",
+          expected: "数値文字列の version",
+          risk: "エッジキャッシュキーが無効化され全リクエストがコールド計算になる",
+        })
+      }
+    }
+
+    const clientCacheEdgeSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
+    const postDeployEdgeSrc = readFileSync(resolve(root, "scripts/post-deploy-warmup.ts"), "utf8")
+    const warmupEdgePySrc = readFileSync(resolve(root, "scripts/warmup_edge_cache.py"), "utf8")
+    const clientUsesJson = clientCacheEdgeSrc.includes('from "@/data/card-live-cache-version.json"')
+    const postUsesJson =
+      postDeployEdgeSrc.includes("readCardLiveCacheVersion") && postDeployEdgeSrc.includes("card-live-cache-version.json")
+    const pyUsesJson =
+      warmupEdgePySrc.includes("load_card_live_cache_version") && warmupEdgePySrc.includes("card-live-cache-version.json")
+    if (!clientUsesJson || !postUsesJson || !pyUsesJson) {
+      pushDefenseAbort({
+        rule: "キャッシュバージョン参照元の不一致または欠落",
+        file: `client-cache.ts=${clientUsesJson ? "OK" : "NG"} / post-deploy-warmup.ts=${postUsesJson ? "OK" : "NG"} / warmup_edge_cache.py=${pyUsesJson ? "OK" : "NG"}`,
+        actual: `canonical lv=${canonicalLv || "?"}`,
+        expected: "3ファイルすべてが card-live-cache-version.json を参照すること",
+        risk: "ウォームアップURLと画面URLの lv ズレで caches.default がミスし初回アクセスが遅延する",
+      })
+    }
+    if (/CARD_LIVE_CACHE_VERSION\s*=\s*"\d+"/.test(postDeployEdgeSrc) || /CARD_LIVE_CACHE_VERSION\s*=\s*"\d+"/.test(warmupEdgePySrc)) {
+      pushDefenseAbort({
+        rule: "キャッシュバージョンのハードコード残存",
+        file: "scripts/post-deploy-warmup.ts または scripts/warmup_edge_cache.py",
+        actual: "ローカル定数リテラル検出",
+        expected: "JSON単一ソース読込のみ",
+        risk: "デプロイ後も古い lv のキャッシュが残りエッジHIT率がゼロになる",
+      })
+    }
+
+    const edgeCachePath = resolve(root, "src/lib/suitei-edge-cache.ts")
+    if (!existsSync(edgeCachePath)) {
+      pushDefenseAbort({
+        rule: "caches.default ラッパー欠落",
+        file: "src/lib/suitei-edge-cache.ts",
+        actual: "ファイルなし",
+        expected: "suitei-edge-cache.ts が存在すること",
+        risk: "全GETが毎回フル計算になり10秒タイムアウトが再発する",
+      })
+    } else {
+      const edgeSrc = readFileSync(edgeCachePath, "utf8")
+      const edgeKeyOk =
+        edgeSrc.includes("suitei_edge_key") &&
+        edgeSrc.includes("SUITEI_EDGE_CACHE_KEY") &&
+        (canonicalLv ? edgeSrc.includes(`v${canonicalLv}`) || edgeSrc.includes("cardLiveCacheVersion.version") : true)
+      if (!edgeSrc.includes("cache.match") || !edgeSrc.includes("cache.put")) {
+        pushDefenseAbort({
+          rule: "caches.default の match/put 欠落",
+          file: "src/lib/suitei-edge-cache.ts",
+          actual: "cache.match または cache.put なし",
+          expected: "cache.match と cache.put の両方",
+          risk: "エッジキャッシュへの保存・取得ができず初回アクセスが常にMISSになる",
+        })
+      }
+      if (!edgeSrc.includes("X-Suitei-Edge-Cache")) {
+        pushDefenseAbort({
+          rule: "エッジキャッシュ判別ヘッダ欠落",
+          file: "src/lib/suitei-edge-cache.ts",
+          actual: "X-Suitei-Edge-Cache なし",
+          expected: "HIT/MISS ヘッダ付与",
+          risk: "本番でキャッシュミス原因の切り分け不能になり再発防止が効かない",
+        })
+      }
+      if (!edgeKeyOk) {
+        pushDefenseAbort({
+          rule: "エッジキャッシュキーバージョン不整合",
+          file: "src/lib/suitei-edge-cache.ts",
+          actual: "suitei_edge_key または v接頭辞が lv と不一致",
+          expected: canonicalLv ? `suitei_edge_key=v${canonicalLv}` : "suitei_edge_key が lv と連動",
+          risk: "過去世代 caches.default がヒットしロック前データが混在する",
+        })
+      }
+    }
+
+    const cardRouteEdgeSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const aiRouteEdgeSrc = readFileSync(resolve(root, "src/app/api/ai-predictions/route.ts"), "utf8")
+    if (!cardRouteEdgeSrc.includes("withSuiteiEdgeCache") || !aiRouteEdgeSrc.includes("withSuiteiEdgeCache")) {
+      pushDefenseAbort({
+        rule: "APIエッジキャッシュラッパーのバイパス",
+        file: `card/route.ts=${cardRouteEdgeSrc.includes("withSuiteiEdgeCache") ? "OK" : "NG"} / ai-predictions=${aiRouteEdgeSrc.includes("withSuiteiEdgeCache") ? "OK" : "NG"}`,
+        actual: "withSuiteiEdgeCache 未使用",
+        expected: "card と ai-predictions の GET で withSuiteiEdgeCache を使用",
+        risk: "caches.default が機能せずウォームアップが無意味になる",
+      })
+    }
+
+    if (!postDeployEdgeSrc.includes("part=stat") || !warmupEdgePySrc.includes("part=stat") || !warmupEdgePySrc.includes("stat_url")) {
+      pushDefenseAbort({
+        rule: "part=stat 事前ウォームアップ欠落",
+        file: `post-deploy-warmup.ts=${postDeployEdgeSrc.includes("part=stat") ? "OK" : "NG"} / warmup_edge_cache.py=${warmupEdgePySrc.includes("part=stat") ? "OK" : "NG"}`,
+        actual: "stat 用GET巡回なし",
+        expected: "両スクリプトで part=stat&lv= を全レース巡回",
+        risk: "買い目・指数の初回取得が毎回コールド計算になり画面第2段階が遅延する",
+      })
+    }
+    if (!postDeployEdgeSrc.includes("raceEdgeWarmUrls") || !postDeployEdgeSrc.includes("fast=1")) {
+      pushDefenseAbort({
+        rule: "fast=1 事前ウォームアップ欠落",
+        file: "scripts/post-deploy-warmup.ts",
+        actual: "raceEdgeWarmUrls または fast=1 なし",
+        expected: "part=race&fast=1&lv= の全レースGET",
+        risk: "出走表初回表示がエッジミスになり10秒タイムアウト画面が出る",
+      })
+    }
+    c11gDetails.push(
+      `lv=${canonicalLv || "?"} ／ suitei_edge_key ／ withSuiteiEdgeCache ／ fast+stat GET暖気 ／ 防衛中断ログ仕様`
+    )
+  }
+  ;(globalThis as { __suiteiDefenseLockAborts?: typeof defenseLockAborts }).__suiteiDefenseLockAborts = defenseLockAborts
+  results.push({
+    id: "11g",
+    title: "爆速キャッシュ＆事前ウォームアップ防衛ロック",
+    passed: c11gFailures.length === 0,
+    details: c11gDetails,
+    failures: c11gFailures,
   })
 
   // --- チェック⑫：新馬・障害＆期待値不足レースの完全見送り（印非表示・3区分＆10選除外） ---
@@ -4346,6 +4510,17 @@ async function main() {
   }
 
   if (failedCount > 0) {
+    const defenseAborts =
+      (globalThis as { __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[] })
+        .__suiteiDefenseLockAborts ?? []
+    if (defenseAborts.length > 0) {
+      console.error("【防衛ロック自動中断】")
+      for (const entry of defenseAborts) {
+        console.error(`1. 中断理由: ${entry.rule}`)
+        console.error(`2. 該当ファイルと値: ${entry.file} ／ 実際=${entry.actual} ／ 期待=${entry.expected}`)
+        console.error(`3. 放置時リスク: ${entry.risk}`)
+      }
+    }
     console.error(`【検証失敗】矛盾 ${failedCount} 件を検出しました。`)
     process.exit(1)
   }
