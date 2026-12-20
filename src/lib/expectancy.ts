@@ -1,7 +1,7 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
-import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection } from "@/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { selectMarks } from "@/lib/forecast"
 import {
   buildCautionRescueContext,
@@ -66,15 +66,21 @@ function reasonLine(
   return (merged.length > 0 ? merged : ["新AI総合スコア上位"]).slice(0, 3).join("・")
 }
 
+export type PrecomputedRaceForExpectancy = {
+  evaluated?: ReturnType<typeof evaluateRace>
+  statBoard?: StatBoard | null
+}
+
 /** 選択中の開催日の全場・全レースから、ハイブリッド注目馬10選（鉄板軸5頭＋妙味中穴5頭）を選ぶ。 */
 export function topExpectancy(
   races: UpcomingRace[],
   entries: RaceEntry[],
-  aiByRaceId?: Map<string, RaceAiPredictionBundle>
+  aiByRaceId?: Map<string, RaceAiPredictionBundle>,
+  precomputedByRaceId?: Map<string, PrecomputedRaceForExpectancy>
 ): ExpectancyPick[] {
   const byRace = new Map<string, RaceEntry[]>()
   for (const race of races) byRace.set(race.id, entries)
-  return topExpectancyByRace(races, byRace, aiByRaceId)
+  return topExpectancyByRace(races, byRace, aiByRaceId, precomputedByRaceId)
 }
 
 /**
@@ -85,7 +91,8 @@ export function topExpectancy(
 export function topExpectancyByRace(
   races: UpcomingRace[],
   entriesByRaceId: Map<string, RaceEntry[]>,
-  aiByRaceId?: Map<string, RaceAiPredictionBundle>
+  aiByRaceId?: Map<string, RaceAiPredictionBundle>,
+  precomputedByRaceId?: Map<string, PrecomputedRaceForExpectancy>
 ): ExpectancyPick[] {
   type Candidate = ExpectancyPick & {
     winProb: number
@@ -116,7 +123,11 @@ export function topExpectancyByRace(
       if (name) aiByName.set(name, horse)
     }
 
-    const evaluated = evaluateRace(race, entries, aiBundle)
+    const precomputed = precomputedByRaceId?.get(race.id)
+    const evaluated =
+      precomputed?.evaluated && precomputed.evaluated.length > 0
+        ? precomputed.evaluated
+        : evaluateRace(race, entries, aiBundle)
     const activeNonDanger = evaluated
       .filter((row) => !row.horse.scratched && !row.evaluation.lowRoi && !row.evaluation.jockeyGateDanger && !(row.horse.winOdds >= 100))
       .sort((a, b) => {
@@ -155,7 +166,7 @@ export function topExpectancyByRace(
         evalByKey[`name:${row.horse.name}`] = snap
       }
       const raceMarks = selectMarks(evaluated, aiBundle)
-      const statBoard = buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
+      const statBoard = precomputed?.statBoard ?? buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
       const sel = resolveStatPlanSelection(statBoard)
       if (isCompletePassSelection(sel) || sel.mode === "graded-pass") {
         continue

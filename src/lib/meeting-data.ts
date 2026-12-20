@@ -1,7 +1,8 @@
 import { loadAiPredictionsForDate, readBundledAiPredictionsForDate } from "@/lib/ai-predictions"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { readCardCacheMeeting } from "@/lib/card-warmup"
-import { isHybridTop10Complete, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
+import { isHybridTop10Complete, topExpectancy, type ExpectancyPick, type PrecomputedRaceForExpectancy } from "@/lib/expectancy"
+import type { StatBoard } from "@/lib/stat-plan"
 import { ROI_STATS_START, SERVICE_START } from "@/lib/expectancy-roi"
 import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
@@ -193,16 +194,24 @@ function mergeLiveOntoCachedRace(cached: UpcomingRace, live: UpcomingRace): Upco
 function raceFromCardCache(row: { id: string; payload: unknown }): {
   race: UpcomingRace
   aiPrediction: RaceAiPredictionBundle | null
+  evaluated: NonNullable<PrecomputedRaceForExpectancy["evaluated"]>
+  statBoard: StatBoard | null
 } | null {
   if (!row.payload || typeof row.payload !== "object") return null
   const payload = row.payload as {
     race?: UpcomingRace
     aiPrediction?: RaceAiPredictionBundle | null
-    analysis?: { evaluated?: unknown[] }
+    analysis?: { evaluated?: NonNullable<PrecomputedRaceForExpectancy["evaluated"]> }
+    statBoard?: StatBoard | null
   }
   if (!payload.race?.id || payload.race.id !== row.id) return null
   if (!Array.isArray(payload.analysis?.evaluated) || payload.analysis.evaluated.length === 0) return null
-  return { race: payload.race, aiPrediction: payload.aiPrediction ?? null }
+  return {
+    race: payload.race,
+    aiPrediction: payload.aiPrediction ?? null,
+    evaluated: payload.analysis.evaluated,
+    statBoard: payload.statBoard ?? null,
+  }
 }
 
 async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): Promise<ExpectancyPick[]> {
@@ -221,6 +230,7 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
   const rawById = new Map(races.map((race) => [race.id, race]))
   const cachedRaceById = new Map<string, UpcomingRace>()
   const aiByRaceId = new Map<string, RaceAiPredictionBundle>()
+  const precomputedByRaceId = new Map<string, PrecomputedRaceForExpectancy>()
   await Promise.all(
     venues.map(async (venue) => {
       const rows = await withSpotlightTimeout(readCardCacheMeeting(date, venue).catch(() => []), [])
@@ -230,6 +240,10 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
         if (!hit || !live) continue
         cachedRaceById.set(hit.race.id, mergeLiveOntoCachedRace(hit.race, live))
         if (hit.aiPrediction) aiByRaceId.set(hit.race.id, hit.aiPrediction)
+        precomputedByRaceId.set(hit.race.id, {
+          evaluated: hit.evaluated,
+          statBoard: hit.statBoard,
+        })
       }
     })
   )
@@ -239,19 +253,26 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
   const formedById = new Map(formed.map((race) => [race.id, race]))
   const withForm = races.map((race) => cachedRaceById.get(race.id) ?? formedById.get(race.id) ?? race)
 
-  const scoreMap = await withSpotlightTimeout(
-    loadScoreEntriesForRaces(withForm).catch(() => new Map<string, RaceEntry[]>()),
-    new Map<string, RaceEntry[]>()
-  )
+  const needsEntries = withForm.filter((race) => !precomputedByRaceId.has(race.id))
+  const scoreMap =
+    needsEntries.length > 0
+      ? await withSpotlightTimeout(
+          loadScoreEntriesForRaces(needsEntries).catch(() => new Map<string, RaceEntry[]>()),
+          new Map<string, RaceEntry[]>()
+        )
+      : new Map<string, RaceEntry[]>()
   const entries = withForm.flatMap((race) => scoreMap.get(race.id) ?? [])
-  const aiLoaded = await withSpotlightTimeout(
-    loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
-    readBundledAiPredictionsForDate(date)
-  )
+  const aiLoaded =
+    aiByRaceId.size < withForm.length
+      ? await withSpotlightTimeout(
+          loadAiPredictionsForDate(date).catch(() => new Map<string, RaceAiPredictionBundle>()),
+          readBundledAiPredictionsForDate(date)
+        )
+      : new Map<string, RaceAiPredictionBundle>()
   for (const [raceId, bundle] of aiLoaded) {
     if (!aiByRaceId.has(raceId)) aiByRaceId.set(raceId, bundle)
   }
-  return topExpectancy(withForm, entries, aiByRaceId)
+  return topExpectancy(withForm, entries, aiByRaceId, precomputedByRaceId)
 }
 
 /**
