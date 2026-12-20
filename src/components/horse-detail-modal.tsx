@@ -404,6 +404,7 @@ export function HorseDetailModal({
 }) {
   const [stackedJockey, setStackedJockey] = useState<string | null>(null)
   const [jockeyCourse, setJockeyCourse] = useState("")
+  const [showFactorDetails, setShowFactorDetails] = useState(false)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1200,9 +1201,22 @@ export function HorseDetailModal({
                     <span className="tabular-nums">該当なし（0点）</span>
                   </div>
                 )}
-                <div className="flex items-center justify-between gap-2 border-t border-[#DCE4DE] pt-1.5 text-xs font-bold text-[#1B4332]">
-                  <span>→ 最終AI予測スコア（0〜100点収束）</span>
-                  <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
+                <div className="border-t border-[#DCE4DE] pt-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#1B4332]">
+                    <span>→ 最終AI予測スコア（0〜100点収束）</span>
+                    <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
+                  </div>
+                  {(() => {
+                    const plusTotal = evaluation.scoreBreakdown.plusItems.reduce((sum, item) => sum + item.points, 0)
+                    const minusAbsTotal = Math.abs(
+                      evaluation.scoreBreakdown.minusItems.reduce((sum, item) => sum + item.points, 0)
+                    )
+                    return (
+                      <p className="mt-1 rounded-md border border-[#DCE4DE] bg-white px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#1B4332]">
+                        最終AI予測スコア {evaluation.scoreBreakdown.total}点（基礎点 {evaluation.scoreBreakdown.basePoints}点 ＋ 加点 {plusTotal}点 － 減点 {minusAbsTotal}点）
+                      </p>
+                    )
+                  })()}
                 </div>
               </div>
             </div>
@@ -1210,59 +1224,78 @@ export function HorseDetailModal({
 
           {/* 4大スコア内訳 */}
           <div>
-            <p className="mb-2 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => {
-                const rows = parseFactorNoteItems(item.note)
-                const isRotation = item.label === "ローテ点"
-                const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
-                const conditionRows = isRotation
-                  ? buildConditionRowsWithTraining(
-                      rows.filter((row) => !isRotationPrepRow(row.text)),
-                      aiPrediction,
-                      horse
+            <button
+              type="button"
+              onClick={() => setShowFactorDetails((prev) => !prev)}
+              aria-expanded={showFactorDetails}
+              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] px-3 py-2 text-left text-xs font-bold tracking-wide text-[#1B4332] transition-colors hover:bg-[#EEF3EE]"
+            >
+              <span>
+                {showFactorDetails
+                  ? "▲ 詳しい評価根拠・内訳を閉じる（血統・騎手・コース・ローテ）"
+                  : "▼ 詳しい評価根拠・内訳を見る（血統・騎手・コース・ローテ）"}
+              </span>
+            </button>
+            {showFactorDetails ? (
+              <div className="mt-2">
+                <p className="mb-1 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
+                <p className="mb-2 text-[11px] text-[#4A5568]">
+                  ※内訳のプラス・マイナス数値は上段の各項目スコア（基礎点）に反映済みです
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => {
+                    const rows = parseFactorNoteItems(item.note)
+                    const isRotation = item.label === "ローテ点"
+                    const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
+                    const conditionRows = isRotation
+                      ? buildConditionRowsWithTraining(
+                          rows.filter((row) => !isRotationPrepRow(row.text)),
+                          aiPrediction,
+                          horse
+                        )
+                      : []
+                    return (
+                      <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
+                        <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
+                          <span>{item.label}</span>
+                          <span className="tabular-nums text-[#975A16]">{item.score}点</span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                            style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
+                          />
+                        </div>
+                        {isRotation && (prepRows.length > 0 || conditionRows.length > 0) ? (
+                          <div className="mt-2 space-y-2">
+                            {prepRows.length > 0 ? (
+                              <div>
+                                <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                                  ローテ・臨戦
+                                </p>
+                                <FactorNoteList rows={prepRows} />
+                              </div>
+                            ) : null}
+                            {conditionRows.length > 0 ? (
+                              <div>
+                                <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                                  指数・調教・馬体
+                                </p>
+                                <FactorNoteList rows={conditionRows} />
+                              </div>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <div className="mt-2">
+                            <FactorNoteList rows={rows} />
+                          </div>
+                        )}
+                      </div>
                     )
-                  : []
-                return (
-                  <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
-                    <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
-                      <span>{item.label}</span>
-                      <span className="tabular-nums text-[#975A16]">{item.score}点</span>
-                    </div>
-                    <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
-                      <div
-                        className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
-                        style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
-                      />
-                    </div>
-                    {isRotation && (prepRows.length > 0 || conditionRows.length > 0) ? (
-                      <div className="mt-2 space-y-2">
-                        {prepRows.length > 0 ? (
-                          <div>
-                            <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
-                              ローテ・臨戦
-                            </p>
-                            <FactorNoteList rows={prepRows} />
-                          </div>
-                        ) : null}
-                        {conditionRows.length > 0 ? (
-                          <div>
-                            <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
-                              指数・調教・馬体
-                            </p>
-                            <FactorNoteList rows={conditionRows} />
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <div className="mt-2">
-                        <FactorNoteList rows={rows} />
-                      </div>
-                    )}
-                  </div>
-                )
-              })}
-            </div>
+                  })}
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* 過去走・タイム指数・ローテ・馬体 */}
