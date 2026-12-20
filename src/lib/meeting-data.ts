@@ -202,15 +202,35 @@ function raceFromCardCache(row: { id: string; payload: unknown }): {
   const payload = row.payload as {
     race?: UpcomingRace
     aiPrediction?: RaceAiPredictionBundle | null
-    analysis?: { evaluated?: NonNullable<PrecomputedRaceForExpectancy["evaluated"]> }
+    analysis?: {
+      evaluated?: Array<{
+        horse?: UpcomingRace["horses"][number]
+        horseNumber?: number
+        horseName?: string
+        evaluation?: NonNullable<PrecomputedRaceForExpectancy["evaluated"]>[number]["evaluation"]
+      }>
+    }
     statBoard?: StatBoard | null
   }
   if (!payload.race?.id || payload.race.id !== row.id) return null
   if (!Array.isArray(payload.analysis?.evaluated) || payload.analysis.evaluated.length === 0) return null
+  const byNumber = new Map(payload.race.horses.map((h) => [h.number, h]))
+  const byName = new Map(payload.race.horses.map((h) => [h.name, h]))
+  const hydrated: NonNullable<PrecomputedRaceForExpectancy["evaluated"]> = []
+  for (const item of payload.analysis.evaluated) {
+    if (!item?.evaluation) continue
+    const horse =
+      item.horse ??
+      (typeof item.horseNumber === "number" && item.horseNumber > 0 ? byNumber.get(item.horseNumber) : undefined) ??
+      (typeof item.horseName === "string" ? byName.get(item.horseName) : undefined)
+    if (!horse) continue
+    hydrated.push({ horse, evaluation: item.evaluation })
+  }
+  if (hydrated.length === 0) return null
   return {
     race: payload.race,
     aiPrediction: payload.aiPrediction ?? null,
-    evaluated: payload.analysis.evaluated,
+    evaluated: hydrated,
     statBoard: payload.statBoard ?? null,
   }
 }
