@@ -58,3 +58,4 @@ begin
 end $$;
 
 grant select on table public.career_local_starts to anon, authenticated;
+grant select, insert, update, delete on table public.career_local_starts to service_role;
