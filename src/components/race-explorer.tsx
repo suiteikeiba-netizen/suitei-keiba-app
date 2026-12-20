@@ -54,6 +54,13 @@ function scrollSearchToTop() {
   window.scrollTo({ top: Math.max(0, top), behavior: "auto" })
 }
 
+function scrollSpotlightToTop(node: HTMLElement) {
+  const nav = document.querySelector("[data-subpage-nav]")
+  const offset = nav instanceof HTMLElement ? nav.getBoundingClientRect().height : 0
+  const top = node.getBoundingClientRect().top + window.scrollY - offset - 12
+  window.scrollTo({ top: Math.max(0, top), behavior: "smooth" })
+}
+
 function entryOpensDataSearch(entry: string) {
   const url = new URL(entry, "https://suitei.local")
   if (url.hash === "#data-search") return true
@@ -305,25 +312,30 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     }
   }, [view, isTop10Open])
 
+  const spotlightReady = spotlightShowsCompleteTen(spotlight)
+
   useEffect(() => {
     if (scrollIntent.current !== "top10" || !isTop10Open) return
     let cancelled = false
     let rafId = 0
     let observer: MutationObserver | null = null
 
-    const scrollToSpotlight = () => {
+    const scheduleScroll = () => {
       const node = document.getElementById("expectancy-spotlight")
       if (!node) return false
-      scrollIntent.current = null
+      if (rafId) window.cancelAnimationFrame(rafId)
       rafId = window.requestAnimationFrame(() => {
-        if (!cancelled) {
-          node.scrollIntoView({ behavior: "smooth", block: "start" })
-        }
+        rafId = 0
+        if (cancelled || scrollIntent.current !== "top10") return
+        const current = document.getElementById("expectancy-spotlight")
+        if (!current) return
+        scrollIntent.current = null
+        scrollSpotlightToTop(current)
       })
       return true
     }
 
-    if (scrollToSpotlight()) {
+    if (scheduleScroll()) {
       return () => {
         cancelled = true
         if (rafId) window.cancelAnimationFrame(rafId)
@@ -333,7 +345,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     const container = top10AreaRef.current
     if (container && typeof MutationObserver !== "undefined") {
       observer = new MutationObserver(() => {
-        if (scrollToSpotlight()) {
+        if (scheduleScroll()) {
           observer?.disconnect()
           observer = null
         }
@@ -346,7 +358,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       if (rafId) window.cancelAnimationFrame(rafId)
       observer?.disconnect()
     }
-  }, [isTop10Open, spotlight])
+  }, [isTop10Open, spotlightReady])
 
   useLayoutEffect(() => {
     if (alignSearchOnOpen.current?.startsWith("done:")) return
