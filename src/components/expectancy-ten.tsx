@@ -272,9 +272,10 @@ export function ExpectancySpotlight({
     [fallbackDays, precomputedDays]
   )
   const [pickedDate, setPickedDate] = useState("")
+  const today = asOf || todayInTokyo()
   const latestDay = tabDays.reduce((max, item) => (item.date > max ? item.date : max), "")
-  const isPastFallback = Boolean(latestDay && latestDay < (asOf || todayInTokyo()))
-  const defaultDay = isPastFallback ? (tabDays[tabDays.length - 1] ?? tabDays[0]) : tabDays[0]
+  const isPastFallback = Boolean(latestDay && latestDay < today)
+  const defaultDay = tabDays.find((day) => day.date >= today) ?? tabDays[tabDays.length - 1] ?? tabDays[0]
   const selected = tabDays.find((day) => day.date === pickedDate) ?? defaultDay
   const recent = useMemo(
     () => (precomputedDays ? [] : asOf ? entries.filter((entry) => inDataWindow(entry, "standard", asOf)) : entries),

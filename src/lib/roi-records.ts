@@ -1,7 +1,8 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import "server-only"
 
-import { isHybridTop10Complete, type ExpectancyPick } from "@/lib/expectancy"
+import { readBundledAiPredictionsForDate } from "@/lib/ai-predictions"
+import { isHybridTop10Complete, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import {
   retainedRoiFrom,
   ROI_STATS_START,
@@ -11,6 +12,7 @@ import {
   type AiTicketRace,
   type Top10RoiRecord,
 } from "@/lib/expectancy-roi"
+import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { supabaseEnv } from "@/lib/supabase"
 import { createServerSupabase, createServerSupabaseClient } from "@/lib/supabase-server"
 import {
@@ -19,9 +21,55 @@ import {
   type ConfirmedPayout,
   type ConfirmedResult,
 } from "@/lib/upcoming"
-import { todayInTokyo } from "@/lib/window"
+import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const ROI_CACHE_MS = 60 * 1000
+const ROI_DB_TIMEOUT_MS = 3_000
+
+function withRoiDbTimeout<T>(promise: PromiseLike<T>, fallback: T, ms = ROI_DB_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
+
+function buildFallbackRoiRecords(fromDate: string, asOf: string): RoiRecordsBundle {
+  const top10Records: Top10RoiRecord[] = []
+  let cursor = fromDate
+  for (let i = 0; i < 31 && cursor <= asOf; i += 1) {
+    const races = readFastRaceCardSnapshotsForDateFallback(cursor)
+    if (races.length > 0) {
+      const aiByRaceId = readBundledAiPredictionsForDate(cursor)
+      const picks = topExpectancy(races, [], aiByRaceId)
+      const byKey = new Map(races.map((r) => [`${r.venue}|${r.raceNo}`, r]))
+      for (const pick of picks) {
+        const race = byKey.get(`${pick.venue}|${pick.raceNo}`)
+        if (!race || !race.results || race.results.length === 0) continue
+        if (race.horses.some((h) => h.number === pick.number && h.scratched)) continue
+        const found = race.results.find((r) => r.number === pick.number)
+        if (!found || found.finish <= 0) continue
+        const tickets = race.payouts ?? []
+        top10Records.push({
+          date: cursor,
+          finish: found.finish,
+          winPayout: singleNumberReturn(tickets, "単勝", pick.number),
+          placePayout: singleNumberReturn(tickets, "複勝", pick.number),
+        })
+      }
+    }
+    cursor = addIsoDays(cursor, 1)
+  }
+  return { fromDate, top10Records, ticketRaces: [] }
+}
 
 const QUINELLA_SLOTS = [
   [0, 1],
@@ -379,7 +427,12 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const ticketFromDate = fromDate > TICKET_START ? fromDate : TICKET_START
     const supabase = createServerSupabase()
 
-    const logs = await readMarkLogs(supabase, fromDate)
+    const logs = await withRoiDbTimeout(readMarkLogs(supabase, fromDate), null)
+    if (!logs) {
+      const fallback = buildFallbackRoiRecords(fromDate, asOf)
+      roiCache = { at: Date.now(), data: fallback }
+      return fallback
+    }
     const top10ByDate = new Map<string, Record<string, unknown>>()
     const marksByRace = new Map<string, Record<string, unknown>>()
     const payoutRaceIds = new Set<string>()
@@ -409,7 +462,12 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     }
     for (const raceId of marksByRace.keys()) payoutRaceIds.add(raceId)
 
-    const upcomingRows = await readPayoutRowsForRaces(supabase, [...payoutRaceIds])
+    const upcomingRows = await withRoiDbTimeout(readPayoutRowsForRaces(supabase, [...payoutRaceIds]), null)
+    if (!upcomingRows) {
+      const fallback = buildFallbackRoiRecords(fromDate, asOf)
+      roiCache = { at: Date.now(), data: fallback }
+      return fallback
+    }
     const upcomingByRaceId = confirmedRacesFromRows(upcomingRows, fromDate)
     const top10Records: Top10RoiRecord[] = []
     const ticketRaces: AiTicketRace[] = []

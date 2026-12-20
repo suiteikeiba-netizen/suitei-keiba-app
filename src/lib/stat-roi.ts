@@ -1,16 +1,100 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import "server-only"
 
+import { readBundledAiPredictionsForDate } from "@/lib/ai-predictions"
 import { ROI_STATS_START } from "@/lib/expectancy-roi"
+import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
+import { computeRaceAnalysis } from "@/lib/race-analysis"
 import { loadFrozenRaceSnapshotsForDate } from "@/lib/race-lock-server"
+import {
+  buildCautionRescueContext,
+  extractColdAxes,
+  extractCourseHotCount,
+} from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
-import { resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const ROI_MS = 60 * 1000
+const STAT_ROI_DB_TIMEOUT_MS = 3_000
+
+function withStatRoiTimeout<T>(promise: PromiseLike<T>, fallback: T, ms = STAT_ROI_DB_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
+
+function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiRace[] {
+  const settled: PlanRoiRace[] = []
+  let cursor = from
+  for (let i = 0; i < 31 && cursor <= asOf; i += 1) {
+    const races = readFastRaceCardSnapshotsForDateFallback(cursor).filter(
+      (race) => race.surface !== "障害" && Boolean(race.payouts?.length) && Boolean(race.results?.length)
+    )
+    if (races.length > 0) {
+      const aiByRaceId = readBundledAiPredictionsForDate(cursor)
+      for (const race of races) {
+        const ai = aiByRaceId.get(race.id) ?? null
+        const analysis = computeRaceAnalysis(race, [], asOf, ai, null)
+        const evalByKey: Record<
+          string,
+          {
+            lowRoiCount: number
+            highRoiCount: number
+            goodFactorCount: number
+            modalHotCount?: number
+            modalColdCount?: number
+            modalColdAxes?: string[]
+            modalCourseHotCount?: number
+            pureModalScore?: number
+            cautionRescue?: ReturnType<typeof buildCautionRescueContext>
+          }
+        > = {}
+        for (const row of analysis.evaluated) {
+          const snap = {
+            lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+            highRoiCount: row.evaluation.highRoiCount ?? 0,
+            goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+            modalHotCount: row.evaluation.modal15?.hotCount,
+            modalColdCount: row.evaluation.modal15?.coldCount,
+            modalColdAxes: extractColdAxes(row.evaluation),
+            modalCourseHotCount: extractCourseHotCount(row.evaluation),
+            pureModalScore: row.evaluation.modal15?.pureScore,
+            cautionRescue: buildCautionRescueContext(row.evaluation),
+          }
+          if (row.horseNumber > 0) evalByKey[String(row.horseNumber)] = snap
+          if (row.horseName) evalByKey[`name:${row.horseName.trim()}`] = snap
+        }
+        const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), analysis.forecast.marks)
+        const selected = resolveStatPlanSelection(board)
+        if (!selected.roiCategory) continue
+        const settledPlan = settleStatPlan(selected.plan, race.payouts)
+        if (settledPlan) {
+          settled.push({
+            date: race.meetingDate,
+            category: selected.roiCategory,
+            byKind: settledPlan,
+          })
+        }
+      }
+    }
+    cursor = addIsoDays(cursor, 1)
+  }
+  return settled
+}
 
 let planCache: { at: number; races: PlanRoiRace[] } | null = null
 let planPending: Promise<PlanRoiRace[]> | null = null
@@ -42,13 +126,19 @@ async function collectPlanRoi() {
 
 async function settleConfirmedPlans(from: string, asOf: string) {
   const supabase = createSupabase()
-  const { data, error } = await supabase
-    .from("upcoming_races")
-    .select("race_id")
-    .gte("race_id", from)
-    .lt("race_id", addIsoDays(asOf, 1))
-    .limit(4000)
-  if (error || !data) return []
+  const res = await withStatRoiTimeout(
+    supabase
+      .from("upcoming_races")
+      .select("race_id")
+      .gte("race_id", from)
+      .lt("race_id", addIsoDays(asOf, 1))
+      .limit(4000),
+    null
+  )
+  if (!res || res.error || !res.data) {
+    return settleConfirmedPlansFromSnapshots(from, asOf)
+  }
+  const { data } = res
   const meetings = new Map<string, { date: string; venue: string }>()
   for (const row of data as { race_id?: string }[]) {
     const id = String(row.race_id ?? "")

@@ -7,6 +7,7 @@ import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapsh
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import {
+  attachConfirmedToTop10Picks,
   loadFrozenTop10ForDates,
   saveFrozenTop10ForDate,
   type FrozenTop10Snapshot,
@@ -303,6 +304,22 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
               }
             }
           }
+        }
+      }
+      if (picks.length > 0) {
+        const snapshotRaces = readFastRaceCardSnapshotsForDateFallback(day.date)
+        if (snapshotRaces.length > 0) {
+          picks = attachConfirmedToTop10Picks(
+            day.date,
+            picks,
+            snapshotRaces.map((race) => ({
+              venue: race.venue,
+              raceNo: race.raceNo,
+              payouts: race.payouts ?? null,
+              results: race.results ?? null,
+              horses: race.horses,
+            }))
+          )
         }
       }
       days.push({ date: day.date, label: day.label, picks, oddsPending: oddsPending || undefined })

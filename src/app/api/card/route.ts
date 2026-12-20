@@ -1783,16 +1783,24 @@ const readSharedRoi = unstable_cache(
   async (asOf: string) => {
     void asOf
     const [body, planRaces] = await Promise.all([
-      loadRoiRecords().catch(() => ({
-        fromDate: ROI_STATS_START,
-        top10Records: [],
-        ticketRaces: [],
-      })),
-      loadPlanRoiRaces().catch(() => []),
+      withTimeoutFallback(
+        loadRoiRecords().catch(() => ({
+          fromDate: ROI_STATS_START,
+          top10Records: [],
+          ticketRaces: [],
+        })),
+        6_000,
+        {
+          fromDate: ROI_STATS_START,
+          top10Records: [],
+          ticketRaces: [],
+        }
+      ),
+      withTimeoutFallback(loadPlanRoiRaces().catch(() => []), 6_000, []),
     ])
     return { ...body, planRaces }
   },
-  ["card-roi-response-v1"],
+  ["card-roi-response-v2-20261219"],
   { revalidate: 10 * 60 }
 )
 
@@ -1923,8 +1931,44 @@ async function handleCardGet(request: Request) {
   if (part === "live") {
     const raceId = url.searchParams.get("race") ?? ""
     if (!RACE_ID.test(raceId)) return json({ raceId, patch: null }, EDGE_CACHE_LIVE)
-    const patches = await loadLiveRacePatches([raceId]).catch(() => new Map())
-    return json({ raceId, patch: patches.get(raceId) ?? null }, EDGE_CACHE_LIVE)
+    const patches = await withTimeoutFallback(loadLiveRacePatches([raceId]).catch(() => new Map()), 3_000, new Map())
+    const dbPatch = patches.get(raceId) ?? null
+    if (dbPatch) {
+      return json({ raceId, patch: dbPatch }, EDGE_CACHE_LIVE)
+    }
+    const fallbackRace = readFastRaceCardSnapshotFallback(raceId)
+    if (fallbackRace) {
+      const hasPayouts = Boolean((fallbackRace.payouts && fallbackRace.payouts.length > 0) || (fallbackRace.results && fallbackRace.results.length > 0))
+      const fallbackPatch = {
+        horses: fallbackRace.horses.map((horse) => ({
+          number: horse.number,
+          name: horse.name,
+          gate: horse.gate,
+          winOdds: horse.winOdds,
+          popularity: horse.popularity,
+          bodyWeight: horse.bodyWeight,
+          bodyWeightDiff: horse.bodyWeightDiff,
+          scratched: horse.scratched,
+        })),
+        payouts: hasPayouts ? (fallbackRace.payouts ?? null) : null,
+        results: hasPayouts ? (fallbackRace.results ?? null) : null,
+        hasBodyWeight: fallbackRace.horses.some((h) => h.bodyWeight !== null),
+        hasScratched: true,
+        hasPayouts,
+        hasTrack: Boolean(fallbackRace.trackCondition),
+        trackCondition: fallbackRace.trackCondition ?? null,
+        hasGoingTurf: Boolean(fallbackRace.goingTurf),
+        goingTurf: fallbackRace.goingTurf ?? null,
+        hasGoingDirt: Boolean(fallbackRace.goingDirt),
+        goingDirt: fallbackRace.goingDirt ?? null,
+        hasCushion: fallbackRace.cushionValue !== null,
+        cushionValue: fallbackRace.cushionValue ?? null,
+        hasMoisture: fallbackRace.moisture !== null,
+        moisture: fallbackRace.moisture ?? null,
+      }
+      return json({ raceId, patch: fallbackPatch }, CACHE_NO_STORE)
+    }
+    return json({ raceId, patch: null }, CACHE_NO_STORE)
   }
 
   if (part === "race") {

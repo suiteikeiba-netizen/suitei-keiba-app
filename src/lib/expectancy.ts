@@ -268,6 +268,8 @@ export function topExpectancyByRace(
     tier,
   })
 
+  const raceKeyOf = (cand: Candidate) => `${cand.venue}|${cand.raceNo}`
+
   if (!hasAnyAi) {
     const seen = new Map<string, Candidate>()
     for (const cand of allCandidates) {
@@ -275,13 +277,32 @@ export function topExpectancyByRace(
       const prev = seen.get(cand.name)
       if (!prev || cand.score > prev.score) seen.set(cand.name, cand)
     }
-    return [...seen.values()]
-      .sort((a, b) => b.score - a.score || RANK_ORDER[a.rank] - RANK_ORDER[b.rank] || a.raceNo - b.raceNo || a.number - b.number)
-      .slice(0, 10)
-      .map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
+    const sorted = [...seen.values()].sort(
+      (a, b) => b.score - a.score || RANK_ORDER[a.rank] - RANK_ORDER[b.rank] || a.raceNo - b.raceNo || a.number - b.number
+    )
+    const picked: Candidate[] = []
+    const pickedNames = new Set<string>()
+    const pickedRaces = new Set<string>()
+    for (const cand of sorted) {
+      if (picked.length >= 10) break
+      const rk = raceKeyOf(cand)
+      if (pickedRaces.has(rk)) continue
+      pickedRaces.add(rk)
+      pickedNames.add(cand.name)
+      picked.push(cand)
+    }
+    if (picked.length < 10) {
+      for (const cand of sorted) {
+        if (picked.length >= 10) break
+        if (pickedNames.has(cand.name)) continue
+        pickedNames.add(cand.name)
+        picked.push(cand)
+      }
+    }
+    return picked.map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
   }
 
-  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
+  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順（原則1レース最大1頭）
   const teppanMap = new Map<string, Candidate>()
   for (const cand of allCandidates) {
     if (cand.isDanger || cand.safeRank > 3 || cand.winProb < 0.15) continue
@@ -290,20 +311,36 @@ export function topExpectancyByRace(
       teppanMap.set(cand.name, cand)
     }
   }
-  const teppan5 = [...teppanMap.values()]
-    .sort(
-      (a, b) =>
-        Number(a.safeRank <= 2 ? 0 : 1) - Number(b.safeRank <= 2 ? 0 : 1) ||
-        Number(b.hasBaselinePlus3) - Number(a.hasBaselinePlus3) ||
-        b.winProb - a.winProb ||
-        b.score - a.score ||
-        RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
-        a.raceNo - b.raceNo ||
-        a.number - b.number
-    )
-    .slice(0, 5)
-
-  const usedNames = new Set(teppan5.map((c) => c.name))
+  const teppanSorted = [...teppanMap.values()].sort(
+    (a, b) =>
+      Number(a.safeRank <= 2 ? 0 : 1) - Number(b.safeRank <= 2 ? 0 : 1) ||
+      Number(b.hasBaselinePlus3) - Number(a.hasBaselinePlus3) ||
+      b.winProb - a.winProb ||
+      b.score - a.score ||
+      RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
+      a.raceNo - b.raceNo ||
+      a.number - b.number
+  )
+  const teppan5: Candidate[] = []
+  const usedNames = new Set<string>()
+  const usedRaces = new Set<string>()
+  for (const cand of teppanSorted) {
+    if (teppan5.length >= 5) break
+    const rk = raceKeyOf(cand)
+    if (usedRaces.has(rk)) continue
+    usedRaces.add(rk)
+    usedNames.add(cand.name)
+    teppan5.push(cand)
+  }
+  if (teppan5.length < 5) {
+    for (const cand of teppanSorted) {
+      if (teppan5.length >= 5) break
+      if (usedNames.has(cand.name)) continue
+      usedNames.add(cand.name)
+      usedRaces.add(raceKeyOf(cand))
+      teppan5.push(cand)
+    }
+  }
 
   // 後半5頭 [純粋15軸・妙味穴]：
   // 1) 最優先：エンジンB（純粋モーダル15軸合計点+6点以上）× 6番人気以下（単勝10.0〜50.0倍）× 非危険
@@ -348,21 +385,25 @@ export function topExpectancyByRace(
     a.number - b.number
 
   const chuan5: Candidate[] = []
-  const addChuan = (list: Candidate[]) => {
+  const addChuan = (list: Candidate[], allowSameRace = false) => {
     for (const cand of list) {
       if (chuan5.length >= 5) break
       if (usedNames.has(cand.name)) continue
+      const rk = raceKeyOf(cand)
+      if (!allowSameRace && usedRaces.has(rk)) continue
       usedNames.add(cand.name)
+      usedRaces.add(rk)
       chuan5.push(cand)
     }
   }
-  addChuan([...primaryPureMap.values()].sort(sortByPure))
-  addChuan([...fallbackPureMap.values()].sort(sortByPure))
-  addChuan(
-    [...legacyChuanMap.values()].sort(
-      (a, b) => b.ev - a.ev || b.score - a.score || b.winProb - a.winProb || a.raceNo - b.raceNo || a.number - b.number
-    )
+  const primaryPureSorted = [...primaryPureMap.values()].sort(sortByPure)
+  const fallbackPureSorted = [...fallbackPureMap.values()].sort(sortByPure)
+  const legacyChuanSorted = [...legacyChuanMap.values()].sort(
+    (a, b) => b.ev - a.ev || b.score - a.score || b.winProb - a.winProb || a.raceNo - b.raceNo || a.number - b.number
   )
+  addChuan(primaryPureSorted)
+  addChuan(fallbackPureSorted)
+  addChuan(legacyChuanSorted)
   const chuanRescueEligible = (c: Candidate) =>
     !c.isDanger && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
   if (chuan5.length < 5) {
@@ -400,6 +441,20 @@ export function topExpectancyByRace(
             a.raceNo - b.raceNo ||
             a.number - b.number
         )
+    )
+  }
+  if (chuan5.length < 5) {
+    addChuan(primaryPureSorted, true)
+    addChuan(fallbackPureSorted, true)
+    addChuan(legacyChuanSorted, true)
+    addChuan(
+      allCandidates
+        .filter(chuanRescueEligible)
+        .sort(
+          (a, b) =>
+            b.ev - a.ev || b.score - a.score || a.raceNo - b.raceNo || a.number - b.number
+        ),
+      true
     )
   }
 
