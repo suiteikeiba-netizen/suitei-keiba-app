@@ -44,6 +44,15 @@ function speedIndexClass(value: number | null) {
   return "bg-[#D8E2DC] text-[#1A202C]"
 }
 
+function gradeBadgeClass(grade: string) {
+  if (grade === "G1" || grade === "Jpn1") return "bg-[#1D4ED8] text-white"
+  if (grade === "G2" || grade === "Jpn2") return "bg-[#DC2626] text-white"
+  if (grade === "G3" || grade === "Jpn3") return "bg-[#15803D] text-white"
+  if (grade === "L") return "bg-[#975A16] text-white"
+  if (grade === "OP") return "bg-[#E8EDE6] text-[#1B4332] ring-1 ring-[#1B4332]/30"
+  return "bg-[#F1F5F9] text-[#334155] ring-1 ring-[#CBD5E1]"
+}
+
 function CareerTableHeader() {
   return (
     <thead>
@@ -51,7 +60,7 @@ function CareerTableHeader() {
         <th className="w-[50%] border-r border-[#1B4332]/20 px-1 py-0.5 align-top font-normal">
           <div className="space-y-px text-left">
             <p className={legendLine}>年月日 ／ 場名</p>
-            <p className={legendLine}>レース名</p>
+            <p className={legendLine}>レース名・クラス</p>
             <p className={legendLine}>距離 ／ 馬場状態 ／ 頭数</p>
             <p className={legendLine}>1着馬（2着馬）</p>
           </div>
@@ -91,12 +100,31 @@ function StartRow({ start, index }: { start: CareerStart; index: number }) {
     <tr className={cn("border-b border-[#C5D4CB] last:border-b-0", stripe ? "bg-[#F4F7F4]" : "bg-white")}>
       <td className="border-r border-[#D5DDD8] px-1 py-0.5 align-top">
         <div className="space-y-px">
-          <p className={cn(dataLine, "truncate text-[#4A5568]")}>
-            {formatCareerDate(start.date)}
-            {sep}
-            {formatCareerText(start.venue)}
+          <p className={cn(dataLine, "flex min-w-0 items-center gap-1 text-[#4A5568]")}>
+            <span className="truncate">
+              {formatCareerDate(start.date)}
+              {sep}
+              {formatCareerText(start.venue)}
+            </span>
+            {start.isLocal ? (
+              <span className="inline-flex shrink-0 items-center rounded bg-[#FDF6E7] px-1 py-px text-[9px] leading-none font-bold text-[#975A16] ring-1 ring-[#B7791F]/45">
+                地方
+              </span>
+            ) : null}
           </p>
-          <p className={cn(dataLine, "truncate text-[12px] font-bold")}>{formatCareerText(start.raceName)}</p>
+          <p className={cn(dataLine, "flex min-w-0 items-center gap-1 text-[12px] font-bold")}>
+            <span className="min-w-0 truncate">{formatCareerText(start.raceName)}</span>
+            {start.raceGrade ? (
+              <span
+                className={cn(
+                  "inline-flex shrink-0 items-center rounded px-1 py-px text-[9px] leading-none font-bold",
+                  gradeBadgeClass(start.raceGrade),
+                )}
+              >
+                {start.raceGrade}
+              </span>
+            ) : null}
+          </p>
           <p className={dataLineWrap}>
             {formatCareerDistance(start)}
             {sep}

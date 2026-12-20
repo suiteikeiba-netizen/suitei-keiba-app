@@ -386,6 +386,11 @@ async function verifyLiveBoardGuard(): Promise<LiveBoardGuardResult> {
   const today = todayInTokyo()
   const fromDate = today < "2026-12-01" ? "2026-12-01" : today
   const toDate = addIsoDays(fromDate, 14)
+  const jstNow = new Date(Date.now() + 9 * 3600 * 1000)
+  const jstDow = jstNow.getUTCDay()
+  const jstHour = jstNow.getUTCHours()
+  // JRA出走表は木曜夕方公開のため、月〜水および木曜16時以前は未公開期間として直近開催データで実データ検証する
+  const isPreReleaseWindow = jstDow === 1 || jstDow === 2 || jstDow === 3 || (jstDow === 4 && jstHour < 16)
   const indexCols =
     "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,horse_number,horse,sex,age,jockey,trainer,sire,prev_finish,running_style,interval,ride_streak,prev_speed_index,distance_change,popularity,win_odds,best_course_time_sec,best_course_going,prev_margin_sec,prev_margin_label,gate"
 
@@ -393,9 +398,21 @@ async function verifyLiveBoardGuard(): Promise<LiveBoardGuardResult> {
     const rows = (await rest(
       `upcoming_races?select=${indexCols}&race_id=gte.${fromDate}&race_id=lt.${toDate}&order=race_id.asc,horse_number.asc&limit=2500`
     )) as Record<string, unknown>[]
-    const races = racesFromRows(rows)
-    const meetingDates = [...new Set(races.map((race) => race.meetingDate))].sort()
-    if (races.length === 0) {
+    let races = racesFromRows(rows)
+    let meetingDates = [...new Set(races.map((race) => race.meetingDate))].sort()
+    if (races.length === 0 && isPreReleaseWindow) {
+      const recentFrom = addIsoDays(fromDate, -14)
+      const recentRows = (await rest(
+        `upcoming_races?select=${indexCols}&race_id=gte.${recentFrom}&race_id=lt.${fromDate}&order=race_id.desc,horse_number.asc&limit=2500`
+      )) as Record<string, unknown>[]
+      races = racesFromRows(recentRows)
+      meetingDates = [...new Set(races.map((race) => race.meetingDate))].sort()
+      if (races.length === 0) {
+        failures.push(`出走表未公開期間（月〜水・木16時前）の直近開催データも0レース (range ${recentFrom}..${fromDate})`)
+      } else {
+        details.push(`出走表未公開期間のため直近開催 ${races.length}レースで検証 開催日=${meetingDates.join("、")}`)
+      }
+    } else if (races.length === 0) {
       failures.push(`開催一覧実データが0レース (range ${fromDate}..${toDate})`)
     } else {
       details.push(`開催一覧 ${races.length}レース 開催日=${meetingDates.join("、")}`)

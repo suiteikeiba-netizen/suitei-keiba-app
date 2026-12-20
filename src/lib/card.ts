@@ -1645,6 +1645,57 @@ export function evaluateModal15Axes(
   }
 }
 
+type TrainingMeta = {
+  bonus: number
+  grade: string
+  summary: string
+  tag: string
+}
+
+function resolveTrainingMeta(
+  aiPrediction: RaceAiPredictionBundle | null | undefined,
+  horse: Pick<UpcomingHorse, "number" | "name">
+): TrainingMeta | null {
+  const meta = aiPrediction?.racePrediction?.metadata
+  if (!meta || typeof meta !== "object") return null
+  const byNum = (meta as Record<string, unknown>).trainingByHorse
+  const byName = (meta as Record<string, unknown>).trainingByHorseName
+  const raw =
+    (horse.number > 0 && byNum && typeof byNum === "object" && !Array.isArray(byNum)
+      ? (byNum as Record<string, unknown>)[String(horse.number)]
+      : undefined) ??
+    (byName && typeof byName === "object" && !Array.isArray(byName)
+      ? (byName as Record<string, unknown>)[horse.name.trim()]
+      : undefined)
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  const bonusRaw = typeof obj.bonus === "number" && Number.isFinite(obj.bonus) ? obj.bonus : 0
+  const bonus = Math.round(clamp(bonusRaw, -4, 4))
+  const grade = typeof obj.grade === "string" ? obj.grade.trim() : ""
+  const summary = typeof obj.summary === "string" ? obj.summary.trim() : ""
+  const tag = typeof obj.tag === "string" ? obj.tag.trim() : ""
+  if (!summary && !grade && bonus === 0 && !tag) return null
+  return { bonus, grade: grade || "標準", summary, tag }
+}
+
+function formatTrainingRotationNote(info: TrainingMeta | null): string {
+  if (!info || !info.summary) return ""
+  const sign = info.bonus > 0 ? `+${info.bonus}` : String(info.bonus)
+  return ` / 調教 ${info.summary}（${info.grade}${info.bonus !== 0 ? ` ${sign}` : ""}）`
+}
+
+function appendTrainingNote(note: string, info: TrainingMeta | null): string {
+  const addition = formatTrainingRotationNote(info)
+  if (!addition || note.includes(" / 調教 ")) return note
+  return `${note}${addition}`
+}
+
+function mergeTrainingTag(tags: readonly string[], info: TrainingMeta | null): string[] {
+  if (!info?.tag) return [...tags]
+  if (tags.includes(info.tag)) return [...tags]
+  return [info.tag, ...tags.filter((t) => t !== "突出材料なし")].slice(0, 4)
+}
+
 function buildTransparentScore(args: {
   race: UpcomingRace
   legacy: HorseEvaluation
@@ -1657,6 +1708,7 @@ function buildTransparentScore(args: {
   pedigreeTurf?: PedigreeTurfSummary
   cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
+  trainingInfo?: TrainingMeta | null
 }): {
   score: number
   jockeyGateDanger: boolean
@@ -1838,6 +1890,12 @@ function buildTransparentScore(args: {
   if (winOdds >= MAX_TOP3_ODDS) {
     minusItems.push({ label: "単勝100倍以上（◎〜▲除外）", points: -5, kind: "minus" })
   }
+  const trainInfo = args.trainingInfo ?? null
+  if (trainInfo && trainInfo.bonus > 0) {
+    plusItems.push({ label: `調教評価（${trainInfo.grade}）`, points: trainInfo.bonus, kind: "plus" })
+  } else if (trainInfo && trainInfo.bonus < 0) {
+    minusItems.push({ label: `調教評価（${trainInfo.grade}）`, points: trainInfo.bonus, kind: "minus" })
+  }
 
   const plusTotal = plusItems.reduce((sum, item) => sum + item.points, 0)
   const minusTotal = minusItems.reduce((sum, item) => sum + item.points, 0)
@@ -1892,6 +1950,7 @@ export function applyStatBadgesToEvaluated(
     const validAi = ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 ? ai : null
     const key = horseIdentityKey(horse)
     const statBadges = statBadgesByKey[key] ?? statBadgesByKey[String(horse.number)] ?? []
+    const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
 
     const next = buildTransparentScore({
       race,
@@ -1905,6 +1964,7 @@ export function applyStatBadgesToEvaluated(
       pedigreeTurf: entry.evaluation.pedigreeTurf,
       cushionPedigree: entry.evaluation.cushionPedigree,
       firstTimeTreasure: entry.evaluation.firstTimeTreasure,
+      trainingInfo,
     })
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     const m15 = entry.evaluation.modal15
@@ -1918,6 +1978,12 @@ export function applyStatBadgesToEvaluated(
     const unifiedLowRoi =
       isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds, rescueCtx) ||
       isModalMinefield(unifiedColdCount, rescueCtx)
+    const nextRotationNote = appendTrainingNote(entry.evaluation.rotation.note, trainingInfo)
+    const nextRotation =
+      nextRotationNote !== entry.evaluation.rotation.note
+        ? { ...entry.evaluation.rotation, note: nextRotationNote }
+        : entry.evaluation.rotation
+    const nextTags = mergeTrainingTag(entry.evaluation.tags, trainingInfo)
     return {
       ...entry,
       evaluation: {
@@ -1925,6 +1991,8 @@ export function applyStatBadgesToEvaluated(
         score: next.score,
         rank: rankOf(next.score),
         badge: badgeOf(next.score, horse, placeLean, hasPopularity),
+        tags: nextTags,
+        rotation: nextRotation,
         lowRoi: unifiedLowRoi,
         lowRoiCount: unifiedColdCount,
         lowRoiReasons: m15
@@ -2037,6 +2105,7 @@ export function evaluateRace(
     const gradedPaceTreasure = gradedPaceByKey.get(key)
     const dirtOuterDebut = evaluateDirtOuterDebutFilter(entries, horse, race)
 
+    const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
       legacy,
@@ -2049,12 +2118,16 @@ export function evaluateRace(
       pedigreeTurf,
       cushionPedigree,
       firstTimeTreasure,
+      trainingInfo,
     })
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
     const rideNote = rideAdjustmentNote(rideAdj)
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
+    const nextRotationNote = appendTrainingNote(legacy.rotation.note, trainingInfo)
+    const nextRotation = nextRotationNote !== legacy.rotation.note ? { ...legacy.rotation, note: nextRotationNote } : legacy.rotation
+    const nextTags = mergeTrainingTag(legacy.tags, trainingInfo)
 
     const unifiedColdReasons = modal15.items.filter((i) => i.kind === "cold").map((i) => i.label)
     const rescueCtx = buildCautionRescueContext({ modal15, pedigreeTurf, cushionPedigree, firstTimeTreasure })
@@ -2069,6 +2142,8 @@ export function evaluateRace(
         score,
         rank,
         badge,
+        tags: nextTags,
+        rotation: nextRotation,
         lowRoi: unifiedLowRoi,
         lowRoiCount: modal15.coldCount,
         lowRoiReasons: unifiedColdReasons,

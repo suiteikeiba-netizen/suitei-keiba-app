@@ -63,6 +63,42 @@ VENUES = {
     "10": "小倉",
 }
 
+# コード表 2001 地方競馬場（成績表モーダル表示専用・AI計算には不使用）
+LOCAL_VENUES = {
+    "30": "門別",
+    "31": "北見",
+    "32": "岩見沢",
+    "33": "帯広",
+    "34": "旭川",
+    "35": "盛岡",
+    "36": "水沢",
+    "37": "上山",
+    "38": "三条",
+    "39": "足利",
+    "40": "宇都宮",
+    "41": "高崎",
+    "42": "浦和",
+    "43": "船橋",
+    "44": "大井",
+    "45": "川崎",
+    "46": "金沢",
+    "47": "笠松",
+    "48": "名古屋",
+    "49": "紀三井寺",
+    "50": "園田",
+    "51": "姫路",
+    "52": "益田",
+    "53": "福山",
+    "54": "高知",
+    "55": "佐賀",
+    "56": "荒尾",
+    "57": "中津",
+    "58": "札幌(地)",
+    "59": "函館(地)",
+    "60": "新潟(地)",
+    "61": "中京(地)",
+}
+
 # コード表 2009。値は (馬場, 回り, 内外)。回り不明は右、内外なしは None。
 TRACKS = {
     "10": ("芝", "直線", None),
@@ -400,6 +436,30 @@ def interval_label(days: int | None) -> str:
     if days <= 34:
         return "中3週"
     return "休み明け"
+
+
+def parse_time_diff_sec(raw: bytes) -> float | None:
+    """SE レコード 533 バイト目（4桁・符号付き0.1秒単位）の着差を秒数で返す。"""
+    token = field(raw, 533, 4).decode("ascii", errors="ignore").strip()
+    if len(token) != 4 or token[0] not in {"+", "-"} or not token[1:].isdigit():
+        return None
+    val = int(token[1:])
+    if val >= 999:
+        return None
+    sec = round(val / 10.0, 1)
+    return -sec if token[0] == "-" else sec
+
+
+def official_race_name(race: dict) -> str:
+    """RA レコードから正式なレース名（平場戦は年齢・競走条件表記）を返す。"""
+    raw_name = str(race.get("race_name") or "").strip()
+    if raw_name:
+        return raw_name
+    syubetu = SYUBETU.get(str(race.get("syubetu_code") or ""), "")
+    jyoken = JYOKEN.get(str(race.get("cond_code") or ""), "")
+    if syubetu or jyoken:
+        return f"{syubetu}{jyoken}"
+    return f"{race.get('venue', '')}{race.get('surface', '')}{race.get('distance', '')}"
 
 
 def parse_finish_time(raw: bytes) -> float | None:
@@ -809,7 +869,7 @@ class Bundle:
         self.races[key] = {
             "date": f"{year}-{mmdd[:2]}-{mmdd[2:4]}" if len(year) == 4 and len(mmdd) == 4 else "",
             "race_name": name,
-            "venue": VENUES.get(venue_code, venue_code or "不明"),
+            "venue": VENUES.get(venue_code) or LOCAL_VENUES.get(venue_code) or venue_code or "不明",
             "venue_code": venue_code,
             "race_no": race_no,
             "meeting_day": int_of(raw, 24, 2) or 1,
@@ -895,6 +955,8 @@ class Bundle:
             "finish": finish,
             "scratched": scratched,
             "finish_time_sec": parse_finish_time(raw),
+            "time_diff_sec": parse_time_diff_sec(raw),
+            "opponent": text_of(raw, 404, 36),
             "margin_code_sec": margin_code_seconds(text_of(raw, 343, 3)),
             "corner4": int_of(raw, 358, 2),
             "win_odds": tenth(raw, 360, 4) or 0.0,
@@ -1312,7 +1374,7 @@ def rows_from_bundle(bundle: Bundle) -> list[dict]:
         row = {
             "id": f"{race['date'].replace('-', '')}-{race['venue_code']}-{race['race_no']:02d}-{runner['umaban']:02d}",
             "date": race["date"],
-            "race_name": race["race_name"] or f"{race['venue']}{race['surface']}{race['distance']}",
+            "race_name": official_race_name(race),
             "horse": runner["horse"] or "不明",
             "venue": race["venue"],
             "surface": race["surface"],
@@ -4061,6 +4123,136 @@ def freeze_marks(dates: list[str]) -> None:
         print("Supabase の SQL Editor で supabase/ai_mark_logs.sql を実行してから、同じコマンドを再実行してください。")
 
 
+def local_career_rows_from_bundle(bundle: Bundle) -> list[dict]:
+    """DIFN の地方競馬 RA / SE から、成績表表示専用の career_local_starts 行を組み立てる。"""
+    runners_in_race: dict[tuple, int] = defaultdict(int)
+    for runner in bundle.runners.values():
+        runners_in_race[runner["race_key"]] += 1
+
+    rows: list[dict] = []
+    for runner in bundle.runners.values():
+        race = bundle.races.get(runner["race_key"])
+        if not race or not race.get("date"):
+            continue
+        venue_code = str(race.get("venue_code") or "")
+        if venue_code not in LOCAL_VENUES:
+            continue
+        finish = int(runner.get("finish") or 0)
+        horse = str(runner.get("horse") or "").strip()
+        if finish <= 0 or not horse:
+            continue
+        umaban = int(runner.get("umaban") or 0)
+        field_size = int(race.get("field_size") or 0) or runners_in_race[runner["race_key"]] or None
+        bw = int(runner.get("body_weight") or 0)
+        body_weight = bw if 300 <= bw <= 600 else None
+        weight_diff = int(runner["weight_diff"]) if body_weight is not None and runner.get("weight_diff") is not None else None
+        last_3f = runner.get("last_3f")
+        if last_3f is not None and not (20.0 <= float(last_3f) <= 60.0):
+            last_3f = None
+        pop = int(runner.get("popularity") or 0)
+        gate = int(runner.get("gate") or 0)
+        rows.append(
+            {
+                "id": f"{race['date'].replace('-', '')}-{venue_code}-{int(race['race_no']):02d}-{umaban:02d}",
+                "date": race["date"],
+                "venue": LOCAL_VENUES[venue_code],
+                "venue_code": venue_code,
+                "race_no": int(race["race_no"]),
+                "race_name": official_race_name(race),
+                "grade_code": str(race.get("grade_code") or "").strip() or None,
+                "horse": horse,
+                "surface": race.get("surface") or "ダート",
+                "distance": int(race.get("distance") or 0),
+                "direction": race.get("direction") or "右",
+                "field_size": field_size,
+                "gate": gate if 1 <= gate <= 8 else None,
+                "horse_number": umaban if 1 <= umaban <= 18 else None,
+                "finish": finish,
+                "popularity": pop if 1 <= pop <= 18 else None,
+                "finish_time_sec": runner.get("finish_time_sec"),
+                "time_diff_sec": runner.get("time_diff_sec"),
+                "jockey": str(runner.get("jockey") or "").strip() or None,
+                "impost": runner.get("impost"),
+                "body_weight": body_weight,
+                "weight_diff": weight_diff,
+                "track_condition": race.get("track_condition") or None,
+                "last_3f": last_3f,
+                "opponent": str(runner.get("opponent") or "").strip() or None,
+            }
+        )
+    rows.sort(key=lambda item: (item["date"], item["id"]), reverse=True)
+    return rows
+
+
+def sync_local_career_starts(open_from: str, env: dict[str, str], dry_run: bool = False) -> int:
+    """JV-Link の DIFN から地方競馬（NAR）の確定成績を読み、career_local_starts へ upsert する。"""
+    try:
+        import win32com.client
+    except ImportError:
+        print("地方成績同期をスキップしました（pywin32 / 32bit Python が必要です）。")
+        return 0
+    jv = win32com.client.Dispatch("JVDTLab.JVLink")
+    if jv.JVInit("UNKNOWN") != 0:
+        print("地方成績同期をスキップしました（JVInit 失敗）。")
+        return 0
+    res = jv.JVOpen("DIFN", f"{open_from}000000", 1, 0, 0, "")
+    opened = res[0] if isinstance(res, tuple) else res
+    if opened == -1:
+        jv.JVClose()
+        print("地方成績の該当データはありませんでした。")
+        return 0
+    if opened != 0:
+        jv.JVClose()
+        print(f"地方成績の JVOpen(DIFN) をスキップしました（コード {opened}）。")
+        return 0
+    bundle = Bundle()
+    try:
+        while True:
+            r = jv.JVRead("", 110000, "")
+            code, buff = (r[0], r[1]) if isinstance(r, tuple) else (r, "")
+            if code == 0:
+                break
+            if code == -1:
+                jv.JVSkip()
+                continue
+            if code == -3:
+                time.sleep(0.2)
+                continue
+            if code < 0:
+                print(f"地方成績の JVRead を中断しました（コード {code}）。")
+                break
+            text = buff if isinstance(buff, str) else str(buff or "")
+            kind = text[:2]
+            if kind not in {"RA", "SE"}:
+                continue
+            raw = strip_newline(jv_text_to_bytes(text, code))
+            vc = text_of(raw, 20, 2)
+            if vc not in LOCAL_VENUES:
+                continue
+            if kind == "RA":
+                bundle.add_ra(raw)
+            else:
+                bundle.add_se(raw)
+    finally:
+        jv.JVClose()
+    local_rows = local_career_rows_from_bundle(bundle)
+    if not local_rows:
+        print("同期対象の地方成績はありませんでした。")
+        return 0
+    print(f"地方成績 {len(local_rows)} 走を抽出しました（{open_from} 以降）。")
+    if dry_run:
+        print("登録はしていません（--dry-run）。")
+        return len(local_rows)
+    try:
+        upsert_rows("career_local_starts", local_rows, env, "地方成績")
+        print(f"地方成績 {len(local_rows)} 走を career_local_starts へ登録しました。")
+    except Exception as error:
+        print(
+            f"地方成績のDB登録をスキップしました（supabase/career_local_starts.sql 未適用または通信エラー: {error}）。"
+        )
+    return len(local_rows)
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="JRA-VAN の成績を Supabase の race_entries へ登録します。")
     parser.add_argument("--test", action="store_true", help="模擬10走を作り、秘密キーがあれば登録する")
@@ -4078,17 +4270,25 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--dry-run", action="store_true", help="組み立てるだけで登録しない")
     parser.add_argument("--dump", type=Path, help="組み立てた行を CSV に書き出す")
     parser.add_argument("--delete-demo", action="store_true", help="初期デモ R001〜R150 だけを削除する。本番 id は対象外")
+    parser.add_argument("--local-career", action="store_true", help="DIFN から地方競馬の確定成績のみを抽出し career_local_starts へ同期する")
     return parser.parse_args()
 
 
 def main() -> int:
     args = parse_args()
-    modes = sum(bool(item) for item in (args.test, args.jv, args.csv, args.jvlink, args.delete_demo))
+    modes = sum(bool(item) for item in (args.test, args.jv, args.csv, args.jvlink, args.delete_demo, args.local_career))
     if modes != 1:
-        print("--test、--jv、--csv、--jvlink、--delete-demo のどれか一つを指定してください。", file=sys.stderr)
+        print("--test、--jv、--csv、--jvlink、--delete-demo、--local-career のどれか一つを指定してください。", file=sys.stderr)
         return 2
     if args.delete_demo:
         delete_initial_demo(load_env(ENV_PATH))
+        return 0
+    if args.local_career:
+        open_from = args.open_from or args.from_date or (date.today() - timedelta(days=365 * 3)).strftime("%Y%m%d")
+        if len(open_from) != 8 or not open_from.isdigit():
+            print("--open-from / --from は YYYYMMDD で指定してください。", file=sys.stderr)
+            return 2
+        sync_local_career_starts(open_from, load_env(ENV_PATH), dry_run=args.dry_run)
         return 0
     if args.weights:
         if not args.jvlink:
@@ -4229,6 +4429,12 @@ def main() -> int:
             print(f"前走斤量と休み明けの付与は飛ばしました（{error}）。")
         sync_upcoming_rows(upcoming, env)
         print("出馬表を登録しました。同じ馬は上書きされ、二重にはなりません。")
+    if args.jvlink and not args.test and not args.dry_run:
+        local_open = (date.today() - timedelta(days=60)).strftime("%Y%m%d")
+        try:
+            sync_local_career_starts(local_open, env, dry_run=False)
+        except Exception as error:
+            print(f"地方成績の自動同期はスキップしました（{error}）。")
     if args.freeze and not args.skip_freeze and not args.test:
         dates = {row["race_id"].split("|", 1)[0] for row in upcoming}
         if args.to_date and len(args.to_date) == 8 and args.to_date.isdigit():

@@ -1,4 +1,5 @@
 import { canonicalGoing, type Surface, type TrackCondition } from "@/lib/types"
+import { resolveGraded } from "@/lib/race-grade"
 import { isPlausibleClock, speedIndexFromClock } from "@/lib/time"
 
 /** 成績表に出す確定過去走の上限。評価・印・フィルターには使わない。 */
@@ -13,6 +14,9 @@ export type CareerStart = {
   date: string
   venue: string
   raceName: string
+  raceClass: string
+  raceGrade: string
+  isLocal: boolean
   fieldSize: number | null
   gate: number | null
   number: number | null
@@ -39,6 +43,13 @@ export type CareerEntryRow = {
   id: string
   date: string
   raceName: string
+  raceClass?: string
+  age?: number | null
+  gradeCode?: string
+  isLocal?: boolean
+  horseNumber?: number | null
+  opponentName?: string
+  timeDiffSec?: number | null
   horse: string
   venue: string
   surface: string
@@ -113,7 +124,128 @@ function marginText(finish: number, label: string, seconds: number | null) {
   return finish === 1 ? `+${text}秒` : `${text}秒差`
 }
 
+const GENERIC_COURSE_RACE_RE =
+  /^(?:札幌|函館|福島|新潟|東京|中山|中京|京都|阪神|小倉)(?:芝|ダート|ダ|障害|障)\d{3,4}(?:\s+(?:新馬|未勝利|1勝|2勝|3勝|OP|重賞))?$/
+
+const FLAT_CONDITION_NAME_RE =
+  /^(?:障害)?(?:[234]歳(?:以上)?)?(?:新馬|未勝利|未出走|[123]勝クラス|オープン|500万下|1000万下|1600万下)$/
+
+function normalizeClassLabel(raceClass: string): string {
+  const c = raceClass.trim()
+  if (c === "1勝" || c === "1勝クラス") return "1勝クラス"
+  if (c === "2勝" || c === "2勝クラス") return "2勝クラス"
+  if (c === "3勝" || c === "3勝クラス") return "3勝クラス"
+  if (c === "OP" || c === "オープン") return "オープン"
+  if (c === "新馬" || c === "未勝利" || c === "重賞") return c
+  return c
+}
+
+function classBadgeLabel(raceClass: string): string {
+  const c = raceClass.trim()
+  if (c === "1勝" || c === "1勝クラス") return "1勝"
+  if (c === "2勝" || c === "2勝クラス") return "2勝"
+  if (c === "3勝" || c === "3勝クラス") return "3勝"
+  if (c === "OP" || c === "オープン") return "OP"
+  if (c === "新馬" || c === "未勝利" || c === "重賞") return c
+  return ""
+}
+
+function flatConditionTitle(raceClass: string, age: number | null | undefined, surface: string): string {
+  const cls = normalizeClassLabel(raceClass)
+  const isJump = surface.trim() === "障害"
+  if (!cls) return ""
+  if (isJump) {
+    if (cls === "未勝利" || cls === "オープン" || cls === "重賞") return `障害${cls}`
+    return `障害${cls}`
+  }
+  if (cls === "新馬") {
+    if (age === 2) return "2歳新馬"
+    if (age === 3) return "3歳新馬"
+    return "新馬"
+  }
+  if (cls === "未勝利") {
+    if (age === 2) return "2歳未勝利"
+    if (age === 3) return "3歳未勝利"
+    return "未勝利"
+  }
+  if (cls === "1勝クラス" || cls === "2勝クラス" || cls === "3勝クラス" || cls === "オープン") {
+    if (age === 2) return `2歳${cls}`
+    return cls
+  }
+  return cls
+}
+
+/**
+ * 成績表の左列2行目向けに、正式レース名とグレード・クラス表示を整える。
+ * - 平場戦の「場名＋芝ダ＋距離」仮名は「2歳新馬」「3歳未勝利」「1勝クラス」等へ変換する
+ * - 重賞・リステッド・特別戦は正式レース名とグレード／クラスバッジを併記できるように返す
+ */
+export function resolveCareerRaceDisplay(row: {
+  raceName: string
+  raceClass?: string
+  age?: number | null
+  surface: string
+  gradeCode?: string
+  isLocal?: boolean
+}): { raceName: string; raceClass: string; raceGrade: string } {
+  const rawName = row.raceName.normalize("NFKC").replace(/\s+/g, " ").trim()
+  const rawClass = (row.raceClass ?? "").trim()
+  const gradeCode = (row.gradeCode ?? "").trim().toUpperCase()
+  const isLocal = Boolean(row.isLocal)
+
+  if (isLocal) {
+    const graded = resolveGraded({ raceName: rawName, gradeCode })
+    const cleanName = rawName || "地方競走"
+    const grade = graded?.tier ?? (gradeCode === "L" ? "L" : "")
+    return { raceName: cleanName, raceClass: rawClass || "地方", raceGrade: grade }
+  }
+
+  const isGenericFallback = !rawName || GENERIC_COURSE_RACE_RE.test(rawName)
+  if (isGenericFallback) {
+    const condTitle = flatConditionTitle(rawClass, row.age, row.surface)
+    return {
+      raceName: condTitle || rawName || "－",
+      raceClass: rawClass,
+      raceGrade: "",
+    }
+  }
+
+  const isFlatConditionName = FLAT_CONDITION_NAME_RE.test(rawName.replace(/\s+/g, ""))
+  if (isFlatConditionName) {
+    return {
+      raceName: rawName,
+      raceClass: rawClass,
+      raceGrade: "",
+    }
+  }
+
+  const graded = resolveGraded({ raceName: rawName, gradeCode })
+  if (graded) {
+    return {
+      raceName: rawName,
+      raceClass: rawClass || "重賞",
+      raceGrade: graded.tier,
+    }
+  }
+
+  if (gradeCode === "L" || /[(（]L[)）]|リステッド/.test(rawName)) {
+    return {
+      raceName: rawName,
+      raceClass: rawClass || "OP",
+      raceGrade: "L",
+    }
+  }
+
+  const badge = classBadgeLabel(rawClass)
+  return {
+    raceName: rawName,
+    raceClass: rawClass,
+    raceGrade: badge,
+  }
+}
+
 function speedOf(row: CareerEntryRow): number | null {
+  if (row.isLocal) return null
   const surface = asSurface(row.surface)
   const going = asGoing(row.going)
   const distance = row.distance
@@ -181,6 +313,9 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
     if (stored) return stored
     const fromLater = marginFromLaterRun(row)
     if (fromLater) return fromLater
+    if (row.timeDiffSec !== undefined && row.timeDiffSec !== null && Number.isFinite(row.timeDiffSec)) {
+      return marginText(row.finish, "", Math.abs(row.timeDiffSec))
+    }
     if (!slot) return ""
     if (row.finish === 1) {
       const winTime = row.timeSec
@@ -204,15 +339,20 @@ export function buildCareerStarts(entries: CareerEntryRow[], opponents: CareerOp
     const self = row.horse.trim()
     const won = row.finish === 1
     const opponentKind: CareerOpponentKind = won ? "2着馬" : "1着馬"
-    const rival = won ? slot?.second ?? "" : slot?.winner ?? ""
+    const directOpponent = (row.opponentName ?? "").trim()
+    const rival = directOpponent || (won ? slot?.second ?? "" : slot?.winner ?? "")
     const opponent = rival && rival !== self ? rival : ""
+    const display = resolveCareerRaceDisplay(row)
     return {
       date: row.date,
       venue: row.venue.trim(),
-      raceName: row.raceName.trim(),
+      raceName: display.raceName,
+      raceClass: display.raceClass,
+      raceGrade: display.raceGrade,
+      isLocal: Boolean(row.isLocal),
       fieldSize: row.fieldSize,
       gate: row.gate,
-      number: horseNumberFromEntryId(row.id),
+      number: row.horseNumber ?? horseNumberFromEntryId(row.id),
       surface: row.surface.trim(),
       distance: row.distance > 0 ? row.distance : null,
       direction: row.direction.trim(),

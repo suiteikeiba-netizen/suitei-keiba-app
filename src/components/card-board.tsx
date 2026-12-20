@@ -472,18 +472,19 @@ function ExpectedRoiBadge({ roi, className }: { roi: number | null; className?: 
   )
 }
 
-function FinishBadge({ finish }: { finish: number }) {
+function FinishBadge({ finish, className }: { finish: number; className?: string }) {
   return (
     <span
       className={cn(
-        "ml-1.5 inline-flex h-4 shrink-0 items-center rounded px-1.5 text-[10px] leading-none font-bold tabular-nums align-middle",
+        "ml-1.5 inline-flex h-4 shrink-0 items-center justify-center rounded px-1.5 text-[10px] leading-none font-bold tabular-nums align-middle",
         finish === 1
           ? "bg-[#F3E2A8] text-[#1C1408]"
           : finish === 2
             ? "bg-[#D8DCE2] text-[#1C1408]"
             : finish === 3
               ? "bg-[#D6A574] text-[#1C1408]"
-              : "bg-[#F2F5F2] text-[#4A5568] ring-1 ring-[#DCE4DE]"
+              : "bg-[#F2F5F2] text-[#4A5568] ring-1 ring-[#DCE4DE]",
+        className
       )}
     >
       {finish}着
@@ -2531,9 +2532,10 @@ function pushRaceHistory(id: string) {
                   </button>
                 </div>
 
-                {/* 中央〜右側: 馬名と数値バッジを段で分け、横にはみ出して重ねない */}
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  {/* 上段: 左に馬名、右に単勝オッズ。名前は省略せず、右列の下にもぐらない */}
+                {/* 中央〜右側: 馬名と数値バッジを段で分け、着順と操作行は全頭で統一配置 */}
+                <div className="flex min-w-0 flex-1 flex-col justify-between gap-1.5">
+                  <div className="space-y-1.5">
+                  {/* 上段: 左に馬名、右端にオッズと着順バッジを固定配置 */}
                   <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2">
                     <button
                       type="button"
@@ -2550,17 +2552,21 @@ function pushRaceHistory(id: string) {
                           </span>
                         ) : null}
                         <span className="whitespace-normal">{horse.name}</span>
-                        {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
                         {horse.scratched ? <span className="text-xs font-normal text-rose-600 no-underline">(取消)</span> : null}
                       </span>
                     </button>
-                    <p className="shrink-0 pt-0.5 text-right text-[11px] leading-tight font-semibold whitespace-nowrap text-[#975A16] tabular-nums">
-                      {horse.scratched
-                        ? "取消"
-                        : hasValidOdds
-                          ? `${displayWinOdds.toFixed(1)}倍${displayPopularity > 0 ? ` (${displayPopularity}番人気)` : ""}`
-                          : "オッズ未確定"}
-                    </p>
+                    <div className="flex shrink-0 items-center justify-end gap-1.5 pt-0.5">
+                      <p className="text-right text-[11px] leading-tight font-semibold whitespace-nowrap text-[#975A16] tabular-nums">
+                        {horse.scratched
+                          ? "取消"
+                          : hasValidOdds
+                            ? `${displayWinOdds.toFixed(1)}倍${displayPopularity > 0 ? ` (${displayPopularity}番人気)` : ""}`
+                            : "オッズ未確定"}
+                      </p>
+                      {confirmedFinish !== null ? (
+                        <FinishBadge finish={confirmedFinish} className="ml-0 min-w-[2.4rem]" />
+                      ) : null}
+                    </div>
                   </div>
                   {/* 中段: 勝率・期待値・スコア・スピード指数・脚質。馬名の行とは別段 */}
                   <div className="flex flex-wrap items-center gap-0.5">
@@ -2645,8 +2651,7 @@ function pushRaceHistory(id: string) {
                   </p>
 
                   {/* 3行目: 回収率・地雷回避直結の精鋭バッジのみ表示 */}
-                  <div className="flex flex-wrap items-center justify-between gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1">
+                  <div className="flex min-w-0 flex-wrap items-center gap-1 empty:hidden">
                       {(() => {
                         const coldCnt = recoveryHitCount(evaluation)
                         const hotCnt = modalHotHitCount(evaluation)
@@ -2874,21 +2879,24 @@ function pushRaceHistory(id: string) {
                           </>
                         )
                       })()}
-                    </div>
-                    <span className="flex shrink-0 items-center gap-1.5">
-                      <button
-                        type="button"
-                        aria-label={`${horse.name}の成績表を開く`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          openCareerTable(horse)
-                        }}
-                        {...careerPrefetchProps(horse)}
-                        className="inline-flex h-5 items-center rounded border border-[#1B4332] bg-white px-1.5 text-[10px] leading-none font-bold text-[#1B4332]"
-                      >
-                        成績表
-                      </button>
-                      <span className="text-[11px] font-semibold text-[#1B4332]">詳細 ›</span>
+                  </div>
+                  </div>
+                  {/* 最下段: 全頭で位置を揃える成績表・詳細の専用操作行 */}
+                  <div className="flex items-center justify-end gap-2 border-t border-[#E2E8E4]/70 pt-1.5">
+                    <button
+                      type="button"
+                      aria-label={`${horse.name}の成績表を開く`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        openCareerTable(horse)
+                      }}
+                      {...careerPrefetchProps(horse)}
+                      className="inline-flex h-5 shrink-0 items-center rounded border border-[#1B4332] bg-white px-1.5 text-[10px] leading-none font-bold whitespace-nowrap text-[#1B4332]"
+                    >
+                      成績表
+                    </button>
+                    <span className="shrink-0 text-[11px] leading-none font-semibold whitespace-nowrap text-[#1B4332]">
+                      詳細 →
                     </span>
                   </div>
                 </div>
@@ -2994,21 +3002,25 @@ function pushRaceHistory(id: string) {
                             <button
                               type="button"
                               title={horse.name}
-                              className="inline-flex min-w-0 items-center text-left text-xs font-bold whitespace-nowrap text-[#1B4332] underline-offset-2 hover:underline"
+                              className="inline-flex min-w-0 flex-1 items-center justify-between gap-1 text-left text-xs font-bold whitespace-nowrap text-[#1B4332] underline-offset-2 hover:underline"
                               aria-label={`${horse.name}の詳細データを開く`}
                               onClick={(event) => {
                                 event.stopPropagation()
                                 setDetailKey(hKey)
                               }}
                             >
-                              {watchedEntry ? (
-                                <span className="mr-0.5 inline-flex shrink-0 items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
-                                  [注目]
-                                </span>
+                              <span className="inline-flex min-w-0 items-center">
+                                {watchedEntry ? (
+                                  <span className="mr-0.5 inline-flex shrink-0 items-center rounded border border-[#B7791F]/55 bg-[#FDF6E7] px-1 py-0.5 text-[9px] leading-none font-bold text-[#975A16]">
+                                    [注目]
+                                  </span>
+                                ) : null}
+                                <span className="truncate">{horse.name}</span>
+                                {horse.scratched ? <span className="ml-0.5 shrink-0 text-[10px] font-normal text-rose-600">(取消)</span> : null}
+                              </span>
+                              {confirmedFinish !== null ? (
+                                <FinishBadge finish={confirmedFinish} className="ml-0 min-w-[2.4rem]" />
                               ) : null}
-                              <span className="truncate">{horse.name}</span>
-                              {confirmedFinish !== null ? <FinishBadge finish={confirmedFinish} /> : null}
-                              {horse.scratched ? <span className="ml-0.5 shrink-0 text-[10px] font-normal text-rose-600">(取消)</span> : null}
                             </button>
                           </div>
                           {watchedEntry && watchedEntry.memo ? (
