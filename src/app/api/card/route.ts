@@ -964,9 +964,16 @@ async function restoreMeetingFromCompletePacks(date: string, venue: string): Pro
   return items
 }
 
+function hasAllRaceBodyWeights(race: UpcomingRace | null | undefined): boolean {
+  if (!race || !Array.isArray(race.horses) || race.horses.length === 0) return false
+  const runners = race.horses.filter((horse) => !horse.scratched)
+  return runners.length > 0 && runners.every((horse) => horse.bodyWeight !== null)
+}
+
 function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: ComputedRaceAnalysis | null } | null | undefined) {
   if (!payload?.race || !payload.analysis) return EDGE_CACHE_LIVE
-  return payload.analysis.lockStatus.locked || payload.race.meetingDate < todayInTokyo()
+  const lockedOrPast = payload.analysis.lockStatus.locked || payload.race.meetingDate < todayInTokyo()
+  return lockedOrPast && hasAllRaceBodyWeights(payload.race)
     ? EDGE_CACHE_LOCKED
     : EDGE_CACHE_LIVE
 }
@@ -1824,7 +1831,8 @@ async function handleCardGet(request: Request) {
         return json(body, CACHE_NO_STORE)
       }
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+      const cacheControl = locked ? (hasAllRaceBodyWeights(body.race) ? EDGE_CACHE_LOCKED : EDGE_CACHE_LIVE) : EDGE_CACHE_BOARD
+      return json(body, cacheControl)
     } catch {
       return json({ race: null, analysis: null, aiPrediction: null }, CACHE_NO_STORE)
     }
@@ -1982,13 +1990,13 @@ async function handleCardGet(request: Request) {
       rememberRace(sealedPack)
       saveImmutableSnapshot(sealedPack)
       const body = await buildRacePartJson(sealedPack)
-      return json(body, EDGE_CACHE_LOCKED)
+      return json(body, hasAllRaceBodyWeights(body.race) ? EDGE_CACHE_LOCKED : EDGE_CACHE_LIVE)
     }
     const warm = await withTimeoutFallback(readWarmRace(raceId), 2_000, null)
     if (warm && openRaceCacheable(warm)) {
       const body = await buildRacePartJson(warm)
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+      return json(body, locked ? (hasAllRaceBodyWeights(body.race) ? EDGE_CACHE_LOCKED : EDGE_CACHE_LIVE) : EDGE_CACHE_BOARD)
     }
     const rawRace = await withTimeoutFallback(loadUpcomingRaceRaw(raceId), STAT_DB_RAW_TIMEOUT_MS, null)
     if (!rawRace) {
@@ -2001,7 +2009,7 @@ async function handleCardGet(request: Request) {
     const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
     const body = await buildRacePartJson(payload)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    return json(body, locked ? (hasAllRaceBodyWeights(body.race) ? EDGE_CACHE_LOCKED : EDGE_CACHE_LIVE) : EDGE_CACHE_BOARD)
   }
 
   if (part === "meeting") {
