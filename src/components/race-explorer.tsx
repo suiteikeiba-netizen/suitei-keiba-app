@@ -280,6 +280,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   }
   const scrollIntent = useRef<"racecard" | "restoreCard" | "top10" | "lab" | null>(null)
   const savedCardScrollY = useRef<number | null>(null)
+  const top10AreaRef = useRef<HTMLDivElement | null>(null)
   const holdHeavy = false
 
   useLayoutEffect(() => {
@@ -298,15 +299,54 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       scrollIntent.current = null
       document.getElementById("race-card-view")?.scrollIntoView({ behavior: "smooth", block: "start" })
     }
-    if (intent === "top10" && isTop10Open) {
-      scrollIntent.current = null
-      document.getElementById("expectancy-spotlight")?.scrollIntoView({ behavior: "smooth", block: "start" })
-    }
     if (intent === "lab" && view !== "racecard") {
       scrollIntent.current = null
       scrollSearchToTop()
     }
   }, [view, isTop10Open])
+
+  useEffect(() => {
+    if (scrollIntent.current !== "top10" || !isTop10Open) return
+    let cancelled = false
+    let rafId = 0
+    let observer: MutationObserver | null = null
+
+    const scrollToSpotlight = () => {
+      const node = document.getElementById("expectancy-spotlight")
+      if (!node) return false
+      scrollIntent.current = null
+      rafId = window.requestAnimationFrame(() => {
+        if (!cancelled) {
+          node.scrollIntoView({ behavior: "smooth", block: "start" })
+        }
+      })
+      return true
+    }
+
+    if (scrollToSpotlight()) {
+      return () => {
+        cancelled = true
+        if (rafId) window.cancelAnimationFrame(rafId)
+      }
+    }
+
+    const container = top10AreaRef.current
+    if (container && typeof MutationObserver !== "undefined") {
+      observer = new MutationObserver(() => {
+        if (scrollToSpotlight()) {
+          observer?.disconnect()
+          observer = null
+        }
+      })
+      observer.observe(container, { childList: true, subtree: true })
+    }
+
+    return () => {
+      cancelled = true
+      if (rafId) window.cancelAnimationFrame(rafId)
+      observer?.disconnect()
+    }
+  }, [isTop10Open, spotlight])
 
   useLayoutEffect(() => {
     if (alignSearchOnOpen.current?.startsWith("done:")) return
@@ -894,7 +934,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                 </details>
               ) : null}
               {isTop10Open ? (
-                <div className="mt-3 space-y-3">
+                <div ref={top10AreaRef} className="mt-3 space-y-3">
                   <SpotlightTenExplainer />
                   {spotlightShowsCompleteTen(spotlight) ? (
                     <ExpectancySpotlight
