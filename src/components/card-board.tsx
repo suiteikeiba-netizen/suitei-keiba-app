@@ -3685,6 +3685,7 @@ function pushRaceHistory(id: string) {
             horse={displayDetailHorse}
             evaluation={detailRow.evaluation}
             aiHorse={detailAiHorse}
+            aiPrediction={currentAiBundle}
             alerts={resolveHorseAlerts(detailRow.horse)}
             statBadges={statBoard ? statBadgesFor(statBoard, detailRow.horse.number, detailRow.horse.name) : []}
             hasPopularity={hasPopularity}

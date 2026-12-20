@@ -1064,31 +1064,97 @@ function loadCachedStatBoard(
   return task
 }
 
+function hasTrainingMetaEntries(meta: Record<string, unknown> | null | undefined): boolean {
+  if (!meta || typeof meta !== "object") return false
+  const byNum = meta.trainingByHorse
+  if (byNum && typeof byNum === "object" && !Array.isArray(byNum) && Object.keys(byNum).length > 0) return true
+  const byName = meta.trainingByHorseName
+  if (byName && typeof byName === "object" && !Array.isArray(byName) && Object.keys(byName).length > 0) return true
+  return false
+}
+
+/** 保存済みスナップショットや旧キャッシュに調教メタデータが欠けている場合、同梱推論データの調教フィールドのみ非破壊で補完する。 */
+function mergeBundledTrainingIntoAi(
+  raceId: string,
+  ai: RaceAiPredictionBundle | null | undefined
+): RaceAiPredictionBundle | null {
+  if (!raceId) return ai ?? null
+  if (hasTrainingMetaEntries(ai?.racePrediction?.metadata)) return ai ?? null
+  const bundled = readBundledAiPredictionForRace(raceId, { includeModels: false })
+  const bundledMeta = bundled?.racePrediction?.metadata
+  if (!bundled?.racePrediction || !hasTrainingMetaEntries(bundledMeta)) return ai ?? null
+  const trainingPatch: Record<string, unknown> = {}
+  if (bundledMeta?.trainingByHorse && typeof bundledMeta.trainingByHorse === "object") {
+    trainingPatch.trainingByHorse = bundledMeta.trainingByHorse
+  }
+  if (bundledMeta?.trainingByHorseName && typeof bundledMeta.trainingByHorseName === "object") {
+    trainingPatch.trainingByHorseName = bundledMeta.trainingByHorseName
+  }
+  if (!ai) {
+    return {
+      racePrediction: {
+        ...bundled.racePrediction,
+        metadata: trainingPatch,
+      },
+      horses: [],
+      models: [],
+      source: bundled.source,
+    }
+  }
+  if (!ai.racePrediction) {
+    return {
+      ...ai,
+      racePrediction: {
+        ...bundled.racePrediction,
+        metadata: trainingPatch,
+      },
+    }
+  }
+  return {
+    ...ai,
+    racePrediction: {
+      ...ai.racePrediction,
+      metadata: {
+        ...ai.racePrediction.metadata,
+        ...trainingPatch,
+      },
+    },
+  }
+}
+
 /** レース1件の返却形。基準指数・バッジ付き statBoard が揃うまで partial=true とし、後出し描画を防ぐ。 */
 function fastRaceBody(payload: RacePayload) {
   const shown = finishDisplayedRace(payload)
+  const enrichedAi = mergeBundledTrainingIntoAi(shown.race.id, shown.aiPrediction)
+  const enrichedAnalysisAi = shown.analysis?.aiPrediction
+    ? mergeBundledTrainingIntoAi(shown.race.id, shown.analysis.aiPrediction)
+    : enrichedAi
+  const enrichedAnalysis =
+    shown.analysis && enrichedAnalysisAi !== shown.analysis.aiPrediction
+      ? { ...shown.analysis, aiPrediction: enrichedAnalysisAi }
+      : shown.analysis
   const cachedCandidate =
     shown.statBoard ??
     immutableStatBoardCache.get(shown.race.id) ??
     statBoardCache.get(shown.race.id)?.board ??
     null
   const cachedBoard = isStatBoardBaselineReady(cachedCandidate) ? cachedCandidate : null
-  const hasAnalysis = Boolean(shown.analysis?.forecast && shown.analysis.evaluated?.length)
+  const hasAnalysis = Boolean(enrichedAnalysis?.forecast && enrichedAnalysis.evaluated?.length)
   const statReady = isStatBoardBaselineReady(cachedBoard)
   if (cachedBoard) {
     return {
       race: shown.race,
-      analysis: shown.analysis,
-      aiPrediction: shown.aiPrediction,
+      analysis: enrichedAnalysis,
+      aiPrediction: enrichedAi,
       statBoard: cachedBoard,
-      partial: !hasAnalysis || (!statReady && !shown.analysis.lockStatus.locked),
+      partial: !hasAnalysis || (!statReady && !enrichedAnalysis.lockStatus.locked),
     }
   }
   return {
     race: shown.race,
-    analysis: shown.analysis,
-    aiPrediction: shown.aiPrediction,
-    partial: !hasAnalysis || !shown.analysis.lockStatus.locked,
+    analysis: enrichedAnalysis,
+    aiPrediction: enrichedAi,
+    partial: !hasAnalysis || !enrichedAnalysis.lockStatus.locked,
   }
 }
 
@@ -1650,7 +1716,7 @@ async function buildFastRaceLeanFromDb(raceId: string) {
   const fallbackAi = raceAiBundleHasUsableProbs(aiPrediction)
     ? aiPrediction
     : readBundledAiPredictionForRace(raceId, { includeModels: false })
-  const usableAi = raceAiBundleHasUsableProbs(fallbackAi) ? fallbackAi : null
+  const usableAi = mergeBundledTrainingIntoAi(raceId, raceAiBundleHasUsableProbs(fallbackAi) ? fallbackAi : null)
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
   const lockStatus = isPreDrawRace(race)
     ? {

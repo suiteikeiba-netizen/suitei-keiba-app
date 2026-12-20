@@ -7,7 +7,7 @@ import { OverpopularBadge, StatBadgePills } from "@/components/horse-flags"
 import type { StatBadge } from "@/lib/stat-plan"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { Badge } from "@/components/ui/badge"
-import type { AiHorsePredictionRecord } from "@/lib/ai-prediction-types"
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { rideDisplayLabel, type CardRank, type HorseEvaluation, type ValueBadge } from "@/lib/card"
 import { formatBestTime, isCloseLoss } from "@/lib/time"
 import { overpopularNotice } from "@/lib/overpopular"
@@ -143,6 +143,83 @@ export function formatRunningStyleLabel(horse: Pick<UpcomingHorse, "runningStyle
 type FactorNoteRow = {
   text: string
   delta: number | null
+  showZeroDelta?: boolean
+}
+
+type ModalTrainingInfo = {
+  bonus: number
+  grade: string
+  summary: string
+}
+
+function resolveModalTrainingInfo(
+  aiPrediction: RaceAiPredictionBundle | null | undefined,
+  horse: Pick<UpcomingHorse, "number" | "name">
+): ModalTrainingInfo | null {
+  const meta = aiPrediction?.racePrediction?.metadata
+  if (!meta || typeof meta !== "object") return null
+  const rec = meta as Record<string, unknown>
+  const byNum = rec.trainingByHorse
+  const byName = rec.trainingByHorseName
+  const trimmedName = horse.name.trim()
+  const compactName = trimmedName.replace(/[\s\u3000]+/g, "")
+  let raw: unknown = undefined
+  if (horse.number > 0 && byNum && typeof byNum === "object" && !Array.isArray(byNum)) {
+    raw = (byNum as Record<string, unknown>)[String(horse.number)]
+  }
+  if (!raw && byName && typeof byName === "object" && !Array.isArray(byName)) {
+    const nameMap = byName as Record<string, unknown>
+    raw = nameMap[trimmedName] ?? nameMap[compactName]
+    if (!raw && compactName) {
+      for (const [key, value] of Object.entries(nameMap)) {
+        if (key.replace(/[\s\u3000]+/g, "") === compactName) {
+          raw = value
+          break
+        }
+      }
+    }
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null
+  const obj = raw as Record<string, unknown>
+  const bonusRaw = typeof obj.bonus === "number" && Number.isFinite(obj.bonus) ? obj.bonus : 0
+  const bonus = Math.max(-4, Math.min(4, Math.round(bonusRaw)))
+  const grade = typeof obj.grade === "string" ? obj.grade.trim() : ""
+  const summary = typeof obj.summary === "string" ? obj.summary.trim() : ""
+  if (!summary && !grade && bonus === 0) return null
+  return { bonus, grade: grade || "標準", summary }
+}
+
+function buildConditionRowsWithTraining(
+  rows: FactorNoteRow[],
+  aiPrediction: RaceAiPredictionBundle | null | undefined,
+  horse: Pick<UpcomingHorse, "number" | "name">
+): FactorNoteRow[] {
+  const trainingInfo = resolveModalTrainingInfo(aiPrediction, horse)
+  const existingIndex = rows.findIndex((row) => row.text.startsWith("調教"))
+  if (existingIndex >= 0) {
+    return rows.map((row, idx) => {
+      if (idx !== existingIndex) return row
+      const nextDelta = row.delta !== null ? row.delta : (trainingInfo?.bonus ?? 0)
+      return { ...row, delta: nextDelta, showZeroDelta: true }
+    })
+  }
+  const trainingRow: FactorNoteRow =
+    trainingInfo && trainingInfo.summary
+      ? {
+          text: `調教 ${trainingInfo.summary}（${trainingInfo.grade}）`,
+          delta: trainingInfo.bonus,
+          showZeroDelta: true,
+        }
+      : {
+          text: "調教 追切データなし（標準）",
+          delta: 0,
+          showZeroDelta: true,
+        }
+  const weightIdx = rows.findIndex((row) => row.text.startsWith("馬体重"))
+  if (weightIdx >= 0) {
+    return [...rows.slice(0, weightIdx), trainingRow, ...rows.slice(weightIdx)]
+  }
+  return [...rows, trainingRow]
 }
 
 function stripSampleRunCounts(raw: string): string {
@@ -255,8 +332,16 @@ function isRotationPrepRow(text: string): boolean {
   )
 }
 
-function ScoreDeltaBadge({ delta }: { delta: number | null }) {
-  if (delta === null || delta === 0) return null
+function ScoreDeltaBadge({ delta, showZero = false }: { delta: number | null; showZero?: boolean }) {
+  if (delta === null) return null
+  if (delta === 0) {
+    if (!showZero) return null
+    return (
+      <span className="shrink-0 rounded-full border border-[#DCE4DE] bg-[#F2F5F2] px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-[#4A5568]">
+        0
+      </span>
+    )
+  }
   if (delta > 0) {
     return (
       <span className="shrink-0 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[10px] leading-none font-bold tabular-nums text-emerald-700">
@@ -277,7 +362,7 @@ function FactorNoteList({ rows }: { rows: FactorNoteRow[] }) {
       {rows.map((row, idx) => (
         <li key={`${row.text}-${idx}`} className="flex items-start justify-between gap-2">
           <span className="min-w-0 flex-1 break-words">・{row.text}</span>
-          <ScoreDeltaBadge delta={row.delta} />
+          <ScoreDeltaBadge delta={row.delta} showZero={row.showZeroDelta} />
         </li>
       ))}
     </ul>
@@ -289,6 +374,7 @@ export function HorseDetailModal({
   horse,
   evaluation,
   aiHorse,
+  aiPrediction = null,
   alerts,
   statBadges = [],
   hasPopularity,
@@ -304,6 +390,7 @@ export function HorseDetailModal({
   horse: UpcomingHorse
   evaluation: HorseEvaluation
   aiHorse: AiHorsePredictionRecord | null
+  aiPrediction?: RaceAiPredictionBundle | null
   alerts: ValueAlertBadge[]
   statBadges?: StatBadge[]
   hasPopularity: boolean
@@ -1129,7 +1216,13 @@ export function HorseDetailModal({
                 const rows = parseFactorNoteItems(item.note)
                 const isRotation = item.label === "ローテ点"
                 const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
-                const conditionRows = isRotation ? rows.filter((row) => !isRotationPrepRow(row.text)) : []
+                const conditionRows = isRotation
+                  ? buildConditionRowsWithTraining(
+                      rows.filter((row) => !isRotationPrepRow(row.text)),
+                      aiPrediction,
+                      horse
+                    )
+                  : []
                 return (
                   <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
                     <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
