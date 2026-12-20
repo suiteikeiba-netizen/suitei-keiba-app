@@ -77,6 +77,8 @@ function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
   const record = body as Record<string, unknown>
   if ("error" in record && record.error != null && record.error !== "") return true
   const part = url.searchParams.get("part")
+  if (part === "race" && !record.race) return true
+  if (part === "stat" && !record.statBoard) return true
   if (part === "meeting" && Array.isArray(record.items) && record.items.length === 0) return true
   if (!part && Array.isArray(record.races) && record.races.length === 0) return true
   return false
@@ -87,14 +89,6 @@ export function suiteiEdgeResponseStorable(url: URL, status: number, cacheContro
   if (!cacheControl || cacheControlNoStore(cacheControl)) return false
   if (suiteiEdgeAbnormalEmpty(url, body)) return false
   return true
-}
-
-async function readResponseJson(response: Response): Promise<unknown> {
-  try {
-    return await response.clone().json()
-  } catch {
-    return null
-  }
 }
 
 export async function trySuiteiEdgeCacheHit(request: Request): Promise<Response | null> {
@@ -127,22 +121,44 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
   }
 
   const cacheControl = headers.get("Cache-Control") ?? ""
-  const body = await readResponseJson(response)
-  if (!suiteiEdgeResponseStorable(url, response.status, cacheControl, body)) {
+  if (response.status < 200 || response.status >= 400 || !cacheControl || cacheControlNoStore(cacheControl)) {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
 
-  const toStore = new Response(response.body, {
-    status: response.status,
-    statusText: response.statusText,
-    headers: new Headers(headers),
-  })
+  let rawText: string
   try {
-    await cache.put(suiteiEdgeCacheKey(request), toStore.clone())
+    rawText = await response.text()
+  } catch {
+    return new Response(null, { status: response.status, statusText: response.statusText, headers })
+  }
+
+  let body: unknown = null
+  try {
+    body = JSON.parse(rawText)
+  } catch {
+    body = null
+  }
+  if (!suiteiEdgeResponseStorable(url, response.status, cacheControl, body)) {
+    return new Response(rawText, { status: response.status, statusText: response.statusText, headers })
+  }
+
+  try {
+    await cache.put(
+      suiteiEdgeCacheKey(request),
+      new Response(rawText, {
+        status: response.status,
+        statusText: response.statusText,
+        headers: new Headers(headers),
+      })
+    )
   } catch {
     // ignore cache write errors
   }
-  return toStore
+  return new Response(rawText, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  })
 }
 
 export async function withSuiteiEdgeCache(request: Request, handler: () => Promise<Response>): Promise<Response> {

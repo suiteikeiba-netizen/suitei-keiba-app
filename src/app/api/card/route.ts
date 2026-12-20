@@ -497,7 +497,7 @@ async function computeSingleRacePayload(
   ])
   let scoreEntries = scoreEntriesRaw
   if (scoreEntries.length === 0 && isOpenMeetingDate(rawRace.meetingDate)) {
-    scoreEntries = await loadRaceScoreEntries(rawRace).catch(() => [])
+    scoreEntries = await withRaceDbTimeout(loadRaceScoreEntries(rawRace), [])
   }
   const enriched = enrichedList[0] ?? rawRace
   const extraNames = jockeySampleNames([enriched]).filter((name) => {
@@ -1129,7 +1129,7 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
     finished = finishDisplayedRace(base)
   } else {
     try {
-      const patches = await loadLiveRacePatches([base.race.id])
+      const patches = await withRaceDbTimeout(loadLiveRacePatches([base.race.id]), new Map())
       const patch = patches.get(base.race.id)
       const next = patch ? { ...base, race: applyLiveRacePatch(base.race, patch) } : base
       finished = finishDisplayedRace(next)
@@ -1460,6 +1460,25 @@ function revalidateMeetingInBackground(date: string, venue: string) {
 }
 
 const FAST_RACE_WARM_WAIT_MS = 300
+const FAST_RACE_DB_FALLBACK_TIMEOUT_MS = 2_500
+const FAST_LIVE_PATCH_TIMEOUT_MS = 1_500
+const STAT_ENDPOINT_TIMEOUT_MS = 25_000
+
+function withTimeoutFallback<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
 
 /** ウォームインデックス経由の保存済みペイロード（fast=1 では短タイムアウトで同時取得のみ）。 */
 async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> {
@@ -1491,17 +1510,19 @@ async function warmPreparedPayload(raceId: string): Promise<RacePayload | null> 
  */
 /** fast=1 専用。DBの出走表列とロック状態のみ。15軸・買い目・過去走集計は part=stat へ任せる。 */
 async function buildFastRaceLeanFromDb(raceId: string) {
-  const [leanRaw, aiPrediction] = await Promise.all([
-    loadUpcomingRaceRawLean(raceId),
-    loadAiPredictionsForRace(raceId, { includeModels: false }).catch(() => null),
+  const [leanRaw, aiPrediction, frozen] = await Promise.all([
+    withTimeoutFallback(loadUpcomingRaceRawLean(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null),
+    withTimeoutFallback(loadAiPredictionsForRace(raceId, { includeModels: false }), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null),
+    withTimeoutFallback(loadFrozenRaceSnapshot(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null),
   ])
   const raw =
-    leanRaw ?? (await reloadUpcomingRaceDrawFromDatabase(raceId)) ?? (await loadUpcomingRaceRaw(raceId))
+    leanRaw ??
+    (await withTimeoutFallback(reloadUpcomingRaceDrawFromDatabase(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null)) ??
+    (await withTimeoutFallback(loadUpcomingRaceRaw(raceId), FAST_RACE_DB_FALLBACK_TIMEOUT_MS, null))
   if (!raw?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) {
     return { race: null, analysis: null, aiPrediction: null }
   }
   const race = { ...raw, horseCount: raw.horses.length }
-  const frozen = await loadFrozenRaceSnapshot(raceId).catch(() => null)
   if (canServeFrozenAnalysis(race, frozen)) {
     return fastRaceBody(frozenRacePayload(race, todayInTokyo(), frozen))
   }
@@ -1547,16 +1568,16 @@ async function attachLiveRaceFields<
     let race = body.race
     const locked = Boolean(body.analysis?.lockStatus?.locked)
     if (isOpenMeetingDate(race.meetingDate) && !locked && isPreDrawRace(race)) {
-      const fresh = await reloadUpcomingRaceDrawFromDatabase(race.id)
+      const fresh = await withTimeoutFallback(reloadUpcomingRaceDrawFromDatabase(race.id), FAST_LIVE_PATCH_TIMEOUT_MS, null)
       if (fresh && !isPreDrawRace(fresh)) {
         race = { ...race, ...fresh, horses: fresh.horses, preDraw: fresh.preDraw }
       }
     }
-    const patches = await loadLiveRacePatches([race.id])
+    const patches = await withTimeoutFallback(loadLiveRacePatches([race.id]), FAST_LIVE_PATCH_TIMEOUT_MS, new Map())
     const patch = patches.get(race.id)
     let merged = patch ? applyLiveRacePatch(race, patch) : race
     if (isOpenMeetingDate(merged.meetingDate) && !locked && isPreDrawRace(merged)) {
-      const retry = await reloadUpcomingRaceDrawFromDatabase(merged.id)
+      const retry = await withTimeoutFallback(reloadUpcomingRaceDrawFromDatabase(merged.id), FAST_LIVE_PATCH_TIMEOUT_MS, null)
       if (retry && !isPreDrawRace(retry)) {
         merged = { ...merged, ...retry, horses: retry.horses, preDraw: retry.preDraw }
         if (patch) merged = applyLiveRacePatch(merged, patch)
@@ -1586,6 +1607,8 @@ async function buildFastRaceResponse(raceId: string) {
     setFastRaceCardFetch(true)
     const body = await buildFastRaceResponseInner(raceId)
     return await attachLiveRaceFields(body)
+  } catch {
+    return { race: null, analysis: null, aiPrediction: null }
   } finally {
     setFastRaceCardFetch(false)
   }
@@ -1652,7 +1675,11 @@ const readSharedRoi = unstable_cache(
 )
 
 export async function GET(request: Request) {
-  return withSuiteiEdgeCache(request, () => handleCardGet(request))
+  try {
+    return await withSuiteiEdgeCache(request, () => handleCardGet(request))
+  } catch {
+    return json({ race: null, analysis: null, aiPrediction: null, statBoard: null, error: "一時的な通信エラーが発生しました" }, CACHE_NO_STORE)
+  }
 }
 
 async function handleCardGet(request: Request) {
@@ -1661,9 +1688,16 @@ async function handleCardGet(request: Request) {
 
   if (part === "race" && url.searchParams.get("fast") === "1") {
     const raceId = url.searchParams.get("race") ?? ""
-    const body = await buildFastRaceResponse(raceId)
-    const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-    return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    try {
+      const body = await buildFastRaceResponse(raceId)
+      if (!body.race) {
+        return json(body, CACHE_NO_STORE)
+      }
+      const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
+      return json(body, locked ? EDGE_CACHE_LOCKED : EDGE_CACHE_BOARD)
+    } catch {
+      return json({ race: null, analysis: null, aiPrediction: null }, CACHE_NO_STORE)
+    }
   }
 
   await connection()
@@ -1671,7 +1705,7 @@ async function handleCardGet(request: Request) {
   if (part === "stat") {
     const raceId = url.searchParams.get("race") ?? ""
     if (!RACE_ID.test(raceId)) {
-      return json({ raceId, statBoard: null, locked: false }, EDGE_CACHE_LIVE)
+      return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
     }
     const immutable = immutableSnapshotCache.get(raceId)
     if (immutable?.statBoard && isStatBoardBaselineReady(immutable.statBoard)) {
@@ -1687,34 +1721,42 @@ async function handleCardGet(request: Request) {
       saveImmutableSnapshot(sealedPack)
       return json({ raceId, statBoard: sealedPack.statBoard, locked: true }, EDGE_CACHE_LOCKED)
     }
-    const asOf = todayInTokyo()
-    let base: RacePayload | null = computedRaceCache.get(raceId)?.data ?? null
-    if (base) {
-      base = await acceptCachedRacePayload(raceId, base)
-    }
-    if (!base) {
-      const rawRace = await loadUpcomingRaceRaw(raceId)
-      if (!rawRace) return json({ raceId, statBoard: null, locked: false }, EDGE_CACHE_LIVE)
-      const frozen = await loadFrozenRaceSnapshot(raceId).catch(() => null)
-      if (canServeFrozenAnalysis(rawRace, frozen)) {
-        base = rememberRace(frozenRacePayload(rawRace, asOf, frozen))
-      } else {
-        base = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+    const statTask = (async () => {
+      const asOf = todayInTokyo()
+      let base: RacePayload | null = computedRaceCache.get(raceId)?.data ?? null
+      if (base) {
+        base = await acceptCachedRacePayload(raceId, base)
       }
-    }
-    const overlaid = await overlayRacePayload(base, isFullyImmutableSnapshot(base))
-    const cacheHeader = raceCacheControl(overlaid)
-    if (overlaid.analysis.lockStatus.locked) {
-      return json({ raceId, statBoard: overlaid.statBoard ?? null, locked: true }, cacheHeader)
-    }
-    return json(
-      {
-        raceId,
-        statBoard: overlaid.statBoard ?? null,
-        analysis: overlaid.analysis,
-        locked: false,
-      },
-      cacheHeader
+      if (!base) {
+        const rawRace = await withRaceDbTimeout(loadUpcomingRaceRaw(raceId), null)
+        if (!rawRace) return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
+        const frozen = await withRaceDbTimeout(loadFrozenRaceSnapshot(raceId), null)
+        if (canServeFrozenAnalysis(rawRace, frozen)) {
+          base = rememberRace(frozenRacePayload(rawRace, asOf, frozen))
+        } else {
+          base = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+        }
+      }
+      const overlaid = await overlayRacePayload(base, isFullyImmutableSnapshot(base))
+      const hasStat = isStatBoardBaselineReady(overlaid.statBoard ?? null)
+      const cacheHeader = hasStat ? raceCacheControl(overlaid) : CACHE_NO_STORE
+      if (overlaid.analysis.lockStatus.locked) {
+        return json({ raceId, statBoard: overlaid.statBoard ?? null, locked: true }, cacheHeader)
+      }
+      return json(
+        {
+          raceId,
+          statBoard: overlaid.statBoard ?? null,
+          analysis: overlaid.analysis,
+          locked: false,
+        },
+        cacheHeader
+      )
+    })()
+    return await withTimeoutFallback(
+      statTask,
+      STAT_ENDPOINT_TIMEOUT_MS,
+      json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
     )
   }
 
