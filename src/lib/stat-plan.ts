@@ -1442,7 +1442,7 @@ export function buildStatBoard(
       else if (dangerTop) reasons.push("1番人気3.5倍以上で、1〜2番人気に危険人気馬がある")
       else if (valueHoles >= 2) reasons.push("1番人気3.5倍以上で、期待値100%超の穴馬候補が2頭以上")
     }
-    if (!graded) {
+    if (!graded && reasons.length > 0) {
       const hasTreasureRouteA = signals.some(
         (item) =>
           !item.cushionPedigree?.isCushionMine &&
@@ -1577,13 +1577,35 @@ export function buildStatBoard(
     return score(b) - score(a) || b.pureModalScore - a.pureModalScore || b.aiProb - a.aiProb || a.horse.number - b.horse.number
   })
 
+  const isEligibleKenkonAxis = (item: Signal) =>
+    item.mark !== null &&
+    PARTNER_MARKS.includes(item.mark) &&
+    Number.isFinite(item.horse.winOdds) &&
+    item.horse.winOdds >= 10 &&
+    item.horse.winOdds < 40 &&
+    Number.isFinite(item.aiProb) &&
+    item.aiProb >= 0.045 &&
+    item.ev !== null &&
+    item.ev >= 100
+  const kenkonAxisPool = kenkonPool.filter(isEligibleKenkonAxis)
+
   const upsetOn = reasons.length > 0
   let kenkon = emptyPlan("kenkon", "【乾坤一擲プラン】", upsetOn ? "条件を満たす穴馬がいないため見送り" : "波乱スイッチがオフのため見送り")
-  if (upsetOn && kenkonPool.length > 0) {
+  if (upsetOn && kenkonAxisPool.length > 0) {
     // 乾坤一擲（穴馬）専用15点構成：3連複フォーメーション7点＋3連単フォーメーション8点＝15点（単複ワイド等は廃止）
-    const primaryAxis = kenkonPool[0]!
+    const primaryAxis = kenkonAxisPool[0]!
     const axes = [primaryAxis]
     const axisKey = primaryAxis.key
+    const topMarkPartners = (["◎", "○"] as const)
+      .map((mk) => signals.find((item) => item.key !== axisKey && item.mark === mk && item.horse.number > 0))
+      .filter((item): item is Signal => Boolean(item))
+    const midMarkPartners = (["▲", "☆"] as const)
+      .map((mk) =>
+        signals.find(
+          (item) => item.key !== axisKey && item.mark === mk && !item.measuredDanger && item.horse.number > 0
+        )
+      )
+      .filter((item): item is Signal => Boolean(item))
     const fillers = signals
       .filter(
         (item) =>
@@ -1599,7 +1621,7 @@ export function buildStatBoard(
       .sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
     const seenKeys = new Set<string>([axisKey])
     const partnerPool: Signal[] = []
-    for (const list of [kenkonPool, fillers, fallbackPartners]) {
+    for (const list of [topMarkPartners, kenkonPool, midMarkPartners, fillers, fallbackPartners]) {
       for (const item of list) {
         if (seenKeys.has(item.key) || item.horse.number <= 0) continue
         seenKeys.add(item.key)
@@ -1835,12 +1857,7 @@ export function buildStatBoard(
       }
     }
   } else if (!(upsetOn && kenkon.active)) {
-    if (upsetOn && !kenkon.active) {
-      dataPass = {
-        on: false,
-        reason: "",
-      }
-    } else if (head && !pure15WinPick) {
+    if (head && !pure15WinPick) {
       const lowEvReason = flatLowEvPassReason({
         ev: head.ev,
         winOdds: head.horse.winOdds,
@@ -1858,9 +1875,10 @@ export function buildStatBoard(
       ? emptyPlan("ai", "【重賞・統計見送り（参考印のみ公開）】", gradedStatPass.reason)
       : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, pocketNote, pure15WinPick)
 
+  const kenkonQualified = !maidenOrJump && upsetOn && kenkon.active
   const rawBoard: StatBoard = {
     baseline,
-    upset: { on: maidenOrJump ? false : upsetOn, guard, reasons: maidenOrJump ? [] : reasons },
+    upset: { on: kenkonQualified, guard, reasons: kenkonQualified ? reasons : [] },
     horses: signals.map((item) => ({
       number: item.horse.number,
       name: item.horse.name,

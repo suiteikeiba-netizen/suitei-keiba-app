@@ -1044,6 +1044,7 @@ async function main() {
     const marks = makeMarks([
       { mark: "◎", number: 1, name: "オッズ到達馬1" },
       { mark: "○", number: 2, name: "オッズ到達馬2" },
+      { mark: "▲", number: 8, name: "オッズ到達馬8" },
     ])
     const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
     if (!board.upset.on || !board.kenkon.active) {
@@ -4348,7 +4349,7 @@ async function main() {
       { mark: "○", number: 2, name: "統一重賞馬2" },
       { mark: "▲", number: 3, name: "統一重賞馬3" },
       { mark: "☆", number: 4, name: "統一重賞馬4" },
-      { mark: "△", number: 5, name: "統一重賞馬5" },
+      { mark: "△", number: 10, name: "統一重賞馬10" },
       { mark: "×", number: 6, name: "統一重賞馬6" },
     ])
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)

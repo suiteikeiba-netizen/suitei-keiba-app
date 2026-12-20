@@ -15,6 +15,7 @@ import {
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
+import { confirmedPayoutsOf, confirmedResultsOf, type ConfirmedPayout, type ConfirmedResult } from "@/lib/upcoming"
 import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
@@ -140,11 +141,39 @@ async function settleConfirmedPlans(from: string, asOf: string) {
   }
   const { data } = res
   const meetings = new Map<string, { date: string; venue: string }>()
+  const raceIds = new Set<string>()
   for (const row of data as { race_id?: string }[]) {
     const id = String(row.race_id ?? "")
     const [date, venue] = id.split("|")
     if (!date || !venue || date < from) continue
     meetings.set(`${date}|${venue}`, { date, venue })
+    raceIds.add(id)
+  }
+
+  // 軽量化により loadUpcomingVenueRacesRaw は payouts 列を省くため、集計対象レースのみ確定払戻・着順を補完する。
+  const payoutByRaceId = new Map<string, { payouts: ConfirmedPayout[]; results: ConfirmedResult[] }>()
+  const idList = [...raceIds]
+  for (let i = 0; i < idList.length; i += 30) {
+    const chunk = idList.slice(i, i + 30)
+    const payRes = await withStatRoiTimeout(
+      supabase
+        .from("upcoming_races")
+        .select("race_id, payouts")
+        .in("race_id", chunk)
+        .not("payouts", "is", null)
+        .limit(800),
+      null
+    )
+    if (!payRes || payRes.error || !payRes.data) continue
+    for (const row of payRes.data as { race_id?: string; payouts?: unknown }[]) {
+      const id = String(row.race_id ?? "")
+      if (!id || payoutByRaceId.has(id)) continue
+      const payouts = confirmedPayoutsOf(row.payouts)
+      const results = confirmedResultsOf(row.payouts)
+      if (payouts?.length && results?.length) {
+        payoutByRaceId.set(id, { payouts, results })
+      }
+    }
   }
 
   const frozenByDate = new Map<string, Awaited<ReturnType<typeof loadFrozenRaceSnapshotsForDate>>>()
@@ -156,7 +185,13 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       frozenByDate.set(meeting.date, frozen)
     }
     const rawCard = await loadUpcomingVenueRacesRaw(meeting.date, meeting.venue).catch(() => [])
-    const confirmedRaw = rawCard.filter(
+    const hydratedRaw = rawCard.map((race) => {
+      if (race.payouts?.length && race.results?.length) return race
+      const confirmed = payoutByRaceId.get(race.id)
+      if (!confirmed) return race
+      return { ...race, payouts: confirmed.payouts, results: confirmed.results }
+    })
+    const confirmedRaw = hydratedRaw.filter(
       (race) => race.surface !== "障害" && Boolean(race.payouts?.length) && Boolean(race.results?.length)
     )
     if (confirmedRaw.length === 0) continue
