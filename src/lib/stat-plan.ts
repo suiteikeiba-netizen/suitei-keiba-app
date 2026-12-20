@@ -77,6 +77,10 @@ const SIRE_RPCI_MIN = 15
 const PCI_GOOD_MIN = 3
 const HOLE_ODDS_MIN = 10
 const HOLE_ODDS_MAX = 100
+export const MID_FIELD_TRIO_BOX_MIN_RUNNERS = 11
+export const MID_FIELD_TRIO_BOX_MAX_RUNNERS = 14
+export const MID_FIELD_TRIO_BOX_HORSES = 5
+export const MID_FIELD_TRIO_BOX_POINTS = 10
 
 export type StatBadge = {
   id: string
@@ -708,6 +712,105 @@ function buildGraded27Tickets(head: Signal, partnerPool: Signal[]): StatTicket[]
   return tickets
 }
 
+function countIndependentTreasureFilters(sig: Signal): number {
+  let count = 0
+  if (sig.pedigreeTurf?.isSpecial || sig.pedigreeTurf?.isSuperHole) count += 1
+  if (sig.cushionPedigree?.isCushionPedigreeGood || sig.cushionPedigree?.isStrongGood) count += 1
+  if (sig.firstTimeTreasure?.baseQualified && sig.firstTimeTreasure?.passesModal15) count += 1
+  if (
+    sig.speedIndexTreasure?.baseQualified &&
+    sig.speedIndexTreasure?.passesModal15 &&
+    sig.speedIndexTreasure?.passesSpeedRank
+  ) {
+    count += 1
+  }
+  if (sig.heavyTurfPci?.isMatch && sig.heavyTurfPci?.passesModal15) count += 1
+  if (
+    sig.paceTreasure?.passesModal15 &&
+    (sig.paceTreasure?.isLoneSpeedBase || sig.paceTreasure?.isFastCloserBase || sig.paceTreasure?.isDirtLoneSpeed)
+  ) {
+    count += 1
+  }
+  if (sig.reboundFrontRunner?.isMatch) count += 1
+  if (sig.gradedPaceTreasure?.passesStructure) count += 1
+  if (sig.dirtOuterDebut?.passesBaseConditions) count += 1
+  return count
+}
+
+function signalSpeedValue(sig: Signal): number {
+  const candidates = [sig.prevSpeedIndex, sig.horse.prevSpeedIndex, sig.speedIndexTreasure?.csi15Avg3]
+  for (const val of candidates) {
+    if (typeof val === "number" && Number.isFinite(val)) return val
+  }
+  return Number.NEGATIVE_INFINITY
+}
+
+/**
+ * AI推奨（平場）の中頭数（11〜14頭）限定：精鋭5頭の3連複5頭ボックス（10点）を生成する。
+ * 1: 現行◎ ／ 2: 現行○ ／ 3: ◎○以外の非危険馬スピード指数1位 ／ 4: 残り非危険馬EV最上位 ／ 5: 残り非危険馬お宝・特注最多（同数は純粋15軸→EV順）
+ */
+function buildMidFieldTrioBoxTickets(signals: Signal[], activeCount: number): StatTicket[] {
+  if (activeCount < MID_FIELD_TRIO_BOX_MIN_RUNNERS || activeCount > MID_FIELD_TRIO_BOX_MAX_RUNNERS) {
+    return []
+  }
+  const honmei = signals.find((sig) => sig.mark === "◎" && !sig.measuredDanger && sig.horse.number > 0) ?? null
+  const taikou =
+    signals.find(
+      (sig) => sig.mark === "○" && !sig.measuredDanger && sig.horse.number > 0 && sig.key !== honmei?.key
+    ) ?? null
+  if (!honmei || !taikou) return []
+
+  const usedKeys = new Set<string>([honmei.key, taikou.key])
+  const pool = signals.filter(
+    (sig) => !usedKeys.has(sig.key) && !sig.measuredDanger && sig.horse.number > 0
+  )
+  if (pool.length < 3) return []
+
+  const speedPick = [...pool].sort(
+    (a, b) =>
+      signalSpeedValue(b) - signalSpeedValue(a) ||
+      b.aiProb - a.aiProb ||
+      a.horse.number - b.horse.number
+  )[0]
+  if (!speedPick) return []
+  usedKeys.add(speedPick.key)
+
+  const evPick = [...pool]
+    .filter((sig) => !usedKeys.has(sig.key))
+    .sort((a, b) => (b.ev ?? -1) - (a.ev ?? -1) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)[0]
+  if (!evPick) return []
+  usedKeys.add(evPick.key)
+
+  const badgePick = [...pool]
+    .filter((sig) => !usedKeys.has(sig.key))
+    .sort(
+      (a, b) =>
+        countIndependentTreasureFilters(b) - countIndependentTreasureFilters(a) ||
+        b.pureModalScore - a.pureModalScore ||
+        (b.ev ?? -1) - (a.ev ?? -1) ||
+        a.horse.number - b.horse.number
+    )[0]
+  if (!badgePick) return []
+
+  const nums = [honmei.horse.number, taikou.horse.number, speedPick.horse.number, evPick.horse.number, badgePick.horse.number]
+  if (new Set(nums).size !== MID_FIELD_TRIO_BOX_HORSES) return []
+
+  const tickets: StatTicket[] = []
+  for (let i = 0; i < nums.length; i += 1) {
+    for (let j = i + 1; j < nums.length; j += 1) {
+      for (let k = j + 1; k < nums.length; k += 1) {
+        const combo = [nums[i]!, nums[j]!, nums[k]!].sort((a, b) => a - b)
+        tickets.push({
+          kind: "3連複",
+          horses: combo,
+          text: `3連複 ${combo.join("-")}`,
+        })
+      }
+    }
+  }
+  return tickets.length === MID_FIELD_TRIO_BOX_POINTS ? tickets : []
+}
+
 function buildAiPlanFromAxis(
   head: Signal | null,
   signals: Signal[],
@@ -793,7 +896,8 @@ function buildAiPlanFromAxis(
   const baseTickets = fitTickets([head], partnerPool, aiTarget, valueHolePartners.length >= 2).filter(
     (ticket) => ticket.horses.length > 0
   )
-  const tickets = prependPure15Win(baseTickets)
+  const midFieldTrioBox = buildMidFieldTrioBoxTickets(signals, signals.length)
+  const tickets = [...prependPure15Win(baseTickets), ...midFieldTrioBox]
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
     const includedNums = new Set(tickets.flatMap((t) => t.horses))
@@ -873,8 +977,13 @@ function guardStatBoardOutput(
     const axisNumbers = new Set<number>()
     const allNumbers = new Set<number>()
     for (const ticket of aiPlan.tickets) {
-      // 純粋15軸単勝特注の追加単勝や重賞の複勝○は別馬番の単発券として許可（軸チェックは連系馬券で行う）
-      if (ticket.horses.length > 0 && ticket.kind !== "単勝" && ticket.kind !== "複勝") {
+      // 純粋15軸単勝特注の追加単勝・重賞の複勝○・平場中頭数の3連複ボックスは1頭軸チェックから除外（全馬の危険チェックは下で厳格実施）
+      if (
+        ticket.horses.length > 0 &&
+        ticket.kind !== "単勝" &&
+        ticket.kind !== "複勝" &&
+        !(!expectedGraded && ticket.kind === "3連複")
+      ) {
         axisNumbers.add(ticket.horses[0]!)
       }
       for (const num of ticket.horses) allNumbers.add(num)

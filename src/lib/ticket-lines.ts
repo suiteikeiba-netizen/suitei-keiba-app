@@ -64,6 +64,22 @@ function formation3Line(title: string, combos: number[][], ordered: boolean): st
   return null
 }
 
+function box3Line(title: string, combos: number[][]): string | null {
+  if (combos.length < 4 || !combos.every((c) => c.length === 3)) return null
+  const uniqueNums: number[] = []
+  for (const combo of combos) {
+    for (const n of combo) {
+      if (!uniqueNums.includes(n)) uniqueNums.push(n)
+    }
+  }
+  const n = uniqueNums.length
+  const expectedCount = (n * (n - 1) * (n - 2)) / 6
+  if (n < 4 || combos.length !== expectedCount) return null
+  const actualKeys = new Set(combos.map((c) => [...c].sort((a, b) => a - b).join("-")))
+  if (actualKeys.size !== expectedCount) return null
+  return `【${title}ボックス】${uniqueNums.join(", ")}（${combos.length}点）`
+}
+
 function orderedGroups(title: string, combos: number[][]) {
   if (title === "馬単") return wheelLine("馬単", combos, true)
   if (title === "3連単") {
@@ -95,6 +111,8 @@ function kindLine(kind: string, combos: number[][]) {
   if (kind === "3連複") {
     const formed = formation3Line("3連複", combos, false)
     if (formed) return formed
+    const boxed = box3Line("3連複", combos)
+    if (boxed) return boxed
   }
   const body = combos.map((combo) => combo.join("－")).join(", ")
   return `【${kind}】${body}（${combos.length}点）`

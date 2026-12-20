@@ -50,20 +50,7 @@ function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiR
       for (const race of races) {
         const ai = aiByRaceId.get(race.id) ?? null
         const analysis = computeRaceAnalysis(race, [], asOf, ai, null)
-        const evalByKey: Record<
-          string,
-          {
-            lowRoiCount: number
-            highRoiCount: number
-            goodFactorCount: number
-            modalHotCount?: number
-            modalColdCount?: number
-            modalColdAxes?: string[]
-            modalCourseHotCount?: number
-            pureModalScore?: number
-            cautionRescue?: ReturnType<typeof buildCautionRescueContext>
-          }
-        > = {}
+        const evalByKey: Parameters<typeof buildStatBoard>[1] = {}
         for (const row of analysis.evaluated) {
           const snap = {
             lowRoiCount: row.evaluation.lowRoiCount ?? 0,
@@ -74,6 +61,15 @@ function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiR
             modalColdAxes: extractColdAxes(row.evaluation),
             modalCourseHotCount: extractCourseHotCount(row.evaluation),
             pureModalScore: row.evaluation.modal15?.pureScore,
+            pedigreeTurf: row.evaluation.pedigreeTurf,
+            cushionPedigree: row.evaluation.cushionPedigree,
+            firstTimeTreasure: row.evaluation.firstTimeTreasure,
+            speedIndexTreasure: row.evaluation.speedIndexTreasure,
+            heavyTurfPci: row.evaluation.heavyTurfPci,
+            paceTreasure: row.evaluation.paceTreasure,
+            reboundFrontRunner: row.evaluation.reboundFrontRunner,
+            gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
+            dirtOuterDebut: row.evaluation.dirtOuterDebut,
             cautionRescue: buildCautionRescueContext(row.evaluation),
           }
           if (row.horseNumber > 0) evalByKey[String(row.horseNumber)] = snap
