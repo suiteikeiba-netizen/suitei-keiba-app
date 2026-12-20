@@ -34,6 +34,7 @@ const ODDS_PENDING_PROBE_TTL_MS = 15 * 1000
 const ODDS_PUBLISHED_PROBE_TTL_MS = 60 * 1000
 const SPOTLIGHT_COMPUTE_COOLDOWN_MS = 10 * 60 * 1000
 const SPOTLIGHT_DB_TIMEOUT_MS = 3_000
+const SPOTLIGHT_CARD_CACHE_TIMEOUT_MS = 12_000
 
 function withSpotlightTimeout<T>(promise: PromiseLike<T>, fallback: T, ms = SPOTLIGHT_DB_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -233,7 +234,11 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
   const precomputedByRaceId = new Map<string, PrecomputedRaceForExpectancy>()
   await Promise.all(
     venues.map(async (venue) => {
-      const rows = await withSpotlightTimeout(readCardCacheMeeting(date, venue).catch(() => []), [])
+      const rows = await withSpotlightTimeout(
+        readCardCacheMeeting(date, venue).catch(() => []),
+        [],
+        SPOTLIGHT_CARD_CACHE_TIMEOUT_MS
+      )
       for (const row of rows) {
         const hit = raceFromCardCache(row)
         const live = hit ? rawById.get(hit.race.id) : undefined
