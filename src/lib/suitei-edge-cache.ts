@@ -81,8 +81,18 @@ function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
   if (part === "stat" && !record.statBoard) return true
   if (part === "spotlight") {
     if (record.oddsPending === true) return true
-    const days = Array.isArray(record.days) ? (record.days as { picks?: unknown[]; oddsPending?: boolean }[]) : []
-    if (!days.some((day) => !day.oddsPending && Array.isArray(day.picks) && day.picks.length >= 10)) return true
+    const days = Array.isArray(record.days)
+      ? (record.days as { picks?: { venue?: string; raceNo?: number }[]; oddsPending?: boolean }[])
+      : []
+    if (
+      !days.some((day) => {
+        if (day.oddsPending || !Array.isArray(day.picks) || day.picks.length < 10) return false
+        const uniq = new Set(day.picks.map((p) => `${p.venue ?? ""}|${p.raceNo ?? ""}`))
+        return uniq.size === day.picks.length
+      })
+    ) {
+      return true
+    }
   }
   if (part === "meeting" && Array.isArray(record.items) && record.items.length === 0) return true
   if (!part && Array.isArray(record.races) && record.races.length === 0) return true

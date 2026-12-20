@@ -2697,7 +2697,14 @@ def upsert_payouts(rows: list[dict], env: dict[str, str]) -> None:
         except urllib.error.HTTPError as error:
             detail = error.read().decode("utf-8", errors="ignore")[:300]
             if error.code in {401, 403}:
-                raise RuntimeError("Supabase が秘密キーを拒否したか、書き込み権限がありません。service_role または Secret key を入れ直してください。") from error
+                if "42501" in detail or "permission denied for table race_payouts" in detail:
+                    raise RuntimeError(
+                        "race_payouts テーブルの service_role 権限が不足しています（42501）。"
+                        "Supabase SQL Editor で GRANT ALL ON TABLE public.race_payouts TO service_role; を実行してください。"
+                    ) from error
+                raise RuntimeError(
+                    f"Supabase が秘密キーを拒否したか、書き込み権限がありません（HTTP {error.code}）。{detail}"
+                ) from error
             raise RuntimeError(
                 "race_payouts への登録に失敗しました。"
                 "Supabase の SQL Editor で supabase/race_payouts.sql を実行してから、取り込みをやり直してください。"

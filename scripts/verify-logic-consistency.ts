@@ -1116,32 +1116,48 @@ async function main() {
       c6Failures.push(`騎手枠脚質危険の1番が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
     }
 
-    // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]）検証
-    const hybHorses = [
-      makeHorse({ number: 1, name: "鉄板軸A", winOdds: 3.2, popularity: 1 }),
-      makeHorse({ number: 2, name: "妙味中穴B", winOdds: 14.0, popularity: 5 }),
-      makeHorse({ number: 3, name: "高オッズ除外C", winOdds: 35.0, popularity: 8 }),
-      makeHorse({ number: 4, name: "低勝率除外D", winOdds: 18.0, popularity: 6 }),
-    ]
-    const hybRace = makeRace(hybHorses, { id: "2026-12-19|中山|10", raceNo: 10 })
-    const hybAi = makeAiBundle(hybRace.id, [
+    // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]・1レース最大1頭厳守）検証
+    const hybRaceTeppan = makeRace(
+      [
+        makeHorse({ number: 1, name: "鉄板軸A", winOdds: 3.2, popularity: 1 }),
+        makeHorse({ number: 2, name: "同レース2頭目除外", winOdds: 14.0, popularity: 5 }),
+      ],
+      { id: "2026-12-19|中山|10", raceNo: 10 }
+    )
+    const hybAiTeppan = makeAiBundle(hybRaceTeppan.id, [
       { number: 1, name: "鉄板軸A", prob: 0.32, odds: 3.2 },
-      { number: 2, name: "妙味中穴B", prob: 0.10, odds: 14.0 },
-      { number: 3, name: "高オッズ除外C", prob: 0.08, odds: 35.0 },
-      { number: 4, name: "低勝率除外D", prob: 0.03, odds: 18.0 },
+      { number: 2, name: "同レース2頭目除外", prob: 0.10, odds: 14.0 },
     ])
-    const hybPicks = topExpectancyByRace([hybRace], new Map([[hybRace.id, []]]), new Map([[hybRace.id, hybAi]]))
+    const hybRaceChuan = makeRace(
+      [
+        makeHorse({ number: 1, name: "妙味中穴B", winOdds: 14.0, popularity: 5 }),
+        makeHorse({ number: 2, name: "高オッズ除外C", winOdds: 35.0, popularity: 8 }),
+        makeHorse({ number: 3, name: "低勝率除外D", winOdds: 18.0, popularity: 6 }),
+      ],
+      { id: "2026-12-19|中山|11", raceNo: 11 }
+    )
+    const hybAiChuan = makeAiBundle(hybRaceChuan.id, [
+      { number: 1, name: "妙味中穴B", prob: 0.10, odds: 14.0 },
+      { number: 2, name: "高オッズ除外C", prob: 0.08, odds: 35.0 },
+      { number: 3, name: "低勝率除外D", prob: 0.03, odds: 18.0 },
+    ])
+    const hybPicks = topExpectancyByRace(
+      [hybRaceTeppan, hybRaceChuan],
+      new Map([[hybRaceTeppan.id, []], [hybRaceChuan.id, []]]),
+      new Map([[hybRaceTeppan.id, hybAiTeppan], [hybRaceChuan.id, hybAiChuan]])
+    )
     const hasTeppan = hybPicks.some((p) => p.name === "鉄板軸A" && p.tier === "teppan")
     const hasChuan = hybPicks.some((p) => p.name === "妙味中穴B" && p.tier === "chuan")
+    const leakedSameRace = hybPicks.some((p) => p.name === "同レース2頭目除外")
     const leakedLowProb = hybPicks.some((p) => p.name === "低勝率除外D")
-    if (!hasTeppan || !hasChuan || leakedLowProb) {
+    if (!hasTeppan || !hasChuan || leakedSameRace || leakedLowProb) {
       c6Failures.push(`ハイブリッド注目馬10選の抽出条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => `${p.name}:${p.tier}`))})`)
     }
 
     const fillRaces: ReturnType<typeof makeRace>[] = []
     const fillAiMap = new Map<string, ReturnType<typeof makeAiBundle>>()
-  const fillEntryMap = new Map<string, []>()
-    for (let raceIdx = 0; raceIdx < 8; raceIdx += 1) {
+    const fillEntryMap = new Map<string, []>()
+    for (let raceIdx = 0; raceIdx < 10; raceIdx += 1) {
       const horses = [
         makeHorse({ number: 1, name: `鉄板検証${raceIdx}A`, winOdds: 2.5 + raceIdx * 0.1, popularity: 1 }),
         makeHorse({ number: 2, name: `鉄板検証${raceIdx}B`, winOdds: 4.0, popularity: 2 }),
@@ -1168,7 +1184,7 @@ async function main() {
     }
     const fillPicks = topExpectancyByRace(fillRaces, fillEntryMap, fillAiMap)
     if (!isHybridTop10Complete(fillPicks)) {
-      c6Failures.push(`注目馬10選が10頭（鉄板5＋妙味5）まで埋まらない (${fillPicks.length}頭)`)
+      c6Failures.push(`注目馬10選が10頭（鉄板5＋妙味5・重複0件）まで埋まらない (${fillPicks.length}頭)`)
     }
 
     function spotlightOddsPublishedFromRaces(races: ReturnType<typeof makeRace>[]) {
@@ -4494,6 +4510,86 @@ async function main() {
     passed: c27Failures.length === 0,
     details: c27Details,
     failures: c27Failures,
+  })
+
+  // --- チェック28：注目馬10選の1レース最大1頭重複制限（同一レース補充禁止）永久防衛ロック ---
+  const c28Failures: string[] = []
+  const c28Details: string[] = []
+  {
+    const expectancySrc = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    if (expectancySrc.includes("allowSameRace")) {
+      c28Failures.push("src/lib/expectancy.ts に同一レース重複を許可する allowSameRace 処理が残存している")
+    }
+    if (!expectancySrc.includes("uniqueRaces.size !== picks.length")) {
+      c28Failures.push("src/lib/expectancy.ts の isHybridTop10Complete に同一レース重複禁止チェックが存在しない")
+    }
+
+    // 動的検証A: 4レースしかない場合、同一レースから2頭目が絶対に補充されず最大4頭（重複0件）・未完成扱いとなること
+    const makeSpotlightRace = (venue: "中山" | "阪神", raceNo: number) => {
+      const horses = [
+        makeHorse({ number: 1, name: `${venue}${raceNo}軸A`, winOdds: 2.8, popularity: 1, prevSpeedIndex: 72 }),
+        makeHorse({ number: 2, name: `${venue}${raceNo}軸B`, winOdds: 3.4, popularity: 2, prevSpeedIndex: 70 }),
+        makeHorse({ number: 3, name: `${venue}${raceNo}中穴A`, winOdds: 14.0, popularity: 6, prevSpeedIndex: 66 }),
+        makeHorse({ number: 4, name: `${venue}${raceNo}中穴B`, winOdds: 18.0, popularity: 7, prevSpeedIndex: 65 }),
+        makeHorse({ number: 5, name: `${venue}${raceNo}相手`, winOdds: 22.0, popularity: 8, prevSpeedIndex: 60 }),
+      ]
+      const id = `2026-12-26|${venue}|${raceNo}`
+      const race = makeRace(horses, { id, venue, raceNo, meetingDate: "2026-12-26", raceName: `${venue}${raceNo}Rテスト` })
+      const ai = makeAiBundle(id, [
+        { number: 1, name: `${venue}${raceNo}軸A`, prob: 0.42, odds: 2.8, expectedRoi: 118, evComputable: true },
+        { number: 2, name: `${venue}${raceNo}軸B`, prob: 0.25, odds: 3.4, expectedRoi: 85, evComputable: true },
+        { number: 3, name: `${venue}${raceNo}中穴A`, prob: 0.11, odds: 14.0, expectedRoi: 154, evComputable: true },
+        { number: 4, name: `${venue}${raceNo}中穴B`, prob: 0.09, odds: 18.0, expectedRoi: 162, evComputable: true },
+        { number: 5, name: `${venue}${raceNo}相手`, prob: 0.06, odds: 22.0, expectedRoi: 132, evComputable: true },
+      ])
+      return { race, ai }
+    }
+
+    const fourPairs = [
+      makeSpotlightRace("中山", 1),
+      makeSpotlightRace("中山", 2),
+      makeSpotlightRace("阪神", 1),
+      makeSpotlightRace("阪神", 2),
+    ]
+    const fourAiMap = new Map(fourPairs.map((p) => [p.race.id, p.ai]))
+    const fourPicks = topExpectancy(fourPairs.map((p) => p.race), [], fourAiMap)
+    const fourRaceKeys = new Set(fourPicks.map((p) => `${p.venue}|${p.raceNo}`))
+    if (fourRaceKeys.size !== fourPicks.length || fourPicks.length > 4) {
+      c28Failures.push(`4レース限定検証で同一レース重複が発生 (picks=${fourPicks.length}, uniqRaces=${fourRaceKeys.size})`)
+    }
+    if (isHybridTop10Complete(fourPicks)) {
+      c28Failures.push("4レース限定検証（10頭未満）が isHybridTop10Complete=true と誤判定された")
+    }
+
+    // 動的検証B: 12レースある場合、鉄板5頭＋妙味中穴5頭の計10頭がすべて異なる10レース（重複0件）となること
+    const twelvePairs = Array.from({ length: 12 }, (_, idx) =>
+      makeSpotlightRace(idx < 6 ? "中山" : "阪神", (idx % 6) + 1)
+    )
+    const twelveAiMap = new Map(twelvePairs.map((p) => [p.race.id, p.ai]))
+    const twelvePicks = topExpectancy(twelvePairs.map((p) => p.race), [], twelveAiMap)
+    const twelveRaceKeys = new Set(twelvePicks.map((p) => `${p.venue}|${p.raceNo}`))
+    if (twelvePicks.length !== 10 || twelveRaceKeys.size !== 10 || !isHybridTop10Complete(twelvePicks)) {
+      c28Failures.push(
+        `12レース検証で重複0件の10頭構成にならない (picks=${twelvePicks.length}, uniqRaces=${twelveRaceKeys.size})`
+      )
+    }
+
+    // 重複を含む不正データに対して isHybridTop10Complete が必ず false を返すこと
+    const dupPicks = twelvePicks.slice(0, 9).concat([{ ...twelvePicks[9]!, venue: twelvePicks[0]!.venue, raceNo: twelvePicks[0]!.raceNo }])
+    if (isHybridTop10Complete(dupPicks)) {
+      c28Failures.push("同一レース重複を含む10頭データで isHybridTop10Complete が false を返さない")
+    }
+
+    c28Details.push(
+      `静的検査 OK（allowSameRace削除・isHybridTop10Complete重複禁止） ／ 4R制限検証=${fourPicks.length}頭(重複0) ／ 12R検証=${twelvePicks.length}頭(ユニーク${twelveRaceKeys.size}R)`
+    )
+  }
+  results.push({
+    id: "28",
+    title: "注目馬10選の1レース最大1頭重複制限（同一レース補充禁止）防衛ロック",
+    passed: c28Failures.length === 0,
+    details: c28Details,
+    failures: c28Failures,
   })
 
   // --- 結果出力 ---

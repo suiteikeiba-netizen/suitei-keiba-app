@@ -31,3 +31,4 @@ create policy "public can read race payouts"
   using (true);
 
 grant select on table public.race_payouts to anon, authenticated;
+grant all on table public.race_payouts to service_role;

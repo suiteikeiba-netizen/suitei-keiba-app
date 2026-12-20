@@ -5,7 +5,10 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $base = $Site.Trim().TrimEnd("/")
-$lv = "lv=10"
+$versionJsonPath = Join-Path (Split-Path $PSScriptRoot -Parent) "src\data\card-live-cache-version.json"
+$versionObj = Get-Content -Path $versionJsonPath -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $versionObj.version) { throw "card-live-cache-version.json の version が空です。" }
+$lv = "lv=$($versionObj.version)"
 $today = (Get-Date).ToString("yyyy-MM-dd")
 
 function Get-Json([string]$Path, [int]$TimeoutSec = 120) {

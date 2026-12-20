@@ -291,18 +291,10 @@ export function topExpectancyByRace(
       pickedNames.add(cand.name)
       picked.push(cand)
     }
-    if (picked.length < 10) {
-      for (const cand of sorted) {
-        if (picked.length >= 10) break
-        if (pickedNames.has(cand.name)) continue
-        pickedNames.add(cand.name)
-        picked.push(cand)
-      }
-    }
     return picked.map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
   }
 
-  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順（原則1レース最大1頭）
+  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順（1レース最大1頭厳守）
   const teppanMap = new Map<string, Candidate>()
   for (const cand of allCandidates) {
     if (cand.isDanger || cand.safeRank > 3 || cand.winProb < 0.15) continue
@@ -331,15 +323,6 @@ export function topExpectancyByRace(
     usedRaces.add(rk)
     usedNames.add(cand.name)
     teppan5.push(cand)
-  }
-  if (teppan5.length < 5) {
-    for (const cand of teppanSorted) {
-      if (teppan5.length >= 5) break
-      if (usedNames.has(cand.name)) continue
-      usedNames.add(cand.name)
-      usedRaces.add(raceKeyOf(cand))
-      teppan5.push(cand)
-    }
   }
 
   // 後半5頭 [純粋15軸・妙味穴]：
@@ -385,12 +368,12 @@ export function topExpectancyByRace(
     a.number - b.number
 
   const chuan5: Candidate[] = []
-  const addChuan = (list: Candidate[], allowSameRace = false) => {
+  const addChuan = (list: Candidate[]) => {
     for (const cand of list) {
       if (chuan5.length >= 5) break
       if (usedNames.has(cand.name)) continue
       const rk = raceKeyOf(cand)
-      if (!allowSameRace && usedRaces.has(rk)) continue
+      if (usedRaces.has(rk)) continue
       usedNames.add(cand.name)
       usedRaces.add(rk)
       chuan5.push(cand)
@@ -443,20 +426,6 @@ export function topExpectancyByRace(
         )
     )
   }
-  if (chuan5.length < 5) {
-    addChuan(primaryPureSorted, true)
-    addChuan(fallbackPureSorted, true)
-    addChuan(legacyChuanSorted, true)
-    addChuan(
-      allCandidates
-        .filter(chuanRescueEligible)
-        .sort(
-          (a, b) =>
-            b.ev - a.ev || b.score - a.score || a.raceNo - b.raceNo || a.number - b.number
-        ),
-      true
-    )
-  }
 
   const combined: ExpectancyPick[] = [
     ...teppan5.map((cand, idx) => toPick(cand, "teppan", idx + 1)),
@@ -477,8 +446,10 @@ function chuanCount(picks: ExpectancyPick[]) {
   return count
 }
 
-/** 注目馬10選が前半5＋後半5のハイブリッド構成になっているか。 */
+/** 注目馬10選が前半5＋後半5のハイブリッド構成かつ1レース最大1頭（重複0件）になっているか。 */
 export function isHybridTop10Complete(picks: ExpectancyPick[]) {
   if (picks.length < 10) return false
+  const uniqueRaces = new Set(picks.map((pick) => `${pick.venue}|${pick.raceNo}`))
+  if (uniqueRaces.size !== picks.length) return false
   return chuanCount(picks) >= 5 && picks.length - chuanCount(picks) >= 5
 }
