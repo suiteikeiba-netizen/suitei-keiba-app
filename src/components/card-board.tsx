@@ -1371,12 +1371,12 @@ function pushRaceHistory(id: string) {
       (existing?.payouts && existing.payouts.length > 0) || (existing?.results && existing.results.length > 0)
     )
     const isImmutableRace = Boolean(
-      existing && (existing.meetingDate < asOf || (existingAnalysis?.lockStatus.locked && hasConfirmedResult))
+      existing && hasConfirmedResult && (existing.meetingDate < asOf || existingAnalysis?.lockStatus.locked)
     )
     const isLiveRefreshRace = Boolean(
       existing?.meetingDate &&
-        existing.meetingDate >= asOf &&
-        existing.meetingDate <= addIsoDays(asOf, 2)
+        ((existing.meetingDate >= asOf && existing.meetingDate <= addIsoDays(asOf, 2)) ||
+          (existing.meetingDate < asOf && !hasConfirmedResult))
     )
     let timer: number | null = null
     const stopTimer = () => {
