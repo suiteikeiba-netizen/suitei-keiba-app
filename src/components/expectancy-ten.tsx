@@ -927,37 +927,35 @@ export function ExpectancyTen({
   return (
     <div>
       <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
-            <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setSnsModalMode("instagram")}
-              disabled={picks.length === 0 && !chunichiCaption}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-3 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
-                <rect x="3" y="3" width="18" height="18" rx="5" />
-                <circle cx="12" cy="12" r="4" />
-                <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
-              </svg>
-              <span>Instagram</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setSnsModalMode("x")}
-              disabled={picks.length === 0 && !chunichiCaption}
-              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-3 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
-                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-              </svg>
-              <span>X</span>
-            </button>
-          </div>
+        <div className="min-w-0">
+          <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
+          <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
+        </div>
+        <div className="grid w-full grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setSnsModalMode("instagram")}
+            disabled={picks.length === 0 && !chunichiCaption}
+            className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
+              <rect x="3" y="3" width="18" height="18" rx="5" />
+              <circle cx="12" cy="12" r="4" />
+              <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
+            </svg>
+            <span>Instagram</span>
+          </button>
+          <button
+            type="button"
+            aria-label="X SNS出力"
+            onClick={() => setSnsModalMode("x")}
+            disabled={picks.length === 0 && !chunichiCaption}
+            className="inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
+              <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+            </svg>
+          </button>
         </div>
         {dayResultStats ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#B7791F]/30 bg-[#FDF6E7] px-3 py-2 text-xs text-[#1A202C] tabular-nums sm:text-sm">
