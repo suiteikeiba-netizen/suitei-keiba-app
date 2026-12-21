@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { expectancyCaption, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
 import { downloadExpectancyCard } from "@/lib/expectancy-image"
 import { buildExpectancyResultCaption, expectancyResultStats } from "@/lib/result-caption"
@@ -36,6 +37,7 @@ export function ExpectancyTen({
     () => precomputedPicks ?? topExpectancy(races ?? [], entries ?? []),
     [entries, precomputedPicks, races]
   )
+  const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
   const dayResultStats = useMemo(() => expectancyResultStats(picks), [picks])
   const resultCaption = useMemo(
@@ -64,98 +66,20 @@ export function ExpectancyTen({
   return (
     <div>
       <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="min-w-0">
             <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
           </div>
-          <div className="flex flex-wrap items-start gap-2">
-            <div className="flex flex-col items-start gap-1.5">
-              <button
-                type="button"
-                onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
-                disabled={!dayResultStats}
-                className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                注目10頭結果（Instagram）
-              </button>
-              {resultCaption ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(resultCaption.instagram)}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
-                  >
-                    結果キャプションをコピー（Instagram用）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(resultCaption.x)}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
-                  >
-                    結果投稿文をコピー（X・140文字以内）
-                  </button>
-                </>
-              ) : null}
-            </div>
-            {chunichiCaption ? (
-              <div className="flex flex-col items-start gap-1.5">
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => downloadChunichiResultInstagram()}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg bg-[#14382F] px-3 text-xs font-semibold text-[#E4C56A] ring-1 ring-[#E4C56A]/55 hover:brightness-110"
-                  >
-                    中日新聞杯G3結果（Instagram）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadChunichiResultX()}
-                    className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#C6A15A]/70 bg-[#FDF6E7] px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F8E7C0]"
-                  >
-                    中日新聞杯G3結果（X）
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => void copyText(chunichiCaption.instagram)}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
-                >
-                  結果キャプションをコピー（Instagram用）
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void copyText(chunichiCaption.x)}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#14382F]/30 bg-white px-3 text-xs font-semibold text-[#14382F] hover:bg-[#F4F8F5]"
-                >
-                  結果投稿文をコピー（X・140文字以内）
-                </button>
-              </div>
-            ) : null}
-            <button
-              type="button"
-              onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
-              disabled={picks.length === 0}
-              className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg bg-[linear-gradient(45deg,#f09433_0%,#e6683c_25%,#dc2743_50%,#cc2366_75%,#bc1888_100%)] px-3 text-xs font-semibold text-white shadow-sm hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-[1.8]">
-                <rect x="3.5" y="3.5" width="17" height="17" rx="5" />
-                <circle cx="12" cy="12" r="3.6" />
-                <circle cx="17.2" cy="6.8" r="0.8" fill="currentColor" stroke="none" />
-              </svg>
-              Instagram用画像を保存
-            </button>
-            <button
-              type="button"
-              onClick={() => void copyText(expectancyCaption(dateLabel, picks), "コピーしました！")}
-              disabled={picks.length === 0}
-              className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-[#bc1888]/35 bg-[#FDF2F8] px-3 text-xs font-semibold text-[#9D174D] hover:bg-[#FCE7F3] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              投稿文をコピー
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSnsModalOpen(true)}
+            disabled={picks.length === 0 && !chunichiCaption}
+            className="gold-shimmer inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg px-3.5 text-xs font-bold whitespace-nowrap text-white shadow-xs disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            SNS出力
+          </button>
         </div>
-        {notice ? <p className="text-xs font-medium text-primary">{notice}</p> : null}
         {dayResultStats ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#B7791F]/30 bg-[#FDF6E7] px-3 py-2 text-xs text-[#1A202C] tabular-nums sm:text-sm">
             <span className="font-semibold text-[#975A16]">確定 {dayResultStats.settled}頭</span>
@@ -239,6 +163,147 @@ export function ExpectancyTen({
       ) : (
         <p className="border-t border-foreground/10 px-4 py-4 text-sm text-muted-foreground sm:px-5">この開催日の注目馬はまだありません</p>
       )}
+      {snsModalOpen ? (
+        <ModalFrame
+          labelledBy="expectancy-sns-modal-title"
+          onClose={() => setSnsModalOpen(false)}
+          panelClassName="max-w-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
+        >
+          <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2
+                  id="expectancy-sns-modal-title"
+                  className="flex flex-wrap items-center gap-2 font-heading text-lg font-bold text-white sm:text-xl"
+                >
+                  <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
+                    注目馬10選
+                  </span>
+                  <span className="rounded border border-[#E4C56A]/65 bg-white/10 px-2 py-0.5 text-xs font-bold text-[#E4C56A]">
+                    {dayResultStats ? "【結果報告版】" : "【予想・注目馬】"}
+                  </span>
+                  <span>本日の高期待値・注目馬10選</span>
+                  <span className="text-xs font-medium text-[#F6F3EA]/80">{dateLabel}</span>
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSnsModalOpen(false)}
+                aria-label="閉じる"
+                className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
+              >
+                × 閉じる
+              </button>
+            </div>
+          </div>
+
+          <div className={cn(modalBodyClass, "space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
+            {notice ? (
+              <p className="rounded-xl border border-[#14382F]/25 bg-[#ECFDF5] px-3.5 py-2 text-xs font-bold text-[#14382F]">
+                {notice}
+              </p>
+            ) : null}
+
+            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
+              <h3 className="text-sm font-bold text-[#E4C56A]">注目馬10選 結果報告（Instagram・X用）</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
+                確定着順・単複回収率をまとめた注目10頭の結果報告画像とSNS投稿文を出力します。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
+                  disabled={!dayResultStats}
+                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  注目10頭結果（Instagram）
+                </button>
+              </div>
+              {resultCaption ? (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyText(resultCaption.x)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                  >
+                    結果投稿文をコピー（X・140文字以内）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(resultCaption.instagram)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                  >
+                    結果キャプションをコピー（Instagram用）
+                  </button>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
+              <h3 className="text-sm font-bold text-[#E4C56A]">本日の注目馬10選（開催前・予想投稿用）</h3>
+              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
+                本日の注目馬10選の一覧画像とInstagram・X向け投稿文を出力します。
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
+                  disabled={picks.length === 0}
+                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Instagram用画像を保存
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyText(expectancyCaption(dateLabel, picks), "コピーしました")}
+                  disabled={picks.length === 0}
+                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA] disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  投稿文をコピー
+                </button>
+              </div>
+            </section>
+
+            {chunichiCaption ? (
+              <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
+                <h3 className="text-sm font-bold text-[#E4C56A]">中日新聞杯G3 結果報告（Instagram・X用）</h3>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => downloadChunichiResultInstagram()}
+                    className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105"
+                  >
+                    中日新聞杯G3結果（Instagram）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => downloadChunichiResultX()}
+                    className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] transition hover:bg-white/10"
+                  >
+                    中日新聞杯G3結果（X）
+                  </button>
+                </div>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void copyText(chunichiCaption.x)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                  >
+                    結果投稿文をコピー（X・140文字以内）
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void copyText(chunichiCaption.instagram)}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                  >
+                    結果キャプションをコピー（Instagram用）
+                  </button>
+                </div>
+              </section>
+            ) : null}
+          </div>
+        </ModalFrame>
+      ) : null}
     </div>
   )
 }
