@@ -327,8 +327,19 @@ function isRotationPrepRow(text: string): boolean {
   return (
     text.startsWith("前走") ||
     text.startsWith("間隔") ||
-    text.startsWith("距離変化") ||
-    text.startsWith("休み明け")
+    text.startsWith("距離変化")
+  )
+}
+
+function isDuplicateFactNoteRow(text: string): boolean {
+  return (
+    text.startsWith("前走着順") ||
+    text.startsWith("前走着差") ||
+    text.startsWith("スピード指数") ||
+    text.startsWith("持ちタイム") ||
+    text.startsWith("馬体重") ||
+    text.startsWith("休み明け") ||
+    text.startsWith("斤量")
   )
 }
 
@@ -695,9 +706,47 @@ export function HorseDetailModal({
             <div className="rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold tracking-wide text-[#1B4332]">総合実力スコア・純粋モーダル15軸 採点内訳</p>
-                <span className="text-xs font-bold tabular-nums text-[#1B4332]">
-                  総合実力スコア {evaluation.scoreBreakdown.total}点（基礎AI勝率点 {evaluation.scoreBreakdown.aiBasePoints ?? evaluation.scoreBreakdown.basePoints}点 ＋ モーダル15軸加減点 {(evaluation.scoreBreakdown.modal15Points ?? 0) >= 0 ? `+${evaluation.scoreBreakdown.modal15Points ?? 0}` : `${evaluation.scoreBreakdown.modal15Points ?? 0}`}点）
-                </span>
+                {(() => {
+                  const modal15Delta = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown.modal15Points ?? 0
+                  const signedDelta = modal15Delta >= 0 ? `+${modal15Delta}` : `${modal15Delta}`
+                  return (
+                    <span className="text-xs font-bold tabular-nums text-[#1B4332]">
+                      総合実力スコア {evaluation.scoreBreakdown.total}点（基礎点 {evaluation.scoreBreakdown.basePoints}点 ＋ 15軸加減点 {signedDelta}点）
+                    </span>
+                  )
+                })()}
+              </div>
+              {evaluation.scoreBreakdown.courseProfileLabel ? (
+                <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1.5 text-[11px] font-bold text-[#744210]">
+                  {evaluation.scoreBreakdown.courseProfileLabel}
+                </div>
+              ) : null}
+              <div className="mt-2 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1.5">
+                  <span className="font-medium text-[#1A202C]">{evaluation.scoreBreakdown.baseLabel}</span>
+                  <span className="shrink-0 font-bold tabular-nums text-[#1A202C]">
+                    {evaluation.scoreBreakdown.basePoints}点
+                  </span>
+                </div>
+                {evaluation.scoreBreakdown.pillars && evaluation.scoreBreakdown.pillars.length > 0 ? (
+                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
+                    {evaluation.scoreBreakdown.pillars.map((pillar) => (
+                      <div key={pillar.key} className="rounded-lg border border-[#E2E8E4] bg-white px-2 py-1.5">
+                        <div className="flex items-center justify-between gap-1 text-[10px] text-[#4A5568]">
+                          <span className="truncate font-medium">{pillar.label}</span>
+                          <span className="shrink-0 tabular-nums text-[#975A16]">{pillar.weightPct}%</span>
+                        </div>
+                        <p className="mt-0.5 text-xs font-bold tabular-nums text-[#1B4332]">{pillar.score}点</p>
+                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                            style={{ width: `${Math.max(0, Math.min(100, pillar.score))}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
               </div>
               {(() => {
                 const m15 = evaluation.modal15 ?? evaluation.scoreBreakdown.modal15
@@ -770,6 +819,72 @@ export function HorseDetailModal({
                     ) : (
                       <p className="mt-1 text-[11px] text-[#4A5568]">
                         該当軸なし（10〜15走以上の有効軸で100%以上・50%以下の該当なし）
+                      </p>
+                    )}
+                  </div>
+                )
+              })()}
+              {(() => {
+                const ped = evaluation.pedigreeTurf
+                if (!ped || !ped.eligible) return null
+                const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
+                const pedSuperHole = isPedigreeTurfSuperHole(ped, horse, m15Pure, false)
+                const pedBadge = formatPedigreeTurfBadge(ped, pedSuperHole)
+                return (
+                  <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDFBF5] p-2.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-bold text-[#1B4332]">
+                          芝・厳選血統6軸診断（独立フィルター）：{ped.pureScore >= 0 ? `+${ped.pureScore}点` : `${ped.pureScore}点`}
+                        </span>
+                        {pedBadge ? (
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
+                              pedSuperHole
+                                ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
+                                : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
+                            )}
+                          >
+                            {pedBadge}
+                          </span>
+                        ) : null}
+                        {ped.isSpecial && ped.isVenueOrGoingBoost ? (
+                          <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#1E40AF] ring-1 ring-[#93C5FD]">
+                            {ped.isFocusVenue && ped.isBadTrack
+                              ? "特定場・道悪ダブルブースト"
+                              : ped.isFocusVenue
+                                ? "特定場（京都・阪神・札幌）ブースト"
+                                : "芝・道悪ブースト"}
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
+                        狙い目 {ped.hotCount}件 ／ 注意 {ped.coldCount}件（15軸スコア非合算）
+                      </span>
+                    </div>
+                    {ped.items.length > 0 ? (
+                      <ul className="mt-1.5 space-y-0.5 text-[11px]">
+                        {ped.items.map((item, idx) => (
+                          <li
+                            key={`${item.axis}-${idx}`}
+                            className={cn(
+                              "flex items-center justify-between gap-2 rounded px-1.5 py-0.5",
+                              item.kind === "hot" ? "bg-[#ECFDF5] text-[#14532D]" : "bg-[#FEF2F2] text-[#991B1B]"
+                            )}
+                          >
+                            <span>
+                              ・{item.points > 0 ? `+${item.points}点` : `${item.points}点`}：{item.label}
+                            </span>
+                            <span className="shrink-0 font-bold tabular-nums">
+                              {item.points > 0 ? `+${item.points}点` : `${item.points}点`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="mt-1 text-[11px] text-[#4A5568]">
+                        該当軸なし（芝限定・最低10走以上の厳選6軸で100%以上・50%以下の該当なし）
                       </p>
                     )}
                   </div>
@@ -1068,103 +1183,7 @@ export function HorseDetailModal({
                   </div>
                 )
               })()}
-              {(() => {
-                const ped = evaluation.pedigreeTurf
-                if (!ped || !ped.eligible) return null
-                const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
-                const pedSuperHole = isPedigreeTurfSuperHole(ped, horse, m15Pure, false)
-                const pedBadge = formatPedigreeTurfBadge(ped, pedSuperHole)
-                return (
-                  <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDFBF5] p-2.5 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-bold text-[#1B4332]">
-                          芝・厳選血統6軸診断（独立フィルター）：{ped.pureScore >= 0 ? `+${ped.pureScore}点` : `${ped.pureScore}点`}
-                        </span>
-                        {pedBadge ? (
-                          <span
-                            className={cn(
-                              "rounded-full px-2 py-0.5 text-[10px] font-bold ring-1",
-                              pedSuperHole
-                                ? "bg-[#FDF6E7] text-[#975A16] ring-[#B7791F]"
-                                : "bg-[#ECFDF5] text-[#1B4332] ring-[#6EE7B7]"
-                            )}
-                          >
-                            {pedBadge}
-                          </span>
-                        ) : null}
-                        {ped.isSpecial && ped.isVenueOrGoingBoost ? (
-                          <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[10px] font-bold text-[#1E40AF] ring-1 ring-[#93C5FD]">
-                            {ped.isFocusVenue && ped.isBadTrack
-                              ? "特定場・道悪ダブルブースト"
-                              : ped.isFocusVenue
-                                ? "特定場（京都・阪神・札幌）ブースト"
-                                : "芝・道悪ブースト"}
-                          </span>
-                        ) : null}
-                      </div>
-                      <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
-                        狙い目 {ped.hotCount}件 ／ 注意 {ped.coldCount}件（15軸スコア非合算）
-                      </span>
-                    </div>
-                    {ped.items.length > 0 ? (
-                      <ul className="mt-1.5 space-y-0.5 text-[11px]">
-                        {ped.items.map((item, idx) => (
-                          <li
-                            key={`${item.axis}-${idx}`}
-                            className={cn(
-                              "flex items-center justify-between gap-2 rounded px-1.5 py-0.5",
-                              item.kind === "hot" ? "bg-[#ECFDF5] text-[#14532D]" : "bg-[#FEF2F2] text-[#991B1B]"
-                            )}
-                          >
-                            <span>
-                              ・{item.points > 0 ? `+${item.points}点` : `${item.points}点`}：{item.label}
-                            </span>
-                            <span className="shrink-0 font-bold tabular-nums">
-                              {item.points > 0 ? `+${item.points}点` : `${item.points}点`}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="mt-1 text-[11px] text-[#4A5568]">
-                        該当軸なし（芝限定・最低10走以上の厳選6軸で100%以上・50%以下の該当なし）
-                      </p>
-                    )}
-                  </div>
-                )
-              })()}
-              {evaluation.scoreBreakdown.courseProfileLabel ? (
-                <div className="mt-2 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1.5 text-[11px] font-bold text-[#744210]">
-                  {evaluation.scoreBreakdown.courseProfileLabel}
-                </div>
-              ) : null}
               <div className="mt-2 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1.5">
-                  <span className="font-medium text-[#1A202C]">{evaluation.scoreBreakdown.baseLabel}</span>
-                  <span className="shrink-0 font-bold tabular-nums text-[#1A202C]">
-                    {evaluation.scoreBreakdown.basePoints}点
-                  </span>
-                </div>
-                {evaluation.scoreBreakdown.pillars && evaluation.scoreBreakdown.pillars.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-                    {evaluation.scoreBreakdown.pillars.map((pillar) => (
-                      <div key={pillar.key} className="rounded-lg border border-[#E2E8E4] bg-white px-2 py-1.5">
-                        <div className="flex items-center justify-between gap-1 text-[10px] text-[#4A5568]">
-                          <span className="truncate font-medium">{pillar.label}</span>
-                          <span className="shrink-0 tabular-nums text-[#975A16]">{pillar.weightPct}%</span>
-                        </div>
-                        <p className="mt-0.5 text-xs font-bold tabular-nums text-[#1B4332]">{pillar.score}点</p>
-                        <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
-                            style={{ width: `${Math.max(0, Math.min(100, pillar.score))}%` }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
                 {evaluation.scoreBreakdown.plusItems.length > 0 ? (
                   <div className="rounded-lg border border-[#BBF7D0] bg-[#ECFDF5]/70 px-2.5 py-1.5">
                     <p className="text-[11px] font-bold text-[#14532D]">実測プラス加点</p>
@@ -1232,8 +1251,8 @@ export function HorseDetailModal({
             >
               <span>
                 {showFactorDetails
-                  ? "▲ 詳しい評価根拠・内訳を閉じる（血統・騎手・コース・ローテ）"
-                  : "▼ 詳しい評価根拠・内訳を見る（血統・騎手・コース・ローテ）"}
+                  ? "▲ 詳しい評価根拠・内訳を閉じる"
+                  : "▼ 詳しい評価根拠・内訳を見る"}
               </span>
             </button>
             {showFactorDetails ? (
@@ -1244,7 +1263,7 @@ export function HorseDetailModal({
                 </p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => {
-                    const rows = parseFactorNoteItems(item.note)
+                    const rows = parseFactorNoteItems(item.note).filter((row) => !isDuplicateFactNoteRow(row.text))
                     const isRotation = item.label === "ローテ点"
                     const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
                     const conditionRows = isRotation
@@ -1279,7 +1298,7 @@ export function HorseDetailModal({
                             {conditionRows.length > 0 ? (
                               <div>
                                 <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
-                                  指数・調教・馬体
+                                  ペース・調教・馬場
                                 </p>
                                 <FactorNoteList rows={conditionRows} />
                               </div>
