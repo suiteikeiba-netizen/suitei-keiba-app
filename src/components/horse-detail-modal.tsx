@@ -331,60 +331,20 @@ function isRotationPrepRow(text: string): boolean {
   )
 }
 
-function isExcludedFactorNoteRow(
-  text: string,
-  itemLabel: string,
-  horse: Pick<UpcomingHorse, "sire" | "trainer">
-): boolean {
+function isExcludedFactorNoteRow(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return true
 
-  if (
-    trimmed.includes("持ちタイム") ||
-    trimmed.includes("スピード指数") ||
-    trimmed.includes("馬体重") ||
-    trimmed.includes("斤量") ||
+  return (
+    trimmed.includes("前走：") ||
+    trimmed.includes("前走着順") ||
+    trimmed.includes("間隔：") ||
     trimmed.includes("休み明け") ||
-    trimmed.includes("PCI") ||
-    trimmed.includes("RPCI") ||
-    trimmed.includes("調教 栗東") ||
-    trimmed.includes("調教 美浦") ||
-    trimmed.includes("追切データなし")
-  ) {
-    return true
-  }
-
-  if (itemLabel === "ローテ点") {
-    if (
-      trimmed.includes("前走") ||
-      trimmed.includes("間隔") ||
-      trimmed.includes("距離変化")
-    ) {
-      return true
-    }
-  }
-
-  if (itemLabel === "血統点") {
-    if (
-      trimmed.includes("該当成績がありません") ||
-      trimmed.includes("データがありません") ||
-      trimmed.includes("該当データなし") ||
-      trimmed.includes("未評価")
-    ) {
-      return true
-    }
-    const sire = horse.sire.trim()
-    const trainer = horse.trainer.trim()
-    if (
-      (sire && trimmed === sire) ||
-      (trainer && trimmed === trainer) ||
-      (sire && trainer && (trimmed === `${sire} / ${trainer}` || trimmed === `${sire}／${trainer}`))
-    ) {
-      return true
-    }
-  }
-
-  return false
+    trimmed.includes("馬体重") ||
+    trimmed.includes("スピード指数") ||
+    trimmed.includes("持ちタイム") ||
+    trimmed.includes("該当成績がありません")
+  )
 }
 
 function ScoreDeltaBadge({ delta, showZero = false }: { delta: number | null; showZero?: boolean }) {
@@ -1227,48 +1187,10 @@ export function HorseDetailModal({
                   </div>
                 )
               })()}
-              <div className="mt-2 space-y-1.5 text-xs">
-                {evaluation.scoreBreakdown.plusItems.length > 0 ? (
-                  <div className="rounded-lg border border-[#BBF7D0] bg-[#ECFDF5]/70 px-2.5 py-1.5">
-                    <p className="text-[11px] font-bold text-[#14532D]">実測プラス加点</p>
-                    <ul className="mt-1 space-y-0.5">
-                      {evaluation.scoreBreakdown.plusItems.map((item, idx) => (
-                        <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#14532D]">
-                          <span>・{item.label}</span>
-                          <span className="shrink-0 font-bold tabular-nums">+{item.points}点</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
-                    <span>実測プラス加点</span>
-                    <span className="tabular-nums">該当なし（0点）</span>
-                  </div>
-                )}
-                {evaluation.scoreBreakdown.minusItems.length > 0 ? (
-                  <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2]/80 px-2.5 py-1.5">
-                    <p className="text-[11px] font-bold text-[#991B1B]">実測地雷・危険人気馬 減点</p>
-                    <ul className="mt-1 space-y-0.5">
-                      {evaluation.scoreBreakdown.minusItems.map((item, idx) => (
-                        <li key={`${item.label}-${idx}`} className="flex items-center justify-between gap-2 text-[#991B1B]">
-                          <span>・{item.label}</span>
-                          <span className="shrink-0 font-bold tabular-nums">{item.points}点</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8E4] bg-white px-2.5 py-1 text-[11px] text-[#4A5568]">
-                    <span>実測地雷・危険人気馬 減点</span>
-                    <span className="tabular-nums">該当なし（0点）</span>
-                  </div>
-                )}
-                <div className="border-t border-[#DCE4DE] pt-1.5">
-                  <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#1B4332]">
-                    <span>→ 最終AI予測スコア（0〜100点収束）</span>
-                    <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
-                  </div>
+              <div className="mt-2 border-t border-[#DCE4DE] pt-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2 text-xs font-bold text-[#1B4332]">
+                  <span>→ 最終AI予測スコア（0〜100点収束）</span>
+                  <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
                 </div>
               </div>
             </div>
@@ -1283,15 +1205,15 @@ export function HorseDetailModal({
                 if (isRotation) {
                   const prepRows = parsedRows
                     .filter((row) => isRotationPrepRow(row.text))
-                    .filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                    .filter((row) => !isExcludedFactorNoteRow(row.text))
                   const conditionRows = buildConditionRowsWithTraining(
                     parsedRows.filter((row) => !isRotationPrepRow(row.text)),
                     aiPrediction,
                     horse
-                  ).filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                  ).filter((row) => !isExcludedFactorNoteRow(row.text))
                   return { item, isRotation, rows: [] as FactorNoteRow[], prepRows, conditionRows }
                 }
-                const rows = parsedRows.filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                const rows = parsedRows.filter((row) => !isExcludedFactorNoteRow(row.text))
                 return { item, isRotation, rows, prepRows: [] as FactorNoteRow[], conditionRows: [] as FactorNoteRow[] }
               })
               .filter((card) =>
