@@ -2,12 +2,11 @@
 
 import { useMemo, useState } from "react"
 import { displayedExpectedRoi } from "@/components/horse-detail-modal"
-import { GradedSnsModal } from "@/components/graded-sns-modal"
 import { AccentTitle, BubbleHeading } from "@/components/section-mark"
 import type { RaceForecast, TicketName, TicketRoi } from "@/lib/forecast"
 import type { LockedHorseOdds, RaceLockStatus } from "@/lib/race-lock"
 import { resolveEffectiveOdds } from "@/lib/recovery-judgment"
-import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
+import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
@@ -87,11 +86,8 @@ export function RaceForecastPanel({
   isDataPassRace?: boolean
   passReason?: string
 }) {
-  const [snsModalOpen, setSnsModalOpen] = useState(false)
   const [notice, setNotice] = useState("")
   const isPreDraw = preDraw || forecast.marks.some((item) => item.number <= 0)
-  const snsPhase = snsSource ? resolveSnsRacePhase(snsSource.race) : null
-  const snsPhaseInfo = snsPhase ? snsPhaseLabels(snsPhase) : null
   const showResultImages = Boolean(
     snsSource && showChunichiResultButtons(snsSource.race.raceName, snsSource.race.meetingDate)
   )
@@ -133,19 +129,8 @@ export function RaceForecastPanel({
             titleClassName="text-lg"
           />
         </div>
-        <div className="flex w-full flex-wrap items-center justify-center gap-2">
-          {snsSource ? (
-            <button
-              type="button"
-              onClick={() => setSnsModalOpen(true)}
-              className="gold-shimmer cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white shadow-sm"
-            >
-              {snsPhaseInfo
-                ? `重賞SNS投稿セット作成（${snsPhaseInfo.full}・Instagram / X）`
-                : "重賞SNS投稿セット作成（Instagram / X）"}
-            </button>
-          ) : null}
-          {showResultImages ? (
+        {showResultImages ? (
+          <div className="flex w-full flex-wrap items-center justify-center gap-2">
             <div className="flex flex-col items-center gap-1.5">
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -182,8 +167,8 @@ export function RaceForecastPanel({
                 </div>
               ) : null}
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
         {notice ? <p className="text-center text-xs font-medium text-primary">{notice}</p> : null}
       </div>
       <div className="space-y-5 border-t px-4 py-4 sm:px-5">
@@ -288,9 +273,6 @@ export function RaceForecastPanel({
             ) : null}
           </section>
       </div>
-      {snsModalOpen && snsSource ? (
-        <GradedSnsModal source={snsSource} onClose={() => setSnsModalOpen(false)} />
-      ) : null}
     </section>
   )
 }

@@ -2363,39 +2363,49 @@ function pushRaceHistory(id: string) {
       </>
       )}
 
-      {race && diagnosis ? (
-        <div className="pt-2">
-          <div className="relative rounded-xl border border-[#B7791F]/30 bg-white px-3 pt-4 pb-3 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-4">
-            <h3 className="-mt-7 mb-3 w-fit max-w-full rounded-sm border border-[#B7791F]/40 bg-[#FDF6E7] px-2.5 py-1.5 text-[12px] leading-none font-semibold tracking-[0.12em] text-[#975A16] sm:-mt-8 sm:mb-3.5 sm:text-sm">
-              波乱度診断
-            </h3>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="w-24 shrink-0">
-                <ChaosBadge level={diagnosis.level} />
+      {race && diagnosis ? (() => {
+        const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment)
+        const hasReasons = diagnosisReasons.length > 0
+        return (
+          <div className="rounded-xl border border-[#B7791F]/30 bg-white px-3 py-2.5 text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-4">
+            {hasReasons ? (
+              <details key={race.id} className="group">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+                  <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+                    <h3 className="shrink-0 rounded-sm border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-1 text-xs leading-none font-semibold tracking-[0.1em] text-[#975A16] sm:px-2.5 sm:text-sm">
+                      波乱度診断
+                    </h3>
+                    <div className="w-24 shrink-0">
+                      <ChaosBadge level={diagnosis.level} />
+                    </div>
+                  </div>
+                  <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#975A16] transition-colors hover:bg-[#FAF0D7]">
+                    <span className="group-open:hidden">▼ 根拠を見る</span>
+                    <span className="hidden group-open:inline">▲ 閉じる</span>
+                  </span>
+                </summary>
+                <ul className="mt-2.5 space-y-1 border-t border-[#E2E8E4]/80 pt-2 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
+                  {diagnosisReasons.map((reason, idx) => (
+                    <li key={`${reason}-${idx}`} className="flex items-start gap-1.5">
+                      <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-[#B7791F]" />
+                      <span className="min-w-0 flex-1">{reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            ) : (
+              <div className="flex items-center gap-2 sm:gap-2.5">
+                <h3 className="shrink-0 rounded-sm border border-[#B7791F]/40 bg-[#FDF6E7] px-2 py-1 text-xs leading-none font-semibold tracking-[0.1em] text-[#975A16] sm:px-2.5 sm:text-sm">
+                  波乱度診断
+                </h3>
+                <div className="w-24 shrink-0">
+                  <ChaosBadge level={diagnosis.level} />
+                </div>
               </div>
-            </div>
-            {(() => {
-              const diagnosisReasons = formatDiagnosisReasons(diagnosis.comment)
-              return diagnosisReasons.length > 0 ? (
-                <details key={race.id} className="group mt-2">
-                  <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#975A16] transition-colors hover:bg-[#FAF0D7] [&::-webkit-details-marker]:hidden">
-                    <span className="group-open:hidden">▼ 診断の根拠を見る</span>
-                    <span className="hidden group-open:inline">▲ 診断の根拠を閉じる</span>
-                  </summary>
-                  <ul className="mt-2 space-y-1 text-xs leading-5 text-[#2D3748] sm:text-sm sm:leading-6">
-                    {diagnosisReasons.map((reason, idx) => (
-                      <li key={`${reason}-${idx}`} className="flex items-start gap-1.5">
-                        <span aria-hidden className="mt-2 size-1 shrink-0 rounded-full bg-[#B7791F]" />
-                        <span className="min-w-0 flex-1">{reason}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null
-            })()}
+            )}
           </div>
-        </div>
-      ) : null}
+        )
+      })() : null}
 
       {race ? (
       <div className="overflow-hidden rounded-2xl border border-[#E2E8E4] bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
