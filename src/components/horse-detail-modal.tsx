@@ -331,16 +331,60 @@ function isRotationPrepRow(text: string): boolean {
   )
 }
 
-function isDuplicateFactNoteRow(text: string): boolean {
-  return (
-    text.startsWith("前走着順") ||
-    text.startsWith("前走着差") ||
-    text.startsWith("スピード指数") ||
-    text.startsWith("持ちタイム") ||
-    text.startsWith("馬体重") ||
-    text.startsWith("休み明け") ||
-    text.startsWith("斤量")
-  )
+function isExcludedFactorNoteRow(
+  text: string,
+  itemLabel: string,
+  horse: Pick<UpcomingHorse, "sire" | "trainer">
+): boolean {
+  const trimmed = text.trim()
+  if (!trimmed) return true
+
+  if (
+    trimmed.includes("持ちタイム") ||
+    trimmed.includes("スピード指数") ||
+    trimmed.includes("馬体重") ||
+    trimmed.includes("斤量") ||
+    trimmed.includes("休み明け") ||
+    trimmed.includes("PCI") ||
+    trimmed.includes("RPCI") ||
+    trimmed.includes("調教 栗東") ||
+    trimmed.includes("調教 美浦") ||
+    trimmed.includes("追切データなし")
+  ) {
+    return true
+  }
+
+  if (itemLabel === "ローテ点") {
+    if (
+      trimmed.includes("前走") ||
+      trimmed.includes("間隔") ||
+      trimmed.includes("距離変化")
+    ) {
+      return true
+    }
+  }
+
+  if (itemLabel === "血統点") {
+    if (
+      trimmed.includes("該当成績がありません") ||
+      trimmed.includes("データがありません") ||
+      trimmed.includes("該当データなし") ||
+      trimmed.includes("未評価")
+    ) {
+      return true
+    }
+    const sire = horse.sire.trim()
+    const trainer = horse.trainer.trim()
+    if (
+      (sire && trimmed === sire) ||
+      (trainer && trimmed === trainer) ||
+      (sire && trainer && (trimmed === `${sire} / ${trainer}` || trimmed === `${sire}／${trainer}`))
+    ) {
+      return true
+    }
+  }
+
+  return false
 }
 
 function ScoreDeltaBadge({ delta, showZero = false }: { delta: number | null; showZero?: boolean }) {
@@ -1225,97 +1269,102 @@ export function HorseDetailModal({
                     <span>→ 最終AI予測スコア（0〜100点収束）</span>
                     <span className="tabular-nums">{evaluation.scoreBreakdown.total}点</span>
                   </div>
-                  {(() => {
-                    const plusTotal = evaluation.scoreBreakdown.plusItems.reduce((sum, item) => sum + item.points, 0)
-                    const minusAbsTotal = Math.abs(
-                      evaluation.scoreBreakdown.minusItems.reduce((sum, item) => sum + item.points, 0)
-                    )
-                    return (
-                      <p className="mt-1 rounded-md border border-[#DCE4DE] bg-white px-2.5 py-1 text-[11px] font-semibold tabular-nums text-[#1B4332]">
-                        最終AI予測スコア {evaluation.scoreBreakdown.total}点（基礎点 {evaluation.scoreBreakdown.basePoints}点 ＋ 加点 {plusTotal}点 － 減点 {minusAbsTotal}点）
-                      </p>
-                    )
-                  })()}
                 </div>
               </div>
             </div>
           ) : null}
 
           {/* 4大スコア内訳 */}
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowFactorDetails((prev) => !prev)}
-              aria-expanded={showFactorDetails}
-              className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] px-3 py-2 text-left text-xs font-bold tracking-wide text-[#1B4332] transition-colors hover:bg-[#EEF3EE]"
-            >
-              <span>
-                {showFactorDetails
-                  ? "▲ 詳しい評価根拠・内訳を閉じる"
-                  : "▼ 詳しい評価根拠・内訳を見る"}
-              </span>
-            </button>
-            {showFactorDetails ? (
-              <div className="mt-2">
-                <p className="mb-1 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
-                <p className="mb-2 text-[11px] text-[#4A5568]">
-                  ※内訳のプラス・マイナス数値は上段の各項目スコア（基礎点）に反映済みです
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {[evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation].map((item) => {
-                    const rows = parseFactorNoteItems(item.note).filter((row) => !isDuplicateFactNoteRow(row.text))
-                    const isRotation = item.label === "ローテ点"
-                    const prepRows = isRotation ? rows.filter((row) => isRotationPrepRow(row.text)) : []
-                    const conditionRows = isRotation
-                      ? buildConditionRowsWithTraining(
-                          rows.filter((row) => !isRotationPrepRow(row.text)),
-                          aiPrediction,
-                          horse
-                        )
-                      : []
-                    return (
-                      <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
-                        <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
-                          <span>{item.label}</span>
-                          <span className="tabular-nums text-[#975A16]">{item.score}点</span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
-                          <div
-                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
-                            style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
-                          />
-                        </div>
-                        {isRotation && (prepRows.length > 0 || conditionRows.length > 0) ? (
-                          <div className="mt-2 space-y-2">
-                            {prepRows.length > 0 ? (
-                              <div>
-                                <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
-                                  ローテ・臨戦
-                                </p>
-                                <FactorNoteList rows={prepRows} />
-                              </div>
-                            ) : null}
-                            {conditionRows.length > 0 ? (
-                              <div>
-                                <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
-                                  ペース・調教・馬場
-                                </p>
-                                <FactorNoteList rows={conditionRows} />
-                              </div>
-                            ) : null}
+          {(() => {
+            const factorCards = [evaluation.blood, evaluation.jockey, evaluation.course, evaluation.rotation]
+              .map((item) => {
+                const isRotation = item.label === "ローテ点"
+                const parsedRows = parseFactorNoteItems(item.note)
+                if (isRotation) {
+                  const prepRows = parsedRows
+                    .filter((row) => isRotationPrepRow(row.text))
+                    .filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                  const conditionRows = buildConditionRowsWithTraining(
+                    parsedRows.filter((row) => !isRotationPrepRow(row.text)),
+                    aiPrediction,
+                    horse
+                  ).filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                  return { item, isRotation, rows: [] as FactorNoteRow[], prepRows, conditionRows }
+                }
+                const rows = parsedRows.filter((row) => !isExcludedFactorNoteRow(row.text, item.label, horse))
+                return { item, isRotation, rows, prepRows: [] as FactorNoteRow[], conditionRows: [] as FactorNoteRow[] }
+              })
+              .filter((card) =>
+                card.isRotation
+                  ? card.prepRows.length > 0 || card.conditionRows.length > 0
+                  : card.rows.length > 0
+              )
+            if (factorCards.length === 0) return null
+            return (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => setShowFactorDetails((prev) => !prev)}
+                  aria-expanded={showFactorDetails}
+                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] px-3 py-2 text-left text-xs font-bold tracking-wide text-[#1B4332] transition-colors hover:bg-[#EEF3EE]"
+                >
+                  <span>
+                    {showFactorDetails
+                      ? "▲ 詳しい評価根拠・内訳を閉じる"
+                      : "▼ 詳しい評価根拠・内訳を見る"}
+                  </span>
+                </button>
+                {showFactorDetails ? (
+                  <div className="mt-2">
+                    <p className="mb-1 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
+                    <p className="mb-2 text-[11px] text-[#4A5568]">
+                      ※内訳のプラス・マイナス数値は上段の各項目スコア（基礎点）に反映済みです
+                    </p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {factorCards.map(({ item, isRotation, rows, prepRows, conditionRows }) => (
+                        <div key={item.label} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
+                          <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
+                            <span>{item.label}</span>
+                            <span className="tabular-nums text-[#975A16]">{item.score}点</span>
                           </div>
-                        ) : (
-                          <div className="mt-2">
-                            <FactorNoteList rows={rows} />
+                          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                            <div
+                              className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                              style={{ width: `${Math.max(0, Math.min(100, item.score))}%` }}
+                            />
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
-                </div>
+                          {isRotation ? (
+                            <div className="mt-2 space-y-2">
+                              {prepRows.length > 0 ? (
+                                <div>
+                                  <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                                    ローテ・臨戦
+                                  </p>
+                                  <FactorNoteList rows={prepRows} />
+                                </div>
+                              ) : null}
+                              {conditionRows.length > 0 ? (
+                                <div>
+                                  <p className="mb-1 border-b border-[#E2E8E4] pb-0.5 text-[10px] font-bold tracking-wide text-[#1B4332]/85">
+                                    ペース・調教・馬場
+                                  </p>
+                                  <FactorNoteList rows={conditionRows} />
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : (
+                            <div className="mt-2">
+                              <FactorNoteList rows={rows} />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
               </div>
-            ) : null}
-          </div>
+            )
+          })()}
 
           {/* 過去走・タイム指数・ローテ・馬体 */}
           <div>
