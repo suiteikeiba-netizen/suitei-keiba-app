@@ -335,11 +335,24 @@ function isExcludedFactorNoteRow(text: string): boolean {
   const trimmed = text.trim()
   if (!trimmed) return true
 
+  // ペース（PCI）・調教・馬場の評価根拠は必ず残す（PCI行に「前走PCI」が含まれても除外しない）
+  if (trimmed.startsWith("PCI") || trimmed.startsWith("調教") || trimmed.startsWith("馬場")) {
+    return false
+  }
+
   return (
-    trimmed.includes("前走：") ||
-    trimmed.includes("前走着順") ||
-    trimmed.includes("間隔：") ||
+    trimmed.includes("前走") ||
+    trimmed.includes("距離変化") ||
+    trimmed.includes("距離短縮") ||
+    trimmed.includes("距離延長") ||
+    trimmed.includes("間隔") ||
     trimmed.includes("休み明け") ||
+    trimmed.includes("中1週") ||
+    trimmed.includes("中2週") ||
+    trimmed.includes("中3週") ||
+    trimmed.includes("連闘") ||
+    trimmed.includes("テン乗り") ||
+    trimmed.includes("乗り替わり") ||
     trimmed.includes("馬体重") ||
     trimmed.includes("スピード指数") ||
     trimmed.includes("持ちタイム") ||
