@@ -4,12 +4,14 @@ import { MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card
 import {
   buildCautionRescueContext,
   COURSE_HOT_EXEMPT_MIN_AXES,
+  extractColdAxes,
   extractCourseHotCount,
   hasJockeyCourseHot,
   HONMEI_COURSE_PRIORITY_SCORE_WINDOW,
+  isCourseHotCautionExempt,
   isRecoveryHonmeiBlock,
-  isRecoveryMarkExclude,
   isRecoveryOrMeasuredDanger,
+  modalHotHitCount,
   recoveryHitCount,
 } from "@/lib/recovery-judgment"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
@@ -103,8 +105,22 @@ function reasonOf(row: ScoredHorse, ai?: AiHorsePredictionRecord | null, mark?: 
   const tags = row.evaluation.tags.filter((tag) => tag !== "突出材料なし" && tag !== "妙味特注")
   const parts: string[] = []
   const m15 = row.evaluation.modal15
-  if ((mark === "▲" || mark === "☆") && m15 && m15.pureScore >= 6) {
-    parts.push(`純粋15軸+${m15.pureScore}点（狙${m15.hotCount}/注${m15.coldCount}）`)
+  const coldCount = coldCountOf(row)
+  const ev = liveExpectedRoi(row, ai)
+  if (mark === "▲") {
+    if (m15 && m15.pureScore >= SANKAKU_PURE_MODAL_MIN && m15.pureScore <= SANKAKU_PURE_MODAL_MAX) {
+      parts.push(`純粋15軸+${m15.pureScore}点（狙${m15.hotCount}/注${m15.coldCount}）`)
+    } else if (hasNeraiMe(row) && coldCount <= HIMO_MAX_COLD_AXES) {
+      parts.push(`狙い目（狙${hotCountOf(row)}/注${coldCount}）`)
+    } else if (isJockeyMidBand(row)) {
+      parts.push(`騎手点${Math.round(row.evaluation.jockey.score)}点`)
+    }
+  } else if ((mark === "☆" || mark === "△") && ev !== null && coldCount <= HIMO_MAX_COLD_AXES) {
+    if (ev >= HIMO_PRIMARY_MIN_EV) {
+      parts.push(`ヒモ穴最優先（期待値${Math.round(ev)}%・注${coldCount}）`)
+    } else if (ev >= HIMO_SECONDARY_MIN_EV) {
+      parts.push(`ヒモ穴候補（期待値${Math.round(ev)}%・注${coldCount}）`)
+    }
   }
   if (row.evaluation.badge === "妙味特注") {
     parts.push("妙味特注（上位評価×10〜49倍帯）")
@@ -180,11 +196,6 @@ function affinityCount(row: ScoredHorse, ai?: AiHorsePredictionRecord | null) {
   return high + good + expected
 }
 
-/** 印から外すのは地雷帯（注意3軸以上・コース100%超え2軸以上は免除）だけ。 */
-function excludedByDanger(row: ScoredHorse) {
-  return isRecoveryMarkExclude(recoveryHitCount(row.evaluation), buildCautionRescueContext(row.evaluation))
-}
-
 /** 危険人気馬（救済条件未達の注意2軸・注意3軸以上・騎手枠脚質危険）・地雷帯（注意3軸以上）・単勝100倍以上は ◎・○・▲ から完全除外する。 */
 function excludedFromTopThree(row: ScoredHorse) {
   return (
@@ -198,26 +209,117 @@ function excludedFromTopThree(row: ScoredHorse) {
   )
 }
 
-const PURE_MODAL_HOLE_MIN_SCORE = 6
-const PURE_MODAL_HOLE_MIN_POP = 7
+export const TOP2_HAZARD_COLD_AXES = ["騎手×人気", "騎手×人気帯", "騎手×脚質"] as const
+const TOP2_HAZARD_COLD_AXIS_SET = new Set<string>(TOP2_HAZARD_COLD_AXES)
 
-function isPureModalMidHole(row: ScoredHorse) {
-  const pure = row.evaluation.modal15?.pureScore ?? 0
-  if (pure < PURE_MODAL_HOLE_MIN_SCORE) return false
-  const odds = row.horse.winOdds
-  if (Number.isFinite(odds) && odds >= MAX_TOP3_ODDS) return false
-  const pop = row.horse.popularity
-  const isMidHolePop = Number.isFinite(pop) && pop >= PURE_MODAL_HOLE_MIN_POP
-  const isMidHoleOdds = Number.isFinite(odds) && odds >= 10 && odds < MAX_TOP3_ODDS
-  return isMidHolePop || isMidHoleOdds
+export const SANKAKU_PURE_MODAL_MIN = 3
+export const SANKAKU_PURE_MODAL_MAX = 5
+export const SANKAKU_JOCKEY_SCORE_MIN = 50
+export const SANKAKU_JOCKEY_SCORE_MAX = 64
+
+export const HIMO_PRIMARY_MIN_EV = 120
+export const HIMO_SECONDARY_MIN_EV = 100
+export const HIMO_MAX_COLD_AXES = 3
+export const HIMO_LOW_EV_THRESHOLD = 80
+export const BATSU_FORCE_COLD_AXES = 4
+
+function coldCountOf(row: ScoredHorse): number {
+  return recoveryHitCount(row.evaluation)
+}
+
+function hotCountOf(row: ScoredHorse): number {
+  return modalHotHitCount(row.evaluation)
+}
+
+function effectiveColdCountOf(row: ScoredHorse): number {
+  if (isCourseHotCautionExempt(buildCautionRescueContext(row.evaluation))) return 0
+  return coldCountOf(row)
+}
+
+function hasNeraiMe(row: ScoredHorse): boolean {
+  if (hotCountOf(row) >= 1) return true
+  if (row.evaluation.tags.some((tag) => tag.includes("狙い目"))) return true
+  return Boolean(
+    row.evaluation.pedigreeTurf?.isSpecial ||
+      (row.evaluation.cushionPedigree?.isCushionPedigreeGood && !row.evaluation.cushionPedigree?.isCushionMine) ||
+      row.evaluation.firstTimeTreasure?.baseQualified ||
+      row.evaluation.firstTimeTreasure?.hasFirstTimeJockeyMatch ||
+      row.evaluation.speedIndexTreasure?.baseQualified ||
+      row.evaluation.heavyTurfPci?.isMatch ||
+      row.evaluation.paceTreasure?.isLoneSpeedBase ||
+      row.evaluation.paceTreasure?.isDirtLoneSpeed ||
+      row.evaluation.paceTreasure?.isFastCloserBase ||
+      row.evaluation.reboundFrontRunner?.isMatch ||
+      row.evaluation.gradedPaceTreasure?.passesStructure ||
+      row.evaluation.dirtOuterDebut?.passesBaseConditions
+  )
+}
+
+function hasPositiveBadge(row: ScoredHorse): boolean {
+  if (hasNeraiMe(row)) return true
+  if (row.evaluation.badge === "軸候補" || row.evaluation.badge === "妙味特注") return true
+  return row.evaluation.tags.some((tag) => tag.includes("注目軸") || tag.includes("狙い目"))
+}
+
+function isPureModalMidBand(row: ScoredHorse): boolean {
+  const pure = row.evaluation.modal15?.pureScore
+  return typeof pure === "number" && Number.isFinite(pure) && pure >= SANKAKU_PURE_MODAL_MIN && pure <= SANKAKU_PURE_MODAL_MAX
+}
+
+function isJockeyMidBand(row: ScoredHorse): boolean {
+  const jScore = row.evaluation.jockey?.score
+  return typeof jScore === "number" && Number.isFinite(jScore) && jScore >= SANKAKU_JOCKEY_SCORE_MIN && jScore <= SANKAKU_JOCKEY_SCORE_MAX
+}
+
+function effectivePrevSpeedIndex(row: ScoredHorse): number | null {
+  const evalSp = row.evaluation.prevSpeedIndex
+  if (typeof evalSp === "number" && Number.isFinite(evalSp) && evalSp > 0) return evalSp
+  const horseSp = row.horse.prevSpeedIndex
+  if (typeof horseSp === "number" && Number.isFinite(horseSp) && horseSp > 0) return horseSp
+  return null
+}
+
+function hasTop2HazardColdAxis(row: ScoredHorse): boolean {
+  const ctx = buildCautionRescueContext(row.evaluation)
+  if (isCourseHotCautionExempt(ctx)) return false
+  const coldAxes = extractColdAxes(row.evaluation)
+  return coldAxes.some((axis) => TOP2_HAZARD_COLD_AXIS_SET.has(axis.trim()))
+}
+
+/** ◎・○降格条件：注意3軸以上（狙い目なし）または 危険度が高い15軸注意（騎手×人気／騎手×脚質）。コース実績2軸以上100%超は免除。 */
+function demotedFromTop2(row: ScoredHorse): boolean {
+  const ctx = buildCautionRescueContext(row.evaluation)
+  if (isCourseHotCautionExempt(ctx)) return false
+  if (hasTop2HazardColdAxis(row)) return true
+  return coldCountOf(row) >= HIMO_MAX_COLD_AXES && !hasNeraiMe(row)
+}
+
+/** ×（または無印）強制降格条件：注意4軸以上、または注意3軸（狙い目なし・期待値100%未満）。コース実績2軸以上100%超は免除。 */
+function isForcedBatsuOrDrop(row: ScoredHorse, ai?: AiHorsePredictionRecord | null): boolean {
+  const ctx = buildCautionRescueContext(row.evaluation)
+  if (isCourseHotCautionExempt(ctx)) return false
+  const cold = coldCountOf(row)
+  if (cold >= BATSU_FORCE_COLD_AXES) return true
+  if (cold >= HIMO_MAX_COLD_AXES && !hasNeraiMe(row)) {
+    const ev = liveExpectedRoi(row, ai)
+    return ev === null || ev < HIMO_SECONDARY_MIN_EV
+  }
+  return false
 }
 
 /**
- * 2大エンジン役割分担ハイブリッド選出：
- * ・◎（本命軸）・○（対抗軸）：エンジンA（AI勝率基礎点＋モーダル15軸加減点の総合実力スコア）上位2頭（危険馬・100倍以上除外）。
- * ・▲（単勝特注）・☆（穴特注）：◎○以外からエンジンB（純粋モーダル15軸合計点のみ）上位を選出。
- *   特に「純粋合計点+6点以上 かつ 7番人気以下〜単勝99.9倍の中穴帯（非危険）」を最優先する。
- * ・△（連下）・×（押さえ）：残りのエンジンA上位馬を選出（危険4/14以上は最後回し）。
+ * 全券種実測統計・役割分担型ハイブリッド印選出：
+ * ・◎・○（1着・連対の軸枠）：エンジンA（AIスコア）1〜2位またはAI勝率1〜2位をベースに、
+ *   「エンジンA1〜2位 × 前走スピード指数レース内1〜2位」を最優先抜擢。
+ *   接戦時のピンポイントコース実績による◎昇格およびコース2軸以上100%超免除を維持しつつ、
+ *   「注意3軸以上（狙い目なし）」および「騎手×人気/注意」「騎手×脚質/注意」は◎・○から降格。
+ * ・▲（単穴枠）：従来のエンジンB 6点以上過剰加点を廃止し、
+ *   (1) 狙い目バッジ付与＋注意0〜3軸以内、(2) エンジンB 3〜5点帯または騎手点50〜64点 の妙味馬を優先選出。
+ * ・☆・△（3連複・3連単のヒモ穴専用枠）：
+ *   第一優先（☆最優先）：期待値120%以上＋注意3軸以下、
+ *   第二優先（☆・△）：期待値100〜119%＋注意3軸以下 または 狙い目＋注意3軸以下。
+ *   低期待値（80%未満）かつプラスバッジなし馬が先割り込みする矛盾を禁止。
+ * ・×（危険・消し枠）：注意4軸以上または注意3軸（狙い目なし・期待値100%未満）は×または無印へ降格。
  */
 export function selectMarks(
   rows: ScoredHorse[],
@@ -229,7 +331,6 @@ export function selectMarks(
     const ai = aiFor(row.horse)
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
-  const hasModal15 = active.some((row) => (row.evaluation.modal15?.validAxesCount ?? 0) > 0)
 
   const byScore = (a: ScoredHorse, b: ScoredHorse) => {
     const scoreDiff = b.evaluation.score - a.evaluation.score
@@ -242,45 +343,266 @@ export function selectMarks(
     return a.horse.number - b.horse.number || a.horse.name.localeCompare(b.horse.name, "ja")
   }
 
-  const byPureModal = (a: ScoredHorse, b: ScoredHorse) => {
-    const midA = isPureModalMidHole(a) ? 0 : 1
-    const midB = isPureModalMidHole(b) ? 0 : 1
-    if (midA !== midB) return midA - midB
-    const pureA = a.evaluation.modal15?.pureScore ?? -999
-    const pureB = b.evaluation.modal15?.pureScore ?? -999
-    if (pureB !== pureA) return pureB - pureA
-    const avgA = a.evaluation.modal15?.avgRoi ?? 0
-    const avgB = b.evaluation.modal15?.avgRoi ?? 0
-    if (avgB !== avgA) return avgB - avgA
-    return byScore(a, b)
-  }
-
   const ranked = [...active].sort(byScore)
+  const engineATop2Set = new Set<ScoredHorse>(ranked.slice(0, 2))
+  const aiWinTop2Set = new Set<ScoredHorse>(
+    hasAi
+      ? [...active]
+          .filter((row) => {
+            const prob = aiFor(row.horse)?.aiWinProb
+            return typeof prob === "number" && Number.isFinite(prob) && prob > 0
+          })
+          .sort((a, b) => (aiFor(b.horse)?.aiWinProb ?? 0) - (aiFor(a.horse)?.aiWinProb ?? 0) || byScore(a, b))
+          .slice(0, 2)
+      : []
+  )
+  const speedValid = active
+    .map((row) => ({ row, sp: effectivePrevSpeedIndex(row) }))
+    .filter((entry): entry is { row: ScoredHorse; sp: number } => entry.sp !== null)
+    .sort((a, b) => b.sp - a.sp || byScore(a.row, b.row))
+  const hasMeaningfulSpeedSpread =
+    speedValid.length >= 2 && speedValid[0]!.sp > speedValid[speedValid.length - 1]!.sp
+  const prevSpeedTop2Set = new Set<ScoredHorse>(
+    hasMeaningfulSpeedSpread ? speedValid.slice(0, 2).map((entry) => entry.row) : []
+  )
 
+  const isTop2SpeedSynergy = (row: ScoredHorse) => engineATop2Set.has(row) && prevSpeedTop2Set.has(row)
+  const isCoreAxisCandidate = (row: ScoredHorse) => engineATop2Set.has(row) || aiWinTop2Set.has(row)
+
+  const top2Eligible = (row: ScoredHorse) =>
+    !excludedFromTopThree(row) && !demotedFromTop2(row) && !(row.horse.winOdds >= MAX_TOP3_ODDS)
   const honmeiEligible = (row: ScoredHorse) =>
-    !excludedFromTopThree(row) &&
-    !isRecoveryHonmeiBlock(recoveryHitCount(row.evaluation), buildCautionRescueContext(row.evaluation)) &&
-    !(row.horse.winOdds >= MAX_TOP3_ODDS)
+    top2Eligible(row) &&
+    !isRecoveryHonmeiBlock(coldCountOf(row), buildCautionRescueContext(row.evaluation))
+
   const chosen: ScoredHorse[] = []
 
+  const top2Safe = ranked.filter(top2Eligible)
   const topSafe = ranked.filter((row) => !excludedFromTopThree(row))
-  const midDanger = ranked.filter((row) => excludedFromTopThree(row) && !excludedByDanger(row))
-  const severeDanger = ranked.filter((row) => excludedByDanger(row))
+  const forcedBatsuPool = ranked.filter((row) => isForcedBatsuOrDrop(row, aiFor(row.horse)))
+  const nonForcedPool = ranked.filter((row) => !isForcedBatsuOrDrop(row, aiFor(row.horse)))
+
+  const pickSankaku = (fallbackPool: ScoredHorse[]) => {
+    const remaining = active.filter(
+      (row) =>
+        !chosen.includes(row) &&
+        !isForcedBatsuOrDrop(row, aiFor(row.horse)) &&
+        !row.evaluation.jockeyGateDanger &&
+        !(Number.isFinite(row.horse.winOdds) && row.horse.winOdds >= MAX_TOP3_ODDS)
+    )
+    const tier1 = remaining
+      .filter((row) => hasNeraiMe(row) && effectiveColdCountOf(row) <= HIMO_MAX_COLD_AXES)
+      .sort((a, b) => {
+        const midModalA = isPureModalMidBand(a) ? 0 : 1
+        const midModalB = isPureModalMidBand(b) ? 0 : 1
+        if (midModalA !== midModalB) return midModalA - midModalB
+        const midJockeyA = isJockeyMidBand(a) ? 0 : 1
+        const midJockeyB = isJockeyMidBand(b) ? 0 : 1
+        if (midJockeyA !== midJockeyB) return midJockeyA - midJockeyB
+        const lowColdA = effectiveColdCountOf(a) <= 1 ? 0 : 1
+        const lowColdB = effectiveColdCountOf(b) <= 1 ? 0 : 1
+        if (lowColdA !== lowColdB) return lowColdA - lowColdB
+        const safeA = excludedFromTopThree(a) ? 1 : 0
+        const safeB = excludedFromTopThree(b) ? 1 : 0
+        if (safeA !== safeB) return safeA - safeB
+        const evA = liveExpectedRoi(a, aiFor(a.horse)) ?? 0
+        const evB = liveExpectedRoi(b, aiFor(b.horse)) ?? 0
+        const evGoodA = evA >= HIMO_SECONDARY_MIN_EV ? 0 : 1
+        const evGoodB = evB >= HIMO_SECONDARY_MIN_EV ? 0 : 1
+        if (evGoodA !== evGoodB) return evGoodA - evGoodB
+        if (evGoodA === 0 && evB !== evA) return evB - evA
+        return byScore(a, b)
+      })
+    if (tier1[0]) {
+      take(chosen, tier1[0])
+      return
+    }
+    const tier2 = remaining
+      .filter((row) => !excludedFromTopThree(row) && (isPureModalMidBand(row) || isJockeyMidBand(row)))
+      .sort((a, b) => {
+        const midModalA = isPureModalMidBand(a) ? 0 : 1
+        const midModalB = isPureModalMidBand(b) ? 0 : 1
+        if (midModalA !== midModalB) return midModalA - midModalB
+        const evA = liveExpectedRoi(a, aiFor(a.horse)) ?? 0
+        const evB = liveExpectedRoi(b, aiFor(b.horse)) ?? 0
+        if (evB !== evA) return evB - evA
+        return byScore(a, b)
+      })
+    if (tier2[0]) {
+      take(chosen, tier2[0])
+      return
+    }
+    for (const row of fallbackPool) {
+      if (chosen.length >= 3) break
+      take(chosen, row)
+    }
+  }
+
+  const pickHimoAndBatsu = () => {
+    const eligible = nonForcedPool.filter((row) => !chosen.includes(row))
+    const himoTier1 = eligible
+      .filter((row) => {
+        const ev = liveExpectedRoi(row, aiFor(row.horse))
+        return ev !== null && ev >= HIMO_PRIMARY_MIN_EV && effectiveColdCountOf(row) <= HIMO_MAX_COLD_AXES
+      })
+      .sort((a, b) => {
+        const evA = liveExpectedRoi(a, aiFor(a.horse)) ?? 0
+        const evB = liveExpectedRoi(b, aiFor(b.horse)) ?? 0
+        if (evB !== evA) return evB - evA
+        const hotA = hasNeraiMe(a) ? 0 : 1
+        const hotB = hasNeraiMe(b) ? 0 : 1
+        if (hotA !== hotB) return hotA - hotB
+        const coldDiff = effectiveColdCountOf(a) - effectiveColdCountOf(b)
+        if (coldDiff !== 0) return coldDiff
+        return byScore(a, b)
+      })
+
+    const tier1Set = new Set<ScoredHorse>(himoTier1)
+    const himoTier2 = eligible
+      .filter((row) => {
+        if (tier1Set.has(row)) return false
+        if (effectiveColdCountOf(row) > HIMO_MAX_COLD_AXES) return false
+        const ev = liveExpectedRoi(row, aiFor(row.horse))
+        const inSecondaryEv = ev !== null && ev >= HIMO_SECONDARY_MIN_EV && ev < HIMO_PRIMARY_MIN_EV
+        return inSecondaryEv || hasNeraiMe(row)
+      })
+      .sort((a, b) => {
+        const evA = liveExpectedRoi(a, aiFor(a.horse))
+        const evB = liveExpectedRoi(b, aiFor(b.horse))
+        const evOkA = evA !== null && evA >= HIMO_SECONDARY_MIN_EV ? 0 : 1
+        const evOkB = evB !== null && evB >= HIMO_SECONDARY_MIN_EV ? 0 : 1
+        if (evOkA !== evOkB) return evOkA - evOkB
+        const hotA = hasNeraiMe(a) ? 0 : 1
+        const hotB = hasNeraiMe(b) ? 0 : 1
+        if (hotA !== hotB) return hotA - hotB
+        const numEvA = evA ?? 0
+        const numEvB = evB ?? 0
+        if (numEvB !== numEvA) return numEvB - numEvA
+        const coldDiff = effectiveColdCountOf(a) - effectiveColdCountOf(b)
+        if (coldDiff !== 0) return coldDiff
+        return byScore(a, b)
+      })
+
+    const tier12Set = new Set<ScoredHorse>([...himoTier1, ...himoTier2])
+    const himoTier3 = eligible
+      .filter((row) => !tier12Set.has(row))
+      .sort((a, b) => {
+        const evA = liveExpectedRoi(a, aiFor(a.horse))
+        const evB = liveExpectedRoi(b, aiFor(b.horse))
+        const lowNoBadgeA = evA !== null && evA < HIMO_LOW_EV_THRESHOLD && !hasPositiveBadge(a) ? 1 : 0
+        const lowNoBadgeB = evB !== null && evB < HIMO_LOW_EV_THRESHOLD && !hasPositiveBadge(b) ? 1 : 0
+        if (lowNoBadgeA !== lowNoBadgeB) return lowNoBadgeA - lowNoBadgeB
+        const dangerA = excludedFromTopThree(a) ? 1 : 0
+        const dangerB = excludedFromTopThree(b) ? 1 : 0
+        if (dangerA !== dangerB) return dangerA - dangerB
+        const affinityA = affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
+        const affinityB = affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
+        if (affinityA !== affinityB) return affinityA - affinityB
+        const valueA = isTailValue(a, aiFor(a.horse)) ? 0 : 1
+        const valueB = isTailValue(b, aiFor(b.horse)) ? 0 : 1
+        if (valueA !== valueB) return valueA - valueB
+        if (valueA === 0) {
+          const firstA = rideFamiliarity(a.horse) === "first" ? 1 : 0
+          const firstB = rideFamiliarity(b.horse) === "first" ? 1 : 0
+          if (firstA !== firstB) return firstA - firstB
+        }
+        return byScore(a, b)
+      })
+
+    for (const row of [...himoTier1, ...himoTier2, ...himoTier3]) {
+      if (chosen.length >= MARKS.length) break
+      take(chosen, row)
+    }
+    for (const row of forcedBatsuPool) {
+      if (chosen.length >= MARKS.length) break
+      take(chosen, row)
+    }
+  }
 
   if (hasAi) {
-    // 1. ◎・○（本命軸・対抗軸）：エンジンA上位2頭（危険人気馬・騎手枠脚質危険・100倍以上除外）
-    const headSource = [...topSafe]
-    for (const row of midDanger) {
+    // 1. ◎・○（1着・連対の軸枠）：エンジンA1〜2位またはAI勝率1〜2位ベース（スピード指数1〜2位合致最優先・危険注意降格）
+    const headSource = [...top2Safe]
+    for (const row of nonForcedPool) {
       if (headSource.length >= 3) break
-      headSource.push(row)
+      if (!headSource.includes(row) && !excludedFromTopThree(row)) headSource.push(row)
     }
-    for (const row of severeDanger) {
+    for (const row of nonForcedPool) {
       if (headSource.length >= 3) break
-      headSource.push(row)
+      if (!headSource.includes(row)) headSource.push(row)
     }
+    for (const row of forcedBatsuPool) {
+      if (headSource.length >= 3) break
+      if (!headSource.includes(row)) headSource.push(row)
+    }
+
     const honmeiPool = headSource.filter(honmeiEligible)
     const honmeiTop = honmeiPool[0]
-    // プラス案2：スコア差5点以内 ＋ ピンポイントコース100%超え2軸以上（かつ暫定1位より多い） ＋ 騎手×コース100%超え必須で◎繰り上げ
+    // プラス案2（維持）：スコア差5点以内 ＋ ピンポイントコース100%超え2軸以上（かつ暫定1位より多い） ＋ 騎手×コース100%超え必須で◎繰り上げ
+    const topCourseHotCount = honmeiTop ? extractCourseHotCount(honmeiTop.evaluation) : 0
+    const coursePriorityPick = honmeiTop
+      ? honmeiPool
+          .filter((row) => {
+            if (row === honmeiTop) return false
+            if (honmeiTop.evaluation.score - row.evaluation.score > HONMEI_COURSE_PRIORITY_SCORE_WINDOW) {
+              return false
+            }
+            const courseHot = extractCourseHotCount(row.evaluation)
+            return (
+              courseHot >= COURSE_HOT_EXEMPT_MIN_AXES &&
+              courseHot > topCourseHotCount &&
+              hasJockeyCourseHot(row.evaluation)
+            )
+          })
+          .sort(
+            (a, b) =>
+              extractCourseHotCount(b.evaluation) - extractCourseHotCount(a.evaluation) ||
+              byScore(a, b)
+          )[0]
+      : undefined
+    const speedSynergyHonmei = honmeiPool.find((row) => isTop2SpeedSynergy(row))
+    const honmeiPick =
+      coursePriorityPick ??
+      speedSynergyHonmei ??
+      (honmeiTop
+        ? honmeiPool.find(
+            (row) =>
+              affinityCount(row, aiFor(row.horse)) >= AFFINITY_HONMEI &&
+              row.evaluation.score >= honmeiTop.evaluation.score - HONMEI_AFFINITY_WINDOW
+          )
+        : undefined) ??
+      honmeiPool.find((row) => isCoreAxisCandidate(row)) ??
+      honmeiTop ??
+      headSource[0]
+    take(chosen, honmeiPick)
+
+    // ○（対抗軸）：スピード指数1〜2位合致 → エンジンA1〜2位／AI勝率1〜2位 → 次点の順で選出
+    const taikouCandidates = headSource.filter((row) => !chosen.includes(row))
+    const taikouPick =
+      taikouCandidates.find((row) => top2Eligible(row) && isTop2SpeedSynergy(row)) ??
+      taikouCandidates.find((row) => top2Eligible(row) && isCoreAxisCandidate(row)) ??
+      taikouCandidates.find((row) => top2Eligible(row)) ??
+      taikouCandidates[0]
+    take(chosen, taikouPick)
+
+    // 2. ▲（単穴枠）：狙い目＋注意0〜3軸以内 → エンジンB 3〜5点帯／騎手点50〜64点 → 次点
+    pickSankaku([...topSafe.filter((row) => !isForcedBatsuOrDrop(row, aiFor(row.horse))), ...headSource])
+
+    // 3. ☆・△（3連系ヒモ穴専用枠）および ×（危険・消し枠）
+    pickHimoAndBatsu()
+  } else {
+    const top5Base = new Set(
+      [...active]
+        .sort(
+          (a, b) =>
+            b.evaluation.baseScore - a.evaluation.baseScore ||
+            b.evaluation.score - a.evaluation.score ||
+            a.horse.number - b.horse.number
+        )
+        .slice(0, 5)
+    )
+    const ordered = [...top2Safe, ...nonForcedPool.filter((row) => !top2Safe.includes(row)), ...forcedBatsuPool]
+    const honmeiPool = ordered.filter(honmeiEligible)
+    const honmeiTop = honmeiPool[0]
     const topCourseHotCount = honmeiTop ? extractCourseHotCount(honmeiTop.evaluation) : 0
     const coursePriorityPick = honmeiTop
       ? honmeiPool
@@ -304,90 +626,7 @@ export function selectMarks(
       : undefined
     const honmeiPick =
       coursePriorityPick ??
-      (honmeiTop
-        ? honmeiPool.find(
-            (row) =>
-              affinityCount(row, aiFor(row.horse)) >= AFFINITY_HONMEI &&
-              row.evaluation.score >= honmeiTop.evaluation.score - HONMEI_AFFINITY_WINDOW
-          )
-        : undefined) ??
-      honmeiTop ??
-      headSource[0]
-    take(chosen, honmeiPick)
-    // ○（対抗軸）：エンジンAの次点（◎繰り上げ時は元の1位馬が自動的に○へスライド）
-    for (const row of headSource) {
-      if (chosen.length >= 2) break
-      take(chosen, row)
-    }
-
-    // 2. ▲（単勝特注）・☆（穴特注）：◎○以外からエンジンB（純粋モーダル15軸）上位を選出
-    if (hasModal15) {
-      const safeModalCandidates = topSafe
-        .filter((row) => !chosen.includes(row) && (row.evaluation.modal15?.pureScore ?? 0) > 0)
-        .sort(byPureModal)
-      // ▲（単勝特注）：危険除外・100倍未満の中からエンジンB最上位
-      if (safeModalCandidates[0]) {
-        take(chosen, safeModalCandidates[0])
-      } else {
-        for (const row of headSource) {
-          if (chosen.length >= 3) break
-          take(chosen, row)
-        }
-      }
-      // ☆（穴特注）：エンジンB次点（非危険優先）
-      const hoshiModal = safeModalCandidates.find((row) => !chosen.includes(row))
-      if (hoshiModal) {
-        take(chosen, hoshiModal)
-      }
-    } else {
-      for (const row of headSource) {
-        if (chosen.length >= 3) break
-        take(chosen, row)
-      }
-    }
-
-    // 3. 残りの枠（☆未選出時および△・×）：エンジンA上位順（好相性・非危険優先）
-    const tailEligible = [...topSafe, ...midDanger].filter((row) => !chosen.includes(row))
-    const tailPool = tailEligible.sort((a, b) => {
-      const dangerA = excludedFromTopThree(a) ? 1 : 0
-      const dangerB = excludedFromTopThree(b) ? 1 : 0
-      if (dangerA !== dangerB) return dangerA - dangerB
-      const affinityA = affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
-      const affinityB = affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
-      if (affinityA !== affinityB) return affinityA - affinityB
-      const valueA = isTailValue(a, aiFor(a.horse)) ? 0 : 1
-      const valueB = isTailValue(b, aiFor(b.horse)) ? 0 : 1
-      if (valueA !== valueB) return valueA - valueB
-      if (valueA === 0) {
-        const firstA = rideFamiliarity(a.horse) === "first" ? 1 : 0
-        const firstB = rideFamiliarity(b.horse) === "first" ? 1 : 0
-        if (firstA !== firstB) return firstA - firstB
-      }
-      return byScore(a, b)
-    })
-    for (const row of tailPool) {
-      if (chosen.length >= MARKS.length) break
-      take(chosen, row)
-    }
-    for (const row of severeDanger) {
-      if (chosen.length >= MARKS.length) break
-      take(chosen, row)
-    }
-  } else {
-    const top5Base = new Set(
-      [...active]
-        .sort(
-          (a, b) =>
-            b.evaluation.baseScore - a.evaluation.baseScore ||
-            b.evaluation.score - a.evaluation.score ||
-            a.horse.number - b.horse.number
-        )
-        .slice(0, 5)
-    )
-    const ordered = [...topSafe, ...midDanger, ...severeDanger]
-    const honmeiPool = ordered.filter(honmeiEligible)
-    const honmeiTop = honmeiPool[0]
-    const honmeiPick =
+      honmeiPool.find((row) => isTop2SpeedSynergy(row)) ??
       (honmeiTop
         ? honmeiPool.find(
             (row) =>
@@ -403,42 +642,14 @@ export function selectMarks(
     take(chosen, honmeiPick)
     take(
       chosen,
-      topSafe.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
-        topSafe.find((row) => !chosen.includes(row) && top5Base.has(row)) ??
-        topSafe.find((row) => !chosen.includes(row))
+      top2Safe.find((row) => !chosen.includes(row) && isTop2SpeedSynergy(row)) ??
+        top2Safe.find((row) => !chosen.includes(row) && top5Base.has(row) && POSITIVE.has(row.evaluation.badge)) ??
+        top2Safe.find((row) => !chosen.includes(row) && top5Base.has(row)) ??
+        top2Safe.find((row) => !chosen.includes(row)) ??
+        ordered.find((row) => !chosen.includes(row))
     )
-    if (hasModal15) {
-      const safeModalCandidates = topSafe
-        .filter((row) => !chosen.includes(row) && (row.evaluation.modal15?.pureScore ?? 0) > 0)
-        .sort(byPureModal)
-      if (safeModalCandidates[0]) take(chosen, safeModalCandidates[0])
-      if (safeModalCandidates[1]) take(chosen, safeModalCandidates[1])
-    }
-    for (const row of ordered) {
-      if (chosen.length >= 3) break
-      take(chosen, row)
-    }
-    take(
-      chosen,
-      ordered.find(
-        (row) =>
-          !chosen.includes(row) &&
-          !excludedFromTopThree(row) &&
-          (row.evaluation.badge === "妙味特注" || row.evaluation.badge === "単勝妙味あり")
-      )
-    )
-    const rest = ordered
-      .filter((row) => !chosen.includes(row))
-      .sort((a, b) => {
-        const dangerA = excludedFromTopThree(a) ? 1 : 0
-        const dangerB = excludedFromTopThree(b) ? 1 : 0
-        if (dangerA !== dangerB) return dangerA - dangerB
-        const affinityA = !excludedByDanger(a) && affinityCount(a, aiFor(a.horse)) >= AFFINITY_TAIL ? 0 : 1
-        const affinityB = !excludedByDanger(b) && affinityCount(b, aiFor(b.horse)) >= AFFINITY_TAIL ? 0 : 1
-        if (affinityA !== affinityB) return affinityA - affinityB
-        return byScore(a, b)
-      })
-    for (const row of rest) take(chosen, row)
+    pickSankaku(ordered)
+    pickHimoAndBatsu()
   }
 
   return chosen.map((row, index) => {

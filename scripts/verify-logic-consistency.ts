@@ -8,7 +8,21 @@ import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../sr
 import { hasPopularityData, isPreDrawRace, raceMeta } from "../src/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
-import { selectMarks, type ForecastMark, type MarkPick } from "../src/lib/forecast"
+import {
+  BATSU_FORCE_COLD_AXES,
+  HIMO_LOW_EV_THRESHOLD,
+  HIMO_MAX_COLD_AXES,
+  HIMO_PRIMARY_MIN_EV,
+  HIMO_SECONDARY_MIN_EV,
+  SANKAKU_JOCKEY_SCORE_MAX,
+  SANKAKU_JOCKEY_SCORE_MIN,
+  SANKAKU_PURE_MODAL_MAX,
+  SANKAKU_PURE_MODAL_MIN,
+  selectMarks,
+  TOP2_HAZARD_COLD_AXES,
+  type ForecastMark,
+  type MarkPick,
+} from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { resolveGraded } from "../src/lib/race-grade"
 import type { RaceEntry } from "../src/lib/types"
@@ -4792,6 +4806,270 @@ async function main() {
     passed: c29Failures.length === 0,
     details: c29Details,
     failures: c29Failures,
+  })
+
+  // --- チェック30：全券種実測統計・役割分担型印ロジック（◎○軸・▲単穴・☆△ヒモ穴・×降格）防衛ロック ---
+  const c30Failures: string[] = []
+  const c30Details: string[] = []
+  {
+    const abortList30 = ((
+      globalThis as {
+        __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[]
+      }
+    ).__suiteiDefenseLockAborts ??= [])
+    const pushAbort30 = (rule: string, file: string, actual: string, expected: string, risk: string) => {
+      c30Failures.push(`${rule} (${file}: 実際=${actual} / 期待=${expected})`)
+      abortList30.push({ rule, file, actual, expected, risk })
+    }
+
+    // 1. 静的整合性検査（先祖返り禁止・定数固定）
+    const forecastSrc30 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    if (
+      forecastSrc30.includes("PURE_MODAL_HOLE_MIN_SCORE") ||
+      forecastSrc30.includes("isPureModalMidHole") ||
+      forecastSrc30.includes("byPureModal")
+    ) {
+      pushAbort30(
+        "廃止済みのエンジンB 6点以上優先ロジックが src/lib/forecast.ts に先祖返りしている",
+        "src/lib/forecast.ts",
+        "PURE_MODAL_HOLE_MIN_SCORE / isPureModalMidHole / byPureModal 検出",
+        "完全廃止（3〜5点帯・狙い目優先のみ）",
+        "▲枠に過剰加点の低回収馬が逆戻りし、単複・連対回収率が劣化する"
+      )
+    }
+    if (
+      SANKAKU_PURE_MODAL_MIN !== 3 ||
+      SANKAKU_PURE_MODAL_MAX !== 5 ||
+      SANKAKU_JOCKEY_SCORE_MIN !== 50 ||
+      SANKAKU_JOCKEY_SCORE_MAX !== 64 ||
+      HIMO_PRIMARY_MIN_EV !== 120 ||
+      HIMO_SECONDARY_MIN_EV !== 100 ||
+      HIMO_MAX_COLD_AXES !== 3 ||
+      HIMO_LOW_EV_THRESHOLD !== 80 ||
+      BATSU_FORCE_COLD_AXES !== 4 ||
+      !TOP2_HAZARD_COLD_AXES.includes("騎手×人気") ||
+      !TOP2_HAZARD_COLD_AXES.includes("騎手×脚質")
+    ) {
+      pushAbort30(
+        "役割分担型印ロジックのしきい値定数が仕様と不一致",
+        "src/lib/forecast.ts",
+        `modal=${SANKAKU_PURE_MODAL_MIN}-${SANKAKU_PURE_MODAL_MAX},jockey=${SANKAKU_JOCKEY_SCORE_MIN}-${SANKAKU_JOCKEY_SCORE_MAX},ev=${HIMO_PRIMARY_MIN_EV}/${HIMO_SECONDARY_MIN_EV}/${HIMO_LOW_EV_THRESHOLD},cold=${HIMO_MAX_COLD_AXES}/${BATSU_FORCE_COLD_AXES}`,
+        "modal=3-5,jockey=50-64,ev=120/100/80,cold=3/4,hazard=騎手×人気・騎手×脚質",
+        "全券種実測統計に基づく役割分担型印選出の境界値が崩れ、回収率が低下する"
+      )
+    }
+
+    const mkRoleHorse = (opts: {
+      number: number
+      name: string
+      score: number
+      prob: number
+      winOdds: number
+      prevSpeedIndex?: number
+      jockeyScore?: number
+      hotCount?: number
+      coldAxes?: string[]
+      badge?: "軸候補" | "妙味特注" | "単勝妙味あり" | "複勝妙味あり" | "人気ほどの裏付け薄" | "様子見"
+      pureScoreOverride?: number
+    }) => {
+      const horse = makeHorse({
+        number: opts.number,
+        name: opts.name,
+        winOdds: opts.winOdds,
+        popularity: opts.number,
+        prevSpeedIndex: opts.prevSpeedIndex ?? 60,
+      })
+      const race = makeRace([horse])
+      const baseEval = evaluateRace(
+        race,
+        [],
+        makeAiBundle(race.id, [{ number: opts.number, name: opts.name, prob: opts.prob, odds: opts.winOdds }])
+      )[0]!.evaluation
+      const hotCount = opts.hotCount ?? 0
+      const coldAxes = opts.coldAxes ?? []
+      const hotItems = Array.from({ length: hotCount }, (_, i) => ({
+        axis: `テスト狙い軸${i + 1}`,
+        bucket: "良",
+        starts: 20,
+        winRoi: 120,
+        placeRoi: 105,
+        points: 3 as const,
+        kind: "hot" as const,
+        label: `テスト狙い軸${i + 1}`,
+      }))
+      const coldItems = coldAxes.map((axis) => ({
+        axis,
+        bucket: "注意",
+        starts: 20,
+        winRoi: 35,
+        placeRoi: 40,
+        points: -4 as const,
+        kind: "cold" as const,
+        label: axis,
+      }))
+      const pureScore = opts.pureScoreOverride ?? hotCount * 3 - coldAxes.length * 4
+      return {
+        horse,
+        evaluation: {
+          ...baseEval,
+          score: opts.score,
+          baseScore: opts.score,
+          badge: opts.badge ?? "様子見",
+          lowRoi: coldAxes.length >= 2,
+          lowRoiCount: coldAxes.length,
+          highRoiCount: hotCount,
+          jockeyGateDanger: false,
+          prevSpeedIndex: opts.prevSpeedIndex ?? 60,
+          jockey: {
+            ...baseEval.jockey,
+            score: opts.jockeyScore ?? 45,
+          },
+          modal15: {
+            pureScore,
+            hotCount,
+            coldCount: coldAxes.length,
+            validAxesCount: hotItems.length + coldItems.length,
+            avgRoi: 85,
+            items: [...hotItems, ...coldItems],
+          },
+        },
+      }
+    }
+
+    // 2. 動的検査A：◎・○（スピード指数1〜2位合致最優先 ＋ 騎手×人気/注意・騎手×脚質/注意の◎○降格）
+    const caseTop2 = [
+      mkRoleHorse({ number: 1, name: "騎手人気注意馬", score: 88, prob: 0.32, winOdds: 3.0, prevSpeedIndex: 86, coldAxes: ["騎手×人気"] }),
+      mkRoleHorse({ number: 2, name: "騎手脚質注意馬", score: 86, prob: 0.28, winOdds: 3.5, prevSpeedIndex: 84, coldAxes: ["騎手×脚質"] }),
+      mkRoleHorse({ number: 3, name: "安定スコア上位馬", score: 84, prob: 0.24, winOdds: 4.0, prevSpeedIndex: 62 }),
+      mkRoleHorse({ number: 4, name: "スピード指数1位軸", score: 83, prob: 0.20, winOdds: 5.0, prevSpeedIndex: 88 }),
+      mkRoleHorse({ number: 5, name: "通常馬", score: 70, prob: 0.08, winOdds: 12.0, prevSpeedIndex: 60 }),
+    ]
+    const aiTop2 = makeAiBundle(
+      "2026-12-26|中山|11",
+      caseTop2.map((r, i) => ({
+        number: r.horse.number,
+        name: r.horse.name,
+        prob: [0.32, 0.28, 0.24, 0.2, 0.08][i]!,
+        odds: r.horse.winOdds,
+      }))
+    )
+    const marksTop2 = selectMarks(caseTop2, aiTop2)
+    const top2Nums = marksTop2.filter((m) => m.mark === "◎" || m.mark === "○").map((m) => m.number)
+    if (top2Nums.includes(1) || top2Nums.includes(2)) {
+      pushAbort30(
+        "騎手×人気/注意 または 騎手×脚質/注意 を持つ馬が ◎・○ から降格されていない",
+        "src/lib/forecast.ts",
+        `top2=${top2Nums.join(",")}`,
+        "1番・2番を◎・○から除外",
+        "危険度の高い15軸注意馬が連対軸に混入し、的中率と回収率が低下する"
+      )
+    }
+
+    // 3. 動的検査B：◎・○ エンジンA1〜2位 × 前走スピード指数1〜2位の最優先抜擢
+    const caseSpeed = [
+      mkRoleHorse({ number: 1, name: "エンジンA1位低指数", score: 85, prob: 0.30, winOdds: 3.2, prevSpeedIndex: 58 }),
+      mkRoleHorse({ number: 2, name: "エンジンA2位指数1位", score: 83, prob: 0.24, winOdds: 4.2, prevSpeedIndex: 88 }),
+      mkRoleHorse({ number: 3, name: "3位馬", score: 75, prob: 0.14, winOdds: 8.0, prevSpeedIndex: 62 }),
+    ]
+    const aiSpeed = makeAiBundle("2026-12-26|中山|10", [
+      { number: 1, name: "エンジンA1位低指数", prob: 0.30, odds: 3.2 },
+      { number: 2, name: "エンジンA2位指数1位", prob: 0.24, odds: 4.2 },
+      { number: 3, name: "3位馬", prob: 0.14, odds: 8.0 },
+    ])
+    const marksSpeed = selectMarks(caseSpeed, aiSpeed)
+    if (marksSpeed[0]?.number !== 2 || marksSpeed[1]?.number !== 1) {
+      pushAbort30(
+        "エンジンA1〜2位 × 前走スピード指数1〜2位が ◎ に最優先抜擢されていない",
+        "src/lib/forecast.ts",
+        `◎=${marksSpeed[0]?.number ?? "-"},○=${marksSpeed[1]?.number ?? "-"}`,
+        "◎=2,○=1",
+        "単回収110.3%・勝率33.3%の高勝率軸条件が優先選出されない"
+      )
+    }
+
+    // 4. 動的検査C：▲（エンジンB 6点以上過剰加点廃止・3〜5点帯＆狙い目+注意1軸優先）
+    const caseSankaku = [
+      mkRoleHorse({ number: 1, name: "本命A", score: 86, prob: 0.34, winOdds: 2.8, prevSpeedIndex: 82 }),
+      mkRoleHorse({ number: 2, name: "対抗B", score: 82, prob: 0.24, winOdds: 4.2, prevSpeedIndex: 80 }),
+      mkRoleHorse({ number: 3, name: "旧6点超馬", score: 74, prob: 0.12, winOdds: 11.0, hotCount: 3, coldAxes: [], pureScoreOverride: 9 }),
+      mkRoleHorse({ number: 4, name: "3-5点帯狙い目馬", score: 71, prob: 0.10, winOdds: 14.0, hotCount: 3, coldAxes: ["種牡馬×コース"], pureScoreOverride: 5 }),
+      mkRoleHorse({ number: 5, name: "普通馬", score: 68, prob: 0.08, winOdds: 16.0 }),
+    ]
+    const aiSankaku = makeAiBundle("2026-12-26|中山|9", [
+      { number: 1, name: "本命A", prob: 0.34, odds: 2.8 },
+      { number: 2, name: "対抗B", prob: 0.24, odds: 4.2 },
+      { number: 3, name: "旧6点超馬", prob: 0.12, odds: 11.0 },
+      { number: 4, name: "3-5点帯狙い目馬", prob: 0.10, odds: 14.0 },
+      { number: 5, name: "普通馬", prob: 0.08, odds: 16.0 },
+    ])
+    const marksSankaku = selectMarks(caseSankaku, aiSankaku)
+    const sankakuPick = marksSankaku.find((m) => m.mark === "▲")
+    if (sankakuPick?.number !== 4) {
+      pushAbort30(
+        "▲枠でエンジンB 3〜5点帯・狙い目馬が旧6点超馬より優先されていない",
+        "src/lib/forecast.ts",
+        `▲=${sankakuPick?.number ?? "-"}`,
+        "▲=4（3〜5点帯＋狙い目）",
+        "従来のエンジンB 6点以上過剰加点へ先祖返りしている"
+      )
+    }
+
+    // 5. 動的検査D：☆・△（EV120%超＋注意3軸以下最優先／EV100〜119%第二優先／低EV無バッジ割り込み禁止）＆ ×（注意4軸以上・注意3軸低EV狙い目なし降格）
+    const caseHimo = [
+      mkRoleHorse({ number: 1, name: "軸1", score: 86, prob: 0.35, winOdds: 2.6, prevSpeedIndex: 84 }),
+      mkRoleHorse({ number: 2, name: "軸2", score: 82, prob: 0.24, winOdds: 4.0, prevSpeedIndex: 82 }),
+      mkRoleHorse({ number: 3, name: "単穴3", score: 76, prob: 0.14, winOdds: 8.5, hotCount: 1, pureScoreOverride: 3 }),
+      mkRoleHorse({ number: 4, name: "低EV無バッジ馬", score: 75, prob: 0.05, winOdds: 12.0, badge: "様子見" }), // EV=60% < 80%
+      mkRoleHorse({ number: 5, name: "高EV120超ヒモ穴", score: 62, prob: 0.07, winOdds: 20.0, coldAxes: ["A", "B", "C"] }), // EV=140%, 注意3軸
+      mkRoleHorse({ number: 6, name: "EV110第二優先ヒモ", score: 60, prob: 0.055, winOdds: 20.0, coldAxes: ["A", "B"] }), // EV=110%, 注意2軸
+      mkRoleHorse({ number: 7, name: "注意4軸強制降格馬", score: 78, prob: 0.08, winOdds: 20.0, coldAxes: ["A", "B", "C", "D"] }), // EV=160%, 注意4軸
+      mkRoleHorse({ number: 8, name: "注意3軸低EV降格馬", score: 77, prob: 0.05, winOdds: 15.0, coldAxes: ["A", "B", "C"] }), // EV=75%, 注意3軸・狙い目なし
+    ]
+    const aiHimo = makeAiBundle("2026-12-26|中山|8", [
+      { number: 1, name: "軸1", prob: 0.35, odds: 2.6 },
+      { number: 2, name: "軸2", prob: 0.24, odds: 4.0 },
+      { number: 3, name: "単穴3", prob: 0.14, odds: 8.5 },
+      { number: 4, name: "低EV無バッジ馬", prob: 0.05, odds: 12.0 },
+      { number: 5, name: "高EV120超ヒモ穴", prob: 0.07, odds: 20.0 },
+      { number: 6, name: "EV110第二優先ヒモ", prob: 0.055, odds: 20.0 },
+      { number: 7, name: "注意4軸強制降格馬", prob: 0.08, odds: 20.0 },
+      { number: 8, name: "注意3軸低EV降格馬", prob: 0.05, odds: 15.0 },
+    ])
+    const marksHimo = selectMarks(caseHimo, aiHimo)
+    const hoshi = marksHimo.find((m) => m.mark === "☆")
+    const sankakuDelta = marksHimo.find((m) => m.mark === "△")
+    const topFiveNums = marksHimo
+      .filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲" || m.mark === "☆" || m.mark === "△")
+      .map((m) => m.number)
+    if (hoshi?.number !== 5 || sankakuDelta?.number !== 6) {
+      pushAbort30(
+        "☆・△枠の3連系ヒモ穴優先ルール（EV120%超→☆、EV100〜119%→△、低EV無バッジ割り込み禁止）が破綻している",
+        "src/lib/forecast.ts",
+        `☆=${hoshi?.number ?? "-"},△=${sankakuDelta?.number ?? "-"}`,
+        "☆=5(EV140%・注3),△=6(EV110%・注2)",
+        "3連複249.1%・3連単233.5%のヒモ穴条件が抜擢されず、低EV馬が割り込む"
+      )
+    }
+    if (topFiveNums.includes(7) || topFiveNums.includes(8)) {
+      pushAbort30(
+        "注意4軸以上 または 注意3軸（狙い目なし・EV100%未満）の馬が ×/無印 へ降格されていない",
+        "src/lib/forecast.ts",
+        `top5=${topFiveNums.join(",")}`,
+        "7番・8番を◎〜△から完全除外（×または無印）",
+        "高リスクの地雷馬が上位印に混入し回収率を毀損する"
+      )
+    }
+
+    c30Details.push(
+      "静的検査OK（旧エンジンB 6点以上優先の完全廃止・しきい値定数固定） ／ ◎○危険注意降格＆スピード指数1〜2位最優先OK ／ ▲3〜5点帯＆狙い目優先OK ／ ☆EV120%超・△EV100〜119%優先＆注意4軸/注意3軸低EV降格OK"
+    )
+  }
+  results.push({
+    id: "30",
+    title: "全券種実測統計・役割分担型印ロジック（◎○軸・▲単穴・☆△ヒモ穴・×降格）防衛ロック",
+    passed: c30Failures.length === 0,
+    details: c30Details,
+    failures: c30Failures,
   })
 
   // --- 結果出力 ---
