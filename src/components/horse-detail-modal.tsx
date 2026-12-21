@@ -424,7 +424,6 @@ export function HorseDetailModal({
 }) {
   const [stackedJockey, setStackedJockey] = useState<string | null>(null)
   const [jockeyCourse, setJockeyCourse] = useState("")
-  const [showFactorDetails, setShowFactorDetails] = useState(false)
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1232,49 +1231,33 @@ export function HorseDetailModal({
             if (factorCards.length === 0) return null
             return (
               <div>
-                <button
-                  type="button"
-                  onClick={() => setShowFactorDetails((prev) => !prev)}
-                  aria-expanded={showFactorDetails}
-                  className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] px-3 py-2 text-left text-xs font-bold tracking-wide text-[#1B4332] transition-colors hover:bg-[#EEF3EE]"
-                >
-                  <span>
-                    {showFactorDetails
-                      ? "▲ 詳しい評価根拠・内訳を閉じる"
-                      : "▼ 詳しい評価根拠・内訳を見る"}
-                  </span>
-                </button>
-                {showFactorDetails ? (
-                  <div className="mt-2">
-                    <p className="mb-1 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
-                    <p className="mb-2 text-[11px] text-[#4A5568]">
-                      ※内訳のプラス・マイナス数値は上段の各項目スコア（基礎点）に反映済みです
-                    </p>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {factorCards.map((card) => (
-                        <div key={card.key} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
-                          <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
-                            <span>{card.label}</span>
-                            {card.score !== null ? (
-                              <span className="tabular-nums text-[#975A16]">{card.score}点</span>
-                            ) : null}
-                          </div>
-                          {card.score !== null ? (
-                            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
-                              <div
-                                className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
-                                style={{ width: `${Math.max(0, Math.min(100, card.score))}%` }}
-                              />
-                            </div>
-                          ) : null}
-                          <div className="mt-2">
-                            <FactorNoteList rows={card.rows} />
-                          </div>
+                <p className="mb-1 text-xs font-bold tracking-wide text-[#1B4332]">AI評価スコアの内訳・評価根拠</p>
+                <p className="mb-2 text-[11px] text-[#4A5568]">
+                  ※内訳のプラス・マイナス数値は上段の各項目スコア（基礎点）に反映済みです
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {factorCards.map((card) => (
+                    <div key={card.key} className="rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5">
+                      <div className="flex items-baseline justify-between gap-2 text-xs font-semibold text-[#1A202C]">
+                        <span>{card.label}</span>
+                        {card.score !== null ? (
+                          <span className="tabular-nums text-[#975A16]">{card.score}点</span>
+                        ) : null}
+                      </div>
+                      {card.score !== null ? (
+                        <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#E6ECE8]">
+                          <div
+                            className="h-full rounded-full bg-gradient-to-r from-[#1B4332] to-[#B7791F]"
+                            style={{ width: `${Math.max(0, Math.min(100, card.score))}%` }}
+                          />
                         </div>
-                      ))}
+                      ) : null}
+                      <div className="mt-2">
+                        <FactorNoteList rows={card.rows} />
+                      </div>
                     </div>
-                  </div>
-                ) : null}
+                  ))}
+                </div>
               </div>
             )
           })()}
