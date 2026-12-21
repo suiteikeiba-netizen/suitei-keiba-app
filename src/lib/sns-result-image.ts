@@ -413,6 +413,16 @@ export function chunichiLockedCaption(race?: UpcomingRace | null) {
   })
 }
 
+export function renderExpectancyResultCardDataUrl(input: {
+  dateLabel: string
+  fileDate: string
+  picks: ExpectancyPick[]
+}): string {
+  const canvas = document.createElement("canvas")
+  drawExpectancyResult(canvas, input)
+  return canvas.toDataURL("image/png")
+}
+
 export function downloadExpectancyResultCard(input: { dateLabel: string; fileDate: string; picks: ExpectancyPick[] }) {
   const canvas = document.createElement("canvas")
   drawExpectancyResult(canvas, input)

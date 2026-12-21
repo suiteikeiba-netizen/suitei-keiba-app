@@ -1,17 +1,779 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { modalBodyClass, modalHeaderClass, ModalFrame } from "@/components/modal-frame"
 import { expectancyCaption, topExpectancy, type ExpectancyPick } from "@/lib/expectancy"
-import { downloadExpectancyCard } from "@/lib/expectancy-image"
-import { buildExpectancyResultCaption, expectancyResultStats } from "@/lib/result-caption"
-import { chunichiLockedCaption, downloadChunichiResultInstagram, downloadChunichiResultX, downloadExpectancyResultCard } from "@/lib/sns-result-image"
+import { drawExpectancyCard } from "@/lib/expectancy-image"
+import {
+  buildExpectancyResultCaption,
+  expectancyResultStats,
+  fitXNoUrl,
+  type ExpectancyResultStats,
+  type ResultCaption,
+} from "@/lib/result-caption"
+import { siteUrl } from "@/lib/share"
+import { buildXIntentUrl, countXWeight } from "@/lib/sns-post-data"
+import {
+  chunichiLockedCaption,
+  downloadChunichiResultInstagram,
+  downloadChunichiResultX,
+  renderChunichiResultXDataUrl,
+  renderExpectancyResultCardDataUrl,
+} from "@/lib/sns-result-image"
 import type { CardRank } from "@/lib/card"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
 import type { RaceEntry } from "@/lib/types"
 import { meetingDays, type UpcomingRace } from "@/lib/upcoming"
 import { inDataWindow, todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
+
+type SnsMode = "instagram" | "x"
+type ExpectancySnsPhase = "forecast" | "result"
+
+type ExpectancySnsSlide = {
+  id: string
+  index: number
+  title: string
+  subtitle: string
+  filename: string
+  width: number
+  height: number
+  dataUrl: string
+}
+
+function dataUrlToFile(dataUrl: string, filename: string): File | null {
+  try {
+    const [head, body] = dataUrl.split(",")
+    if (!head || !body) return null
+    const mimeMatch = /data:([^;]+);/.exec(head)
+    const mime = mimeMatch?.[1] ?? "image/png"
+    const binary = atob(body)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i)
+    }
+    return new File([bytes], filename, { type: mime })
+  } catch {
+    return null
+  }
+}
+
+function triggerAnchorDownload(dataUrl: string, filename: string) {
+  const link = document.createElement("a")
+  link.href = dataUrl
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+}
+
+function isTouchIosDevice() {
+  if (typeof navigator === "undefined") return false
+  return (
+    /iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)
+  )
+}
+
+async function saveSingleSlide(slide: ExpectancySnsSlide) {
+  if (!slide.dataUrl) return
+  if (isTouchIosDevice() && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+    const file = dataUrlToFile(slide.dataUrl, slide.filename)
+    if (file && typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          files: [file],
+          title: slide.title,
+        })
+        return
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return
+      }
+    }
+  }
+  triggerAnchorDownload(slide.dataUrl, slide.filename)
+}
+
+function formatPickSeat(pick: ExpectancyPick) {
+  const num = pick.number >= 1 && pick.number <= 18 ? `${pick.number}番` : "未定"
+  return `${pick.venue}${pick.raceNo}R ${num} ${pick.name}`
+}
+
+function buildForecastXText(dateLabel: string, picks: ExpectancyPick[]) {
+  const topLines = picks.slice(0, 3).map((pick) => `${pick.place}. ${formatPickSeat(pick)}`)
+  const body = [
+    "鉄板軸5頭・妙味中穴5頭をAIデータで厳選",
+    ...topLines,
+    picks.length > 3 ? "ほか全10頭は画像一覧にて公開中" : "",
+  ]
+    .filter(Boolean)
+    .join("\n")
+  return fitXNoUrl(`【${dateLabel}】本日の高期待値・注目馬10選`, body, expectancyCaption(dateLabel, picks))
+}
+
+function buildForecastIgCaption(dateLabel: string, picks: ExpectancyPick[]) {
+  const url = siteUrl()
+  const lines = picks.slice(0, 10).map((pick) => {
+    const tierLabel = pick.tier === "teppan" ? "【鉄板軸】" : pick.tier === "chuan" ? "【妙味中穴】" : ""
+    return `${pick.place}. ${tierLabel}${formatPickSeat(pick)}（${pick.rank}／${pick.score}）`
+  })
+  return [
+    `【${dateLabel}】本日の高期待値・注目馬10選`,
+    "",
+    "鉄板軸5頭・妙味中穴5頭をAIスコアと回収率データから厳選しました。",
+    "",
+    ...lines,
+    "",
+    ...(url ? [`${url}/`] : []),
+    expectancyCaption(dateLabel, picks),
+  ].join("\n")
+}
+
+function ExpectancySnsModal({
+  dateLabel,
+  fileDate,
+  picks,
+  dayResultStats,
+  resultCaption,
+  chunichiCaption,
+  onClose,
+}: {
+  dateLabel: string
+  fileDate: string
+  picks: ExpectancyPick[]
+  dayResultStats: ExpectancyResultStats | null
+  resultCaption: ResultCaption | null
+  chunichiCaption: ResultCaption | null
+  onClose: () => void
+}) {
+  const hasResult = Boolean(dayResultStats)
+  const [phase, setPhase] = useState<ExpectancySnsPhase>(() => (hasResult ? "result" : "forecast"))
+  const [mode, setMode] = useState<SnsMode>(() => (hasResult ? "x" : "instagram"))
+  const [slides, setSlides] = useState<ExpectancySnsSlide[]>([])
+  const [xTextOverrides, setXTextOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
+    forecast: null,
+    result: null,
+  })
+  const [igCaptionOverrides, setIgCaptionOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
+    forecast: null,
+    result: null,
+  })
+  const [copiedTarget, setCopiedTarget] = useState<"x" | "ig" | "chunichi-x" | "chunichi-ig" | null>(null)
+  const [downloadingAll, setDownloadingAll] = useState(false)
+  const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
+
+  const activePhase: ExpectancySnsPhase = phase === "result" && hasResult ? "result" : "forecast"
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        if (zoomSlideId) setZoomSlideId(null)
+        else onClose()
+      }
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [onClose, zoomSlideId])
+
+  useEffect(() => {
+    let raf = 0
+    raf = window.requestAnimationFrame(() => {
+      const rendered: ExpectancySnsSlide[] = []
+      const slug = fileDate || "card"
+      if (activePhase === "result" && hasResult) {
+        const resultUrl = renderExpectancyResultCardDataUrl({ dateLabel, fileDate: slug, picks })
+        rendered.push({
+          id: "expectancy-result-card",
+          index: rendered.length + 1,
+          title: "注目馬10選 結果報告カード（1080×1350）",
+          subtitle: "確定着順・馬券内率・単複回収率レポート",
+          filename: `expectancy-result-${slug}.png`,
+          width: 1080,
+          height: 1350,
+          dataUrl: resultUrl,
+        })
+      } else if (picks.length > 0) {
+        const canvas = document.createElement("canvas")
+        drawExpectancyCard(canvas, { dateLabel, picks })
+        rendered.push({
+          id: "expectancy-forecast-card",
+          index: rendered.length + 1,
+          title: "本日の高期待値・注目馬10選カード（1080×1350）",
+          subtitle: "鉄板軸5頭・妙味中穴5頭の一覧カード",
+          filename: `high-expectancy-${slug}.png`,
+          width: 1080,
+          height: 1350,
+          dataUrl: canvas.toDataURL("image/png"),
+        })
+      }
+      if (chunichiCaption) {
+        rendered.push({
+          id: "chunichi-result-card",
+          index: rendered.length + 1,
+          title: "中日新聞杯G3 結果報告カード（1080×1350）",
+          subtitle: "確定着順・確定印・振り返りレポート",
+          filename: "chunichi-shimbun-hai-g3-result.png",
+          width: 1080,
+          height: 1350,
+          dataUrl: renderChunichiResultXDataUrl(),
+        })
+      }
+      setSlides(rendered)
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [activePhase, chunichiCaption, dateLabel, fileDate, hasResult, picks])
+
+  const defaultXText = useMemo(() => {
+    if (activePhase === "result" && resultCaption) return resultCaption.x
+    return buildForecastXText(dateLabel, picks)
+  }, [activePhase, dateLabel, picks, resultCaption])
+
+  const defaultIgCaption = useMemo(() => {
+    if (activePhase === "result" && resultCaption) return resultCaption.instagram
+    return buildForecastIgCaption(dateLabel, picks)
+  }, [activePhase, dateLabel, picks, resultCaption])
+
+  const xText = xTextOverrides[activePhase] ?? defaultXText
+  const igCaption = igCaptionOverrides[activePhase] ?? defaultIgCaption
+  const xWeight = useMemo(() => countXWeight(xText, ""), [xText])
+  const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
+  const zoomSlide = useMemo(() => slides.find((s) => s.id === zoomSlideId) ?? null, [slides, zoomSlideId])
+
+  async function copyText(target: "x" | "ig" | "chunichi-x" | "chunichi-ig", text: string) {
+    try {
+      await navigator.clipboard.writeText(text)
+    } catch {
+      const el = document.createElement("textarea")
+      el.value = text
+      el.style.position = "fixed"
+      el.style.opacity = "0"
+      document.body.appendChild(el)
+      el.select()
+      document.execCommand("copy")
+      document.body.removeChild(el)
+    }
+    setCopiedTarget(target)
+    window.setTimeout(() => {
+      setCopiedTarget((prev) => (prev === target ? null : prev))
+    }, 2200)
+  }
+
+  async function handleDownloadAll() {
+    if (downloadingAll || slides.length === 0) return
+    setDownloadingAll(true)
+    try {
+      if (isTouchIosDevice() && typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        const files = slides
+          .map((s) => dataUrlToFile(s.dataUrl, s.filename))
+          .filter((f): f is File => f !== null)
+        if (files.length > 0 && typeof navigator.canShare === "function" && navigator.canShare({ files })) {
+          try {
+            await navigator.share({
+              files,
+              title: `${dateLabel} 注目馬10選 SNS投稿画像`,
+            })
+            return
+          } catch (err) {
+            if (err instanceof DOMException && err.name === "AbortError") return
+          }
+        }
+      }
+      for (const slide of slides) {
+        triggerAnchorDownload(slide.dataUrl, slide.filename)
+        await new Promise((resolve) => window.setTimeout(resolve, 260))
+      }
+    } finally {
+      setDownloadingAll(false)
+    }
+  }
+
+  return (
+    <>
+      <ModalFrame
+        labelledBy="expectancy-sns-modal-title"
+        onClose={onClose}
+        panelClassName="max-w-5xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
+      >
+        {/* モーダルヘッダー（重賞SNS出力モーダルと完全同一構造） */}
+        <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                id="expectancy-sns-modal-title"
+                className="flex flex-wrap items-center gap-2 font-heading text-xl font-bold text-white sm:text-2xl"
+              >
+                <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
+                  注目馬10選
+                </span>
+                <span className="rounded border border-[#E4C56A]/65 bg-white/10 px-2 py-0.5 text-xs font-bold text-[#E4C56A]">
+                  {activePhase === "result" ? "【結果報告版】" : "【予想版】"}
+                </span>
+                <span>本日の高期待値・注目馬10選</span>
+                <span className="text-xs font-medium text-[#F6F3EA]/80">{dateLabel}</span>
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="閉じる"
+              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
+            >
+              × 閉じる
+            </button>
+          </div>
+
+          {/* 開催前（予想版）／確定後（結果報告版）切替 ＆ 集計ステータス */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+            <div
+              role="group"
+              aria-label="出力フェーズ切替"
+              className="inline-flex items-center gap-1 rounded-full bg-black/25 p-0.5"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setPhase("forecast")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors",
+                  activePhase === "forecast"
+                    ? "bg-[#E4C56A] text-[#14382F]"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                開催前（予想版）
+              </button>
+              <button
+                type="button"
+                disabled={!hasResult}
+                onClick={() => {
+                  setPhase("result")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                  activePhase === "result"
+                    ? "bg-[#E4C56A] text-[#14382F]"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                確定後（結果報告版）
+              </button>
+            </div>
+
+            {dayResultStats ? (
+              <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35 tabular-nums">
+                確定 {dayResultStats.settled}頭 ／ 複勝率 {dayResultStats.placeRate.toFixed(1)}% ／ 複勝回収{" "}
+                {dayResultStats.placeRoi.toFixed(1)}% ／ 単勝回収 {dayResultStats.winRoi.toFixed(1)}%
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
+                全{picks.length}頭（開催前データで生成済）
+              </span>
+            )}
+          </div>
+
+          {/* 2モード切替タブ ＆ 一括保存ボタン */}
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div
+              role="tablist"
+              aria-label="SNSモード切替"
+              className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:w-auto sm:min-w-[26rem]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "instagram"}
+                onClick={() => {
+                  setMode("instagram")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
+                  mode === "instagram"
+                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                {slides.length > 1
+                  ? `Instagram用（4:5・${slides.length}枚）`
+                  : "Instagram用（4:5・縦長1080×1350）"}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={mode === "x"}
+                onClick={() => {
+                  setMode("x")
+                  setZoomSlideId(null)
+                }}
+                className={cn(
+                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
+                  mode === "x"
+                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
+                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                )}
+              >
+                {activePhase === "result"
+                  ? "X（旧Twitter）用（縦長1080×1350＋結果文）"
+                  : "X（旧Twitter）用（縦長1080×1350＋予想文）"}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              disabled={downloadingAll || slides.length === 0}
+              onClick={handleDownloadAll}
+              className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+            >
+              {downloadingAll
+                ? "保存中..."
+                : slides.length > 1
+                  ? `全${slides.length}枚をまとめて保存`
+                  : "画像を保存"}
+            </button>
+          </div>
+        </div>
+
+        {/* モーダル本文 */}
+        <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
+          {/* Xモード：編集可能テキストエリア・文字数カウンター・コピー・Xアプリ起動 */}
+          {mode === "x" ? (
+            <section className="space-y-4 rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-[#1B4332]">
+                      {activePhase === "result"
+                        ? "X 結果報告投稿文（URLなし・1回完結・編集可）"
+                        : "X 投稿文（【予想版】・自動生成・編集可）"}
+                    </h3>
+                    <p className="text-[11px] text-[#4A5568]">
+                      {activePhase === "result"
+                        ? "確定着順・馬券内率・単複回収率をまとめた結果報告投稿文です。"
+                        : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介投稿文です。"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
+                        xWeight <= 280
+                          ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
+                          : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                      )}
+                    >
+                      X文字数目安 {xWeight} / 280
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setXTextOverrides((prev) => ({
+                          ...prev,
+                          [activePhase]: null,
+                        }))
+                      }
+                      className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                    >
+                      自動文に戻す
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={xText}
+                  onChange={(e) =>
+                    setXTextOverrides((prev) => ({
+                      ...prev,
+                      [activePhase]: e.target.value,
+                    }))
+                  }
+                  rows={6}
+                  className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                />
+                <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyText("x", xText)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold transition sm:text-sm",
+                      copiedTarget === "x"
+                        ? "bg-[#15803D] text-white"
+                        : "border border-[#1B4332] bg-white text-[#1B4332] hover:bg-[#ECFDF5]"
+                    )}
+                  >
+                    {copiedTarget === "x"
+                      ? "コピーしました"
+                      : activePhase === "result"
+                        ? "結果投稿文をコピー"
+                        : "投稿文をコピー"}
+                  </button>
+                  <a
+                    href={xIntentHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
+                  >
+                    <span>X この内容でポストする（Xアプリ起動）</span>
+                  </a>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#4A5568]">
+                ※Xの仕様上、ポスト画面起動後に保存した画像を添付して投稿してください（縦長画像はスマホタイムラインで大きく表示されます）。
+              </p>
+            </section>
+          ) : null}
+
+          {/* Instagramモード：編集可能キャプション＆ハッシュタグ */}
+          {mode === "instagram" ? (
+            <section className="rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-bold text-[#1B4332]">
+                    Instagram キャプション ＆ ハッシュタグ（自動生成・編集可）
+                  </h3>
+                  <p className="text-[11px] text-[#4A5568]">
+                    {activePhase === "result"
+                      ? "注目馬10選の結果報告・着順一覧・ハッシュタグをワンタップでコピーできます。"
+                      : "注目馬10選の一覧・ハッシュタグをワンタップでコピーできます。"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIgCaptionOverrides((prev) => ({
+                      ...prev,
+                      [activePhase]: null,
+                    }))
+                  }
+                  className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                >
+                  自動文に戻す
+                </button>
+              </div>
+              <textarea
+                value={igCaption}
+                onChange={(e) =>
+                  setIgCaptionOverrides((prev) => ({
+                    ...prev,
+                    [activePhase]: e.target.value,
+                  }))
+                }
+                rows={9}
+                className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+              />
+              <div className="mt-3 flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => void copyText("ig", igCaption)}
+                  className={cn(
+                    "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
+                    copiedTarget === "ig"
+                      ? "bg-[#15803D] text-white"
+                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                  )}
+                >
+                  {copiedTarget === "ig" ? "キャプションをコピーしました" : "キャプション＆ハッシュタグをコピー"}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* 2026-12-12 中日新聞杯G3 結果報告ショートカット（該当開催日のみ） */}
+          {chunichiCaption ? (
+            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
+              <h3 className="text-sm font-bold text-[#E4C56A]">中日新聞杯G3 結果報告（Instagram・X用）</h3>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultInstagram()}
+                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105"
+                >
+                  中日新聞杯G3結果（Instagram）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadChunichiResultX()}
+                  className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] transition hover:bg-white/10"
+                >
+                  中日新聞杯G3結果（X）
+                </button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => void copyText("chunichi-x", chunichiCaption.x)}
+                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                >
+                  {copiedTarget === "chunichi-x" ? "コピーしました" : "結果投稿文をコピー（X・140文字以内）"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void copyText("chunichi-ig", chunichiCaption.instagram)}
+                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
+                >
+                  {copiedTarget === "chunichi-ig" ? "コピーしました" : "結果キャプションをコピー（Instagram用）"}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {/* スライド画像プレビュー一覧 */}
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#1B4332]">
+                {activePhase === "result"
+                  ? "注目馬10選 結果報告カードプレビュー（縦長 1080×1350）"
+                  : "注目馬10選 カードプレビュー（縦長 1080×1350・予想版）"}
+              </h3>
+              <span className="text-xs text-[#4A5568]">
+                画像をクリック／タップすると高解像度で拡大確認できます
+              </span>
+            </div>
+
+            {slides.length === 0 ? (
+              <div className="flex h-64 items-center justify-center rounded-2xl border border-[#E2DFD4] bg-white">
+                <p className="text-sm font-medium text-[#4A5568]">高解像度画像をレンダリングしています...</p>
+              </div>
+            ) : (
+              <div
+                className={cn(
+                  "grid gap-4",
+                  slides.length > 1
+                    ? "grid-cols-1 sm:grid-cols-2"
+                    : "mx-auto grid w-full max-w-[520px] grid-cols-1"
+                )}
+              >
+                {slides.map((slide) => (
+                  <article
+                    key={slide.id}
+                    className="flex flex-col overflow-hidden rounded-2xl border border-[#E2DFD4] bg-white shadow-xs transition hover:border-[#B7791F]/60"
+                  >
+                    <div className="flex items-center justify-between gap-2 border-b border-[#EFECE3] bg-[#F8F7F2] px-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-xs font-bold text-[#1B4332]">{slide.title}</p>
+                        <p className="truncate text-[10px] text-[#4A5568]">{slide.subtitle}</p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setZoomSlideId(slide.id)}
+                        className="shrink-0 cursor-pointer rounded-md border border-[#DCE4DE] bg-white px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#ECFDF5]"
+                      >
+                        拡大
+                      </button>
+                    </div>
+                    <div className="relative bg-[#ECE9DF] p-2">
+                      {/* iPhone Safari長押し保存対応のため、実 <img> として描画 */}
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={slide.dataUrl}
+                        alt={`${dateLabel} ${slide.title}`}
+                        onClick={() => setZoomSlideId(slide.id)}
+                        style={{ WebkitTouchCallout: "default" }}
+                        className="aspect-[4/5] w-full cursor-zoom-in rounded-lg border border-black/10 bg-[#14382F] object-contain shadow-sm"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                      <span className="text-[11px] text-[#4A5568]">長押し保存OK</span>
+                      <button
+                        type="button"
+                        onClick={() => void saveSingleSlide(slide)}
+                        className="cursor-pointer rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#235340]"
+                      >
+                        この画像を保存
+                      </button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {/* iPhone Safari・保存案内バナー */}
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#B7791F]/35 bg-[#FDF6E7] px-3.5 py-2.5 text-xs text-[#7C4A10]">
+            <p className="font-medium leading-relaxed">
+              <strong>iPhone Safari対応：</strong>
+              各画像の<strong>「保存」ボタン</strong>に加え、画像をそのまま<strong>長押し →「“写真”に保存」</strong>もできます。画像タップで拡大表示します。
+            </p>
+            <span className="shrink-0 rounded-md bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#1B4332] ring-1 ring-[#DCE4DE]">
+              解像度 1080×1350 (4:5)
+            </span>
+          </div>
+        </div>
+      </ModalFrame>
+
+      {/* 拡大ライトボックス */}
+      {zoomSlide ? (
+        <ModalFrame
+          label={zoomSlide.title}
+          onClose={() => setZoomSlideId(null)}
+          zClassName="z-[60]"
+          backdropClassName="bg-black/85"
+          panelClassName="max-w-4xl border-0 bg-[#0B281E] text-white shadow-2xl"
+        >
+          <div className={cn(modalHeaderClass, "flex items-center justify-between gap-2 bg-[#0B281E] px-3 py-2.5 text-white")}>
+            <p className="truncate text-sm font-bold">{zoomSlide.title}</p>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void saveSingleSlide(zoomSlide)}
+                className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F]"
+              >
+                保存
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomSlideId(null)}
+                className="cursor-pointer rounded-full bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+              >
+                × 閉じる
+              </button>
+            </div>
+          </div>
+          <div className={cn(modalBodyClass, "flex flex-col items-center gap-3 px-3 pt-1 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={zoomSlide.dataUrl}
+              alt={zoomSlide.title}
+              style={{ WebkitTouchCallout: "default" }}
+              className="max-h-[min(70dvh,calc(92dvh-8rem))] w-auto max-w-full rounded-xl border border-white/15 object-contain shadow-2xl"
+            />
+            {slides.length > 1 ? (
+              <div className="flex items-center gap-3 pb-2">
+                <button
+                  type="button"
+                  disabled={zoomSlide.index <= 1}
+                  onClick={() => {
+                    const prev = slides.find((s) => s.index === zoomSlide.index - 1)
+                    if (prev) setZoomSlideId(prev.id)
+                  }}
+                  className="cursor-pointer rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-35"
+                >
+                  前の画像
+                </button>
+                <span className="text-xs font-semibold text-white/80 tabular-nums">
+                  {zoomSlide.index} / {slides.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={zoomSlide.index >= slides.length}
+                  onClick={() => {
+                    const next = slides.find((s) => s.index === zoomSlide.index + 1)
+                    if (next) setZoomSlideId(next.id)
+                  }}
+                  className="cursor-pointer rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold text-white hover:bg-white/25 disabled:opacity-35"
+                >
+                  次の画像 →
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </ModalFrame>
+      ) : null}
+    </>
+  )
+}
 
 const RANK_CLASS: Record<CardRank, string> = {
   S: "bg-[#f4e4b3] text-[#6d5316]",
@@ -38,7 +800,6 @@ export function ExpectancyTen({
     [entries, precomputedPicks, races]
   )
   const [snsModalOpen, setSnsModalOpen] = useState(false)
-  const [notice, setNotice] = useState("")
   const dayResultStats = useMemo(() => expectancyResultStats(picks), [picks])
   const resultCaption = useMemo(
     () => (dayResultStats ? buildExpectancyResultCaption({ dateLabel, picks }) : null),
@@ -52,16 +813,6 @@ export function ExpectancyTen({
     () => (fileDate.slice(0, 10) === "2026-12-12" ? chunichiLockedCaption(chunichiRace) : null),
     [chunichiRace, fileDate]
   )
-
-  async function copyText(text: string, done = "コピーしました") {
-    try {
-      await navigator.clipboard.writeText(text)
-      setNotice(done)
-    } catch {
-      setNotice("コピーできませんでした")
-    }
-    window.setTimeout(() => setNotice(""), 2000)
-  }
 
   return (
     <div>
@@ -164,145 +915,15 @@ export function ExpectancyTen({
         <p className="border-t border-foreground/10 px-4 py-4 text-sm text-muted-foreground sm:px-5">この開催日の注目馬はまだありません</p>
       )}
       {snsModalOpen ? (
-        <ModalFrame
-          labelledBy="expectancy-sns-modal-title"
+        <ExpectancySnsModal
+          dateLabel={dateLabel}
+          fileDate={fileDate}
+          picks={picks}
+          dayResultStats={dayResultStats}
+          resultCaption={resultCaption}
+          chunichiCaption={chunichiCaption}
           onClose={() => setSnsModalOpen(false)}
-          panelClassName="max-w-2xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
-        >
-          <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2
-                  id="expectancy-sns-modal-title"
-                  className="flex flex-wrap items-center gap-2 font-heading text-lg font-bold text-white sm:text-xl"
-                >
-                  <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
-                    注目馬10選
-                  </span>
-                  <span className="rounded border border-[#E4C56A]/65 bg-white/10 px-2 py-0.5 text-xs font-bold text-[#E4C56A]">
-                    {dayResultStats ? "【結果報告版】" : "【予想・注目馬】"}
-                  </span>
-                  <span>本日の高期待値・注目馬10選</span>
-                  <span className="text-xs font-medium text-[#F6F3EA]/80">{dateLabel}</span>
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSnsModalOpen(false)}
-                aria-label="閉じる"
-                className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
-              >
-                × 閉じる
-              </button>
-            </div>
-          </div>
-
-          <div className={cn(modalBodyClass, "space-y-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
-            {notice ? (
-              <p className="rounded-xl border border-[#14382F]/25 bg-[#ECFDF5] px-3.5 py-2 text-xs font-bold text-[#14382F]">
-                {notice}
-              </p>
-            ) : null}
-
-            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
-              <h3 className="text-sm font-bold text-[#E4C56A]">注目馬10選 結果報告（Instagram・X用）</h3>
-              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
-                確定着順・単複回収率をまとめた注目10頭の結果報告画像とSNS投稿文を出力します。
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadExpectancyResultCard({ dateLabel, picks, fileDate })}
-                  disabled={!dayResultStats}
-                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  注目10頭結果（Instagram）
-                </button>
-              </div>
-              {resultCaption ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void copyText(resultCaption.x)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                  >
-                    結果投稿文をコピー（X・140文字以内）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(resultCaption.instagram)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                  >
-                    結果キャプションをコピー（Instagram用）
-                  </button>
-                </div>
-              ) : null}
-            </section>
-
-            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
-              <h3 className="text-sm font-bold text-[#E4C56A]">本日の注目馬10選（開催前・予想投稿用）</h3>
-              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
-                本日の注目馬10選の一覧画像とInstagram・X向け投稿文を出力します。
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadExpectancyCard({ dateLabel, picks, fileDate })}
-                  disabled={picks.length === 0}
-                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  Instagram用画像を保存
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void copyText(expectancyCaption(dateLabel, picks), "コピーしました")}
-                  disabled={picks.length === 0}
-                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA] disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  投稿文をコピー
-                </button>
-              </div>
-            </section>
-
-            {chunichiCaption ? (
-              <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
-                <h3 className="text-sm font-bold text-[#E4C56A]">中日新聞杯G3 結果報告（Instagram・X用）</h3>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => downloadChunichiResultInstagram()}
-                    className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105"
-                  >
-                    中日新聞杯G3結果（Instagram）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => downloadChunichiResultX()}
-                    className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] transition hover:bg-white/10"
-                  >
-                    中日新聞杯G3結果（X）
-                  </button>
-                </div>
-                <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void copyText(chunichiCaption.x)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                  >
-                    結果投稿文をコピー（X・140文字以内）
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyText(chunichiCaption.instagram)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                  >
-                    結果キャプションをコピー（Instagram用）
-                  </button>
-                </div>
-              </section>
-            ) : null}
-          </div>
-        </ModalFrame>
+        />
       ) : null}
     </div>
   )
