@@ -27,57 +27,83 @@ function wheelLine(title: string, combos: number[][], ordered: boolean) {
 
 function formation3Line(title: string, combos: number[][], ordered: boolean): string | null {
   if (combos.length === 0 || !combos.every((c) => c.length === 3)) return null
-  const axis = combos[0]![0]!
-  if (!combos.every((c) => c[0] === axis)) return null
 
-  const secondSet: number[] = []
-  const thirdSet: number[] = []
-  for (const [, s, t] of combos) {
-    if (!secondSet.includes(s!)) secondSet.push(s!)
-    if (!thirdSet.includes(t!)) thirdSet.push(t!)
-  }
-  // 2頭目に含まれる馬も3頭目列の先頭に揃える（◎ － ○,▲ － ○,▲,☆,△,× 形式）
-  const mergedThird: number[] = []
-  for (const n of secondSet) {
-    if (!mergedThird.includes(n)) mergedThird.push(n)
-  }
-  for (const n of thirdSet) {
-    if (!mergedThird.includes(n)) mergedThird.push(n)
-  }
-
-  // 実際にこのフォーメーション展開と完全一致するか確認
-  const expectedKeys = new Set<string>()
-  for (const s of secondSet) {
-    for (const t of mergedThird) {
-      if (s === t || s === axis || t === axis) continue
-      const key = ordered ? `${axis}-${s}-${t}` : [axis, s, t].sort((a, b) => a - b).join("-")
-      expectedKeys.add(key)
-    }
-  }
   const actualKeys = new Set(
     combos.map((c) => (ordered ? c.join("-") : [...c].sort((a, b) => a - b).join("-")))
   )
-  if (expectedKeys.size === actualKeys.size && [...expectedKeys].every((k) => actualKeys.has(k))) {
-    const joiner = ordered ? " → " : " － "
-    return `【${title}フォーメーション】${axis}${joiner}${secondSet.join(", ")}${joiner}${mergedThird.join(", ")}（${combos.length}点）`
-  }
-  return null
-}
 
-function box3Line(title: string, combos: number[][]): string | null {
-  if (combos.length < 4 || !combos.every((c) => c.length === 3)) return null
-  const uniqueNums: number[] = []
-  for (const combo of combos) {
-    for (const n of combo) {
-      if (!uniqueNums.includes(n)) uniqueNums.push(n)
+  // 1頭軸フォーメーション（3連単 T1: ◎ → ○,▲,☆ → ○,▲,☆,△ 等）
+  const axis = combos[0]![0]!
+  if (combos.every((c) => c[0] === axis)) {
+    // 3連複 F2: 2頭軸流し（◎, ○ － ▲, ☆, △）
+    const secondAxis = combos[0]![1]!
+    if (!ordered && combos.every((c) => c[1] === secondAxis)) {
+      const thirds: number[] = []
+      for (const [, , t] of combos) {
+        if (!thirds.includes(t!)) thirds.push(t!)
+      }
+      if (thirds.length === combos.length && thirds.length >= 1) {
+        return `【${title}フォーメーション】${axis}, ${secondAxis} － ${thirds.join(", ")}（${combos.length}点）`
+      }
+    }
+
+    const secondSet: number[] = []
+    const thirdSet: number[] = []
+    for (const [, s, t] of combos) {
+      if (!secondSet.includes(s!)) secondSet.push(s!)
+      if (!thirdSet.includes(t!)) thirdSet.push(t!)
+    }
+    const mergedThird: number[] = []
+    for (const n of secondSet) {
+      if (!mergedThird.includes(n)) mergedThird.push(n)
+    }
+    for (const n of thirdSet) {
+      if (!mergedThird.includes(n)) mergedThird.push(n)
+    }
+
+    const expectedKeys = new Set<string>()
+    for (const s of secondSet) {
+      for (const t of mergedThird) {
+        if (s === t || s === axis || t === axis) continue
+        const key = ordered ? `${axis}-${s}-${t}` : [axis, s, t].sort((a, b) => a - b).join("-")
+        expectedKeys.add(key)
+      }
+    }
+    if (expectedKeys.size === actualKeys.size && [...expectedKeys].every((k) => actualKeys.has(k))) {
+      const joiner = ordered ? " → " : " － "
+      return `【${title}フォーメーション】${axis}${joiner}${secondSet.join(", ")}${joiner}${mergedThird.join(", ")}（${combos.length}点）`
     }
   }
-  const n = uniqueNums.length
-  const expectedCount = (n * (n - 1) * (n - 2)) / 6
-  if (n < 4 || combos.length !== expectedCount) return null
-  const actualKeys = new Set(combos.map((c) => [...c].sort((a, b) => a - b).join("-")))
-  if (actualKeys.size !== expectedCount) return null
-  return `【${title}ボックス】${uniqueNums.join(", ")}（${combos.length}点）`
+
+  // 3連複 F3: 2頭1列目フォーメーション（[◎, ○] － [◎, ○, ▲] － [▲, ☆, △]）
+  if (!ordered) {
+    const firstCol: number[] = []
+    const secondCol: number[] = []
+    const thirdCol: number[] = []
+    for (const [f, s, t] of combos) {
+      if (!firstCol.includes(f!)) firstCol.push(f!)
+      if (!secondCol.includes(s!)) secondCol.push(s!)
+      if (!thirdCol.includes(t!)) thirdCol.push(t!)
+    }
+    const mergedSecond: number[] = [...firstCol]
+    for (const n of secondCol) {
+      if (!mergedSecond.includes(n)) mergedSecond.push(n)
+    }
+    const expectedKeys = new Set<string>()
+    for (const f of firstCol) {
+      for (const s of mergedSecond) {
+        for (const t of thirdCol) {
+          if (f === s || f === t || s === t) continue
+          expectedKeys.add([f, s, t].sort((a, b) => a - b).join("-"))
+        }
+      }
+    }
+    if (expectedKeys.size === actualKeys.size && [...expectedKeys].every((k) => actualKeys.has(k))) {
+      return `【${title}フォーメーション】${firstCol.join(", ")} － ${mergedSecond.join(", ")} － ${thirdCol.join(", ")}（${combos.length}点）`
+    }
+  }
+
+  return null
 }
 
 function orderedGroups(title: string, combos: number[][]) {
@@ -111,8 +137,6 @@ function kindLine(kind: string, combos: number[][]) {
   if (kind === "3連複") {
     const formed = formation3Line("3連複", combos, false)
     if (formed) return formed
-    const boxed = box3Line("3連複", combos)
-    if (boxed) return boxed
   }
   const body = combos.map((combo) => combo.join("－")).join(", ")
   return `【${kind}】${body}（${combos.length}点）`
