@@ -16,10 +16,12 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timedelta, timezone
+import http.client
 import json
 from pathlib import Path
 import pickle
 import re
+import socket
 import sys
 import time
 from typing import Any
@@ -223,7 +225,7 @@ def fetch_upcoming_races_from_supabase(
         offset = 0
         page_size = 1000
         fetch_timeout = 120
-        max_retries = 3
+        max_retries = 5
         while True:
             query = (
                 f"{url}/rest/v1/upcoming_races?select={select_expr}{date_filters}"
@@ -242,15 +244,22 @@ def fetch_upcoming_races_from_supabase(
                     last_err = None
                     break
                 except urllib.error.HTTPError as err:
-                    if err.code >= 500 and attempt < max_retries:
+                    if (err.code in {408, 429} or err.code >= 500) and attempt < max_retries:
                         last_err = err
-                        time.sleep(2 * attempt)
+                        time.sleep(min(16, 2 ** attempt))
                         continue
                     raise
-                except (TimeoutError, urllib.error.URLError, OSError) as err:
+                except (
+                    TimeoutError,
+                    urllib.error.URLError,
+                    ConnectionError,
+                    socket.gaierror,
+                    http.client.HTTPException,
+                    OSError,
+                ) as err:
                     last_err = err
                     if attempt < max_retries:
-                        time.sleep(2 * attempt)
+                        time.sleep(min(16, 2 ** attempt))
                         continue
             if last_err is not None:
                 raise last_err
@@ -1061,15 +1070,22 @@ def _upsert_supabase_table(
                     break
             except urllib.error.HTTPError as e:
                 body = e.read().decode("utf-8", errors="ignore")
-                if e.code >= 500 and attempt < max_retries:
+                if (e.code in {408, 429} or e.code >= 500) and attempt < max_retries:
                     last_err = f"HTTP {e.code}: {body}"
-                    time.sleep(2 * attempt)
+                    time.sleep(min(16, 2 ** attempt))
                     continue
                 return False, f"HTTP {e.code}: {body}"
-            except (TimeoutError, urllib.error.URLError, OSError) as e:
+            except (
+                TimeoutError,
+                urllib.error.URLError,
+                ConnectionError,
+                socket.gaierror,
+                http.client.HTTPException,
+                OSError,
+            ) as e:
                 last_err = f"{type(e).__name__}: {e}"
                 if attempt < max_retries:
-                    time.sleep(2 * attempt)
+                    time.sleep(min(16, 2 ** attempt))
                     continue
         if last_err is not None:
             return False, last_err

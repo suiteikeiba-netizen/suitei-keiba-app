@@ -22,8 +22,10 @@ from __future__ import annotations
 import argparse
 import csv
 import gc
+import http.client
 import json
 import re
+import socket
 import subprocess
 import sys
 import time
@@ -2082,7 +2084,7 @@ def race_keys_from_upcoming(rows: list[dict]) -> list[str]:
 
 
 JV_BUSY_CODES = frozenset({-202, -301, -302, -303, -401, -402, -403, -504})
-SUPABASE_RETRY_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 522, 524})
+SUPABASE_RETRY_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504, 520, 521, 522, 523, 524, 525, 526, 530})
 SUPABASE_UPSERT_CHUNK_SIZE = 80
 FAST_SNAPSHOT_PATH = ROOT / "src" / "data" / "fast-race-cards-snapshot.json"
 LATEST_AI_PREDICTIONS_PATH = ROOT / "ml" / "artifacts" / "latest_upcoming_predictions.json"
@@ -2093,19 +2095,21 @@ def urlopen_with_retry(
     request: urllib.request.Request,
     *,
     timeout: int = 45,
-    max_attempts: int = 4,
+    max_attempts: int = 5,
     base_delay: float = 2.0,
+    max_delay: float = 16.0,
     label: str = "Supabase",
 ) -> bytes:
-    """一時的なネットワーク障害・502/504・タイムアウトに対し指数バックオフ（2s→4s→8s）で自動リトライする。"""
+    """一時的なネットワーク障害（DNS/getaddrinfo・WinError 10053・5xx・タイムアウト）に対し指数バックオフで自動リトライする。"""
     last_error: Exception | None = None
     for attempt in range(1, max_attempts + 1):
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
-            if error.code in SUPABASE_RETRY_HTTP_CODES and attempt < max_attempts:
-                delay = base_delay * (2 ** (attempt - 1))
+            retryable = error.code in SUPABASE_RETRY_HTTP_CODES or 500 <= error.code <= 599
+            if retryable and attempt < max_attempts:
+                delay = min(max_delay, base_delay * (2 ** (attempt - 1)))
                 print(
                     f"{label} が一時エラー（HTTP {error.code}）を返しました。"
                     f"{delay:.0f}秒待機して再試行します（{attempt}/{max_attempts - 1}）..."
@@ -2118,10 +2122,17 @@ def urlopen_with_retry(
                 last_error = error
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionResetError, OSError) as error:
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            socket.gaierror,
+            http.client.HTTPException,
+            OSError,
+        ) as error:
             last_error = error
             if attempt < max_attempts:
-                delay = base_delay * (2 ** (attempt - 1))
+                delay = min(max_delay, base_delay * (2 ** (attempt - 1)))
                 print(
                     f"{label} 通信タイムアウト・一時障害（{error}）。"
                     f"{delay:.0f}秒待機して再試行します（{attempt}/{max_attempts - 1}）..."
@@ -2629,8 +2640,8 @@ def pending_payout_races(env: dict[str, str], start: str, end: str) -> set[str]:
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        raw_body = urlopen_with_retry(request, timeout=60, label="pending_payout_races")
+        payload = json.loads(raw_body.decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"払戻の保存済み確認に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -2782,7 +2793,7 @@ def upsert_rows(
     label: str,
     *,
     timeout: int = 45,
-    max_attempts: int = 4,
+    max_attempts: int = 5,
     base_delay: float = 2.0,
     chunk_size: int = SUPABASE_UPSERT_CHUNK_SIZE,
     quiet: bool = False,
@@ -2875,8 +2886,8 @@ def sync_upcoming_rows(upcoming: list[dict], env: dict[str, str]) -> list[dict]:
             headers={"apikey": key, "Authorization": f"Bearer {key}"},
         )
         try:
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                existing = json.loads(resp.read().decode("utf-8"))
+            raw_body = urlopen_with_retry(req, timeout=30, max_attempts=4, label="upcoming_races(draw-check)")
+            existing = json.loads(raw_body.decode("utf-8"))
         except Exception:
             existing = []
         for item in existing if isinstance(existing, list) else []:
@@ -2927,8 +2938,7 @@ def delete_query(query: str, env: dict[str, str], table: str = "race_entries") -
         method="DELETE",
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            response.read()
+        urlopen_with_retry(request, timeout=60, label=f"delete({table})")
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"古い出走の削除に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -2944,8 +2954,8 @@ def fetch_ids(query: str, env: dict[str, str]) -> list[str]:
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        raw_body = urlopen_with_retry(request, timeout=60, label="fetch_ids(race_entries)")
+        payload = json.loads(raw_body.decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"初期デモの確認に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -3002,8 +3012,8 @@ def fetch_table_ids(table: str, query: str, env: dict[str, str]) -> list[str]:
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        raw_body = urlopen_with_retry(request, timeout=60, label=f"fetch_table_ids({table})")
+        payload = json.loads(raw_body.decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"古い出走の確認に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -3022,8 +3032,8 @@ def fetch_min_date(table: str, date_col: str, env: dict[str, str]) -> str | None
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        raw_body = urlopen_with_retry(request, timeout=60, label=f"fetch_min_date({table})")
+        payload = json.loads(raw_body.decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:300]
         raise RuntimeError(f"古い出走の日付確認に失敗しました（HTTP {error.code}）。{detail}") from error
@@ -3309,7 +3319,7 @@ def fetch_upcoming_race_ids_by_venue(env: dict[str, str], start: str, end: str) 
     return sorted(found)
 
 
-def fetch_upcoming_race(env: dict[str, str], race_id: str, *, timeout: int = 20, max_attempts: int = 3) -> list[dict]:
+def fetch_upcoming_race(env: dict[str, str], race_id: str, *, timeout: int = 20, max_attempts: int = 5) -> list[dict]:
     """1レース単位（race_id=eq）で upcoming_races を軽量取得する。"""
     url = env.get("NEXT_PUBLIC_SUPABASE_URL", "").rstrip("/")
     key = service_key(env)
@@ -3348,7 +3358,7 @@ def fetch_upcoming_day(env: dict[str, str], start: str, end: str, race_ids: list
     failed = 0
     for rid in target_ids:
         try:
-            race_rows = fetch_upcoming_race(env, rid, timeout=20, max_attempts=3)
+            race_rows = fetch_upcoming_race(env, rid, timeout=20, max_attempts=5)
             rows.extend(race_rows)
         except Exception as error:
             failed += 1
@@ -3782,8 +3792,8 @@ def _form_page(url: str, key: str, path: str) -> list[dict] | None:
         headers={"apikey": key, "Authorization": f"Bearer {key}"},
     )
     try:
-        with urllib.request.urlopen(request, timeout=25) as response:
-            payload = json.loads(response.read().decode("utf-8"))
+        raw_body = urlopen_with_retry(request, timeout=25, max_attempts=4, label="form_page")
+        payload = json.loads(raw_body.decode("utf-8"))
     except urllib.error.HTTPError as error:
         detail = error.read().decode("utf-8", errors="ignore")[:180]
         print(f"前走の取得を飛ばしました（HTTP {error.code}）。{detail}")
