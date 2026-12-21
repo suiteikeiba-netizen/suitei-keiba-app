@@ -17,7 +17,7 @@ import {
 } from "@/lib/recovery-judgment"
 import { siteUrl } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
-import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
+import { buildGradedResultCaption, fitXNoUrl, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import { chunichiLockedCaption, showChunichiResultButtons } from "@/lib/sns-result-image"
 import { raceGradeLabel } from "@/lib/stakes"
 import { resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
@@ -493,7 +493,7 @@ function buildXPostText(args: {
       : `${args.courseSummary}｜波乱度：${args.chaosLevel}（${args.strategyShort}）`
   const shortMeta = `波乱度：${args.chaosLevel}`
 
-  // フェーズ1（出走馬確定時）：枠番未確定のため馬名ベースの注目馬＋ハッシュタグのみ（URL・誘導文完全削除）
+  // フェーズ1（出走馬確定時）：枠番未確定のため馬名ベースの注目馬＋ハッシュタグのみ（URL・誘導文完全削除、140文字以内）
   if (args.phase === "entries") {
     const pickNames = args.marks.slice(0, 3).map((m) => m.name.trim()).filter(Boolean)
     const watchRich =
@@ -511,12 +511,12 @@ function buildXPostText(args: {
       [shortHeader, watchRich, minTags].filter(Boolean).join("\n"),
     ]
     for (const text of candidates) {
-      if (countXWeight(text, "") <= 278) return text
+      if (text.length <= 140) return text
     }
-    return candidates[candidates.length - 1] ?? `${shortHeader}\n${minTags}`
+    return fitXNoUrl(shortHeader, watchRich, minTags)
   }
 
-  // フェーズ2（枠番確定時）：1投稿目はURL・誘導文を完全削除し、レース名・枠番確定・推奨印・ハッシュタグのみ
+  // フェーズ2（枠番確定時）：1投稿目はURL・誘導文を完全削除し、レース名・枠番確定・推奨印・ハッシュタグのみ（140文字以内）
   const seat = (mark: SnsMarkRow) => snsHorseSeat(mark.number, mark.name)
   const honmeiRich = honmei
     ? honmei.winProb && honmei.winProb > 0
@@ -544,12 +544,13 @@ function buildXPostText(args: {
   ]
 
   for (const text of candidates) {
-    if (countXWeight(text, "") <= 278) return text
+    if (text.length <= 140) return text
   }
-  return candidates[candidates.length - 1] ?? `${shortHeader}\n${minTags}`
+  return fitXNoUrl(shortHeader, [shortMeta, honmeiSimple].filter(Boolean).join("\n"), minTags)
 }
 
 function buildIgCaptionText(args: {
+  phase: SnsRacePhase
   raceName: string
   gradeBadge: string
   dateLabel: string
@@ -559,16 +560,30 @@ function buildIgCaptionText(args: {
   marks: SnsMarkRow[]
   dangerCount: number
   bestTicket: string
+  resultIgText?: string | null
 }): string {
+  if (args.phase === "result" && args.resultIgText) {
+    return args.resultIgText
+  }
+
   const tag = cleanRaceHashtag(args.raceName)
   const honmei = args.marks[0]
   const taikou = args.marks[1]
   const tanana = args.marks[2]
   const gradeSuffix = args.gradeBadge && !args.raceName.includes(args.gradeBadge) ? `（${args.gradeBadge}）` : ""
 
-  const seat = (mark: SnsMarkRow) => snsHorseSeat(mark.number, mark.name)
+  const seat = (mark: SnsMarkRow) =>
+    args.phase === "entries" ? mark.name.trim() || "未定" : snsHorseSeat(mark.number, mark.name)
+  const phaseHeading =
+    args.phase === "entries"
+      ? "出走馬確定・データ分析レポート"
+      : args.phase === "result"
+        ? "結果報告・データ振り返り"
+        : "枠番確定・データ分析レポート"
+  const topHeading =
+    args.phase === "entries" ? "AI注目上位（枠順確定前・暫定評価）" : "AI上位"
   const lines = [
-    `【${args.raceName}${gradeSuffix}｜データ分析レポート】`,
+    `【${args.raceName}${gradeSuffix}｜${phaseHeading}】`,
     `${args.dateLabel} ${args.courseSummary}`,
     `波乱度: ${args.chaosLevel} / ${args.strategyLabel}`,
     "",
@@ -581,12 +596,14 @@ function buildIgCaptionText(args: {
     `6. ◎本命の評価内訳と券種（中心: ${args.bestTicket}）`,
     "7. 数値の参照先",
     "",
-    "AI上位",
+    topHeading,
     honmei ? `◎ ${seat(honmei)}（総合${honmei.score}点${honmei.winProb && honmei.winProb > 0 ? ` / AI勝率${(honmei.winProb * 100).toFixed(1)}%` : ""}）` : "",
     taikou ? `○ ${seat(taikou)}（総合${taikou.score}点）` : "",
     tanana ? `▲ ${seat(tanana)}（総合${tanana.score}点）` : "",
     "",
-    "発走前の確認用に保存できます。",
+    args.phase === "entries"
+      ? "枠順確定前の予習用に保存できます。"
+      : "発走前の確認用に保存できます。",
     "全頭のAIスコア、発走10分前までの馬体重、重賞の集計は『翠蹄 - SUITEI TURF LAB』で公開しています。",
     "",
     ODDS_UPDATE_NOTICE,
@@ -609,7 +626,8 @@ function buildIgCaptionText(args: {
 
 export function buildGradedSnsBundle(
   input: GradedSnsSourceInput,
-  courseReport: CourseReport | null
+  courseReport: CourseReport | null,
+  phaseOverride?: SnsRacePhase
 ): GradedSnsBundle {
   const { race, evaluated, diagnosis, forecast, aiPrediction, alertsByNumber, lockedOddsByNumber, lockStatus } = input
   const locked = Boolean(lockStatus?.locked)
@@ -736,7 +754,7 @@ export function buildGradedSnsBundle(
     .sort(dangerSort)
     .slice(0, 4)
 
-  const phase = resolveSnsRacePhase(race)
+  const phase = phaseOverride ?? resolveSnsRacePhase(race)
   const phaseInfo = snsPhaseLabels(phase)
 
   const fallbackMarkSymbols: ForecastMark[] = ["◎", "○", "▲", "☆", "△", "×"]
@@ -857,20 +875,21 @@ export function buildGradedSnsBundle(
       : selectedPlan.plan.summary || "条件を満たす買い目がないため見送り"
     : "買い目プランを集計中です。"
 
-  const resultCaptionForX = (() => {
+  const resultCaptionBundle = (() => {
     if (phase !== "result") return null
     if (showChunichiResultButtons(race.raceName, race.meetingDate)) {
-      return chunichiLockedCaption(race)?.x ?? null
+      return chunichiLockedCaption(race) ?? null
     }
     const lockedMarks = gradedMarksFromForecast(forecast.marks, race.horses)
-    const cap = buildGradedResultCaption({
-      raceName: race.raceName,
-      marks: lockedMarks.length > 0 ? lockedMarks : marks.map((m) => ({ mark: m.mark, number: m.number, name: m.name })),
-      results: race.results ?? [],
-      horses: race.horses,
-      payouts: race.payouts,
-    })
-    return cap?.x ?? null
+    return (
+      buildGradedResultCaption({
+        raceName: race.raceName,
+        marks: lockedMarks.length > 0 ? lockedMarks : marks.map((m) => ({ mark: m.mark, number: m.number, name: m.name })),
+        results: race.results ?? [],
+        horses: race.horses,
+        payouts: race.payouts,
+      }) ?? null
+    )
   })()
 
   const xPostText = buildXPostText({
@@ -883,11 +902,12 @@ export function buildGradedSnsBundle(
     marks,
     dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
     popularDangerNames,
-    resultXText: resultCaptionForX,
+    resultXText: resultCaptionBundle?.x ?? null,
   })
   const xReplyText = phase === "result" ? "" : xThreadReplyText()
 
   const igCaptionText = buildIgCaptionText({
+    phase,
     raceName: race.raceName,
     gradeBadge,
     dateLabel,
@@ -897,6 +917,7 @@ export function buildGradedSnsBundle(
     marks,
     dangerCount: dangerHorses.filter((h) => h.lowRoi).length,
     bestTicket: forecast.best,
+    resultIgText: resultCaptionBundle?.instagram ?? null,
   })
 
   const spanLabel = courseReport

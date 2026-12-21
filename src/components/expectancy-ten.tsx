@@ -12,7 +12,7 @@ import {
   type ResultCaption,
 } from "@/lib/result-caption"
 import { siteUrl } from "@/lib/share"
-import { buildXIntentUrl, countXWeight } from "@/lib/sns-post-data"
+import { buildXIntentUrl } from "@/lib/sns-post-data"
 import {
   chunichiLockedCaption,
   downloadChunichiResultInstagram,
@@ -129,6 +129,30 @@ function buildForecastIgCaption(dateLabel: string, picks: ExpectancyPick[]) {
   ].join("\n")
 }
 
+function buildExpectancyXReplyText(
+  phase: ExpectancySnsPhase,
+  dateLabel: string,
+  picks: ExpectancyPick[]
+) {
+  const url = siteUrl()
+  if (phase === "result") {
+    return [
+      `▼ 【${dateLabel}】注目馬10選の結果詳細・回収率データはこちら`,
+      url || "",
+      "#競馬AI #中央競馬 #データ競馬 #翠蹄",
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
+  return [
+    `▼ 【${dateLabel}】注目馬10選（鉄板軸5頭・妙味中穴5頭）の詳細・最新オッズはこちら`,
+    url || "",
+    expectancyCaption(dateLabel, picks),
+  ]
+    .filter(Boolean)
+    .join("\n")
+}
+
 function ExpectancySnsModal({
   dateLabel,
   fileDate,
@@ -136,6 +160,7 @@ function ExpectancySnsModal({
   dayResultStats,
   resultCaption,
   chunichiCaption,
+  initialMode,
   onClose,
 }: {
   dateLabel: string
@@ -144,13 +169,18 @@ function ExpectancySnsModal({
   dayResultStats: ExpectancyResultStats | null
   resultCaption: ResultCaption | null
   chunichiCaption: ResultCaption | null
+  initialMode?: SnsMode
   onClose: () => void
 }) {
   const hasResult = Boolean(dayResultStats)
   const [phase, setPhase] = useState<ExpectancySnsPhase>(() => (hasResult ? "result" : "forecast"))
-  const [mode, setMode] = useState<SnsMode>(() => (hasResult ? "x" : "instagram"))
+  const [mode, setMode] = useState<SnsMode>(() => initialMode ?? (hasResult ? "x" : "instagram"))
   const [slides, setSlides] = useState<ExpectancySnsSlide[]>([])
   const [xTextOverrides, setXTextOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
+    forecast: null,
+    result: null,
+  })
+  const [xReplyOverrides, setXReplyOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
     forecast: null,
     result: null,
   })
@@ -158,7 +188,7 @@ function ExpectancySnsModal({
     forecast: null,
     result: null,
   })
-  const [copiedTarget, setCopiedTarget] = useState<"x" | "ig" | "chunichi-x" | "chunichi-ig" | null>(null)
+  const [copiedTarget, setCopiedTarget] = useState<"x" | "x-reply" | "ig" | "chunichi-x" | "chunichi-ig" | null>(null)
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
 
@@ -233,13 +263,21 @@ function ExpectancySnsModal({
     return buildForecastIgCaption(dateLabel, picks)
   }, [activePhase, dateLabel, picks, resultCaption])
 
+  const defaultXReplyText = useMemo(
+    () => buildExpectancyXReplyText(activePhase, dateLabel, picks),
+    [activePhase, dateLabel, picks]
+  )
+
   const xText = xTextOverrides[activePhase] ?? defaultXText
+  const xReplyText = xReplyOverrides[activePhase] ?? defaultXReplyText
   const igCaption = igCaptionOverrides[activePhase] ?? defaultIgCaption
-  const xWeight = useMemo(() => countXWeight(xText, ""), [xText])
+  const xCharCount = xText.length
+  const xReplyCharCount = xReplyText.length
   const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
+  const xReplyIntentHref = useMemo(() => buildXIntentUrl(xReplyText), [xReplyText])
   const zoomSlide = useMemo(() => slides.find((s) => s.id === zoomSlideId) ?? null, [slides, zoomSlideId])
 
-  async function copyText(target: "x" | "ig" | "chunichi-x" | "chunichi-ig", text: string) {
+  async function copyText(target: "x" | "x-reply" | "ig" | "chunichi-x" | "chunichi-ig", text: string) {
     try {
       await navigator.clipboard.writeText(text)
     } catch {
@@ -438,7 +476,7 @@ function ExpectancySnsModal({
 
         {/* モーダル本文 */}
         <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
-          {/* Xモード：編集可能テキストエリア・文字数カウンター・コピー・Xアプリ起動 */}
+          {/* Xモード：全段階共通ツリー型2回構成（1投稿目URLなし140文字以内＋2投稿目ツリー返信） */}
           {mode === "x" ? (
             <section className="space-y-4 rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
               <div>
@@ -446,25 +484,25 @@ function ExpectancySnsModal({
                   <div>
                     <h3 className="text-sm font-bold text-[#1B4332]">
                       {activePhase === "result"
-                        ? "X 結果報告投稿文（URLなし・1回完結・編集可）"
-                        : "X 投稿文（【予想版】・自動生成・編集可）"}
+                        ? "1投稿目：結果報告ポスト（URLなし・140文字以内・編集可）"
+                        : "1投稿目：メイン投稿文（URLなし・【予想版】・140文字以内・編集可）"}
                     </h3>
                     <p className="text-[11px] text-[#4A5568]">
                       {activePhase === "result"
-                        ? "確定着順・馬券内率・単複回収率をまとめた結果報告投稿文です。"
-                        : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介投稿文です。"}
+                        ? "確定着順・馬券内率・単複回収率をまとめた親ポストです（URLは2投稿目のツリー返信へ分離しています）。"
+                        : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
                     <span
                       className={cn(
                         "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
-                        xWeight <= 280
+                        xCharCount <= 140
                           ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
                           : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
                       )}
                     >
-                      X文字数目安 {xWeight} / 280
+                      X文字数 {xCharCount} / 140
                     </span>
                     <button
                       type="button"
@@ -505,14 +543,86 @@ function ExpectancySnsModal({
                     {copiedTarget === "x"
                       ? "コピーしました"
                       : activePhase === "result"
-                        ? "結果投稿文をコピー"
-                        : "投稿文をコピー"}
+                        ? "1投稿目（結果文）をコピー"
+                        : "1投稿目をコピー"}
                   </button>
                   <a
                     href={xIntentHref}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
+                  >
+                    <span>X この内容でポストする（Xアプリ起動）</span>
+                  </a>
+                </div>
+              </div>
+
+              <div className="border-t border-[#E2DFD4] pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-[#1B4332]">
+                      2投稿目：ツリー・返信欄用コメント（詳細・ハッシュタグ・URL・編集可）
+                    </h4>
+                    <p className="text-[11px] text-[#4A5568]">
+                      1投稿目をポストした直後に、自分のポストへの返信（ツリー）として貼り付けてください。
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
+                        xReplyCharCount <= 140
+                          ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
+                          : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
+                      )}
+                    >
+                      X文字数 {xReplyCharCount} / 140
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setXReplyOverrides((prev) => ({
+                          ...prev,
+                          [activePhase]: null,
+                        }))
+                      }
+                      className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                    >
+                      自動文に戻す
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={xReplyText}
+                  onChange={(e) =>
+                    setXReplyOverrides((prev) => ({
+                      ...prev,
+                      [activePhase]: e.target.value,
+                    }))
+                  }
+                  rows={4}
+                  className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                />
+                <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyText("x-reply", xReplyText)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition sm:text-sm",
+                      copiedTarget === "x-reply"
+                        ? "bg-[#15803D] text-white"
+                        : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                    )}
+                  >
+                    {copiedTarget === "x-reply"
+                      ? "ツリー返信文をコピーしました"
+                      : "2投稿目（ツリー返信文）をコピー"}
+                  </button>
+                  <a
+                    href={xReplyIntentHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
                   >
                     <span>X この内容でポストする（Xアプリ起動）</span>
                   </a>
@@ -799,7 +909,7 @@ export function ExpectancyTen({
     () => precomputedPicks ?? topExpectancy(races ?? [], entries ?? []),
     [entries, precomputedPicks, races]
   )
-  const [snsModalOpen, setSnsModalOpen] = useState(false)
+  const [snsModalMode, setSnsModalMode] = useState<SnsMode | null>(null)
   const dayResultStats = useMemo(() => expectancyResultStats(picks), [picks])
   const resultCaption = useMemo(
     () => (dayResultStats ? buildExpectancyResultCaption({ dateLabel, picks }) : null),
@@ -822,14 +932,32 @@ export function ExpectancyTen({
             <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
             <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setSnsModalOpen(true)}
-            disabled={picks.length === 0 && !chunichiCaption}
-            className="gold-shimmer inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg px-3.5 text-xs font-bold whitespace-nowrap text-white shadow-xs disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            SNS出力
-          </button>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSnsModalMode("instagram")}
+              disabled={picks.length === 0 && !chunichiCaption}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-3 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
+                <rect x="3" y="3" width="18" height="18" rx="5" />
+                <circle cx="12" cy="12" r="4" />
+                <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
+              </svg>
+              <span>Instagram</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setSnsModalMode("x")}
+              disabled={picks.length === 0 && !chunichiCaption}
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-3 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+              <span>X</span>
+            </button>
+          </div>
         </div>
         {dayResultStats ? (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-[#B7791F]/30 bg-[#FDF6E7] px-3 py-2 text-xs text-[#1A202C] tabular-nums sm:text-sm">
@@ -914,7 +1042,7 @@ export function ExpectancyTen({
       ) : (
         <p className="border-t border-foreground/10 px-4 py-4 text-sm text-muted-foreground sm:px-5">この開催日の注目馬はまだありません</p>
       )}
-      {snsModalOpen ? (
+      {snsModalMode ? (
         <ExpectancySnsModal
           dateLabel={dateLabel}
           fileDate={fileDate}
@@ -922,7 +1050,8 @@ export function ExpectancyTen({
           dayResultStats={dayResultStats}
           resultCaption={resultCaption}
           chunichiCaption={chunichiCaption}
-          onClose={() => setSnsModalOpen(false)}
+          initialMode={snsModalMode}
+          onClose={() => setSnsModalMode(null)}
         />
       ) : null}
     </div>

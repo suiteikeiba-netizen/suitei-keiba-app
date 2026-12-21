@@ -76,10 +76,10 @@ export function buildExpectancyResultCaption(input: {
     resultSiteUrl(),
     "#競馬AI #中央競馬 #競馬予想 #期待値 #データ競馬",
   ].join("\n")
-  const x = fitX(
-    `【${input.dateLabel}】AI注目馬10選`,
+  const x = fitXNoUrl(
+    `【${input.dateLabel}】AI注目馬10選 結果報告`,
     `複勝率${rate}%／複勝回収${placeRoi}%／単勝回収${winRoi}%`,
-    "#競馬AI #中央競馬"
+    "#競馬AI #中央競馬 #翠蹄"
   )
   return { instagram, x }
 }

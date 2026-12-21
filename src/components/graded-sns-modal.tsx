@@ -11,10 +11,11 @@ import {
 import {
   buildGradedSnsBundle,
   buildXIntentUrl,
-  countXWeight,
+  resolveSnsRacePhase,
+  xThreadReplyText,
   type GradedSnsSourceInput,
+  type SnsRacePhase,
 } from "@/lib/sns-post-data"
-import { siteUrl } from "@/lib/share"
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import {
   chunichiLockedCaption,
@@ -83,15 +84,19 @@ async function saveSingleSlide(slide: RenderedSnsSlide) {
 
 export function GradedSnsModal({
   source,
+  initialMode,
   onClose,
 }: {
   source: GradedSnsSourceInput
+  initialMode?: SnsMode
   onClose: () => void
 }) {
+  const [phase, setPhase] = useState<SnsRacePhase>(() => resolveSnsRacePhase(source.race))
   const [mode, setMode] = useState<SnsMode>(() =>
-    raceHasConfirmedResult(source.race) || showChunichiResultButtons(source.race.raceName, source.race.meetingDate)
+    initialMode ??
+    (raceHasConfirmedResult(source.race) || showChunichiResultButtons(source.race.raceName, source.race.meetingDate)
       ? "x"
-      : "instagram"
+      : "instagram")
   )
   const [courseFetch, setCourseFetch] = useState<{
     key: string
@@ -115,9 +120,21 @@ export function GradedSnsModal({
   })
   const [igSlides, setIgSlides] = useState<RenderedSnsSlide[]>([])
   const [xSlides, setXSlides] = useState<RenderedSnsSlide[]>([])
-  const [xTextOverride, setXTextOverride] = useState<string | null>(null)
-  const [xReplyOverride, setXReplyOverride] = useState<string | null>(null)
-  const [igCaptionOverride, setIgCaptionOverride] = useState<string | null>(null)
+  const [xTextOverrides, setXTextOverrides] = useState<Record<SnsRacePhase, string | null>>({
+    entries: null,
+    drawn: null,
+    result: null,
+  })
+  const [xReplyOverrides, setXReplyOverrides] = useState<Record<SnsRacePhase, string | null>>({
+    entries: null,
+    drawn: null,
+    result: null,
+  })
+  const [igCaptionOverrides, setIgCaptionOverrides] = useState<Record<SnsRacePhase, string | null>>({
+    entries: null,
+    drawn: null,
+    result: null,
+  })
   const [copiedTarget, setCopiedTarget] = useState<"x" | "x-reply" | "ig" | null>(null)
   const [resultCopied, setResultCopied] = useState<"x" | "ig" | null>(null)
   const [downloadingAll, setDownloadingAll] = useState(false)
@@ -172,8 +189,8 @@ export function GradedSnsModal({
   }, [courseKey, race.distance, race.surface, race.venue])
 
   const bundle = useMemo(
-    () => buildGradedSnsBundle(source, courseReport),
-    [courseReport, source]
+    () => buildGradedSnsBundle(source, courseReport, phase),
+    [courseReport, phase, source]
   )
   const isChunichiResult = showChunichiResultButtons(race.raceName, race.meetingDate)
   const hasConfirmedResult = raceHasConfirmedResult(race) || isChunichiResult
@@ -200,9 +217,10 @@ export function GradedSnsModal({
     return null
   }, [hasConfirmedResult, isChunichiResult, race, resultMarks])
 
-  const xText = xTextOverride ?? bundle.xPostText
-  const xReplyText = xReplyOverride ?? bundle.xReplyText
-  const igCaption = igCaptionOverride ?? bundle.igCaptionText
+  const defaultXReplyText = bundle.xReplyText || xThreadReplyText()
+  const xText = xTextOverrides[phase] ?? bundle.xPostText
+  const xReplyText = xReplyOverrides[phase] ?? defaultXReplyText
+  const igCaption = igCaptionOverrides[phase] ?? bundle.igCaptionText
 
   // Canvas画像生成（ブラウザクライアント側で即時描画・全3フェーズ自動切替）
   useEffect(() => {
@@ -244,9 +262,10 @@ export function GradedSnsModal({
     () => activeSlides.find((s) => s.id === zoomSlideId) ?? null,
     [activeSlides, zoomSlideId]
   )
-  const xWeight = useMemo(() => countXWeight(xText, ""), [xText])
-  const xReplyWeight = useMemo(() => countXWeight(xReplyText, siteUrl()), [xReplyText])
+  const xCharCount = xText.length
+  const xReplyCharCount = xReplyText.length
   const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
+  const xReplyIntentHref = useMemo(() => buildXIntentUrl(xReplyText), [xReplyText])
 
   async function copyResult(target: "x" | "ig", text: string) {
     try {
@@ -351,8 +370,38 @@ export function GradedSnsModal({
             </button>
           </div>
 
-          {/* コース統計バッジは切替タブのすぐ上 */}
-          <div className="mt-3 text-[11px]">
+          {/* 3段階手動フェーズ切替 ＆ コース統計バッジ */}
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
+            <div
+              role="group"
+              aria-label="出力フェーズ切替"
+              className="inline-flex items-center gap-1 rounded-full bg-black/25 p-0.5"
+            >
+              {(
+                [
+                  { id: "entries", label: "出走馬確定" },
+                  { id: "drawn", label: "枠順確定" },
+                  { id: "result", label: "結果報告" },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setPhase(item.id)
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors",
+                    phase === item.id
+                      ? "bg-[#E4C56A] text-[#14382F]"
+                      : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
+                  )}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
             {courseLoading ? (
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
                 <span className="size-3 animate-spin rounded-full border-2 border-[#E4C56A] border-t-transparent" />
@@ -525,7 +574,7 @@ export function GradedSnsModal({
               ) : null}
             </section>
           ) : null}
-          {/* Xモード：自動生成投稿文＆アクション（出走馬確定・枠番確定は2段ツリー構成／結果報告はURLなし1回完結） */}
+          {/* Xモード：全3段階共通ツリー型2回構成（1投稿目URLなし140文字以内＋2投稿目ツリー返信） */}
           {mode === "x" ? (
             <section className="space-y-4 rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
               <div>
@@ -533,12 +582,12 @@ export function GradedSnsModal({
                   <div>
                     <h3 className="text-sm font-bold text-[#1B4332]">
                       {bundle.phase === "result"
-                        ? "X 結果報告投稿文（URLなし・1回完結・編集可）"
-                        : `1投稿目：メイン投稿文（URLなし・【${bundle.phaseShortLabel}】・編集可）`}
+                        ? "1投稿目：結果報告ポスト（URLなし・140文字以内・編集可）"
+                        : `1投稿目：メイン投稿文（URLなし・【${bundle.phaseShortLabel}】・140文字以内・編集可）`}
                     </h3>
                     <p className="text-[11px] text-[#4A5568]">
                       {bundle.phase === "result"
-                        ? "確定着順・払戻・簡単な振り返り・ハッシュタグの1回完結投稿文です（URLなし・ツリー不要）。"
+                        ? "確定着順・払戻・振り返り・ハッシュタグのみ（URLと誘導文は2投稿目のツリー返信へ分離しています）。"
                         : `レース名・${bundle.phaseShortLabel}表記・${bundle.phase === "entries" ? "注目馬" : "推奨印"}・ハッシュタグのみ（URLと誘導文は2投稿目へ分離しています）。`}
                     </p>
                   </div>
@@ -546,16 +595,21 @@ export function GradedSnsModal({
                     <span
                       className={cn(
                         "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
-                        xWeight <= 280
+                        xCharCount <= 140
                           ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
                           : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
                       )}
                     >
-                      X文字数目安 {xWeight} / 280
+                      X文字数 {xCharCount} / 140
                     </span>
                     <button
                       type="button"
-                      onClick={() => setXTextOverride(null)}
+                      onClick={() =>
+                        setXTextOverrides((prev) => ({
+                          ...prev,
+                          [phase]: null,
+                        }))
+                      }
                       className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
                     >
                       自動文に戻す
@@ -564,7 +618,12 @@ export function GradedSnsModal({
                 </div>
                 <textarea
                   value={xText}
-                  onChange={(e) => setXTextOverride(e.target.value)}
+                  onChange={(e) =>
+                    setXTextOverrides((prev) => ({
+                      ...prev,
+                      [phase]: e.target.value,
+                    }))
+                  }
                   rows={6}
                   className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
                 />
@@ -582,7 +641,7 @@ export function GradedSnsModal({
                     {copiedTarget === "x"
                       ? "コピーしました"
                       : bundle.phase === "result"
-                        ? "結果投稿文をコピー"
+                        ? "1投稿目（結果文）をコピー"
                         : "1投稿目をコピー"}
                   </button>
                   <a
@@ -596,61 +655,77 @@ export function GradedSnsModal({
                 </div>
               </div>
 
-              {bundle.phase !== "result" && xReplyText ? (
-                <div className="border-t border-[#E2DFD4] pt-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-sm font-bold text-[#1B4332]">
-                        2投稿目：ツリー・返信欄用コメント（一言＆URL・編集可）
-                      </h4>
-                      <p className="text-[11px] text-[#4A5568]">
-                        1投稿目をポストした直後に、自分のポストへの返信（ツリー）として貼り付けてください。
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={cn(
-                          "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
-                          xReplyWeight <= 280
-                            ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
-                            : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
-                        )}
-                      >
-                        X文字数目安 {xReplyWeight} / 280
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setXReplyOverride(null)}
-                        className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
-                      >
-                        自動文に戻す
-                      </button>
-                    </div>
+              <div className="border-t border-[#E2DFD4] pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-bold text-[#1B4332]">
+                      2投稿目：ツリー・返信欄用コメント（一言＆URL・編集可）
+                    </h4>
+                    <p className="text-[11px] text-[#4A5568]">
+                      1投稿目をポストした直後に、自分のポストへの返信（ツリー）として貼り付けてください。
+                    </p>
                   </div>
-                  <textarea
-                    value={xReplyText}
-                    onChange={(e) => setXReplyOverride(e.target.value)}
-                    rows={3}
-                    className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
-                  />
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => copyText("x-reply", xReplyText)}
+                  <div className="flex items-center gap-2">
+                    <span
                       className={cn(
-                        "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition sm:text-sm",
-                        copiedTarget === "x-reply"
-                          ? "bg-[#15803D] text-white"
-                          : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                        "rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums",
+                        xReplyCharCount <= 140
+                          ? "bg-[#ECFDF5] text-[#15803D] ring-1 ring-[#86EFAC]"
+                          : "bg-rose-50 text-rose-700 ring-1 ring-rose-200"
                       )}
                     >
-                      {copiedTarget === "x-reply"
-                        ? "ツリー返信文をコピーしました"
-                        : "2投稿目（ツリー返信文）をコピー"}
+                      X文字数 {xReplyCharCount} / 140
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setXReplyOverrides((prev) => ({
+                          ...prev,
+                          [phase]: null,
+                        }))
+                      }
+                      className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
+                    >
+                      自動文に戻す
                     </button>
                   </div>
                 </div>
-              ) : null}
+                <textarea
+                  value={xReplyText}
+                  onChange={(e) =>
+                    setXReplyOverrides((prev) => ({
+                      ...prev,
+                      [phase]: e.target.value,
+                    }))
+                  }
+                  rows={3}
+                  className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
+                />
+                <div className="mt-2.5 flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => copyText("x-reply", xReplyText)}
+                    className={cn(
+                      "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 py-2 text-xs font-bold transition sm:text-sm",
+                      copiedTarget === "x-reply"
+                        ? "bg-[#15803D] text-white"
+                        : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                    )}
+                  >
+                    {copiedTarget === "x-reply"
+                      ? "ツリー返信文をコピーしました"
+                      : "2投稿目（ツリー返信文）をコピー"}
+                  </button>
+                  <a
+                    href={xReplyIntentHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-black px-4 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-neutral-800 sm:text-sm"
+                  >
+                    <span>X この内容でポストする（Xアプリ起動）</span>
+                  </a>
+                </div>
+              </div>
 
               <p className="text-[11px] text-[#4A5568]">
                 ※Xの仕様上、ポスト画面起動後に保存した画像を添付して投稿してください（縦長画像はスマホタイムラインで大きく表示されます）。
@@ -667,12 +742,19 @@ export function GradedSnsModal({
                     Instagram キャプション ＆ ハッシュタグ（自動生成・編集可）
                   </h3>
                   <p className="text-[11px] text-[#4A5568]">
-                    7枚カルーセルの目次・注目馬・ハッシュタグをワンタップでコピーできます。
+                    {bundle.phase === "result"
+                      ? "確定着順・確定印・振り返り・ハッシュタグをワンタップでコピーできます。"
+                      : "7枚カルーセルの目次・注目馬・ハッシュタグをワンタップでコピーできます。"}
                   </p>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIgCaptionOverride(null)}
+                  onClick={() =>
+                    setIgCaptionOverrides((prev) => ({
+                      ...prev,
+                      [phase]: null,
+                    }))
+                  }
                   className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
                 >
                   自動文に戻す
@@ -680,7 +762,12 @@ export function GradedSnsModal({
               </div>
               <textarea
                 value={igCaption}
-                onChange={(e) => setIgCaptionOverride(e.target.value)}
+                onChange={(e) =>
+                  setIgCaptionOverrides((prev) => ({
+                    ...prev,
+                    [phase]: e.target.value,
+                  }))
+                }
                 rows={9}
                 className="mt-2.5 w-full rounded-xl border border-[#D6D3C8] bg-[#FAF9F5] p-3 text-sm leading-6 text-[#1A202C] focus:border-[#1B4332] focus:bg-white focus:outline-none"
               />

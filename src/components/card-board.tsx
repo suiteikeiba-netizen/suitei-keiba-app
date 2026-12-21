@@ -12,7 +12,6 @@ import { WatchlistModal } from "@/components/watchlist-modal"
 import { ConfirmedPayouts } from "@/components/confirmed-payouts"
 import { RaceForecastPanel } from "@/components/race-forecast"
 import { RaceQuickNav } from "@/components/race-nav"
-import { ShareLink } from "@/components/share-link"
 import { pickRaceAiBundle, raceAiBundleHasUsableProbs, resolveRaceAiBundle } from "@/lib/ai-bundle"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, rideDisplayLabel, type CardRank, type HorseEvaluation } from "@/lib/card"
@@ -29,7 +28,6 @@ import {
 import { buildForecast, selectMarks } from "@/lib/forecast"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
-import { buildTweetHref } from "@/lib/share"
 import { resolveGraded } from "@/lib/race-grade"
 import { BOARD_BUSY_MESSAGE } from "@/lib/board-user-messages"
 import {
@@ -78,7 +76,7 @@ import {
 import type { CareerMarginHint } from "@/lib/career-table"
 import { isOpenMeetingCalendarDate } from "@/lib/locked-history-through"
 import { applyLiveRacePatch, formatBodyWeight, formatImpostKg, formatTrack, hasPopularityData, horseIdentityKey, isPreDrawHorse, isPreDrawRace, meetingDateLabel, meetingDays, type LiveRacePatch, type MeetingDay, type MeetingGroup, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
-import { resolveSnsRacePhase, snsPhaseLabels, type GradedSnsSourceInput } from "@/lib/sns-post-data"
+import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { inDataWindow } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
@@ -1725,7 +1723,7 @@ function pushRaceHistory(id: string) {
           : (currentAiBundle?.racePrediction?.predictedAt ?? null),
     })
   }, [currentAiBundle, currentAnalysis, preDraw, race])
-  const [headerSnsModalOpen, setHeaderSnsModalOpen] = useState(false)
+  const [headerSnsModalMode, setHeaderSnsModalMode] = useState<"instagram" | "x" | null>(null)
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null
   const isGradedForSns = Boolean(
@@ -1756,10 +1754,6 @@ function pushRaceHistory(id: string) {
     race,
     statBoard,
   ])
-  const headerSnsPhaseInfo = useMemo(
-    () => (gradedSnsSource ? snsPhaseLabels(resolveSnsRacePhase(gradedSnsSource.race)) : null),
-    [gradedSnsSource]
-  )
   useEffect(() => {
     if (!race) return
     const params = new URLSearchParams({
@@ -1815,16 +1809,6 @@ function pushRaceHistory(id: string) {
       cancel = true
     }
   }, [jockeyNamesKey, raceCourseKey])
-  const shareHref =
-    race && diagnosis
-      ? buildTweetHref({
-          raceNo: race.raceNo,
-          raceName: race.raceName,
-          level: diagnosis.level,
-          comment: diagnosis.comment,
-          raceId: race.id,
-        })
-      : ""
   const boardLinkScroll = useRef(boardFocus !== null && opening?.id === raceId)
   const scrolledRace = useRef<string | null>(null)
   useEffect(() => {
@@ -2163,22 +2147,30 @@ function pushRaceHistory(id: string) {
                   </div>
                 )
               })()}
-              {gradedSnsSource || (graded && shareHref) ? (
-                <div className={cn("mt-3 grid w-full gap-1.5", gradedSnsSource && graded && shareHref ? "grid-cols-2" : "grid-cols-1")}>
-                  {gradedSnsSource ? (
-                    <button
-                      type="button"
-                      onClick={() => setHeaderSnsModalOpen(true)}
-                      className="gold-shimmer inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg px-2 text-[11px] font-bold whitespace-nowrap text-white shadow-xs"
-                    >
-                      {headerSnsPhaseInfo ? `SNS出力（${headerSnsPhaseInfo.full}）` : "SNS出力（Instagram / X）"}
-                    </button>
-                  ) : null}
-                  {graded && shareHref ? (
-                    <div className="min-w-0 [&_a]:h-9! [&_a]:w-full [&_a]:justify-center [&_a]:gap-1! [&_a]:px-1! [&_a]:text-[11px]! [&_a]:whitespace-nowrap [&_svg]:h-3! [&_svg]:w-3!">
-                      <ShareLink href={shareHref} label="予想をシェア" />
-                    </div>
-                  ) : null}
+              {gradedSnsSource ? (
+                <div className="mt-3 grid w-full grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setHeaderSnsModalMode("instagram")}
+                    className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
+                      <rect x="3" y="3" width="18" height="18" rx="5" />
+                      <circle cx="12" cy="12" r="4" />
+                      <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
+                    </svg>
+                    <span>Instagram</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeaderSnsModalMode("x")}
+                    className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
+                      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                    </svg>
+                    <span>X</span>
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -3654,8 +3646,12 @@ function pushRaceHistory(id: string) {
           snsSource={gradedSnsSource}
         />
       ) : null}
-      {headerSnsModalOpen && gradedSnsSource ? (
-        <GradedSnsModal source={gradedSnsSource} onClose={() => setHeaderSnsModalOpen(false)} />
+      {headerSnsModalMode && gradedSnsSource ? (
+        <GradedSnsModal
+          source={gradedSnsSource}
+          initialMode={headerSnsModalMode}
+          onClose={() => setHeaderSnsModalMode(null)}
+        />
       ) : null}
       {race ? (
         <ConfirmedPayouts
