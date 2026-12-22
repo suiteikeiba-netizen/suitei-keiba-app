@@ -1,4 +1,4 @@
-# Windows タスクスケジューラへ登録する。
+﻿# Windows タスクスケジューラへ登録する。
 # 出馬表は木曜 17:00（出走確定後・土日両日）・金曜 12:05・土曜 12:05。確定成績は土日の 18:00。
 # 馬体重などの当日更新は土日 8:00 から 10 分おきで、12:05 の枠順確定とは別タスク。
 # 前日オッズは金曜 18:30（土曜分）と土曜 19:30（日曜分）に発売が始まる。昼の出馬表ではまだ無いので、発売後に別タスクで取る。
@@ -23,6 +23,9 @@ function Set-SuiteiTaskPowerConditions([string]$Name) {
   $existing.Settings.DisallowStartIfOnBatteries = $false
   $existing.Settings.StopIfGoingOnBatteries = $false
   $existing.Settings.StartWhenAvailable = $true
+  $existing.Settings.WakeToRun = $true
+  $existing.Settings.RestartCount = 3
+  $existing.Settings.RestartInterval = "PT5M"
   Set-ScheduledTask -InputObject $existing | Out-Null
 }
 
