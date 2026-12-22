@@ -2003,8 +2003,8 @@ async function main() {
     const aiPredSrc = readFileSync(resolve(root, "src/lib/ai-predictions.ts"), "utf8")
     const clientCacheFastSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
 
-    if (!lockedHistorySrc.includes('LOCKED_HISTORY_THROUGH = "2026-12-19"')) {
-      c11eFailures.push('locked-history-through.ts の LOCKED_HISTORY_THROUGH が "2026-12-19" ではない')
+    if (!lockedHistorySrc.includes('LOCKED_HISTORY_THROUGH = "2026-12-20"')) {
+      c11eFailures.push('locked-history-through.ts の LOCKED_HISTORY_THROUGH が "2026-12-20" ではない')
     }
     for (const [label, src] of [
       ["src/app/api/card/route.ts", routeFastSrc],
@@ -2128,7 +2128,7 @@ async function main() {
     }
 
     c11eDetails.push(
-      "基準日2026-12-19統一 ／ 画面10秒打ち切り維持 ／ fast DB+AI短縮+競合打ち切り ／ fast=1鮮度8秒待ち遮断 ／ partial短期キャッシュ維持"
+      "基準日2026-12-20統一 ／ 画面10秒打ち切り維持 ／ fast DB+AI短縮+競合打ち切り ／ fast=1鮮度8秒待ち遮断 ／ partial短期キャッシュ維持"
     )
   }
   results.push({
