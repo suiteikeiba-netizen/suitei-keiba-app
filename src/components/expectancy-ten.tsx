@@ -28,7 +28,7 @@ import { inDataWindow, todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
 
 type SnsMode = "instagram" | "x"
-type ExpectancySnsPhase = "forecast" | "result"
+type ExpectancySnsPhase = "forecast" | "update" | "result"
 
 type ExpectancySnsSlide = {
   id: string
@@ -99,16 +99,24 @@ function formatPickSeat(pick: ExpectancyPick) {
   return `${pick.venue}${pick.raceNo}R ${num} ${pick.name}`
 }
 
-function buildForecastXText(dateLabel: string, picks: ExpectancyPick[]) {
+function buildForecastXText(dateLabel: string, picks: ExpectancyPick[], phase: "forecast" | "update" = "forecast") {
   const topLines = picks.slice(0, 3).map((pick) => `${pick.place}. ${formatPickSeat(pick)}`)
+  const heading =
+    phase === "update"
+      ? `【${dateLabel}・直前更新版】オッズ確定・注目馬10選`
+      : `【${dateLabel}】本日の高期待値・注目馬10選`
+  const lead =
+    phase === "update"
+      ? "最新オッズ反映後の鉄板軸5頭・妙味中穴5頭を更新"
+      : "鉄板軸5頭・妙味中穴5頭をAIデータで厳選"
   const body = [
-    "鉄板軸5頭・妙味中穴5頭をAIデータで厳選",
+    lead,
     ...topLines,
     picks.length > 3 ? "ほか全10頭は画像一覧にて公開中" : "",
   ]
     .filter(Boolean)
     .join("\n")
-  return fitXNoUrl(`【${dateLabel}】本日の高期待値・注目馬10選`, body, expectancyCaption(dateLabel, picks))
+  return fitXNoUrl(heading, body, expectancyCaption(dateLabel, picks))
 }
 
 function buildForecastIgCaption(dateLabel: string, picks: ExpectancyPick[]) {
@@ -144,6 +152,15 @@ function buildExpectancyXReplyText(
       .filter(Boolean)
       .join("\n")
   }
+  if (phase === "update") {
+    return [
+      `▼ 【${dateLabel}・直前更新版】最新オッズ反映済みの注目馬10選・全レースAI見解はこちら`,
+      url || "",
+      expectancyCaption(dateLabel, picks),
+    ]
+      .filter(Boolean)
+      .join("\n")
+  }
   return [
     `▼ 【${dateLabel}】注目馬10選（鉄板軸5頭・妙味中穴5頭）の詳細・最新オッズはこちら`,
     url || "",
@@ -173,26 +190,35 @@ function ExpectancySnsModal({
   onClose: () => void
 }) {
   const hasResult = Boolean(dayResultStats)
+  const mode: SnsMode = initialMode ?? (hasResult ? "x" : "instagram")
+  const isInstagram = mode === "instagram"
   const [phase, setPhase] = useState<ExpectancySnsPhase>(() => (hasResult ? "result" : "forecast"))
-  const [mode, setMode] = useState<SnsMode>(() => initialMode ?? (hasResult ? "x" : "instagram"))
   const [slides, setSlides] = useState<ExpectancySnsSlide[]>([])
   const [xTextOverrides, setXTextOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
     forecast: null,
+    update: null,
     result: null,
   })
   const [xReplyOverrides, setXReplyOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
     forecast: null,
+    update: null,
     result: null,
   })
   const [igCaptionOverrides, setIgCaptionOverrides] = useState<Record<ExpectancySnsPhase, string | null>>({
     forecast: null,
+    update: null,
     result: null,
   })
   const [copiedTarget, setCopiedTarget] = useState<"x" | "x-reply" | "ig" | "chunichi-x" | "chunichi-ig" | null>(null)
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
 
-  const activePhase: ExpectancySnsPhase = phase === "result" && hasResult ? "result" : "forecast"
+  const activePhase: ExpectancySnsPhase =
+    phase === "result" && hasResult
+      ? "result"
+      : !isInstagram && phase === "update"
+        ? "update"
+        : "forecast"
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -255,7 +281,7 @@ function ExpectancySnsModal({
 
   const defaultXText = useMemo(() => {
     if (activePhase === "result" && resultCaption) return resultCaption.x
-    return buildForecastXText(dateLabel, picks)
+    return buildForecastXText(dateLabel, picks, activePhase === "update" ? "update" : "forecast")
   }, [activePhase, dateLabel, picks, resultCaption])
 
   const defaultIgCaption = useMemo(() => {
@@ -332,145 +358,200 @@ function ExpectancySnsModal({
         onClose={onClose}
         panelClassName="max-w-5xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
       >
-        {/* モーダルヘッダー（重賞SNS出力モーダルと完全同一構造） */}
-        <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
+        {/* モーダルヘッダー（Instagram専用＝グラデーション基調 ／ X専用＝黒・ダーク基調） */}
+        <div
+          className={cn(
+            modalHeaderClass,
+            "border-b px-4 py-3.5 text-white sm:px-6",
+            isInstagram
+              ? "border-[#E1306C]/35 bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737]"
+              : "border-white/15 bg-[#0F1419]"
+          )}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2
-                id="expectancy-sns-modal-title"
-                className="flex flex-wrap items-center gap-2 font-heading text-xl font-bold text-white sm:text-2xl"
-              >
-                <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
+              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide",
+                    isInstagram ? "bg-white text-[#C13584]" : "bg-white text-[#0F1419]"
+                  )}
+                >
+                  {isInstagram ? "Instagram専用" : "X（旧Twitter）専用"}
+                </span>
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                   注目馬10選
                 </span>
-                <span className="rounded border border-[#E4C56A]/65 bg-white/10 px-2 py-0.5 text-xs font-bold text-[#E4C56A]">
-                  {activePhase === "result" ? "【結果報告版】" : "【予想版】"}
+                <span className="rounded border border-white/35 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-white">
+                  {activePhase === "result"
+                    ? "【確定後・結果報告版】"
+                    : activePhase === "update"
+                      ? "【直前・更新版】"
+                      : "【開催前・予想版】"}
                 </span>
+              </div>
+              <h2
+                id="expectancy-sns-modal-title"
+                className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-heading text-lg font-bold text-white sm:text-2xl"
+              >
                 <span>本日の高期待値・注目馬10選</span>
-                <span className="text-xs font-medium text-[#F6F3EA]/80">{dateLabel}</span>
+                <span className="text-xs font-medium text-white/80">{dateLabel}</span>
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
+              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-white/35 bg-black/20 px-2.5 py-1 text-[11px] font-bold leading-none text-white hover:bg-black/35"
             >
               × 閉じる
             </button>
           </div>
 
-          {/* 開催前（予想版）／確定後（結果報告版）切替 ＆ 集計ステータス */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
-            <div
-              role="group"
-              aria-label="出力フェーズ切替"
-              className="inline-flex items-center gap-1 rounded-full bg-black/25 p-0.5"
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  setPhase("forecast")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors",
-                  activePhase === "forecast"
-                    ? "bg-[#E4C56A] text-[#14382F]"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
+          {/* 段階切替ステップUI（Instagram：2段階 ／ X：3段階） ＆ 保存ボタン */}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {isInstagram ? (
+              <div
+                role="tablist"
+                aria-label="Instagram投稿段階切替"
+                className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:max-w-lg"
               >
-                開催前（予想版）
-              </button>
-              <button
-                type="button"
-                disabled={!hasResult}
-                onClick={() => {
-                  setPhase("result")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-40",
-                  activePhase === "result"
-                    ? "bg-[#E4C56A] text-[#14382F]"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                確定後（結果報告版）
-              </button>
-            </div>
-
-            {dayResultStats ? (
-              <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35 tabular-nums">
-                確定 {dayResultStats.settled}頭 ／ 複勝率 {dayResultStats.placeRate.toFixed(1)}% ／ 複勝回収{" "}
-                {dayResultStats.placeRoi.toFixed(1)}% ／ 単勝回収 {dayResultStats.winRoi.toFixed(1)}%
-              </span>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePhase === "forecast"}
+                  onClick={() => {
+                    setPhase("forecast")
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors",
+                    activePhase === "forecast"
+                      ? "bg-white text-[#C13584] shadow-sm"
+                      : "text-white/90 hover:bg-white/15 hover:text-white"
+                  )}
+                >
+                  <span className="text-[10px] leading-tight font-extrabold opacity-80">第1段階</span>
+                  <span className="text-[11px] leading-tight font-bold sm:text-xs">開催前（予想版）</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePhase === "result"}
+                  disabled={!hasResult}
+                  onClick={() => {
+                    setPhase("result")
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                    activePhase === "result"
+                      ? "bg-white text-[#C13584] shadow-sm"
+                      : "text-white/90 hover:bg-white/15 hover:text-white"
+                  )}
+                >
+                  <span className="text-[10px] leading-tight font-extrabold opacity-80">第2段階</span>
+                  <span className="text-[11px] leading-tight font-bold sm:text-xs">確定後（結果報告版）</span>
+                </button>
+              </div>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
-                全{picks.length}頭（開催前データで生成済）
-              </span>
+              <div
+                role="tablist"
+                aria-label="X投稿段階切替"
+                className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-white/10 p-1 sm:max-w-2xl"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePhase === "forecast"}
+                  onClick={() => {
+                    setPhase("forecast")
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-center transition-colors",
+                    activePhase === "forecast"
+                      ? "bg-white text-[#0F1419] shadow-sm"
+                      : "text-white/85 hover:bg-white/15 hover:text-white"
+                  )}
+                >
+                  <span className="text-[10px] leading-tight font-extrabold opacity-75">第1段階</span>
+                  <span className="text-[11px] leading-tight font-bold sm:text-xs">開催前</span>
+                  <span className="hidden text-[10px] leading-tight opacity-75 sm:inline">予想・展望版</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePhase === "update"}
+                  onClick={() => {
+                    setPhase("update")
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-center transition-colors",
+                    activePhase === "update"
+                      ? "bg-white text-[#0F1419] shadow-sm"
+                      : "text-white/85 hover:bg-white/15 hover:text-white"
+                  )}
+                >
+                  <span className="text-[10px] leading-tight font-extrabold opacity-75">第2段階</span>
+                  <span className="text-[11px] leading-tight font-bold sm:text-xs">直前・更新版</span>
+                  <span className="hidden text-[10px] leading-tight opacity-75 sm:inline">オッズ確定・更新</span>
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activePhase === "result"}
+                  disabled={!hasResult}
+                  onClick={() => {
+                    setPhase("result")
+                    setZoomSlideId(null)
+                  }}
+                  className={cn(
+                    "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-center transition-colors disabled:cursor-not-allowed disabled:opacity-40",
+                    activePhase === "result"
+                      ? "bg-white text-[#0F1419] shadow-sm"
+                      : "text-white/85 hover:bg-white/15 hover:text-white"
+                  )}
+                >
+                  <span className="text-[10px] leading-tight font-extrabold opacity-75">第3段階</span>
+                  <span className="text-[11px] leading-tight font-bold sm:text-xs">確定後</span>
+                  <span className="hidden text-[10px] leading-tight opacity-75 sm:inline">結果・ツリー2回</span>
+                </button>
+              </div>
             )}
-          </div>
-
-          {/* 2モード切替タブ ＆ 一括保存ボタン */}
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="tablist"
-              aria-label="SNSモード切替"
-              className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:w-auto sm:min-w-[26rem]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "instagram"}
-                onClick={() => {
-                  setMode("instagram")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
-                  mode === "instagram"
-                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                {slides.length > 1
-                  ? `Instagram用（4:5・${slides.length}枚）`
-                  : "Instagram用（4:5・縦長1080×1350）"}
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "x"}
-                onClick={() => {
-                  setMode("x")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
-                  mode === "x"
-                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                {activePhase === "result"
-                  ? "X（旧Twitter）用（縦長1080×1350＋結果文）"
-                  : "X（旧Twitter）用（縦長1080×1350＋予想文）"}
-              </button>
-            </div>
 
             <button
               type="button"
               disabled={downloadingAll || slides.length === 0}
               onClick={handleDownloadAll}
-              className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+              className={cn(
+                "min-h-10 shrink-0 cursor-pointer rounded-full px-4 py-2 text-xs font-extrabold shadow-sm transition hover:brightness-105 disabled:opacity-50",
+                isInstagram ? "bg-white text-[#C13584]" : "bg-white text-[#0F1419]"
+              )}
             >
               {downloadingAll
                 ? "保存中..."
                 : slides.length > 1
                   ? `全${slides.length}枚をまとめて保存`
-                  : "画像を保存"}
+                  : isInstagram
+                    ? "Instagram画像を保存"
+                    : "X画像を保存"}
             </button>
+          </div>
+
+          {/* 集計ステータス */}
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            {dayResultStats ? (
+              <span className="inline-flex items-center rounded-full bg-black/25 px-2.5 py-0.5 font-semibold text-white/95 tabular-nums">
+                確定 {dayResultStats.settled}頭 ／ 複勝率 {dayResultStats.placeRate.toFixed(1)}% ／ 複勝回収{" "}
+                {dayResultStats.placeRoi.toFixed(1)}% ／ 単勝回収 {dayResultStats.winRoi.toFixed(1)}%
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-black/25 px-2.5 py-0.5 text-white/90">
+                全{picks.length}頭（開催前データで生成済）
+              </span>
+            )}
           </div>
         </div>
 
@@ -485,12 +566,16 @@ function ExpectancySnsModal({
                     <h3 className="text-sm font-bold text-[#1B4332]">
                       {activePhase === "result"
                         ? "1投稿目：結果報告ポスト（URLなし・140文字以内・編集可）"
-                        : "1投稿目：メイン投稿文（URLなし・【予想版】・140文字以内・編集可）"}
+                        : activePhase === "update"
+                          ? "1投稿目：直前・更新版ポスト（URLなし・140文字以内・編集可）"
+                          : "1投稿目：メイン投稿文（URLなし・【予想版】・140文字以内・編集可）"}
                     </h3>
                     <p className="text-[11px] text-[#4A5568]">
                       {activePhase === "result"
                         ? "確定着順・馬券内率・単複回収率をまとめた親ポストです（URLは2投稿目のツリー返信へ分離しています）。"
-                        : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
+                        : activePhase === "update"
+                          ? "最新オッズ確定後の注目馬10選（鉄板軸5頭・妙味中穴5頭）の更新ポストです（URLは2投稿目のツリー返信へ分離しています）。"
+                          : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">
@@ -681,7 +766,7 @@ function ExpectancySnsModal({
                     "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
                     copiedTarget === "ig"
                       ? "bg-[#15803D] text-white"
-                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                      : "bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] text-white hover:brightness-105"
                   )}
                 >
                   {copiedTarget === "ig" ? "キャプションをコピーしました" : "キャプション＆ハッシュタグをコピー"}
@@ -690,41 +775,55 @@ function ExpectancySnsModal({
             </section>
           ) : null}
 
-          {/* 2026-12-12 中日新聞杯G3 結果報告ショートカット（該当開催日のみ） */}
+          {/* 2026-12-12 中日新聞杯G3 結果報告ショートカット（該当開催日のみ・選択SNS専用） */}
           {chunichiCaption ? (
-            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
-              <h3 className="text-sm font-bold text-[#E4C56A]">中日新聞杯G3 結果報告（Instagram・X用）</h3>
+            <section
+              className={cn(
+                "rounded-2xl border p-4 text-white",
+                isInstagram
+                  ? "border-[#E1306C]/35 bg-gradient-to-r from-[#833AB4] via-[#C13584] to-[#E1306C]"
+                  : "border-white/15 bg-[#0F1419]"
+              )}
+            >
+              <h3 className="text-sm font-bold text-white">
+                {isInstagram ? "中日新聞杯G3 結果報告（Instagram専用）" : "中日新聞杯G3 結果報告（X専用）"}
+              </h3>
               <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => downloadChunichiResultInstagram()}
-                  className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:brightness-105"
-                >
-                  中日新聞杯G3結果（Instagram）
-                </button>
-                <button
-                  type="button"
-                  onClick={() => downloadChunichiResultX()}
-                  className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A] transition hover:bg-white/10"
-                >
-                  中日新聞杯G3結果（X）
-                </button>
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void copyText("chunichi-x", chunichiCaption.x)}
-                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                >
-                  {copiedTarget === "chunichi-x" ? "コピーしました" : "結果投稿文をコピー（X・140文字以内）"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void copyText("chunichi-ig", chunichiCaption.instagram)}
-                  className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F] transition hover:bg-[#F6F3EA]"
-                >
-                  {copiedTarget === "chunichi-ig" ? "コピーしました" : "結果キャプションをコピー（Instagram用）"}
-                </button>
+                {isInstagram ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => downloadChunichiResultInstagram()}
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584] transition hover:brightness-105"
+                    >
+                      中日新聞杯G3結果（Instagram縦長）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText("chunichi-ig", chunichiCaption.instagram)}
+                      className="cursor-pointer rounded-full border border-white/75 bg-transparent px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/15"
+                    >
+                      {copiedTarget === "chunichi-ig" ? "コピーしました" : "結果キャプションをコピー（Instagram専用）"}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => downloadChunichiResultX()}
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419] transition hover:brightness-105"
+                    >
+                      中日新聞杯G3結果（X縦長）
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void copyText("chunichi-x", chunichiCaption.x)}
+                      className="cursor-pointer rounded-full border border-white/75 bg-transparent px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/15"
+                    >
+                      {copiedTarget === "chunichi-x" ? "コピーしました" : "結果投稿文をコピー（X専用・140文字以内）"}
+                    </button>
+                  </>
+                )}
               </div>
             </section>
           ) : null}
@@ -789,7 +888,12 @@ function ExpectancySnsModal({
                       <button
                         type="button"
                         onClick={() => void saveSingleSlide(slide)}
-                        className="cursor-pointer rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#235340]"
+                        className={cn(
+                          "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition",
+                          isInstagram
+                            ? "bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] hover:brightness-105"
+                            : "bg-[#0F1419] hover:bg-black"
+                        )}
                       >
                         この画像を保存
                       </button>

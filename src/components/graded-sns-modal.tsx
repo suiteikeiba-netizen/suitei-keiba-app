@@ -91,13 +91,25 @@ export function GradedSnsModal({
   initialMode?: SnsMode
   onClose: () => void
 }) {
-  const [phase, setPhase] = useState<SnsRacePhase>(() => resolveSnsRacePhase(source.race))
-  const [mode, setMode] = useState<SnsMode>(() =>
+  const mode: SnsMode =
     initialMode ??
     (raceHasConfirmedResult(source.race) || showChunichiResultButtons(source.race.raceName, source.race.meetingDate)
       ? "x"
       : "instagram")
-  )
+  const isInstagram = mode === "instagram"
+  const preRacePhase: SnsRacePhase = useMemo(() => {
+    const resolved = resolveSnsRacePhase(source.race)
+    if (resolved !== "result") return resolved
+    const hasDraw = source.race.horses.some((h) => h.number > 0)
+    return hasDraw ? "drawn" : "entries"
+  }, [source.race])
+  const [phase, setPhase] = useState<SnsRacePhase>(() => {
+    const resolved = resolveSnsRacePhase(source.race)
+    if (mode === "instagram") {
+      return resolved === "result" ? "result" : preRacePhase
+    }
+    return resolved
+  })
   const [courseFetch, setCourseFetch] = useState<{
     key: string
     report: CourseReport | null
@@ -188,9 +200,20 @@ export function GradedSnsModal({
     }
   }, [courseKey, race.distance, race.surface, race.venue])
 
+  const effectivePhase: SnsRacePhase =
+    isInstagram && phase !== "result" ? preRacePhase : phase
+  const xPhaseLabel =
+    effectivePhase === "entries"
+      ? "第1段階・開催前（予想・展望版）"
+      : effectivePhase === "drawn"
+        ? "第2段階・直前・更新版"
+        : "第3段階・確定後（結果報告）"
+  const igPhaseLabel =
+    effectivePhase === "result" ? "第2段階・確定後（結果報告版）" : "第1段階・開催前（予想版）"
+
   const bundle = useMemo(
-    () => buildGradedSnsBundle(source, courseReport, phase),
-    [courseReport, phase, source]
+    () => buildGradedSnsBundle(source, courseReport, effectivePhase),
+    [courseReport, effectivePhase, source]
   )
   const isChunichiResult = showChunichiResultButtons(race.raceName, race.meetingDate)
   const hasConfirmedResult = raceHasConfirmedResult(race) || isChunichiResult
@@ -218,9 +241,9 @@ export function GradedSnsModal({
   }, [hasConfirmedResult, isChunichiResult, race, resultMarks])
 
   const defaultXReplyText = bundle.xReplyText || xThreadReplyText()
-  const xText = xTextOverrides[phase] ?? bundle.xPostText
-  const xReplyText = xReplyOverrides[phase] ?? defaultXReplyText
-  const igCaption = igCaptionOverrides[phase] ?? bundle.igCaptionText
+  const xText = xTextOverrides[effectivePhase] ?? bundle.xPostText
+  const xReplyText = xReplyOverrides[effectivePhase] ?? defaultXReplyText
+  const igCaption = igCaptionOverrides[effectivePhase] ?? bundle.igCaptionText
 
   // Canvas画像生成（ブラウザクライアント側で即時描画・全3フェーズ自動切替）
   useEffect(() => {
@@ -342,234 +365,274 @@ export function GradedSnsModal({
       onClose={onClose}
       panelClassName="max-w-5xl border border-[#B7791F]/40 bg-[#FAF9F5] text-[#1A202C] shadow-2xl"
     >
-        {/* モーダルヘッダー（スクロールしても画面上部に固定） */}
-        <div className={cn(modalHeaderClass, "border-b border-[#E2DFD4] bg-[#14382F] px-4 py-3.5 text-[#F6F3EA] sm:px-6")}>
+        {/* モーダルヘッダー（Instagram専用＝グラデーション基調 ／ X専用＝黒・ダーク基調） */}
+        <div
+          className={cn(
+            modalHeaderClass,
+            "border-b px-4 py-3.5 text-white sm:px-6",
+            isInstagram
+              ? "border-[#E1306C]/35 bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737]"
+              : "border-white/15 bg-[#0F1419]"
+          )}
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <h2
-                id="graded-sns-modal-title"
-                className="flex flex-wrap items-center gap-2 font-heading text-xl font-bold text-white sm:text-2xl"
-              >
-                <span className="rounded bg-[#E4C56A] px-1.5 py-0.5 text-xs font-extrabold text-[#14382F]">
+              <div className="mb-1 flex flex-wrap items-center gap-1.5">
+                <span
+                  className={cn(
+                    "inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-extrabold tracking-wide",
+                    isInstagram ? "bg-white text-[#C13584]" : "bg-white text-[#0F1419]"
+                  )}
+                >
+                  {isInstagram ? "Instagram専用" : "X（旧Twitter）専用"}
+                </span>
+                <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
                   {bundle.gradeBadge}
                 </span>
-                <span className="rounded border border-[#E4C56A]/65 bg-white/10 px-2 py-0.5 text-xs font-bold text-[#E4C56A]">
-                  【{bundle.phaseLabel}】
+                <span className="rounded border border-white/35 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-white">
+                  【{isInstagram ? igPhaseLabel : xPhaseLabel}】
                 </span>
+              </div>
+              <h2
+                id="graded-sns-modal-title"
+                className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-heading text-lg font-bold text-white sm:text-2xl"
+              >
                 <span>{bundle.raceName}</span>
-                <span className="text-xs font-medium text-[#F6F3EA]/80">{bundle.courseSummary}</span>
+                <span className="text-xs font-medium text-white/80">{bundle.courseSummary}</span>
               </h2>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="閉じる"
-              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-[#E4C56A]/45 bg-white/10 px-2 py-1 text-[11px] font-bold leading-none text-[#F6F3EA] hover:bg-white/20"
+              className="min-h-9 shrink-0 cursor-pointer rounded-md border border-white/35 bg-black/20 px-2.5 py-1 text-[11px] font-bold leading-none text-white hover:bg-black/35"
             >
               × 閉じる
             </button>
           </div>
 
-          {/* 3段階手動フェーズ切替 ＆ コース統計バッジ */}
-          <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px]">
-            <div
-              role="group"
-              aria-label="出力フェーズ切替"
-              className="inline-flex items-center gap-1 rounded-full bg-black/25 p-0.5"
-            >
-              {(
-                [
-                  { id: "entries", label: "出走馬確定" },
-                  { id: "drawn", label: "枠順確定" },
-                  { id: "result", label: "結果報告" },
-                ] as const
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    setPhase(item.id)
-                    setZoomSlideId(null)
-                  }}
-                  className={cn(
-                    "cursor-pointer rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors",
-                    phase === item.id
-                      ? "bg-[#E4C56A] text-[#14382F]"
-                      : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                  )}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            {courseLoading ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-2.5 py-1 text-[#E4C56A]">
-                <span className="size-3 animate-spin rounded-full border-2 border-[#E4C56A] border-t-transparent" />
-                過去5年コースデータ読込中...
-              </span>
-            ) : bundle.courseTrends.ready ? (
-              <span className="inline-flex items-center rounded-full bg-[#ECFDF5]/15 px-2.5 py-1 font-semibold text-[#86EFAC] ring-1 ring-[#86EFAC]/35">
-                コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
-              </span>
+          {/* 段階切替ステップUI（Instagram：2段階 ／ X：3段階） */}
+          <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            {isInstagram ? (
+              <div
+                role="tablist"
+                aria-label="Instagram投稿段階切替"
+                className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:max-w-lg"
+              >
+                {(
+                  [
+                    { id: preRacePhase, step: "第1段階", label: "開催前（予想版）" },
+                    { id: "result" as const, step: "第2段階", label: "確定後（結果報告版）" },
+                  ] as const
+                ).map((item) => {
+                  const active = item.id === "result" ? effectivePhase === "result" : effectivePhase !== "result"
+                  return (
+                    <button
+                      key={item.step}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setPhase(item.id)
+                        setZoomSlideId(null)
+                      }}
+                      className={cn(
+                        "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors",
+                        active
+                          ? "bg-white text-[#C13584] shadow-sm"
+                          : "text-white/90 hover:bg-white/15 hover:text-white"
+                      )}
+                    >
+                      <span className="text-[10px] leading-tight font-extrabold opacity-80">{item.step}</span>
+                      <span className="text-[11px] leading-tight font-bold sm:text-xs">{item.label}</span>
+                    </button>
+                  )
+                })}
+              </div>
             ) : (
-              <span className="inline-flex items-center rounded-full bg-amber-500/20 px-2.5 py-1 text-amber-200">
-                {courseError ?? "基本データで生成済"}
-              </span>
+              <div
+                role="tablist"
+                aria-label="X投稿段階切替"
+                className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-white/10 p-1 sm:max-w-2xl"
+              >
+                {(
+                  [
+                    { id: "entries" as const, step: "第1段階", label: "開催前", sub: "予想・展望版" },
+                    { id: "drawn" as const, step: "第2段階", label: "直前・更新版", sub: "オッズ確定・更新" },
+                    { id: "result" as const, step: "第3段階", label: "確定後", sub: "結果・ツリー2回" },
+                  ] as const
+                ).map((item) => {
+                  const active = effectivePhase === item.id
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      onClick={() => {
+                        setPhase(item.id)
+                        setZoomSlideId(null)
+                      }}
+                      className={cn(
+                        "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-center transition-colors",
+                        active
+                          ? "bg-white text-[#0F1419] shadow-sm"
+                          : "text-white/85 hover:bg-white/15 hover:text-white"
+                      )}
+                    >
+                      <span className="text-[10px] leading-tight font-extrabold opacity-75">{item.step}</span>
+                      <span className="text-[11px] leading-tight font-bold sm:text-xs">{item.label}</span>
+                      <span className="hidden text-[10px] leading-tight opacity-75 sm:inline">{item.sub}</span>
+                    </button>
+                  )
+                })}
+              </div>
             )}
-          </div>
-
-          {/* 2モード切替タブ */}
-          <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <div
-              role="tablist"
-              aria-label="SNSモード切替"
-              className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:w-auto sm:min-w-[26rem]"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "instagram"}
-                onClick={() => {
-                  setMode("instagram")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
-                  mode === "instagram"
-                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                Instagram用（4:5・7枚）
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "x"}
-                onClick={() => {
-                  setMode("x")
-                  setZoomSlideId(null)
-                }}
-                className={cn(
-                  "cursor-pointer rounded-lg px-3 py-2 text-xs font-bold transition-colors sm:text-sm",
-                  mode === "x"
-                    ? "bg-[#E4C56A] text-[#14382F] shadow-sm"
-                    : "text-[#F6F3EA]/85 hover:bg-white/10 hover:text-white"
-                )}
-              >
-                {bundle.phase === "result"
-                  ? "X（旧Twitter）用（縦長1080×1350＋結果文）"
-                  : "X（旧Twitter）用（3:4・1枚＋2段ツリー文）"}
-              </button>
-            </div>
 
             <button
               type="button"
               disabled={downloadingAll || activeSlides.length === 0}
               onClick={handleDownloadAll}
-              className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-extrabold text-[#14382F] shadow-sm transition hover:brightness-105 disabled:opacity-50"
+              className={cn(
+                "min-h-10 shrink-0 cursor-pointer rounded-full px-4 py-2 text-xs font-extrabold shadow-sm transition hover:brightness-105 disabled:opacity-50",
+                isInstagram ? "bg-white text-[#C13584]" : "bg-white text-[#0F1419]"
+              )}
             >
               {downloadingAll
                 ? "保存中..."
-                : mode === "instagram"
-                  ? "全7枚をまとめて保存"
-                  : "保存"}
+                : isInstagram
+                  ? "Instagram画像をまとめて保存"
+                  : "X画像を保存"}
             </button>
+          </div>
+
+          {/* コース統計ステータス */}
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+            {courseLoading ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-black/25 px-2.5 py-0.5 text-white/90">
+                <span className="size-3 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                過去5年コースデータ読込中...
+              </span>
+            ) : bundle.courseTrends.ready ? (
+              <span className="inline-flex items-center rounded-full bg-black/25 px-2.5 py-0.5 font-semibold text-white/95">
+                コース統計反映済（{bundle.courseTrends.totalStarts.toLocaleString()}走）
+              </span>
+            ) : (
+              <span className="inline-flex items-center rounded-full bg-black/25 px-2.5 py-0.5 text-white/90">
+                {courseError ?? "基本データで生成済"}
+              </span>
+            )}
           </div>
         </div>
 
         {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
         <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
-          {hasConfirmedResult ? (
-            <section className="rounded-2xl border border-[#C6A15A]/45 bg-[#14382F] p-4 text-[#F6F3EA]">
-              <h3 className="text-sm font-bold text-[#E4C56A]">重賞レース結果報告カード（X縦長・Instagram用）</h3>
-              <p className="mt-1 text-[11px] leading-5 text-[#F6F3EA]/80">
-                確定着順（1着〜3着）・確定払戻金・的中バッジ・AIデータ振り返り・反省を収めた縦長結果報告画像を書き出します。
+          {hasConfirmedResult && effectivePhase === "result" ? (
+            <section
+              className={cn(
+                "rounded-2xl border p-4 text-white",
+                isInstagram
+                  ? "border-[#E1306C]/35 bg-gradient-to-r from-[#833AB4] via-[#C13584] to-[#E1306C]"
+                  : "border-white/15 bg-[#0F1419]"
+              )}
+            >
+              <h3 className="text-sm font-bold text-white">
+                {isInstagram
+                  ? "重賞レース結果報告カード（Instagram専用）"
+                  : "重賞レース結果報告カード（X専用）"}
+              </h3>
+              <p className="mt-1 text-[11px] leading-5 text-white/85">
+                確定着順（1着〜3着）・確定払戻金・的中バッジ・AIデータ振り返り・反省を収めた結果報告画像を書き出します。
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {isChunichiResult ? (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => downloadChunichiResultX()}
-                      className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-                    >
-                      X縦長（1080×1350）
-                    </button>
+                {isInstagram ? (
+                  isChunichiResult ? (
                     <button
                       type="button"
                       onClick={() => downloadChunichiResultInstagram()}
-                      className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A]"
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
                     >
                       Instagram縦長（1080×1350）
                     </button>
-                  </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadGradedResultInstagram(
+                            {
+                              race,
+                              marks: resultMarks,
+                              gradeLabel: bundle.gradeBadge,
+                            },
+                            "portrait"
+                          )
+                        }
+                        className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
+                      >
+                        Instagram縦長（1080×1350）
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadGradedResultInstagram(
+                            {
+                              race,
+                              marks: resultMarks,
+                              gradeLabel: bundle.gradeBadge,
+                            },
+                            "square"
+                          )
+                        }
+                        className="cursor-pointer rounded-full border border-white/75 bg-transparent px-3.5 py-1.5 text-xs font-bold text-white"
+                      >
+                        Instagram正方形（1080×1080）
+                      </button>
+                    </>
+                  )
+                ) : isChunichiResult ? (
+                  <button
+                    type="button"
+                    onClick={() => downloadChunichiResultX()}
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
+                  >
+                    X縦長（1080×1350）
+                  </button>
                 ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadGradedResultX({
-                          race,
-                          marks: resultMarks,
-                          gradeLabel: bundle.gradeBadge,
-                        })
-                      }
-                      className="cursor-pointer rounded-full bg-[#E4C56A] px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-                    >
-                      X縦長（1080×1350）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadGradedResultInstagram(
-                          {
-                            race,
-                            marks: resultMarks,
-                            gradeLabel: bundle.gradeBadge,
-                          },
-                          "square"
-                        )
-                      }
-                      className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A]"
-                    >
-                      Instagram正方形（1080×1080）
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadGradedResultInstagram(
-                          {
-                            race,
-                            marks: resultMarks,
-                            gradeLabel: bundle.gradeBadge,
-                          },
-                          "portrait"
-                        )
-                      }
-                      className="cursor-pointer rounded-full border border-[#E4C56A]/70 bg-transparent px-3.5 py-1.5 text-xs font-bold text-[#E4C56A]"
-                    >
-                      Instagram縦長（1080×1350）
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      downloadGradedResultX({
+                        race,
+                        marks: resultMarks,
+                        gradeLabel: bundle.gradeBadge,
+                      })
+                    }
+                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
+                  >
+                    X縦長（1080×1350）
+                  </button>
                 )}
               </div>
               {resultCaption ? (
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void copyResult("x", resultCaption.x)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-                  >
-                    {resultCopied === "x" ? "コピーしました" : "結果投稿文をコピー（X・URLなし1回完結）"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyResult("ig", resultCaption.instagram)}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#14382F]"
-                  >
-                    {resultCopied === "ig" ? "コピーしました" : "結果キャプションをコピー（Instagram用）"}
-                  </button>
+                  {isInstagram ? (
+                    <button
+                      type="button"
+                      onClick={() => void copyResult("ig", resultCaption.instagram)}
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
+                    >
+                      {resultCopied === "ig" ? "コピーしました" : "結果キャプションをコピー（Instagram専用）"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void copyResult("x", resultCaption.x)}
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
+                    >
+                      {resultCopied === "x" ? "コピーしました" : "結果投稿文をコピー（X専用・140文字以内）"}
+                    </button>
+                  )}
                 </div>
               ) : null}
             </section>
@@ -607,7 +670,7 @@ export function GradedSnsModal({
                       onClick={() =>
                         setXTextOverrides((prev) => ({
                           ...prev,
-                          [phase]: null,
+                          [effectivePhase]: null,
                         }))
                       }
                       className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
@@ -621,7 +684,7 @@ export function GradedSnsModal({
                   onChange={(e) =>
                     setXTextOverrides((prev) => ({
                       ...prev,
-                      [phase]: e.target.value,
+                      [effectivePhase]: e.target.value,
                     }))
                   }
                   rows={6}
@@ -681,7 +744,7 @@ export function GradedSnsModal({
                       onClick={() =>
                         setXReplyOverrides((prev) => ({
                           ...prev,
-                          [phase]: null,
+                          [effectivePhase]: null,
                         }))
                       }
                       className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
@@ -695,7 +758,7 @@ export function GradedSnsModal({
                   onChange={(e) =>
                     setXReplyOverrides((prev) => ({
                       ...prev,
-                      [phase]: e.target.value,
+                      [effectivePhase]: e.target.value,
                     }))
                   }
                   rows={3}
@@ -752,7 +815,7 @@ export function GradedSnsModal({
                   onClick={() =>
                     setIgCaptionOverrides((prev) => ({
                       ...prev,
-                      [phase]: null,
+                      [effectivePhase]: null,
                     }))
                   }
                   className="cursor-pointer rounded-md border border-[#DCE4DE] bg-[#F4F6F3] px-2 py-1 text-[11px] font-semibold text-[#1B4332] hover:bg-[#E7EFEA]"
@@ -765,7 +828,7 @@ export function GradedSnsModal({
                 onChange={(e) =>
                   setIgCaptionOverrides((prev) => ({
                     ...prev,
-                    [phase]: e.target.value,
+                    [effectivePhase]: e.target.value,
                   }))
                 }
                 rows={9}
@@ -779,7 +842,7 @@ export function GradedSnsModal({
                     "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-full px-5 py-2.5 text-xs font-bold transition sm:text-sm",
                     copiedTarget === "ig"
                       ? "bg-[#15803D] text-white"
-                      : "bg-[#1B4332] text-white hover:bg-[#235340]"
+                      : "bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] text-white hover:brightness-105"
                   )}
                 >
                   {copiedTarget === "ig" ? "キャプションをコピーしました" : "キャプション＆ハッシュタグをコピー"}
@@ -853,7 +916,12 @@ export function GradedSnsModal({
                       <button
                         type="button"
                         onClick={() => saveSingleSlide(slide)}
-                        className="cursor-pointer rounded-full bg-[#1B4332] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#235340]"
+                        className={cn(
+                          "cursor-pointer rounded-full px-3.5 py-1.5 text-xs font-bold text-white transition",
+                          isInstagram
+                            ? "bg-gradient-to-r from-[#833AB4] via-[#E1306C] to-[#F77737] hover:brightness-105"
+                            : "bg-[#0F1419] hover:bg-black"
+                        )}
                       >
                         この画像を保存
                       </button>
