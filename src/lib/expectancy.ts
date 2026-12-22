@@ -1,14 +1,17 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, MAX_HONMEI_ODDS, type CardRank } from "@/lib/card"
+import { evaluateRace, MAX_HONMEI_ODDS, rideFamiliarity, type CardRank } from "@/lib/card"
 import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { selectMarks } from "@/lib/forecast"
 import {
   buildCautionRescueContext,
   extractColdAxes,
   extractCourseHotCount,
+  isCompleteMinefield,
   isDangerPopularHorse,
+  isModalHotCluster,
   isModalMinefield,
+  isRecoveryOrMeasuredDanger,
 } from "@/lib/recovery-judgment"
 import {
   GRADED_PACE_TREASURE_BADGE_LABEL,
@@ -84,9 +87,11 @@ export function topExpectancy(
 }
 
 /**
- * ハイブリッド注目馬10選（本番統計開始日以降のみ集計対象・同名馬重複除外・単勝50倍未満）：
- * ・前半5頭 [鉄板軸]（最大5頭）：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順
- * ・後半5頭 [純粋15軸・妙味穴]（最大5頭）：エンジンB（純粋モーダル15軸合計点+6点以上） × 6番人気以下（単勝10.0〜50.0倍） × 非危険の上位5頭（不足時のみ単勝6.0倍以上の純粋15軸上位・EV上位で補完）
+ * ハイブリッド注目馬10選（本番統計開始日以降のみ集計対象・同名馬重複除外・1レース最大1頭・単勝50倍未満）：
+ * ・前半5頭 [鉄板軸]（最大5頭）：完全地雷・未救済危険人気馬を除外（救済済み危険人気馬は対象復帰）、
+ *   5年PIT黄金パターン（夏3歳古馬混合の3歳AI上位・ダート重不良AI勝率1位・AI勝率1位×好調教/注意0〜1・冬中3〜8週×調教加点・芝3勝OP短距離AIスコア1位）を優先加算して選出。
+ * ・後半5頭 [純粋15軸・妙味穴]（最大5頭）：完全地雷・裏付けなしEV150%以上単独を外し、
+ *   5年PIT黄金パターン（注目2軸+×調教加点×EV100〜149%・狙い目集約・エンジンB+6×鞍上強化/前走Hペース・芝道悪クッション血統/道悪実績）を単勝8.0〜50.0倍帯から最優先選出。
  */
 export function topExpectancyByRace(
   races: UpcomingRace[],
@@ -96,15 +101,18 @@ export function topExpectancyByRace(
 ): ExpectancyPick[] {
   type Candidate = ExpectancyPick & {
     winProb: number
+    teppanPriorityScore: number
     ev: number
     winOdds: number
     popularity: number
     pureModalScore: number
+    chuanGoldenTier: number
     treasureBoost: number
     hasNewTreasure: boolean
     hasBaselinePlus3: boolean
     safeRank: number
     isDanger: boolean
+    isCompleteMinefield: boolean
   }
 
   const allCandidates: Candidate[] = []
@@ -128,8 +136,65 @@ export function topExpectancyByRace(
       precomputed?.evaluated && precomputed.evaluated.length > 0
         ? precomputed.evaluated
         : evaluateRace(race, entries, aiBundle)
+
+    const aiWinRankByKey = new Map<string, number>()
+    const aiSortedRows = evaluated
+      .filter((r) => !r.horse.scratched)
+      .map((r) => {
+        const named = aiByName.get(r.horse.name.trim())
+        const aiH = r.horse.number > 0 ? (aiByNumber.get(r.horse.number) ?? named ?? null) : (named ?? null)
+        return { row: r, prob: aiH && Number.isFinite(aiH.aiWinProb) ? aiH.aiWinProb : 0 }
+      })
+      .filter((x) => x.prob > 0)
+      .sort((a, b) => b.prob - a.prob || b.row.evaluation.score - a.row.evaluation.score)
+    aiSortedRows.forEach((x, idx) => aiWinRankByKey.set(x.row.horse.name.trim(), idx + 1))
+
+    const scoreSortedRows = evaluated
+      .filter((r) => !r.horse.scratched)
+      .sort((a, b) => b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number)
+    const scoreRankByName = new Map<string, number>()
+    scoreSortedRows.forEach((r, idx) => scoreRankByName.set(r.horse.name.trim(), idx + 1))
+
+    const trainBonusOf = (row: (typeof evaluated)[number]): number => {
+      const plus = row.evaluation.scoreBreakdown?.plusItems ?? []
+      for (const item of plus) {
+        if (item.label.startsWith("調教評価") && Number.isFinite(item.points) && item.points > 0) return item.points
+      }
+      return 0
+    }
+
+    const rowDangerState = new Map<string, { isDanger: boolean; isCompleteMinefield: boolean; rescueCtx: ReturnType<typeof buildCautionRescueContext>; trainBonus: number; aiWinRank: number }>()
+    for (const row of evaluated) {
+      const named = aiByName.get(row.horse.name.trim())
+      const aiHorse = row.horse.number > 0 ? (aiByNumber.get(row.horse.number) ?? named ?? null) : (named ?? null)
+      const winProb = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
+      const winOdds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
+      const ev = winProb > 0 && winOdds > 0 ? winProb * winOdds * 100 : 0
+      const aiWinRank = aiWinRankByKey.get(row.horse.name.trim()) ?? aiHorse?.aiWinRank ?? 99
+      const trainBonus = trainBonusOf(row)
+      const coldCnt = row.evaluation.modal15?.coldCount ?? row.evaluation.lowRoiCount ?? 0
+      const hotCnt = row.evaluation.modal15?.hotCount ?? row.evaluation.highRoiCount ?? 0
+      const rescueCtx = buildCautionRescueContext(row.evaluation, {
+        aiWinRank: aiWinRank <= 2 ? aiWinRank : null,
+        trainingBonus: trainBonus >= 2 ? trainBonus : null,
+      })
+      const completeMinefield = isCompleteMinefield({
+        coldCount: coldCnt,
+        hotCount: hotCnt,
+        ev: ev > 0 ? ev : null,
+        ctx: rescueCtx,
+      })
+      const isDanger =
+        completeMinefield ||
+        isRecoveryOrMeasuredDanger(coldCnt, Boolean(row.evaluation.jockeyGateDanger), row.horse.winOdds, rescueCtx)
+      rowDangerState.set(row.horse.name.trim(), { isDanger, isCompleteMinefield: completeMinefield, rescueCtx, trainBonus, aiWinRank })
+    }
+
     const activeNonDanger = evaluated
-      .filter((row) => !row.horse.scratched && !row.evaluation.lowRoi && !row.evaluation.jockeyGateDanger && !(row.horse.winOdds >= 100))
+      .filter((row) => {
+        const st = rowDangerState.get(row.horse.name.trim())
+        return !row.horse.scratched && !st?.isDanger && !(row.horse.winOdds >= 100)
+      })
       .sort((a, b) => {
         const diff = b.evaluation.score - a.evaluation.score
         if (diff !== 0) return diff
@@ -151,6 +216,7 @@ export function topExpectancyByRace(
         cautionRescue?: ReturnType<typeof buildCautionRescueContext>
       }> = {}
       for (const row of evaluated) {
+        const st = rowDangerState.get(row.horse.name.trim())
         const snap = {
           lowRoiCount: row.evaluation.lowRoiCount ?? 0,
           highRoiCount: row.evaluation.highRoiCount ?? 0,
@@ -160,7 +226,7 @@ export function topExpectancyByRace(
           modalColdAxes: extractColdAxes(row.evaluation),
           modalCourseHotCount: extractCourseHotCount(row.evaluation),
           pureModalScore: row.evaluation.modal15?.pureScore,
-          cautionRescue: buildCautionRescueContext(row.evaluation),
+          cautionRescue: st?.rescueCtx ?? buildCautionRescueContext(row.evaluation),
         }
         if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
         evalByKey[`name:${row.horse.name}`] = snap
@@ -195,6 +261,33 @@ export function topExpectancyByRace(
     const safeRankByName = new Map<string, number>()
     activeNonDanger.forEach((row, idx) => safeRankByName.set(row.horse.name, idx + 1))
 
+    // レース共通の季節・馬場・クラスコンテキスト（5年PIT黄金パターン判定用）
+    const monthStr = race.meetingDate && race.meetingDate.length >= 7 ? race.meetingDate.slice(5, 7) : ""
+    const raceMonth = monthStr ? Number(monthStr) : null
+    const raceGoing = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+    const isHeavyGoing = raceGoing === "重" || raceGoing === "不良"
+    const isDirtHeavy = race.surface === "ダート" && isHeavyGoing
+    const isTurfHeavy = race.surface === "芝" && isHeavyGoing
+    const isWinter = raceMonth !== null && (raceMonth === 12 || raceMonth <= 2)
+    const isMixed3yo4yoSummer =
+      raceMonth !== null &&
+      raceMonth >= 6 &&
+      raceMonth <= 9 &&
+      race.horses.some((h) => !h.scratched && h.age === 3) &&
+      race.horses.some((h) => !h.scratched && h.age >= 4)
+    const condText = `${race.raceCondition ?? ""} ${race.raceName} ${race.gradeCode ?? ""}`
+    const isTurf3OpShort =
+      race.surface === "芝" &&
+      race.distance <= 1400 &&
+      (condText.includes("3勝") ||
+        condText.includes("1600万") ||
+        condText.includes("オープン") ||
+        condText.includes("OP") ||
+        condText.includes("G1") ||
+        condText.includes("G2") ||
+        condText.includes("G3") ||
+        condText.includes("重賞"))
+
     for (const row of evaluated) {
       if (row.horse.scratched) continue
       if (row.horse.winOdds >= MAX_HONMEI_ODDS) continue
@@ -204,14 +297,20 @@ export function topExpectancyByRace(
       if (winProb > 0) hasAnyAi = true
       const winOdds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
       const ev = winProb > 0 && winOdds > 0 ? winProb * winOdds * 100 : 0
-      const isDanger = Boolean(row.evaluation.lowRoi || row.evaluation.jockeyGateDanger)
+      const st = rowDangerState.get(row.horse.name.trim())
+      const isDanger = st?.isDanger ?? Boolean(row.evaluation.lowRoi || row.evaluation.jockeyGateDanger)
+      const completeMinefield = st?.isCompleteMinefield ?? false
+      const aiWinRank = st?.aiWinRank ?? 99
+      const trainBonus = st?.trainBonus ?? 0
+      const scoreRank = scoreRankByName.get(row.horse.name.trim()) ?? 99
       const hasBaselinePlus3 = Boolean(
         row.evaluation.scoreBreakdown?.plusItems.some((item) => item.label === "基準指数+3超" || item.label === "基準点+3超")
       )
       const safeRank = safeRankByName.get(row.horse.name) ?? 99
       const pureModalScore = row.evaluation.modal15?.pureScore ?? row.evaluation.scoreBreakdown?.modal15Points ?? 0
       const coldCnt = row.evaluation.modal15?.coldCount ?? row.evaluation.lowRoiCount ?? 0
-      const rescueCtx = buildCautionRescueContext(row.evaluation)
+      const hotCnt = row.evaluation.modal15?.hotCount ?? row.evaluation.highRoiCount ?? 0
+      const rescueCtx = st?.rescueCtx ?? buildCautionRescueContext(row.evaluation)
       const isDangerPop = isDangerPopularHorse(
         row.horse.popularity,
         coldCnt,
@@ -237,6 +336,49 @@ export function topExpectancyByRace(
       })
       const hasNewTreasure = hitGradedPace || hitDirtOuterDebut
       const treasureBoost = (hitGradedPace ? 6 : 0) + (hitDirtOuterDebut ? 6 : 0)
+
+      // 5年PIT実測に基づく鉄板軸優先スコア加算
+      const iv = (row.horse.interval ?? "").trim()
+      const isMid3to8 =
+        iv === "中3週" || iv === "中4週" || iv === "中5週" || iv === "中6週" || iv === "中7週" || iv === "中8週" || iv === "中4〜8週" || iv === "中3〜8週"
+      let teppanGoldenBonus = 0
+      if (isMixed3yo4yoSummer && row.horse.age === 3 && aiWinRank <= 2) teppanGoldenBonus += 0.12
+      if (isDirtHeavy && aiWinRank === 1) teppanGoldenBonus += 0.10
+      if (isTurf3OpShort && scoreRank === 1) teppanGoldenBonus += 0.08
+      if (isWinter && isMid3to8 && trainBonus >= 2) teppanGoldenBonus += 0.07
+      if (aiWinRank === 1 && (trainBonus >= 4 || coldCnt <= 1)) teppanGoldenBonus += 0.05
+      if (hasBaselinePlus3) teppanGoldenBonus += 0.02
+      const teppanPriorityScore = winProb + teppanGoldenBonus
+
+      // 5年PIT実測に基づく妙味穴優先ティア（0が最優先、裏付けなしEV150%以上単独は非優先）
+      const inEv100to149 = ev >= 100 && ev < 150
+      const evUnder150 = ev < 150
+      const isHotCluster = isModalHotCluster(hotCnt, coldCnt)
+      const isUpgradeTennori =
+        rideFamiliarity(row.horse) === "first" &&
+        typeof row.horse.jockeyRideSample?.winRate === "number" &&
+        typeof row.horse.prevJockeyRideSample?.winRate === "number" &&
+        row.horse.jockeyRideSample.winRate - row.horse.prevJockeyRideSample.winRate >= 8
+      const isPrevHighPace =
+        row.evaluation.tags.includes("前走ハイペース善戦") ||
+        (typeof row.horse.prevPci === "number" &&
+          Number.isFinite(row.horse.prevPci) &&
+          row.horse.prevPci < 50 &&
+          ((row.horse.prevFinish !== null && row.horse.prevFinish > 0 && row.horse.prevFinish <= 3) ||
+            (row.horse.prevMarginSec !== null && Number.isFinite(row.horse.prevMarginSec) && row.horse.prevMarginSec <= 0.3)))
+      const hasMudAptitude = Boolean(
+        (row.evaluation.cushionPedigree?.isCushionPedigreeGood && !row.evaluation.cushionPedigree?.isCushionMine) ||
+          row.evaluation.heavyTurfPci?.isMatch
+      )
+      let chuanGoldenTier = 9
+      if (hotCnt >= 2 && trainBonus >= 2 && inEv100to149) chuanGoldenTier = 0
+      else if (isHotCluster && inEv100to149) chuanGoldenTier = 1
+      else if (pureModalScore >= 6 && (isUpgradeTennori || isPrevHighPace) && evUnder150) chuanGoldenTier = 2
+      else if (isTurfHeavy && hasMudAptitude && inEv100to149) chuanGoldenTier = 2
+      else if (isHotCluster && evUnder150) chuanGoldenTier = 3
+      else if ((pureModalScore >= 6 || hasNewTreasure) && inEv100to149) chuanGoldenTier = 4
+      else if ((pureModalScore >= 6 || hasNewTreasure) && evUnder150) chuanGoldenTier = 5
+
       const extraTags = [
         hitGradedPace ? GRADED_PACE_TREASURE_BADGE_LABEL : "",
         hitDirtOuterDebut ? DIRT_OUTER_DEBUT_BADGE_LABEL : "",
@@ -253,15 +395,18 @@ export function topExpectancyByRace(
         score: row.evaluation.score,
         reasons: reasonLine(extraTags, row.horse.rideStreak, winProb > 0 ? winProb : null),
         winProb,
+        teppanPriorityScore,
         ev,
         winOdds,
         popularity: Number.isFinite(row.horse.popularity) ? row.horse.popularity : 0,
         pureModalScore,
+        chuanGoldenTier,
         treasureBoost,
         hasNewTreasure,
         hasBaselinePlus3,
         safeRank,
         isDanger,
+        isCompleteMinefield: completeMinefield,
       })
     }
   }
@@ -312,19 +457,23 @@ export function topExpectancyByRace(
     return picked.map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
   }
 
-  // 前半5頭 [鉄板軸]：非危険 × エンジンA上位（◎○優先・最大3位） × AI勝率15%以上 × 基準指数+3超優先・AI勝率順（1レース最大1頭厳守）
+  // 前半5頭 [鉄板軸]：完全地雷・未救済危険人気馬を除外（救済済み危険人気馬は復帰）× エンジンA上位（◎○優先・最大3位）× AI勝率15%以上 × 5年PIT黄金優先スコア順（1レース最大1頭厳守）
   const teppanMap = new Map<string, Candidate>()
   for (const cand of allCandidates) {
-    if (cand.isDanger || cand.safeRank > 3 || cand.winProb < 0.15) continue
+    if (cand.isDanger || cand.isCompleteMinefield || cand.safeRank > 3 || cand.winProb < 0.15) continue
     const prev = teppanMap.get(cand.name)
-    if (!prev || cand.winProb > prev.winProb || (cand.winProb === prev.winProb && cand.score > prev.score)) {
+    if (
+      !prev ||
+      cand.teppanPriorityScore > prev.teppanPriorityScore ||
+      (cand.teppanPriorityScore === prev.teppanPriorityScore && cand.score > prev.score)
+    ) {
       teppanMap.set(cand.name, cand)
     }
   }
   const teppanSorted = [...teppanMap.values()].sort(
     (a, b) =>
       Number(a.safeRank <= 2 ? 0 : 1) - Number(b.safeRank <= 2 ? 0 : 1) ||
-      Number(b.hasBaselinePlus3) - Number(a.hasBaselinePlus3) ||
+      b.teppanPriorityScore - a.teppanPriorityScore ||
       b.winProb - a.winProb ||
       b.score - a.score ||
       RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
@@ -344,28 +493,34 @@ export function topExpectancyByRace(
   }
 
   // 後半5頭 [純粋15軸・妙味穴]：
-  // 1) 最優先：エンジンB（純粋モーダル15軸合計点+6点以上）× 6番人気以下（単勝10.0〜50.0倍）× 非危険
-  // 2) 不足時補完：単勝6.0倍以上（50.0倍未満）× 非危険の純粋15軸上位、さらに不足時は単勝6.0〜25.0倍×AI勝率5%以上×EV降順
+  // 1) 最優先：5年PIT黄金ティア(0〜4) × 単勝8.0〜50.0倍 × 非完全地雷・非危険（裏付けなしEV150%以上単独を除外）
+  // 2) 次点補完：5年PIT黄金ティア(0〜5) × 単勝6.0〜50.0倍 × 非完全地雷・非危険
+  // 3) 不足時補完：単勝6.0〜25.0倍 × AI勝率5%以上（EV100〜149%優先）
   const primaryPureMap = new Map<string, Candidate>()
   const fallbackPureMap = new Map<string, Candidate>()
   const legacyChuanMap = new Map<string, Candidate>()
 
   for (const cand of allCandidates) {
-    if (usedNames.has(cand.name) || cand.isDanger) continue
-    const isMidHoleBand =
-      (cand.popularity >= 6 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0) ||
-      (cand.popularity === 0 && cand.winOdds >= 10.0 && cand.winOdds <= 50.0)
+    if (usedNames.has(cand.name) || cand.isDanger || cand.isCompleteMinefield) continue
     const boostedScore = cand.pureModalScore + cand.treasureBoost
-    if ((cand.pureModalScore >= 6 || cand.hasNewTreasure) && (isMidHoleBand || (cand.hasNewTreasure && cand.winOdds >= 6.0 && cand.winOdds <= 50.0))) {
+    if (cand.chuanGoldenTier <= 4 && cand.winOdds >= 8.0 && cand.winOdds <= 50.0) {
       const prev = primaryPureMap.get(cand.name)
-      if (!prev || boostedScore > prev.pureModalScore + prev.treasureBoost || (boostedScore === prev.pureModalScore + prev.treasureBoost && cand.ev > prev.ev)) {
+      if (
+        !prev ||
+        cand.chuanGoldenTier < prev.chuanGoldenTier ||
+        (cand.chuanGoldenTier === prev.chuanGoldenTier && boostedScore > prev.pureModalScore + prev.treasureBoost)
+      ) {
         primaryPureMap.set(cand.name, cand)
       }
       continue
     }
-    if ((cand.pureModalScore > 0 || cand.hasNewTreasure) && cand.winOdds >= 6.0 && cand.winOdds <= 50.0) {
+    if (cand.chuanGoldenTier <= 5 && cand.winOdds >= 6.0 && cand.winOdds <= 50.0) {
       const prev = fallbackPureMap.get(cand.name)
-      if (!prev || boostedScore > prev.pureModalScore + prev.treasureBoost || (boostedScore === prev.pureModalScore + prev.treasureBoost && cand.ev > prev.ev)) {
+      if (
+        !prev ||
+        cand.chuanGoldenTier < prev.chuanGoldenTier ||
+        (cand.chuanGoldenTier === prev.chuanGoldenTier && boostedScore > prev.pureModalScore + prev.treasureBoost)
+      ) {
         fallbackPureMap.set(cand.name, cand)
       }
     }
@@ -377,10 +532,12 @@ export function topExpectancyByRace(
     }
   }
 
+  const effectiveChuanEv = (c: Candidate) => (c.ev < 150 ? c.ev : 0)
   const sortByPure = (a: Candidate, b: Candidate) =>
+    a.chuanGoldenTier - b.chuanGoldenTier ||
     (b.pureModalScore + b.treasureBoost) - (a.pureModalScore + a.treasureBoost) ||
     Number(b.hasNewTreasure) - Number(a.hasNewTreasure) ||
-    b.ev - a.ev ||
+    effectiveChuanEv(b) - effectiveChuanEv(a) ||
     b.score - a.score ||
     a.raceNo - b.raceNo ||
     a.number - b.number
@@ -400,13 +557,19 @@ export function topExpectancyByRace(
   const primaryPureSorted = [...primaryPureMap.values()].sort(sortByPure)
   const fallbackPureSorted = [...fallbackPureMap.values()].sort(sortByPure)
   const legacyChuanSorted = [...legacyChuanMap.values()].sort(
-    (a, b) => b.ev - a.ev || b.score - a.score || b.winProb - a.winProb || a.raceNo - b.raceNo || a.number - b.number
+    (a, b) =>
+      Number(a.ev >= 100 && a.ev < 150 ? 0 : 1) - Number(b.ev >= 100 && b.ev < 150 ? 0 : 1) ||
+      effectiveChuanEv(b) - effectiveChuanEv(a) ||
+      b.score - a.score ||
+      b.winProb - a.winProb ||
+      a.raceNo - b.raceNo ||
+      a.number - b.number
   )
   addChuan(primaryPureSorted)
   addChuan(fallbackPureSorted)
   addChuan(legacyChuanSorted)
   const chuanRescueEligible = (c: Candidate) =>
-    !c.isDanger && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
+    !c.isDanger && !c.isCompleteMinefield && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
   if (chuan5.length < 5) {
     addChuan(
       allCandidates

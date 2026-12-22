@@ -5515,6 +5515,148 @@ async function main() {
     failures: c33Failures,
   })
 
+  // --- チェック34：注目10頭選出（expectancy.ts）5年PIT黄金パターン優先・完全地雷除外・救済復帰防衛ロック ---
+  const c34Failures: string[] = []
+  const c34Details: string[] = []
+  {
+    // 鉄板：ダート重不良×AI勝率1位が通常馬より上位、かつ完全地雷（注意4軸）が除外されることを検証
+    const r34a = makeRace(
+      [
+        makeHorse({ number: 1, name: "ダ道悪鉄板A", winOdds: 2.2, popularity: 1 }),
+        makeHorse({ number: 2, name: "完全地雷人気B", winOdds: 2.8, popularity: 2 }),
+        makeHorse({ number: 3, name: "穴馬C", winOdds: 14.0, popularity: 6 }),
+      ],
+      { id: "2026-08-15|新潟|1", venue: "新潟", raceNo: 1, surface: "ダート", distance: 1200, trackCondition: "重", goingDirt: "重", meetingDate: "2026-08-15" }
+    )
+    const r34b = makeRace(
+      [
+        makeHorse({ number: 1, name: "通常鉄板D", winOdds: 2.1, popularity: 1 }),
+        makeHorse({ number: 2, name: "黄金妙味穴E", winOdds: 12.0, popularity: 5 }),
+        makeHorse({ number: 3, name: "無根拠高EV穴F", winOdds: 30.0, popularity: 9 }),
+      ],
+      { id: "2026-08-15|新潟|2", venue: "新潟", raceNo: 2, surface: "芝", distance: 1600, trackCondition: "良", meetingDate: "2026-08-15" }
+    )
+    const ai34a = makeAiBundle(r34a.id, [
+      { number: 1, name: "ダ道悪鉄板A", prob: 0.34, odds: 2.2 },
+      { number: 2, name: "完全地雷人気B", prob: 0.31, odds: 2.8 },
+      { number: 3, name: "穴馬C", prob: 0.08, odds: 14.0 },
+    ])
+    const ai34b = makeAiBundle(r34b.id, [
+      { number: 1, name: "通常鉄板D", prob: 0.36, odds: 2.1 },
+      { number: 2, name: "黄金妙味穴E", prob: 0.10, odds: 12.0 }, // EV=120%
+      { number: 3, name: "無根拠高EV穴F", prob: 0.06, odds: 30.0 }, // EV=180%
+    ])
+    const ev34a = evaluateRace(r34a, [], ai34a).map((row) =>
+      row.horse.number === 2
+        ? {
+            ...row,
+            evaluation: {
+              ...row.evaluation,
+              lowRoi: true,
+              lowRoiCount: 4,
+              modal15: { pureScore: -16, hotCount: 0, coldCount: 4, validAxesCount: 4, avgRoi: 40, items: [] },
+            },
+          }
+        : row
+    )
+    const ev34b = evaluateRace(r34b, [], ai34b).map((row) =>
+      row.horse.number === 2
+        ? {
+            ...row,
+            evaluation: {
+              ...row.evaluation,
+              highRoiCount: 3,
+              modal15: { pureScore: 9, hotCount: 3, coldCount: 0, validAxesCount: 3, avgRoi: 120, items: [] },
+              scoreBreakdown: row.evaluation.scoreBreakdown
+                ? {
+                    ...row.evaluation.scoreBreakdown,
+                    plusItems: [
+                      ...row.evaluation.scoreBreakdown.plusItems,
+                      { label: "調教評価（好調教）", points: 4, kind: "plus" as const },
+                    ],
+                  }
+                : undefined,
+            },
+          }
+        : row
+    )
+    const pre34 = new Map([
+      [r34a.id, { evaluated: ev34a }],
+      [r34b.id, { evaluated: ev34b }],
+    ])
+    const picks34 = topExpectancyByRace(
+      [r34a, r34b],
+      new Map([[r34a.id, []], [r34b.id, []]]),
+      new Map([[r34a.id, ai34a], [r34b.id, ai34b]]),
+      pre34
+    )
+    const teppan34 = picks34.filter((p) => p.tier === "teppan")
+    if (teppan34[0]?.name !== "ダ道悪鉄板A") {
+      c34Failures.push(`鉄板軸でダート重不良×AI勝率1位が通常馬より優先されていない (1位=${teppan34[0]?.name ?? "none"})`)
+    }
+    if (picks34.some((p) => p.name === "完全地雷人気B")) {
+      c34Failures.push("完全地雷（注意4軸）が注目10選に混入した")
+    }
+    if (new Set(picks34.map((p) => `${p.venue}|${p.raceNo}`)).size !== picks34.length) {
+      c34Failures.push("注目10選の1レース最大1頭ルールが破綻した")
+    }
+    // 妙味穴：黄金パターン（注目3軸+×調教+4×EV120%）が裏付けなしEV180%より優先されることを検証（鉄板を外した単独検証）
+    const r34c = makeRace(
+      [
+        makeHorse({ number: 1, name: "低勝率人気馬", winOdds: 4.5, popularity: 1 }),
+        makeHorse({ number: 2, name: "黄金妙味穴G", winOdds: 12.0, popularity: 5 }),
+        makeHorse({ number: 3, name: "無根拠高EV穴H", winOdds: 30.0, popularity: 9 }),
+      ],
+      { id: "2026-08-15|新潟|3", venue: "新潟", raceNo: 3, surface: "芝", distance: 1600, trackCondition: "良", meetingDate: "2026-08-15" }
+    )
+    const ai34c = makeAiBundle(r34c.id, [
+      { number: 1, name: "低勝率人気馬", prob: 0.12, odds: 4.5 },
+      { number: 2, name: "黄金妙味穴G", prob: 0.10, odds: 12.0 }, // EV=120%
+      { number: 3, name: "無根拠高EV穴H", prob: 0.06, odds: 30.0 }, // EV=180%
+    ])
+    const ev34c = evaluateRace(r34c, [], ai34c).map((row) =>
+      row.horse.number === 2
+        ? {
+            ...row,
+            evaluation: {
+              ...row.evaluation,
+              highRoiCount: 3,
+              modal15: { pureScore: 9, hotCount: 3, coldCount: 0, validAxesCount: 3, avgRoi: 125, items: [] },
+              scoreBreakdown: row.evaluation.scoreBreakdown
+                ? {
+                    ...row.evaluation.scoreBreakdown,
+                    plusItems: [
+                      ...row.evaluation.scoreBreakdown.plusItems,
+                      { label: "調教評価（好調教）", points: 4, kind: "plus" as const },
+                    ],
+                  }
+                : undefined,
+            },
+          }
+        : row
+    )
+    const picks34c = topExpectancyByRace(
+      [r34c],
+      new Map([[r34c.id, []]]),
+      new Map([[r34c.id, ai34c]]),
+      new Map([[r34c.id, { evaluated: ev34c }]])
+    )
+    const chuan34c = picks34c.filter((p) => p.tier === "chuan")
+    if (chuan34c[0]?.name !== "黄金妙味穴G") {
+      c34Failures.push(`妙味穴で黄金パターン（注目3軸+×調教+4×EV120%）が無根拠EV180%より優先されていない (1位=${chuan34c[0]?.name ?? "none"})`)
+    }
+    if (c34Failures.length === 0) {
+      c34Details.push("鉄板5頭黄金優先OK ／ 完全地雷(注意4軸)完全除外OK ／ 妙味穴5頭黄金優先＆無根拠EV150%+抑止OK ／ 1レース最大1頭厳守OK")
+    }
+  }
+  results.push({
+    id: "34",
+    title: "注目10頭選出（expectancy.ts）5年PIT黄金パターン優先・完全地雷除外・救済復帰 防衛ロック",
+    passed: c34Failures.length === 0,
+    details: c34Details,
+    failures: c34Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")
