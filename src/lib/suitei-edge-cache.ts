@@ -72,13 +72,53 @@ function cacheControlNoStore(cacheControl: string): boolean {
   return lower.includes("no-store") || lower.includes("private")
 }
 
+function isSuiteiEdgeCachePath(pathname: string): boolean {
+  return (
+    pathname === "/api/card" ||
+    pathname === "/api/ai-predictions" ||
+    pathname === "/api/career-table" ||
+    pathname === "/api/profile"
+  )
+}
+
+function hasRealStatBoardBaseline(board: unknown): boolean {
+  if (!board || typeof board !== "object" || Array.isArray(board)) return false
+  const baseline = (board as { baseline?: { source?: unknown; value?: unknown; races?: unknown } }).baseline
+  if (!baseline || typeof baseline !== "object") return false
+  if (baseline.source === "skipped") return true
+  if (typeof baseline.value !== "number" || !Number.isFinite(baseline.value)) return false
+  return typeof baseline.races === "number" && Number.isFinite(baseline.races) && baseline.races > 0
+}
+
+function isUnlockedWithoutScoreHistory(analysis: unknown): boolean {
+  if (!analysis || typeof analysis !== "object" || Array.isArray(analysis)) return false
+  const rec = analysis as { referenceCount?: unknown; lockStatus?: { locked?: unknown } }
+  if (rec.lockStatus?.locked === true) return false
+  return typeof rec.referenceCount === "number" && rec.referenceCount <= 0
+}
+
 function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
   if (!body || typeof body !== "object" || Array.isArray(body)) return false
   const record = body as Record<string, unknown>
   if ("error" in record && record.error != null && record.error !== "") return true
+  if (url.pathname === "/api/career-table") {
+    if (record.fallback === true) return true
+    return !Array.isArray(record.starts) || record.starts.length === 0
+  }
+  if (url.pathname === "/api/profile") {
+    return !record.report || typeof record.report !== "object"
+  }
   const part = url.searchParams.get("part")
-  if (part === "race" && !record.race) return true
-  if (part === "stat" && !record.statBoard) return true
+  if (part === "race") {
+    if (!record.race) return true
+    if (record.partial === true) return true
+    if (isUnlockedWithoutScoreHistory(record.analysis)) return true
+    if (record.statBoard != null && !hasRealStatBoardBaseline(record.statBoard)) return true
+  }
+  if (part === "stat") {
+    if (!hasRealStatBoardBaseline(record.statBoard)) return true
+    if (isUnlockedWithoutScoreHistory(record.analysis)) return true
+  }
   if (part === "spotlight") {
     if (record.oddsPending === true) return true
     const days = Array.isArray(record.days)
@@ -110,7 +150,7 @@ export async function trySuiteiEdgeCacheHit(request: Request): Promise<Response 
   const cache = suiteiDefaultCache()
   if (!cache || request.method !== "GET") return null
   const pathname = new URL(request.url).pathname
-  if (pathname !== "/api/card" && pathname !== "/api/ai-predictions") return null
+  if (!isSuiteiEdgeCachePath(pathname)) return null
   try {
     const cached = await cache.match(suiteiEdgeCacheKey(request))
     if (!cached) return null
@@ -131,7 +171,7 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
   if (!cache || request.method !== "GET") {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
-  if (url.pathname !== "/api/card" && url.pathname !== "/api/ai-predictions") {
+  if (!isSuiteiEdgeCachePath(url.pathname)) {
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
 

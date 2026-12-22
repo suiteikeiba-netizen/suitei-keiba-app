@@ -19,6 +19,7 @@ import {
   type CareerMarginHint,
   type CareerStart,
 } from "@/lib/career-table"
+import { cachedJson, peekCachedJson } from "@/lib/client-cache"
 import { cn } from "@/lib/utils"
 
 type LoadPhase = "loading" | "ready" | "error"
@@ -197,23 +198,40 @@ export function CareerTableModal({
   const hintDistance = marginHint?.distance ?? 0
 
   useEffect(() => {
-    const controller = new AbortController()
     let cancelled = false
     const hint: CareerMarginHint | null = hintMargin
       ? { finish: hintFinish, margin: hintMargin, venue: hintVenue, distance: hintDistance }
       : null
     async function load() {
-      setPhase("loading")
-      setMessage("")
+      const params = new URLSearchParams({ name: horseName })
+      if (through) params.set("through", through)
+      const url = `/api/career-table?${params.toString()}`
+      const peeked = peekCachedJson<{ starts?: CareerStart[]; fallback?: boolean }>(url)
+      if (peeked && Array.isArray(peeked.starts) && peeked.starts.length > 0) {
+        setStarts(applyLatestMarginHint(peeked.starts, hint))
+        setPhase("ready")
+        setMessage("")
+        if (!peeked.fallback) return
+      } else {
+        setPhase("loading")
+        setMessage("")
+      }
       try {
-        const params = new URLSearchParams({ name: horseName })
-        if (through) params.set("through", through)
-        const response = await fetch(`/api/career-table?${params.toString()}`, { signal: controller.signal })
-        const body = (await response.json()) as { starts?: CareerStart[]; error?: string }
+        const body = await cachedJson<{ starts?: CareerStart[]; error?: string; fallback?: boolean }>(
+          url,
+          "high",
+          undefined,
+          undefined,
+          (data) => Boolean(!data.fallback && Array.isArray(data.starts) && data.starts.length > 0)
+        )
         if (cancelled) return
-        if (!response.ok) {
+        if (body.error) {
           setPhase("error")
-          setMessage(body.error || "成績表を取得できませんでした")
+          setMessage(
+            /522|520|524|502|503|504|error code/i.test(body.error)
+              ? "現在データベースが混み合っています。少し時間をおいて再度お試しください。"
+              : body.error
+          )
           setStarts([])
           return
         }
@@ -221,16 +239,20 @@ export function CareerTableModal({
         setStarts(applyLatestMarginHint(rows, hint))
         setPhase("ready")
       } catch (error) {
-        if (cancelled || (error instanceof DOMException && error.name === "AbortError")) return
+        if (cancelled) return
+        const raw = error instanceof Error ? error.message : ""
         setPhase("error")
-        setMessage("成績表を取得できませんでした")
+        setMessage(
+          !raw || /522|520|524|502|503|504|error code/i.test(raw)
+            ? "現在データベースが混み合っています。少し時間をおいて再度お試しください。"
+            : raw
+        )
         setStarts([])
       }
     }
     void load()
     return () => {
       cancelled = true
-      controller.abort()
     }
   }, [horseName, through, hintFinish, hintMargin, hintVenue, hintDistance])
 

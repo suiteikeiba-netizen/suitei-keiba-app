@@ -646,6 +646,13 @@ function racePayloadNeedsDrawRefresh(race: UpcomingRace | null | undefined): boo
   return Boolean(race && isOpenMeetingCalendarDate(race.meetingDate) && isPreDrawRace(race))
 }
 
+function isRealStatBoard(board: StatBoard | null | undefined): boolean {
+  if (!isStatBoardBaselineReady(board)) return false
+  if (board?.baseline?.source === "skipped") return true
+  const races = board?.baseline?.races
+  return typeof races === "number" && Number.isFinite(races) && races > 0
+}
+
 function retainRaceCardJson(url: string, data: RaceApiPayload): boolean {
   if (!shouldRetainCardJsonInMemory(url, data)) return false
   if (url.includes("fast=1")) {
@@ -654,6 +661,12 @@ function retainRaceCardJson(url: string, data: RaceApiPayload): boolean {
         !isPreDrawRace(data.race) &&
         data.race.horses.some((horse) => String(horse.name ?? "").trim() !== "")
     )
+  }
+  if (data.analysis && !data.analysis.lockStatus.locked && data.analysis.referenceCount <= 0) {
+    return false
+  }
+  if (data.statBoard && !isRealStatBoard(data.statBoard)) {
+    return false
   }
   return shouldApplyRacePayload(data)
 }
@@ -1134,7 +1147,9 @@ function pushRaceHistory(id: string) {
       "low",
       undefined,
       STAT_BOARD_FETCH_TIMEOUT_MS,
-      (data) => isStatBoardBaselineReady(data.statBoard ?? null)
+      (data) =>
+        isRealStatBoard(data.statBoard ?? null) &&
+        !(data.analysis && !data.analysis.lockStatus.locked && data.analysis.referenceCount <= 0)
     )
       .then((data) => {
         if (!isStatBoardBaselineReady(data.statBoard ?? null)) {

@@ -877,12 +877,19 @@ function isFullyImmutableSnapshot(payload: RacePayload, asOf = todayInTokyo()) {
   return hasConfirmedRaceResult(payload.race) && (payload.race.meetingDate < asOf || payload.analysis.lockStatus.locked)
 }
 
+function isStatBoardRealReady(board: StatBoard | null | undefined): boolean {
+  if (!isStatBoardBaselineReady(board)) return false
+  if (board?.baseline?.source === "skipped") return true
+  const races = board?.baseline?.races
+  return typeof races === "number" && Number.isFinite(races) && races > 0
+}
+
 function isCompleteDisplayPack(payload: RacePayload) {
   return (
     Boolean(payload.race?.id) &&
     Boolean(payload.analysis?.forecast) &&
     (payload.analysis.evaluated?.length ?? 0) > 0 &&
-    isStatBoardBaselineReady(payload.statBoard ?? null) &&
+    isStatBoardRealReady(payload.statBoard ?? null) &&
     isCompletePackPayload(payload)
   )
 }
@@ -979,7 +986,7 @@ function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: Comp
 }
 
 function saveImmutableSnapshot(payload: RacePayload) {
-  if (!isStatBoardBaselineReady(payload.statBoard ?? null)) return
+  if (!isStatBoardRealReady(payload.statBoard ?? null)) return
   if (!isSealedCompletePack(payload) && !isFullyImmutableSnapshot(payload)) return
   if (immutableSnapshotCache.size >= IMMUTABLE_CACHE_MAX && !immutableSnapshotCache.has(payload.race.id)) {
     const firstKey = immutableSnapshotCache.keys().next().value
@@ -989,7 +996,7 @@ function saveImmutableSnapshot(payload: RacePayload) {
 }
 
 function saveImmutableStatBoard(raceId: string, board: StatBoard) {
-  if (!isStatBoardBaselineReady(board)) return
+  if (!isStatBoardRealReady(board)) return
   if (immutableStatBoardCache.size >= IMMUTABLE_CACHE_MAX && !immutableStatBoardCache.has(raceId)) {
     const firstKey = immutableStatBoardCache.keys().next().value
     if (firstKey) immutableStatBoardCache.delete(firstKey)
@@ -1050,7 +1057,7 @@ function loadCachedStatBoard(
       return loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
     })
     .then((board) => {
-      if (isStatBoardBaselineReady(board)) {
+      if (isStatBoardRealReady(board)) {
         statBoardCache.set(race.id, { at: Date.now(), signature, board })
         if (isImmutable) saveImmutableStatBoard(race.id, board)
       }
@@ -1231,7 +1238,7 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
       statTask,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
     ])
-    if (statBoard && isStatBoardBaselineReady(statBoard)) {
+    if (statBoard && isStatBoardRealReady(statBoard)) {
       const raceWithSpeed = applySpeedIndexFromStatBoard(finished.race, statBoard)
       const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
       for (const horseView of statBoard.horses) {
@@ -1906,6 +1913,9 @@ async function handleCardGet(request: Request) {
       if (!body.race) {
         return json(body, CACHE_NO_STORE)
       }
+      if ("partial" in body && body.partial === true) {
+        return json(body, CACHE_NO_STORE)
+      }
       const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
       const cacheControl = locked
         ? hasAllRaceBodyWeights(body.race) && hasConfirmedRaceResult(body.race)
@@ -1970,7 +1980,7 @@ async function handleCardGet(request: Request) {
         }
       }
       const overlaid = await overlayRacePayload(base, isFullyImmutableSnapshot(base))
-      const hasStat = isStatBoardBaselineReady(overlaid.statBoard ?? null)
+      const hasStat = isStatBoardRealReady(overlaid.statBoard ?? null)
       if (!hasStat) {
         const fallback = buildFallbackStatPayload(raceId, asOf)
         if (fallback) {
@@ -1985,7 +1995,9 @@ async function handleCardGet(request: Request) {
           )
         }
       }
-      const cacheHeader = hasStat ? raceCacheControl(overlaid) : CACHE_NO_STORE
+      const unlockedWithoutHistory =
+        !overlaid.analysis.lockStatus.locked && overlaid.analysis.referenceCount <= 0
+      const cacheHeader = hasStat && !unlockedWithoutHistory ? raceCacheControl(overlaid) : CACHE_NO_STORE
       if (overlaid.analysis.lockStatus.locked) {
         return json({ raceId, statBoard: overlaid.statBoard ?? null, locked: true }, cacheHeader)
       }
@@ -2099,14 +2111,17 @@ async function handleCardGet(request: Request) {
     const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
     const body = await buildRacePartJson(payload)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
-    return json(
-      body,
-      locked
-        ? hasAllRaceBodyWeights(body.race) && hasConfirmedRaceResult(body.race)
-          ? EDGE_CACHE_LOCKED
-          : EDGE_CACHE_LIVE
-        : EDGE_CACHE_BOARD
-    )
+    const unlockedWithoutHistory = !locked && (body.analysis?.referenceCount ?? 0) <= 0
+    const statReal = !("statBoard" in body) || !body.statBoard || isStatBoardRealReady(body.statBoard)
+    const cacheHeader =
+      unlockedWithoutHistory || !statReal || body.partial === true
+        ? CACHE_NO_STORE
+        : locked
+          ? hasAllRaceBodyWeights(body.race) && hasConfirmedRaceResult(body.race)
+            ? EDGE_CACHE_LOCKED
+            : EDGE_CACHE_LIVE
+          : EDGE_CACHE_BOARD
+    return json(body, cacheHeader)
   }
 
   if (part === "meeting") {

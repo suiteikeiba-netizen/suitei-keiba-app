@@ -6,7 +6,52 @@ import {
   type CareerOpponentRow,
   type CareerStart,
 } from "@/lib/career-table"
+import { readCareerTableSnapshot } from "@/lib/career-table-snapshot"
 import { createServerSupabase } from "@/lib/supabase-server"
+
+const CAREER_DB_FETCH_TIMEOUT_MS = 8_000
+const CAREER_OPPONENT_TIMEOUT_MS = 4_000
+const BUSY_ERROR_MESSAGE = "現在データベースが混み合っています。少し時間をおいて再度お試しください。"
+
+function withTimeoutReject<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`${label} timeout`)), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
+}
+
+function withTimeoutFallback<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    promise.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      }
+    )
+  })
+}
+
+export function formatCareerTableErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "")
+  if (!raw || /522|520|524|502|503|504|timeout|abort|fetch failed|network|error code/i.test(raw)) {
+    return BUSY_ERROR_MESSAGE
+  }
+  return raw
+}
 
 const CORE_COLUMNS = [
   "id",
@@ -202,9 +247,17 @@ async function readHorseRows(name: string, through: string) {
     if (through) query = query.lte("date", through)
     return query
   }
-  let result = await build(BASE_COLUMNS_WITH_IMPOST)
+  let result = await withTimeoutReject(
+    Promise.resolve(build(BASE_COLUMNS_WITH_IMPOST)),
+    CAREER_DB_FETCH_TIMEOUT_MS,
+    "career jra"
+  )
   if (result.error && /impost/i.test(result.error.message)) {
-    result = await build(BASE_COLUMNS_CORE)
+    result = await withTimeoutReject(
+      Promise.resolve(build(BASE_COLUMNS_CORE)),
+      CAREER_DB_FETCH_TIMEOUT_MS,
+      "career jra core"
+    )
   }
   if (result.error) throw new Error(result.error.message || "career table failed")
   return (result.data ?? []) as unknown as Row[]
@@ -217,7 +270,11 @@ async function readOpponents(entries: CareerEntryRow[]) {
   const supabase = createServerSupabase()
   let query = supabase.from("race_entries").select(OPPONENT_COLUMNS).in("date", dates).in("finish", [1, 2]).limit(1000)
   if (venues.length > 0) query = query.in("venue", venues)
-  const { data, error } = await query
+  const { data, error } = await withTimeoutFallback(
+    Promise.resolve(query),
+    CAREER_OPPONENT_TIMEOUT_MS,
+    { data: null, error: new Error("opponent timeout") } as { data: unknown[] | null; error: unknown }
+  )
   if (error || !data) return [] as CareerOpponentRow[]
   const rows: CareerOpponentRow[] = []
   for (const item of data as unknown as Row[]) {
@@ -239,7 +296,11 @@ async function readLocalHorseRows(name: string, through: string): Promise<Row[]>
       .order("id", { ascending: false })
       .limit(FETCH_LIMIT)
     if (through) query = query.lte("date", through)
-    const { data, error } = await query
+    const { data, error } = await withTimeoutFallback(
+      Promise.resolve(query),
+      CAREER_DB_FETCH_TIMEOUT_MS,
+      { data: null, error: new Error("local timeout") } as { data: unknown[] | null; error: unknown }
+    )
     if (error || !data) return []
     return data as unknown as Row[]
   } catch {
@@ -247,45 +308,71 @@ async function readLocalHorseRows(name: string, through: string): Promise<Row[]>
   }
 }
 
+export type CareerTableLoadResult = {
+  starts: CareerStart[]
+  fromFallback: boolean
+}
+
+/** 表示専用。評価用の過去走取得とは別クエリで、1頭の確定成績（JRA中央＋地方）を新しい順に最大10件返す。 */
+export async function loadCareerTableWithMeta(name: string, through: string): Promise<CareerTableLoadResult> {
+  const horse = name.trim()
+  if (!horse) return { starts: [], fromFallback: false }
+  try {
+    const [jraRows, localRows] = await Promise.all([
+      readHorseRows(horse, through),
+      readLocalHorseRows(horse, through),
+    ])
+    const jraEntries = jraRows.map(entryFromRow).filter((row): row is CareerEntryRow => row !== null)
+    const localEntries = localRows.map(localEntryFromRow).filter((row): row is CareerEntryRow => row !== null)
+    const entries = [...jraEntries, ...localEntries]
+    if (entries.length === 0) {
+      const snapshot = readCareerTableSnapshot(horse, through)
+      if (snapshot && snapshot.length > 0) {
+        return { starts: snapshot, fromFallback: true }
+      }
+      return { starts: [], fromFallback: false }
+    }
+    const limited = buildCareerStarts(entries, [])
+    const jraLimited = limited.filter((start) => !start.isLocal)
+    const opponents = await readOpponents(
+      jraLimited.map((start) => ({
+        id: "",
+        date: start.date,
+        raceName: start.raceName,
+        horse: horse,
+        venue: start.venue,
+        surface: start.surface,
+        distance: start.distance ?? 0,
+        direction: start.direction,
+        loop: start.loop,
+        fieldSize: start.fieldSize,
+        gate: start.gate,
+        finish: start.finish,
+        popularity: start.popularity,
+        timeSec: start.timeSec,
+        jockey: start.jockey,
+        impost: start.impost,
+        bodyWeight: start.bodyWeight,
+        weightDiff: start.weightDiff,
+        going: start.going,
+        last3f: start.last3f,
+        prevFinish: null,
+        prevMarginLabel: "",
+        prevMarginSec: null,
+      }))
+    )
+    return { starts: buildCareerStarts(entries, opponents), fromFallback: false }
+  } catch (error) {
+    const snapshot = readCareerTableSnapshot(horse, through)
+    if (snapshot && snapshot.length > 0) {
+      return { starts: snapshot, fromFallback: true }
+    }
+    throw new Error(formatCareerTableErrorMessage(error))
+  }
+}
+
 /** 表示専用。評価用の過去走取得とは別クエリで、1頭の確定成績（JRA中央＋地方）を新しい順に最大10件返す。 */
 export async function loadCareerTable(name: string, through: string): Promise<CareerStart[]> {
-  const horse = name.trim()
-  if (!horse) return []
-  const [jraRows, localRows] = await Promise.all([
-    readHorseRows(horse, through),
-    readLocalHorseRows(horse, through),
-  ])
-  const jraEntries = jraRows.map(entryFromRow).filter((row): row is CareerEntryRow => row !== null)
-  const localEntries = localRows.map(localEntryFromRow).filter((row): row is CareerEntryRow => row !== null)
-  const entries = [...jraEntries, ...localEntries]
-  const limited = buildCareerStarts(entries, [])
-  const jraLimited = limited.filter((start) => !start.isLocal)
-  const opponents = await readOpponents(
-    jraLimited.map((start) => ({
-      id: "",
-      date: start.date,
-      raceName: start.raceName,
-      horse: horse,
-      venue: start.venue,
-      surface: start.surface,
-      distance: start.distance ?? 0,
-      direction: start.direction,
-      loop: start.loop,
-      fieldSize: start.fieldSize,
-      gate: start.gate,
-      finish: start.finish,
-      popularity: start.popularity,
-      timeSec: start.timeSec,
-      jockey: start.jockey,
-      impost: start.impost,
-      bodyWeight: start.bodyWeight,
-      weightDiff: start.weightDiff,
-      going: start.going,
-      last3f: start.last3f,
-      prevFinish: null,
-      prevMarginLabel: "",
-      prevMarginSec: null,
-    }))
-  )
-  return buildCareerStarts(entries, opponents)
+  const result = await loadCareerTableWithMeta(name, through)
+  return result.starts
 }

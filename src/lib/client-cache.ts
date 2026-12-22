@@ -72,6 +72,10 @@ function readFinishedCache(requestUrl: string): CacheEntry | undefined {
     if (typeof parsed.at !== "number" || parsed.data === undefined) return undefined
     if (Date.now() - parsed.at > FINISHED_TTL_MS) return undefined
     if (!isFinishedCache(requestUrl, parsed.data)) return undefined
+    if (!shouldRetainCardJsonInMemory(requestUrl, parsed.data)) {
+      window.localStorage.removeItem(`${FINISHED_PREFIX}${requestUrl}`)
+      return undefined
+    }
     return { at: parsed.at, data: parsed.data }
   } catch {
     return undefined
@@ -80,6 +84,7 @@ function readFinishedCache(requestUrl: string): CacheEntry | undefined {
 
 function writeFinishedCache(requestUrl: string, entry: CacheEntry): void {
   if (typeof window === "undefined" || !isFinishedCache(requestUrl, entry.data)) return
+  if (!shouldRetainCardJsonInMemory(requestUrl, entry.data)) return
   try {
     const serialized = JSON.stringify(entry)
     if (serialized.length > FINISHED_MAX_CHARS) return
@@ -133,7 +138,27 @@ type CardRaceJson = {
   race?: (Pick<UpcomingRace, "id" | "meetingDate" | "horses" | "preDraw"> & { horses?: { name?: string }[] }) | null
   analysis?: ComputedRaceAnalysis | null
   aiPrediction?: RaceAiPredictionBundle | null
+  statBoard?: { baseline?: { source?: string; value?: number | null; races?: number } | null } | null
   source?: string
+}
+
+function hasRealBaseline(board: CardRaceJson["statBoard"]): boolean {
+  const baseline = board?.baseline
+  if (!baseline) return false
+  if (baseline.source === "skipped") return true
+  return (
+    typeof baseline.value === "number" &&
+    Number.isFinite(baseline.value) &&
+    typeof baseline.races === "number" &&
+    Number.isFinite(baseline.races) &&
+    baseline.races > 0
+  )
+}
+
+function isUnlockedWithoutHistory(analysis: ComputedRaceAnalysis | null | undefined): boolean {
+  if (!analysis) return false
+  if (analysis.lockStatus?.locked === true) return false
+  return typeof analysis.referenceCount === "number" && analysis.referenceCount <= 0
 }
 
 function openMeetingPreDrawPayload(data: unknown): boolean {
@@ -161,9 +186,14 @@ function resolveCardJsonTtl(url: string, data: unknown, ttlMs?: number): number 
   return defaultTtlFor(url)
 }
 
-/** AI 未同梱・評価未算出の速報レスポンスを 600 秒保持しない。 */
+/** AI 未同梱・評価未算出・仮基準値・過去走未取得のレスポンスを長期保持しない。 */
 export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolean {
   if (!data || typeof data !== "object") return false
+  if (url.includes("/api/career-table")) {
+    const body = data as { starts?: unknown[]; fallback?: boolean; error?: string }
+    if (body.fallback === true || body.error) return false
+    return Array.isArray(body.starts) && body.starts.length > 0
+  }
   if (url.includes("/api/ai-predictions")) {
     const bundle = data as RaceAiPredictionBundle
     if (bundle.source === "error" || bundle.source === "database-empty" || bundle.source === "unavailable") {
@@ -178,12 +208,24 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
     if (!Array.isArray(body.days) || body.days.length === 0) return false
     return body.days.some((day) => !day.oddsPending && Array.isArray(day.picks) && isHybridTop10Complete(day.picks))
   }
+  if (url.includes("part=stat")) {
+    const statPayload = data as { statBoard?: CardRaceJson["statBoard"]; analysis?: ComputedRaceAnalysis | null }
+    if (!hasRealBaseline(statPayload.statBoard)) return false
+    if (isUnlockedWithoutHistory(statPayload.analysis)) return false
+    return true
+  }
   if (url.includes("part=board") || url.includes("part=roi") || url.includes("part=live")) {
     return true
   }
   const payload = data as CardRaceJson
   if (!payload.race?.horses?.some((horse) => String(horse.name ?? "").trim() !== "")) return false
   if (openMeetingPreDrawPayload(data)) return false
+  if (!url.includes("fast=1")) {
+    if (isUnlockedWithoutHistory(payload.analysis)) return false
+    if (payload.statBoard !== undefined && payload.statBoard !== null && !hasRealBaseline(payload.statBoard)) {
+      return false
+    }
+  }
   const ai = pickRaceAiBundle(payload.aiPrediction, payload.analysis?.aiPrediction)
   if (raceAiBundleHasUsableProbs(ai)) return true
   const evaluated = payload.analysis?.evaluated
@@ -199,6 +241,7 @@ function isFastFetchUrl(url: string): boolean {
 }
 
 function defaultTimeoutFor(url: string): number {
+  if (url.includes("/api/career-table")) return 12_000
   if (url.includes("fast=1")) return RACE_FAST_FETCH_TIMEOUT_MS
   if (url.includes("part=stat")) return STAT_BOARD_FETCH_TIMEOUT_MS
   if (url.includes("part=race") && !url.includes("fast=1")) return 45_000
@@ -209,6 +252,7 @@ function defaultTimeoutFor(url: string): number {
 }
 
 function maxAttemptsFor(url: string): number {
+  if (url.includes("/api/career-table")) return 2
   if (isFastFetchUrl(url)) return FAST_FETCH_MAX_ATTEMPTS
   if (url.includes("part=stat")) return 2
   return DEFAULT_FETCH_MAX_ATTEMPTS

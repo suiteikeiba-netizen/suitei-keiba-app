@@ -223,21 +223,36 @@ function packRaceDate(raceId: string) {
   return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : ""
 }
 
-/** 基準指数・印・評価が揃った完成パックか。数値の再計算はここではしない。 */
+/** 基準指数・印・評価が揃った完成パックか。仮の代表基準値や過去走0件の未ロックデータは除外する。 */
 export function isCompletePackPayload(payload: unknown): boolean {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) return false
   const row = payload as {
     race?: { id?: unknown }
-    analysis?: { forecast?: unknown; evaluated?: unknown; lockStatus?: { locked?: unknown } }
-    statBoard?: { baseline?: { source?: unknown; value?: unknown } }
+    analysis?: {
+      forecast?: unknown
+      evaluated?: unknown
+      referenceCount?: unknown
+      lockStatus?: { locked?: unknown }
+    }
+    statBoard?: { baseline?: { source?: unknown; value?: unknown; races?: unknown } }
   }
   if (typeof row.race?.id !== "string" || !row.race.id) return false
   if (!row.analysis?.forecast || !Array.isArray(row.analysis.evaluated) || row.analysis.evaluated.length === 0) {
     return false
   }
+  const locked = row.analysis.lockStatus?.locked === true
+  if (!locked && (typeof row.analysis.referenceCount !== "number" || row.analysis.referenceCount <= 0)) {
+    return false
+  }
   const baseline = row.statBoard?.baseline
   if (baseline?.source === "skipped") return true
-  return typeof baseline?.value === "number" && Number.isFinite(baseline.value)
+  return (
+    typeof baseline?.value === "number" &&
+    Number.isFinite(baseline.value) &&
+    typeof baseline?.races === "number" &&
+    Number.isFinite(baseline.races) &&
+    baseline.races > 0
+  )
 }
 
 function rememberCompletePack(raceId: string, payload: unknown) {

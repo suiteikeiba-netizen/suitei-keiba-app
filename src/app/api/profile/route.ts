@@ -2,9 +2,11 @@ import { unstable_cache } from "next/cache"
 import { connection } from "next/server"
 import { canonicalSurface, isKnownVenue } from "@/lib/courses"
 import { loadCourseReport, loadJockeyReport } from "@/lib/profile-load"
+import { withSuiteiEdgeCache } from "@/lib/suitei-edge-cache"
 import { supabaseFailureDetail } from "@/lib/supabase"
 
 const CACHE_CONTROL = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400"
+const CACHE_NO_STORE = "private, no-store"
 
 export const maxDuration = 60
 
@@ -36,7 +38,15 @@ function safeName(value: string | null) {
   return name
 }
 
-export async function GET(request: Request) {
+function profileJson(body: unknown, status = 200, cacheControl = CACHE_CONTROL) {
+  const headers: Record<string, string> = { "Cache-Control": cacheControl }
+  if (process.env.SUITEI_EDGE_HOST === "cloudflare") {
+    headers["CDN-Cache-Control"] = cacheControl
+  }
+  return Response.json(body, { status, headers })
+}
+
+async function handleProfileGet(request: Request) {
   await connection()
   const url = new URL(request.url)
   const kind = url.searchParams.get("kind")
@@ -44,27 +54,33 @@ export async function GET(request: Request) {
     if (kind === "jockey") {
       const name = safeJockeyName(url.searchParams.get("name"))
       if (!name) {
-        return Response.json({ error: "騎手名を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+        return profileJson({ error: "騎手名を指定してください。" }, 400, CACHE_NO_STORE)
       }
       const report = await readSharedJockeyReport(name)
-      return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
+      return profileJson({ report }, 200, CACHE_CONTROL)
     }
     if (kind === "course") {
       const venue = safeName(url.searchParams.get("venue"))
       const surface = canonicalSurface(url.searchParams.get("surface") ?? "")
       const distance = Number(url.searchParams.get("distance"))
       if (!isKnownVenue(venue) || !surface || !Number.isInteger(distance) || distance < 800 || distance > 4500) {
-        return Response.json({ error: "コースの指定を確認してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+        return profileJson({ error: "コースの指定を確認してください。" }, 400, CACHE_NO_STORE)
       }
       const report = await readSharedCourseReport(venue, surface, distance)
-      return Response.json({ report }, { headers: { "Cache-Control": CACHE_CONTROL } })
+      return profileJson({ report }, 200, CACHE_CONTROL)
     }
-    return Response.json({ error: "集計の種類を指定してください。" }, { status: 400, headers: { "Cache-Control": CACHE_CONTROL } })
+    return profileJson({ error: "集計の種類を指定してください。" }, 400, CACHE_NO_STORE)
   } catch (error) {
     const message = error instanceof Error ? error.message : "取得に失敗しました。"
-    return Response.json(
-      { error: `${message} / ${supabaseFailureDetail(error)}` },
-      { status: 500, headers: { "Cache-Control": "no-store" } }
-    )
+    return profileJson({ error: `${message} / ${supabaseFailureDetail(error)}` }, 500, CACHE_NO_STORE)
+  }
+}
+
+export async function GET(request: Request) {
+  try {
+    return await withSuiteiEdgeCache(request, () => handleProfileGet(request))
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "取得に失敗しました。"
+    return profileJson({ error: `${message} / ${supabaseFailureDetail(error)}` }, 500, CACHE_NO_STORE)
   }
 }
