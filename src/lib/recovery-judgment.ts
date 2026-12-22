@@ -79,6 +79,10 @@ export type CautionRescueContext = {
   courseHotCount?: number
   /** 3大お宝フィルター（芝厳選血統6軸特注 / 騎手得意×初条件 / 本州芝クッション好相性）いずれか点灯 */
   hasTreasureFilter?: boolean
+  /** AI勝率レース内順位（1〜2位で危険人気馬を救済） */
+  aiWinRank?: number | null
+  /** 調教評価加点（+2/+4で危険人気馬を救済） */
+  trainingBonus?: number | null
 }
 
 export function extractCourseHotCount(input: {
@@ -113,6 +117,45 @@ export function isCourseHotCautionExempt(ctx?: CautionRescueContext | null): boo
   )
 }
 
+/**
+ * 5年PIT実測に基づく危険人気馬の救済判定：
+ * 「AI勝率1〜2位」「調教加点(+2/+4)あり」「コース実績2軸以上100%超」のいずれかを満たす場合、
+ * 危険人気馬から救済し◎○候補へ復帰させる。
+ */
+export function isDangerPopularRescuedByEvidence(ctx?: CautionRescueContext | null): boolean {
+  if (!ctx) return false
+  if (isCourseHotCautionExempt(ctx)) return true
+  if (typeof ctx.aiWinRank === "number" && Number.isFinite(ctx.aiWinRank) && ctx.aiWinRank >= 1 && ctx.aiWinRank <= 2) {
+    return true
+  }
+  if (typeof ctx.trainingBonus === "number" && Number.isFinite(ctx.trainingBonus) && ctx.trainingBonus >= 2) {
+    return true
+  }
+  return false
+}
+
+/**
+ * 完全地雷判定（×確定・△補充からも完全排除）：
+ * ・注意4軸以上（コース2軸+100%超の免除なし）
+ * ・注意3軸以上 かつ 狙い目0 かつ EV80%未満（免除なし）
+ */
+export const COMPLETE_MINEFIELD_COLD_HITS = 4
+export const COMPLETE_MINEFIELD_LOW_EV_THRESHOLD = 80
+
+export function isCompleteMinefield(input: {
+  coldCount: number
+  hotCount: number
+  ev?: number | null
+  ctx?: CautionRescueContext | null
+}): boolean {
+  if (isCourseHotCautionExempt(input.ctx)) return false
+  if (input.coldCount >= COMPLETE_MINEFIELD_COLD_HITS) return true
+  if (input.coldCount >= MODAL15_MINEFIELD_COLD_HITS && input.hotCount <= 0) {
+    return input.ev === undefined || input.ev === null || !Number.isFinite(input.ev) || input.ev < COMPLETE_MINEFIELD_LOW_EV_THRESHOLD
+  }
+  return false
+}
+
 export function hasHazardWorstAxis(coldAxes?: readonly string[] | null): boolean {
   if (!coldAxes || coldAxes.length === 0) return false
   for (const axis of coldAxes) {
@@ -130,15 +173,34 @@ export function extractColdAxes(input: {
   return input.modal15.items.filter((item) => item.kind === "cold").map((item) => item.axis)
 }
 
-export function buildCautionRescueContext(input: {
-  modal15?: { hotCount?: number; items?: ReadonlyArray<{ axis: string; kind: string }> } | null
-  pedigreeTurf?: { isSpecial?: boolean } | null
-  cushionPedigree?: { isCushionPedigreeGood?: boolean; isCushionMine?: boolean } | null
-  firstTimeTreasure?: { baseQualified?: boolean; hasFirstTimeJockeyMatch?: boolean } | null
-}): CautionRescueContext | undefined {
-  if (!input.modal15) return undefined
+function extractTrainingBonusFromBreakdown(
+  scoreBreakdown?: { plusItems?: ReadonlyArray<{ label: string; points: number }> } | null
+): number | null {
+  const items = scoreBreakdown?.plusItems
+  if (!items || items.length === 0) return null
+  for (const item of items) {
+    if (item.label.startsWith("調教評価") && Number.isFinite(item.points) && item.points > 0) {
+      return item.points
+    }
+  }
+  return null
+}
+
+export function buildCautionRescueContext(
+  input: {
+    modal15?: { hotCount?: number; items?: ReadonlyArray<{ axis: string; kind: string }> } | null
+    pedigreeTurf?: { isSpecial?: boolean } | null
+    cushionPedigree?: { isCushionPedigreeGood?: boolean; isCushionMine?: boolean } | null
+    firstTimeTreasure?: { baseQualified?: boolean; hasFirstTimeJockeyMatch?: boolean } | null
+    scoreBreakdown?: { plusItems?: ReadonlyArray<{ label: string; points: number }> } | null
+  },
+  extra?: { aiWinRank?: number | null; trainingBonus?: number | null }
+): CautionRescueContext | undefined {
+  const aiWinRank = extra?.aiWinRank ?? null
+  const trainingBonus = extra?.trainingBonus ?? extractTrainingBonusFromBreakdown(input.scoreBreakdown)
+  if (!input.modal15 && aiWinRank === null && trainingBonus === null) return undefined
   const coldAxes = extractColdAxes(input)
-  const hotCount = typeof input.modal15.hotCount === "number" && Number.isFinite(input.modal15.hotCount) ? input.modal15.hotCount : 0
+  const hotCount = typeof input.modal15?.hotCount === "number" && Number.isFinite(input.modal15.hotCount) ? input.modal15.hotCount : 0
   const courseHotCount = extractCourseHotCount(input)
   const hasTreasureFilter = Boolean(
     input.pedigreeTurf?.isSpecial ||
@@ -146,7 +208,14 @@ export function buildCautionRescueContext(input: {
       input.firstTimeTreasure?.baseQualified ||
       input.firstTimeTreasure?.hasFirstTimeJockeyMatch
   )
-  return { coldAxes, hotCount, courseHotCount, hasTreasureFilter }
+  return {
+    coldAxes,
+    hotCount,
+    courseHotCount,
+    hasTreasureFilter,
+    ...(aiWinRank !== null ? { aiWinRank } : {}),
+    ...(trainingBonus !== null ? { trainingBonus } : {}),
+  }
 }
 
 export function recoveryHitCount(input: {
@@ -182,9 +251,11 @@ export function isRecoveryMarkExclude(hitCount: number, ctx?: CautionRescueConte
   return hitCount >= RECOVERY_EXCLUDE_HITS
 }
 
-/** 注意2軸以上は◎にしない（条件付き救済対象でも本命は避け、相手・ヒモまで。コース100%超え2軸以上は免除）。 */
+/** 注意2軸以上は◎にしない（ただし完全地雷を除き、コース2軸+・AI勝率1〜2位・調教+2/+4による救済該当馬は◎○候補へ復帰）。 */
 export function isRecoveryHonmeiBlock(hitCount: number, ctx?: CautionRescueContext) {
   if (isCourseHotCautionExempt(ctx)) return false
+  if (hitCount >= COMPLETE_MINEFIELD_COLD_HITS) return true
+  if (isDangerPopularRescuedByEvidence(ctx)) return false
   return hitCount >= RECOVERY_BADGE_HITS
 }
 
@@ -265,7 +336,24 @@ export function isDirtHoleCaution3RouteCException(input: {
   return typeof input.ev === "number" && Number.isFinite(input.ev) && input.ev >= 100 && input.ev < 150
 }
 
-/** (a) 危険人気馬：単勝1.5〜9.9倍（またはオッズ未確定時1〜3番人気）で、注意3軸以上・騎手枠脚質危険・または救済条件未達の注意2軸（コース100%超え2軸以上は免除）。 */
+/** 救済条件（AI勝率1〜2位・調教+2/+4・コース2軸+）適用前の危険人気馬ベース判定。 */
+export function isDangerPopularBase(
+  popularity: number,
+  hitCount: number,
+  jockeyGateDanger: boolean,
+  winOdds?: number | null,
+  ctx?: CautionRescueContext
+): boolean {
+  if (!isPopularOddsZone(winOdds, popularity)) return false
+  if (jockeyGateDanger) return true
+  if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
+  if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
+    return !isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, popularity, ctx)
+  }
+  return false
+}
+
+/** (a) 危険人気馬：単勝1.5〜9.9倍（またはオッズ未確定時1〜3番人気）で、注意3軸以上・騎手枠脚質危険・または未救済の注意2軸。ただし完全地雷（注意4軸以上・免除なし）を除き、AI勝率1〜2位・調教加点(+2/+4)・コース2軸+100%超のいずれかに該当する場合は救済する。 */
 export function isDangerPopularHorse(
   popularity: number,
   hitCount: number,
@@ -275,6 +363,8 @@ export function isDangerPopularHorse(
 ) {
   if (!isPopularOddsZone(winOdds, popularity)) return false
   if (isCourseHotCautionExempt(ctx)) return false
+  if (hitCount >= COMPLETE_MINEFIELD_COLD_HITS) return true
+  if (isDangerPopularRescuedByEvidence(ctx)) return false
   if (jockeyGateDanger) return true
   if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
   if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
@@ -308,13 +398,17 @@ export function isRecoveryOrMeasuredDanger(
   ctx?: CautionRescueContext
 ) {
   if (isCourseHotCautionExempt(ctx)) return false
+  if (hitCount >= COMPLETE_MINEFIELD_COLD_HITS) return true
+  const isKnownPopular = typeof winOdds === "number" && Number.isFinite(winOdds) && winOdds >= 1.5 && winOdds <= 9.9
+  if (isKnownPopular && isDangerPopularRescuedByEvidence(ctx)) {
+    return false
+  }
   if (jockeyGateDanger) return true
   if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
   const inPopularOrUnknown =
-    winOdds === undefined || winOdds === null || !Number.isFinite(winOdds) || winOdds <= 0 || (winOdds >= 1.5 && winOdds <= 9.9)
+    winOdds === undefined || winOdds === null || !Number.isFinite(winOdds) || winOdds <= 0 || isKnownPopular
   if (!inPopularOrUnknown) return false
   if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
-    const isKnownPopular = typeof winOdds === "number" && Number.isFinite(winOdds) && winOdds >= 1.5 && winOdds <= 9.9
     if (isKnownPopular && isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, undefined, ctx)) {
       return false
     }

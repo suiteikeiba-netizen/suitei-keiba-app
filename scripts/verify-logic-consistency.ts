@@ -10,6 +10,7 @@ import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import {
   BATSU_FORCE_COLD_AXES,
+  countMidHoleSpeedOverBaseline,
   HIMO_DEAD_LAST3F_MIN_RANK,
   HIMO_DELTA_LAST3F_MAX_RANK,
   HIMO_DELTA_SCORE_RANK_MAX,
@@ -799,7 +800,7 @@ async function main() {
     }
   }
 
-  // ケース1C: ◎(1番・1番人気・騎手枠脚質危険) ＋ ○(2番・低回収4/14) → ▲(3番)へ繰り下げ
+  // ケース1C: ◎(1番・1番人気・AI勝率3位・騎手枠脚質危険・未救済) ＋ ○(2番・低回収4/14完全地雷) → ▲(3番)へ繰り下げ
   {
     const horses = [
       makeHorse({ number: 1, name: "騎手危険本命", gate: 1, runningStyle: "先行", jockey: "危険騎手", winOdds: 2.3, popularity: 1 }),
@@ -817,10 +818,10 @@ async function main() {
       "5": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
     }
     const ai = makeAiBundle(race.id, [
-      { number: 1, name: "騎手危険本命", prob: 0.34, odds: 2.3 },
-      { number: 2, name: "低回収対抗", prob: 0.21, odds: 4.2 },
-      { number: 3, name: "安全単穴", prob: 0.22, odds: 4.9 },
-      { number: 4, name: "安全星", prob: 0.11, odds: 11.0 },
+      { number: 3, name: "安全単穴", prob: 0.34, odds: 4.9 },
+      { number: 4, name: "安全星", prob: 0.24, odds: 11.0 },
+      { number: 1, name: "騎手危険本命", prob: 0.18, odds: 2.3 },
+      { number: 2, name: "低回収対抗", prob: 0.14, odds: 4.2 },
       { number: 5, name: "安全連下", prob: 0.08, odds: 16.0 },
     ])
     const marks = makeMarks([
@@ -1147,7 +1148,7 @@ async function main() {
     const statBadgesByKey = {
       "1": [{ label: "騎手枠脚質危険" }],
       "2": [{ label: "基準点+3超" }, { label: "コース好相性騎手" }],
-      "3": [{ label: "基準点超え" }],
+      "3": [{ label: "基準点超え" }, { label: "騎手枠脚質危険" }],
     }
     const evaluated = evaluateRace(race, [], ai, statBadgesByKey)
     const marks = selectMarks(evaluated, ai)
@@ -1174,8 +1175,11 @@ async function main() {
       }
     }
     const topThreeNums = marks.filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲").map((m) => m.number)
-    if (topThreeNums.includes(1)) {
-      c6Failures.push(`騎手枠脚質危険の1番が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
+    if (!topThreeNums.includes(1)) {
+      c6Failures.push(`AI勝率1位の危険人気馬救済（1番）が ◎・○・▲ へ復帰していない (${topThreeNums.join(",")})`)
+    }
+    if (topThreeNums.includes(3)) {
+      c6Failures.push(`未救済の騎手枠脚質危険（AI勝率3位・3番）が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
     }
 
     // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]・1レース最大1頭厳守）検証
@@ -1280,7 +1284,7 @@ async function main() {
       c6Failures.push("注目馬10選のオッズ未発表ガードが遅い（全レース計算前の即返却要件未達）")
     }
 
-    // モーダル15軸の注意3軸以上（地雷帯）が ◎〜▲ 除外されることを検証
+    // モーダル15軸の注意4軸以上（完全地雷・免除なし）が AI勝率2位でも ◎〜▲ 除外されることを検証
     const evaluatedWith4Low = evaluated.map((row) =>
       row.horse.number === 2
         ? {
@@ -1288,12 +1292,12 @@ async function main() {
             evaluation: {
               ...row.evaluation,
               lowRoi: true,
-              lowRoiCount: 3,
+              lowRoiCount: 4,
               modal15: {
-                pureScore: -12,
+                pureScore: -16,
                 hotCount: 0,
-                coldCount: 3,
-                validAxesCount: 3,
+                coldCount: 4,
+                validAxesCount: 4,
                 avgRoi: 40,
                 items: [],
               },
@@ -4920,7 +4924,7 @@ async function main() {
     // 2. 動的検査A：共通除外（注意3軸以上・中波乱の騎手×脚質注意・大波乱の騎手×人気注意）および割引理由出力
     const caseMidChaos = [
       mkRoleHorse({ number: 1, name: "中波乱騎手脚質注意馬", score: 88, prob: 0.32, winOdds: 3.0, coldAxes: ["騎手×脚質"] }),
-      mkRoleHorse({ number: 2, name: "注意3軸地雷馬", score: 87, prob: 0.29, winOdds: 3.4, hotCount: 2, coldAxes: ["A", "B", "C"] }),
+      mkRoleHorse({ number: 2, name: "注意4軸完全地雷馬", score: 87, prob: 0.29, winOdds: 3.4, hotCount: 0, coldAxes: ["A", "B", "C", "D"] }),
       mkRoleHorse({ number: 3, name: "安全軸候補A", score: 84, prob: 0.24, winOdds: 4.0 }),
       mkRoleHorse({ number: 4, name: "安全軸候補B", score: 82, prob: 0.20, winOdds: 5.0 }),
       mkRoleHorse({ number: 5, name: "通常馬", score: 70, prob: 0.08, winOdds: 12.0 }),
@@ -5132,12 +5136,12 @@ async function main() {
     const topFiveNums = marksHimo
       .filter((m) => m.mark === "◎" || m.mark === "○" || m.mark === "▲" || m.mark === "☆" || m.mark === "△")
       .map((m) => m.number)
-    if (hoshi?.number !== 5 || sankakuDelta?.number !== 6) {
+    if (hoshi?.number !== 6 || sankakuDelta?.number !== 5) {
       pushAbort30(
-        "☆・△枠の3着候補優先ルール（EV120%超→☆、EV100%超/条件合致→△、低EV無バッジ割り込み禁止）が破綻している",
+        "☆・△枠の3着候補優先ルール（EV100〜119%→☆優先、EV120〜149%→次点、低EV無バッジ割り込み禁止）が破綻している",
         "src/lib/forecast.ts",
         `☆=${hoshi?.number ?? "-"},△=${sankakuDelta?.number ?? "-"}`,
-        "☆=5(EV140%),△=6(EV110%)",
+        "☆=6(EV110%),△=5(EV140%)",
         "ヒモ穴条件が抜擢されず低EV馬が割り込む"
       )
     }
@@ -5420,6 +5424,95 @@ async function main() {
     passed: c32Failures.length === 0,
     details: c32Details,
     failures: c32Failures,
+  })
+
+  // --- チェック33：基準スピード指数超え頭数波乱判定 ＆ 根拠付き波乱スイッチ（▲☆中穴逆転7点／15点フォーメーション）防衛ロック ---
+  const c33Failures: string[] = []
+  const c33Details: string[] = []
+  {
+    const horses33 = [
+      makeHorse({ number: 1, name: "上位人気A", winOdds: 2.4, popularity: 1 }),
+      makeHorse({ number: 2, name: "上位人気B", winOdds: 4.2, popularity: 2 }),
+      makeHorse({ number: 3, name: "中穴根拠単穴", winOdds: 11.0, popularity: 5 }),
+      makeHorse({ number: 4, name: "中穴根拠星", winOdds: 14.0, popularity: 6 }),
+      makeHorse({ number: 5, name: "基準超穴馬C", winOdds: 18.0, popularity: 7 }),
+      makeHorse({ number: 6, name: "通常連下馬", winOdds: 25.0, popularity: 8 }),
+    ]
+    const race33 = makeRace(horses33, { surface: "芝", distance: 1600, trackCondition: "重", cushionValue: 8.1 })
+    const eval33 = {
+      "1": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "2": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "3": { lowRoiCount: 0, highRoiCount: 3, goodFactorCount: 2, modalHotCount: 3, modalColdCount: 0, pureModalScore: 9 },
+      "4": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 2, modalHotCount: 2, modalColdCount: 1, pureModalScore: 2 },
+      "5": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "6": { lowRoiCount: 0, highRoiCount: 0, goodFactorCount: 1 },
+    }
+    const ai33 = makeAiBundle(race33.id, [
+      { number: 1, name: "上位人気A", prob: 0.31, odds: 2.4 },
+      { number: 2, name: "上位人気B", prob: 0.21, odds: 4.2 },
+      { number: 3, name: "中穴根拠単穴", prob: 0.11, odds: 11.0 }, // EV=121%
+      { number: 4, name: "中穴根拠星", prob: 0.08, odds: 14.0 }, // EV=112%
+      { number: 5, name: "基準超穴馬C", prob: 0.06, odds: 18.0 },
+      { number: 6, name: "通常連下馬", prob: 0.04, odds: 25.0 },
+    ])
+    const marks33 = makeMarks([
+      { mark: "◎", number: 1, name: "上位人気A" },
+      { mark: "○", number: 2, name: "上位人気B" },
+      { mark: "▲", number: 3, name: "中穴根拠単穴" },
+      { mark: "☆", number: 4, name: "中穴根拠星" },
+      { mark: "△", number: 6, name: "通常連下馬" },
+    ])
+    const mat33 = emptyMaterials()
+    mat33.startsLoaded = true
+    mat33.podiumExact = Array.from({ length: 10 }, (_, i) => ({ raceKey: `u${i}`, speed: 75 }))
+    mat33.startsByHorse = {
+      "上位人気A": [{ date: "2026-11-01", surface: "芝", finish: 1, speed: 76, pci: 50, broodmareSire: "" }],
+      "上位人気B": [{ date: "2026-11-01", surface: "芝", finish: 2, speed: 75, pci: 50, broodmareSire: "" }],
+      "中穴根拠単穴": [{ date: "2026-11-01", surface: "芝", finish: 2, speed: 78, pci: 50, broodmareSire: "" }],
+      "中穴根拠星": [{ date: "2026-11-01", surface: "芝", finish: 3, speed: 77, pci: 50, broodmareSire: "" }],
+      "基準超穴馬C": [{ date: "2026-11-01", surface: "芝", finish: 3, speed: 76, pci: 50, broodmareSire: "" }],
+    }
+    const overCnt33 = countMidHoleSpeedOverBaseline(
+      horses33.map((h) => ({ horse: { ...h, prevSpeedIndex: h.number >= 3 && h.number <= 5 ? 77 : 70 } })),
+      75
+    )
+    if (overCnt33 !== 3) {
+      c33Failures.push(`4番人気以下の基準スピード指数超え頭数カウント不一致 (actual=${overCnt33}, expected=3)`)
+    }
+    const board33 = buildStatBoard(race33, eval33, ai33, mat33, marks33)
+    if (!board33.upsetSwitch?.active || board33.upsetSwitch.midHoleSpeedOverCount < 3) {
+      c33Failures.push(`根拠付き波乱スイッチが発動していない (${JSON.stringify(board33.upsetSwitch)})`)
+    }
+    if (board33.dataPass?.on || !board33.aiPlan.active) {
+      c33Failures.push("波乱スイッチ発動レースが見送り扱いになっている")
+    }
+    const trio33 = board33.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const trifecta33 = board33.aiPlan.tickets.filter((t) => t.kind === "3連単")
+    const trioValid = trio33.length === 7 && trio33.every((t) => t.horses.includes(3) || t.horses.includes(4))
+    const trifectaValid = trifecta33.length === 15 && trifecta33.every((t) => t.horses[0] === 3 || t.horses[0] === 4)
+    if (!trioValid || !trifectaValid) {
+      c33Failures.push(`波乱スイッチ逆転フォーメーション異常 (trio=${trio33.length}, trifecta=${trifecta33.length})`)
+    }
+    // 根拠なし（単なる高EV穴馬のみ・注目/調教なし）では波乱スイッチを発動させないことを確認
+    const eval33NoEvid = {
+      ...eval33,
+      "3": { lowRoiCount: 0, highRoiCount: 0, goodFactorCount: 0, modalHotCount: 0, modalColdCount: 0, pureModalScore: 0 },
+      "4": { lowRoiCount: 0, highRoiCount: 0, goodFactorCount: 0, modalHotCount: 0, modalColdCount: 0, pureModalScore: 0 },
+    }
+    const board33NoEvid = buildStatBoard(race33, eval33NoEvid, ai33, mat33, marks33)
+    if (board33NoEvid.upsetSwitch?.active) {
+      c33Failures.push("中穴好走根拠なしのレースで波乱スイッチが誤発動した")
+    }
+    if (c33Failures.length === 0) {
+      c33Details.push("基準指数超え頭数カウント(3頭)OK ／ 波乱スイッチ発動＆非見送りOK ／ 3連複7点(▲☆軸)＋3連単15点(▲☆頭)OK ／ 根拠なし誤発動防止OK")
+    }
+  }
+  results.push({
+    id: "33",
+    title: "基準スピード指数超え頭数波乱判定 ＆ 根拠付き波乱スイッチ（中穴▲☆逆転7点／15点）防衛ロック",
+    passed: c33Failures.length === 0,
+    details: c33Details,
+    failures: c33Failures,
   })
 
   // --- 結果出力 ---

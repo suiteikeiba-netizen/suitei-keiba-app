@@ -20,8 +20,10 @@ import {
 } from "@/lib/dirt-outer-debut-filter"
 import type { ForecastMark, MarkPick } from "@/lib/forecast"
 import {
+  isCompleteMinefield,
   isDangerPopularHorse,
   isHoleCaution2Rescued,
+  isModalHotCluster,
   isModalMinefield,
   isPopularCaution2Rescued,
   isRecoveryOrMeasuredDanger,
@@ -80,6 +82,20 @@ const HOLE_ODDS_MAX = 100
 export const ROLE_TRIO_F2_POINTS = 3
 export const ROLE_TRIO_F3_POINTS = 7
 export const ROLE_TRIFECTA_T1_POINTS = 9
+export const ROLE_TRIFECTA_T2_POINTS = 15
+/** 5年PIT実測（16,617R）で1番人気敗退率・10万馬券率が跳ね上がる4番人気以下（単勝8.0倍以上）の基準スピード指数超え頭数しきい値。 */
+export const UPSET_MID_HOLE_SPEED_OVER_THRESHOLD = 3
+export const UPSET_CUSHION_HEAVY_MAX = 8.4
+
+export type BattleRaceGrade = "S" | "A" | "B"
+
+export type UpsetSwitchResult = {
+  active: boolean
+  midHoleSpeedOverCount: number
+  favAnxietyReasons: string[]
+  midHoleEvidenceReasons: string[]
+  midHoleAxes: number[]
+}
 
 export type StatBadge = {
   id: string
@@ -127,6 +143,12 @@ export type StatBoard = {
   dataPass?: { on: boolean; reason: string }
   /** 重賞の期待値不足による統計見送り判定（参考印は必ず公開・回収率統計除外） */
   gradedStatPass?: { on: boolean; reason: string }
+  /** 5年PIT黄金パターン該当に基づく勝負レース評価（S/A=優先勝負・B=通常） */
+  battleGrade?: BattleRaceGrade
+  /** 勝負レース判定の根拠ラベル一覧 */
+  battleReasons?: string[]
+  /** 根拠付き波乱スイッチ（上位人気不安根拠＋中穴好走根拠の両立で発動・▲☆軸逆転フォーメーション） */
+  upsetSwitch?: UpsetSwitchResult
 }
 
 export type HorseStartSnap = {
@@ -194,6 +216,7 @@ type EvalSnap = {
   lowRoiCount: number
   highRoiCount: number
   goodFactorCount: number
+  courseScore?: number
   pureModalScore?: number
   modalHotCount?: number
   modalColdCount?: number
@@ -217,7 +240,9 @@ type Signal = {
   badges: StatBadge[]
   trackSpeed: number | null
   prevSpeedIndex: number | null
+  overBaseline: boolean
   belowBaseline: boolean
+  courseScore: number
   rebound: boolean
   plus3Rebound: boolean
   pciFit: boolean
@@ -229,6 +254,8 @@ type Signal = {
   familiar: boolean
   mark: ForecastMark | null
   measuredDanger: boolean
+  completeMinefield: boolean
+  trainingBonus: number
   dangerPopular: boolean
   popularCaution2Rescued: boolean
   holeCaution2Rescued: boolean
@@ -575,6 +602,7 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
       (item) =>
         item.key !== head.key &&
         !item.measuredDanger &&
+        !item.completeMinefield &&
         item.mark !== null &&
         PARTNER_MARKS.includes(item.mark)
     )
@@ -600,6 +628,7 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
         item.key !== head.key &&
         !markedKeys.has(item.key) &&
         !item.measuredDanger &&
+        !item.completeMinefield &&
         !(item.horse.winOdds >= HOLE_ODDS_MAX) &&
         (isNewTreasure(item) || (item.hotBadgeCount > 0 && !item.belowBaseline))
     )
@@ -629,7 +658,12 @@ type RoleFormationSlots = {
 function resolveRoleFormationSlots(head: Signal, signals: Signal[]): RoleFormationSlots {
   const used = new Set<string>([head.key])
   const safePool = signals.filter(
-    (sig) => !used.has(sig.key) && !sig.measuredDanger && sig.modalColdCount <= 3 && sig.horse.number > 0
+    (sig) =>
+      !used.has(sig.key) &&
+      !sig.measuredDanger &&
+      !sig.completeMinefield &&
+      sig.modalColdCount <= 3 &&
+      sig.horse.number > 0
   )
   const sortedSupplement = [...safePool].sort(
     (a, b) =>
@@ -707,48 +741,78 @@ export function resolveTrioTrifectaDecision(
 }
 
 /**
- * 3連複フォーメーション統一生成（F2：◎○ － ▲☆△、最大3点）。
+ * 3連複フォーメーション生成：
+ * ・通常（F2）：◎○ － ▲☆△（最大3点）
+ * ・勝負レース（S/A評価・F3）：◎○－▲☆△(3点) ＋ ◎▲－☆△(2点) ＋ ○▲－☆△(2点)（最大7点・完全地雷排除）
  */
-function buildRoleTrioTickets(head: Signal, signals: Signal[]): StatTicket[] {
+function buildRoleTrioTickets(head: Signal, signals: Signal[], expanded = false): StatTicket[] {
   if (head.horse.number <= 0) return []
   const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
   const tickets: StatTicket[] = []
   if (!taikou) return tickets
-  const thirds = [sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const seen = new Set<string>()
-  for (const t of thirds) {
-    const key = [honmei.horse.number, taikou.horse.number, t.horse.number].sort((a, b) => a - b).join("-")
-    if (seen.has(key)) continue
+  const pushTrio = (a: Signal | null, b: Signal | null, c: Signal | null) => {
+    if (!a || !b || !c) return
+    if (a.horse.number <= 0 || b.horse.number <= 0 || c.horse.number <= 0) return
+    if (a.horse.number === b.horse.number || a.horse.number === c.horse.number || b.horse.number === c.horse.number) return
+    const key = [a.horse.number, b.horse.number, c.horse.number].sort((x, y) => x - y).join("-")
+    if (seen.has(key)) return
     seen.add(key)
     tickets.push({
       kind: "3連複",
-      horses: [honmei.horse.number, taikou.horse.number, t.horse.number],
-      text: `3連複 ${honmei.label}-${taikou.label}-${t.label}`,
+      horses: [a.horse.number, b.horse.number, c.horse.number],
+      text: `3連複 ${a.label}-${b.label}-${c.label}`,
     })
+  }
+  for (const t of [sankaku, hoshi, delta]) {
+    pushTrio(honmei, taikou, t)
+  }
+  if (expanded) {
+    for (const t of [hoshi, delta]) {
+      pushTrio(honmei, sankaku, t)
+      pushTrio(taikou, sankaku, t)
+    }
   }
   return tickets
 }
 
 /**
- * 3連単フォーメーション統一生成（T1）：
- * ◎1着固定流し（◎ → ○▲☆ → ○▲☆△、最大9点）
+ * 3連単フォーメーション生成：
+ * ・通常（T1）：◎ → ○▲☆ → ○▲☆△（最大9点）
+ * ・勝負レース（S/A評価・T2）：T1(9点) ＋ ○ → ◎▲ → ◎▲☆△(6点)（最大15点・完全地雷排除）
  */
-function buildRoleTrifectaTickets(head: Signal, signals: Signal[]): StatTicket[] {
+function buildRoleTrifectaTickets(head: Signal, signals: Signal[], expanded = false): StatTicket[] {
   if (head.horse.number <= 0) return []
   const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
   const secondRow = [taikou, sankaku, hoshi].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const thirdRow = [taikou, sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const tickets: StatTicket[] = []
+  const seen = new Set<string>()
+  const pushTrifecta = (f: Signal, s: Signal, t: Signal) => {
+    if (f.horse.number === s.horse.number || f.horse.number === t.horse.number || s.horse.number === t.horse.number) return
+    const key = `${f.horse.number}>${s.horse.number}>${t.horse.number}`
+    if (seen.has(key)) return
+    seen.add(key)
+    tickets.push({
+      kind: "3連単",
+      horses: [f.horse.number, s.horse.number, t.horse.number],
+      text: `3連単 ${f.label}→${s.label}→${t.label}`,
+    })
+  }
   for (const s of secondRow) {
     for (const t of thirdRow) {
-      if (s.horse.number === t.horse.number || s.horse.number === honmei.horse.number || t.horse.number === honmei.horse.number) {
-        continue
+      pushTrifecta(honmei, s, t)
+    }
+  }
+  if (expanded && taikou) {
+    const revSecond = [honmei, sankaku].filter((s): s is Signal => s !== null && s.horse.number > 0)
+    const revThird = [honmei, sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
+    for (const s of revSecond) {
+      for (const t of revThird) {
+        if (tickets.length >= ROLE_TRIFECTA_T2_POINTS) break
+        pushTrifecta(taikou, s, t)
       }
-      tickets.push({
-        kind: "3連単",
-        horses: [honmei.horse.number, s.horse.number, t.horse.number],
-        text: `3連単 ${honmei.label}→${s.label}→${t.label}`,
-      })
+      if (tickets.length >= ROLE_TRIFECTA_T2_POINTS) break
     }
   }
   return tickets
@@ -802,6 +866,85 @@ function buildGradedTickets(
   return tickets
 }
 
+/**
+ * 波乱スイッチ発動時・3連複中穴軸フォーメーション（7点枠）：
+ * ・◎（人気馬）を1列目軸から外し、根拠ある中穴「▲・☆」を1・2列目の軸に据え、
+ *   相手（3列目）に「○・◎・△」を配置（完全地雷・危険馬排除）。
+ */
+function buildUpsetReversalTrioTickets(head: Signal, signals: Signal[]): StatTicket[] {
+  const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
+  const midAxes = [sankaku, hoshi].filter((s): s is Signal => s !== null && s.horse.number > 0 && !s.completeMinefield && !s.measuredDanger)
+  if (midAxes.length === 0) return buildRoleTrioTickets(head, signals, true)
+  const col1 = midAxes
+  const col2 = [...midAxes, ...(taikou && taikou.horse.number > 0 ? [taikou] : [])]
+  const col3 = [taikou, honmei, delta].filter((s): s is Signal => s !== null && s.horse.number > 0 && !s.completeMinefield && !s.measuredDanger)
+  const tickets: StatTicket[] = []
+  const seen = new Set<string>()
+  const pushTrio = (a: Signal, b: Signal, c: Signal) => {
+    if (tickets.length >= ROLE_TRIO_F3_POINTS) return
+    if (a.horse.number === b.horse.number || a.horse.number === c.horse.number || b.horse.number === c.horse.number) return
+    const key = [a.horse.number, b.horse.number, c.horse.number].sort((x, y) => x - y).join("-")
+    if (seen.has(key)) return
+    seen.add(key)
+    const ordered = [a, b, c]
+    tickets.push({
+      kind: "3連複",
+      horses: ordered.map((s) => s.horse.number),
+      text: `3連複 ${ordered.map((s) => s.label).join("-")}`,
+    })
+  }
+  for (const a of col1) {
+    for (const b of col2) {
+      for (const c of col3) {
+        pushTrio(a, b, c)
+      }
+    }
+  }
+  return tickets
+}
+
+/**
+ * 波乱スイッチ発動時・3連単中穴頭逆転フォーメーション（15点枠）：
+ * ・1着：▲・☆ ／ 2着：▲・☆・○・◎ ／ 3着：▲・☆・○・◎・△
+ * ・全順列から期待値順（AI勝率×EV補正）に上位15点を抽出。
+ */
+function buildUpsetReversalTrifectaTickets(head: Signal, signals: Signal[]): StatTicket[] {
+  const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
+  const isOk = (s: Signal | null): s is Signal =>
+    s !== null && s.horse.number > 0 && !s.completeMinefield && !s.measuredDanger
+  const firstRow = [sankaku, hoshi].filter(isOk)
+  if (firstRow.length === 0) return buildRoleTrifectaTickets(head, signals, true)
+  const secondRow = [sankaku, hoshi, taikou, honmei].filter(isOk)
+  const thirdRow = [sankaku, hoshi, taikou, honmei, delta].filter(isOk)
+  const seen = new Set<string>()
+  const scored: { ticket: StatTicket; score: number }[] = []
+  const evScore = (s: Signal) => {
+    const evVal = s.ev !== null && Number.isFinite(s.ev) ? Math.min(180, s.ev) : 80
+    return Math.max(0.01, s.aiProb) * evVal
+  }
+  for (const f of firstRow) {
+    for (const s of secondRow) {
+      if (f.horse.number === s.horse.number) continue
+      for (const t of thirdRow) {
+        if (t.horse.number === f.horse.number || t.horse.number === s.horse.number) continue
+        const key = `${f.horse.number}>${s.horse.number}>${t.horse.number}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        scored.push({
+          ticket: {
+            kind: "3連単",
+            horses: [f.horse.number, s.horse.number, t.horse.number],
+            text: `3連単 ${f.label}→${s.label}→${t.label}`,
+          },
+          score: evScore(f) * 2.0 + evScore(s) * 1.2 + evScore(t),
+        })
+      }
+    }
+  }
+  scored.sort((a, b) => b.score - a.score)
+  return scored.slice(0, ROLE_TRIFECTA_T2_POINTS).map((item) => item.ticket)
+}
+
 function buildAiPlanFromAxis(
   head: Signal | null,
   signals: Signal[],
@@ -810,7 +953,10 @@ function buildAiPlanFromAxis(
   graded: boolean,
   trioDecision: TrioTrifectaDecision,
   pocketNote = "",
-  pure15WinPick: Signal | null = null
+  pure15WinPick: Signal | null = null,
+  battleGrade: BattleRaceGrade = "B",
+  battleReasons: readonly string[] = [],
+  upsetSwitch?: UpsetSwitchResult | null
 ): StatPlanView {
   if (head === null) {
     return emptyPlan("ai", aiTitle, "軸にできる印馬がいないため見送り")
@@ -884,8 +1030,18 @@ function buildAiPlanFromAxis(
   const baseTickets = fitTickets([head], partnerPool, aiTarget, false).filter(
     (ticket) => ticket.horses.length > 0
   )
-  const roleTrio = trioDecision.enabled ? buildRoleTrioTickets(head, signals) : []
-  const roleTrifecta = trioDecision.enabled ? buildRoleTrifectaTickets(head, signals) : []
+  const expanded = battleGrade === "S" || battleGrade === "A"
+  const upsetActive = Boolean(upsetSwitch?.active)
+  const roleTrio = upsetActive
+    ? buildUpsetReversalTrioTickets(head, signals)
+    : trioDecision.enabled
+      ? buildRoleTrioTickets(head, signals, expanded)
+      : []
+  const roleTrifecta = upsetActive
+    ? buildUpsetReversalTrifectaTickets(head, signals)
+    : trioDecision.enabled
+      ? buildRoleTrifectaTickets(head, signals, expanded)
+      : []
   const tickets = [...prependPure15Win(baseTickets), ...roleTrio, ...roleTrifecta]
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
@@ -897,8 +1053,15 @@ function buildAiPlanFromAxis(
           ? `${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
           : `${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
       )
-    const trioSkipNote = trioDecision.enabled ? "" : trioDecision.reason
-    const summaryText = [treasureNotes.join(" ／ "), pocketNote, trioSkipNote].filter(Boolean).join(" ／ ")
+    const upsetNote = upsetActive && upsetSwitch
+      ? `【波乱スイッチ発動・中穴▲☆逆転フォーメーション】不安(${upsetSwitch.favAnxietyReasons[0] ?? ""})×根拠(${upsetSwitch.midHoleEvidenceReasons[0] ?? ""})`
+      : ""
+    const battleNote =
+      expanded && battleReasons.length > 0
+        ? `【勝負レース${battleGrade}評価】${battleReasons.slice(0, 2).join("・")}`
+        : ""
+    const trioSkipNote = upsetActive || trioDecision.enabled ? "" : trioDecision.reason
+    const summaryText = [upsetNote, battleNote, treasureNotes.join(" ／ "), pocketNote, trioSkipNote].filter(Boolean).join(" ／ ")
     return {
       id: "ai",
       title: aiTitle,
@@ -970,7 +1133,8 @@ function guardStatBoardOutput(
         ticket.horses.length > 0 &&
         ticket.kind !== "単勝" &&
         ticket.kind !== "複勝" &&
-        ticket.kind !== "3連複"
+        ticket.kind !== "3連複" &&
+        ticket.kind !== "3連単"
       ) {
         axisNumbers.add(ticket.horses[0]!)
       }
@@ -1003,7 +1167,7 @@ function guardStatBoardOutput(
     if (!needsRebuild) {
       for (const num of allNumbers) {
         const sig = byNumber.get(num)
-        if (!sig || sig.measuredDanger) {
+        if (!sig || sig.measuredDanger || sig.completeMinefield) {
           needsRebuild = true
           break
         }
@@ -1183,6 +1347,16 @@ export function buildStatBoard(
 
   const findAi = aiLookup(ai)
   const findMark = markLookup(marks)
+  const aiMetaObj = (ai?.racePrediction?.metadata ?? {}) as Record<string, unknown>
+  const trainByNum = (aiMetaObj.trainingByHorse ?? {}) as Record<string, { bonus?: number }>
+  const trainByName = (aiMetaObj.trainingByHorseName ?? {}) as Record<string, { bonus?: number }>
+  const activeProbs = active
+    .map((h) => ({ key: horseIdentityKey(h), prob: findAi(h)?.aiWinProb ?? 0 }))
+    .filter((item) => Number.isFinite(item.prob) && item.prob > 0)
+    .sort((a, b) => b.prob - a.prob)
+  const aiRankByKey = new Map<string, number>()
+  activeProbs.forEach((item, idx) => aiRankByKey.set(item.key, idx + 1))
+
   const signals: Signal[] = active.map((horse) => {
     const key = horseIdentityKey(horse)
     const past = pasts.get(key)
@@ -1254,13 +1428,20 @@ export function buildStatBoard(
         evalSnap.firstTimeTreasure?.baseQualified ||
         evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch
     )
+    const trainEntry =
+      (horse.number > 0 ? trainByNum[String(horse.number)] : undefined) ?? trainByName[horse.name.trim()]
+    const trainingBonus =
+      trainEntry && typeof trainEntry.bonus === "number" && Number.isFinite(trainEntry.bonus) ? trainEntry.bonus : 0
+    const aiRank = aiRankByKey.get(key) ?? aiHorse?.aiWinRank ?? null
     const rescueCtx: CautionRescueContext | undefined =
-      evalSnap.modalColdAxes || typeof evalSnap.modalCourseHotCount === "number"
+      evalSnap.modalColdAxes || typeof evalSnap.modalCourseHotCount === "number" || aiRank !== null || trainingBonus > 0
         ? {
             coldAxes: evalSnap.modalColdAxes,
             hotCount: unifiedHot,
             courseHotCount: evalSnap.modalCourseHotCount,
             hasTreasureFilter,
+            aiWinRank: aiRank,
+            trainingBonus: trainingBonus > 0 ? trainingBonus : null,
           }
         : undefined
     const popularCaution2Rescued = isPopularCaution2Rescued(
@@ -1270,7 +1451,14 @@ export function buildStatBoard(
       horse.popularity,
       rescueCtx
     )
-    const measuredDanger = isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
+    const completeMinefield = isCompleteMinefield({
+      coldCount: unifiedCold,
+      hotCount: unifiedHot,
+      ev,
+      ctx: rescueCtx,
+    })
+    const measuredDanger =
+      completeMinefield || isRecoveryOrMeasuredDanger(unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
     const dangerPopular = isDangerPopularHorse(horse.popularity, unifiedCold, jockeyDanger, horse.winOdds, rescueCtx)
     const minefield = isModalMinefield(unifiedCold, rescueCtx)
     const holeCaution2Rescued = isHoleCaution2Rescued({
@@ -1375,7 +1563,9 @@ export function buildStatBoard(
       badges,
       trackSpeed,
       prevSpeedIndex,
+      overBaseline: over,
       belowBaseline,
+      courseScore: evalSnap.courseScore ?? (evalSnap.modalCourseHotCount && evalSnap.modalCourseHotCount >= 2 ? 75 : 50),
       rebound,
       plus3Rebound,
       pciFit,
@@ -1387,6 +1577,8 @@ export function buildStatBoard(
       familiar,
       mark,
       measuredDanger,
+      completeMinefield,
+      trainingBonus,
       dangerPopular,
       popularCaution2Rescued,
       holeCaution2Rescued,
@@ -1548,11 +1740,152 @@ export function buildStatBoard(
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  const trioDecision = resolveTrioTrifectaDecision(race, ai?.racePrediction?.upsetTier ?? null)
+  const upsetTier = ai?.racePrediction?.upsetTier ?? null
+  const trioDecision = resolveTrioTrifectaDecision(race, upsetTier)
 
-  // 見送り条件の統一：新馬戦・障害戦のみ完全見送り。平地レース（未勝利〜重賞）はすべて積極出力する。
+  // 5年PIT黄金パターンに基づく勝負レース（S/A/B評価）判定
+  const raceMonth = race.meetingDate && race.meetingDate.length >= 7 ? Number(race.meetingDate.slice(5, 7)) : null
+  const raceGoing = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+  const isHeavyGoing = raceGoing === "重" || raceGoing === "不良"
+  const isMajorFour = race.venue === "東京" || race.venue === "中山" || race.venue === "京都" || race.venue === "阪神"
+  const isSummer = raceMonth !== null && raceMonth >= 6 && raceMonth <= 8
+  const isAutumn = raceMonth !== null && raceMonth >= 9 && raceMonth <= 11
+  const isWinter = raceMonth !== null && (raceMonth === 12 || raceMonth <= 2)
+  const isMixed3yo4yoSummer =
+    raceMonth !== null &&
+    raceMonth >= 6 &&
+    raceMonth <= 9 &&
+    active.some((h) => h.age === 3) &&
+    active.some((h) => h.age >= 4)
+
+  const topThreeSignals = signals.filter((s) => s.mark === "◎" || s.mark === "○" || s.mark === "▲")
+  const battleReasons: string[] = []
+  for (const sig of topThreeSignals) {
+    const awr = aiRankByKey.get(sig.key) ?? 99
+    if (sig.modalHotCount >= 2 && sig.trainingBonus >= 2 && sig.ev !== null && sig.ev >= 100 && sig.ev < 150) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:注目2軸+×調教加点×EV100-149%`)
+    }
+    if (isMixed3yo4yoSummer && sig.horse.age === 3 && awr <= 2) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:夏3歳古馬混合×3歳AI上位`)
+    }
+    if (race.surface === "ダート" && isHeavyGoing && awr === 1) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:ダート道悪×AI勝率1位`)
+    }
+    const iv = (sig.horse.interval ?? "").trim()
+    if (isWinter && (iv === "中3週" || iv === "中4週" || iv === "中5週" || iv === "中6週" || iv === "中7週" || iv === "中8週" || iv === "中4〜8週") && sig.trainingBonus >= 2) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:冬中3-8週×調教加点`)
+    }
+    if (
+      rideFamiliarity(sig.horse) === "first" &&
+      typeof sig.horse.jockeyRideSample?.winRate === "number" &&
+      typeof sig.horse.prevJockeyRideSample?.winRate === "number" &&
+      sig.horse.jockeyRideSample.winRate - sig.horse.prevJockeyRideSample.winRate >= 8
+    ) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:テン乗り鞍上強化`)
+    }
+    if ((upsetTier === "高波乱" || (isAutumn && !isMajorFour)) && isModalHotCluster(sig.modalHotCount, sig.modalColdCount)) {
+      battleReasons.push(`${sig.mark}${sig.horse.number}番:狙い目集約`)
+    }
+  }
+  const uniqueBattleReasons = [...new Set(battleReasons)]
+  const battleGrade: BattleRaceGrade =
+    uniqueBattleReasons.length >= 2 ? "S" : uniqueBattleReasons.length === 1 ? "A" : "B"
+
+  // 根拠付き波乱スイッチ（①上位人気の不安根拠 × ②中穴▲☆の好走根拠 が両方揃ったレース限定）
+  const midHoleSpeedOverCount = signals.filter((s) => {
+    const pop = s.horse.popularity
+    const odds = s.horse.winOdds
+    const isMidLong = (pop >= 4 || (pop === 0 && odds >= 8)) && Number.isFinite(odds) && odds >= 8
+    return isMidLong && s.overBaseline
+  }).length
+
+  const favAnxietyReasons: string[] = []
+  const top2FavSignals = [...signals]
+    .filter((s) => (s.horse.popularity >= 1 && s.horse.popularity <= 2) || s.horse.winOdds > 0)
+    .sort((a, b) => {
+      const pa = a.horse.popularity > 0 ? a.horse.popularity : 99
+      const pb = b.horse.popularity > 0 ? b.horse.popularity : 99
+      if (pa !== pb) return pa - pb
+      const oa = a.horse.winOdds > 0 ? a.horse.winOdds : 999
+      const ob = b.horse.winOdds > 0 ? b.horse.winOdds : 999
+      return oa - ob
+    })
+    .slice(0, 2)
+  const favHasDangerOrCaution3 = top2FavSignals.some(
+    (s) => s.dangerPopular || (s.modalColdCount >= 3 && (evalByKey[s.key]?.modalCourseHotCount ?? 0) < 2)
+  )
+  if (favHasDangerOrCaution3) {
+    favAnxietyReasons.push("1〜2番人気に未救済危険人気馬／注意3軸以上あり")
+  }
+  if (midHoleSpeedOverCount >= UPSET_MID_HOLE_SPEED_OVER_THRESHOLD) {
+    favAnxietyReasons.push(`4番人気以下(8.0倍以上)に基準スピード指数超え${midHoleSpeedOverCount}頭`)
+  }
+  const cushionLowOrMissing =
+    race.cushionValue === null ||
+    race.cushionValue === undefined ||
+    !Number.isFinite(race.cushionValue) ||
+    race.cushionValue <= UPSET_CUSHION_HEAVY_MAX
+  if (race.surface === "芝" && isHeavyGoing && cushionLowOrMissing && top2FavSignals.length > 0) {
+    const favLacksMudApt = top2FavSignals.some(
+      (s) => !s.cushionPedigree?.isCushionPedigreeGood && !s.heavyTurfPci?.isMatch && s.courseScore < 70
+    )
+    if (favLacksMudApt) {
+      favAnxietyReasons.push("芝重不良(クッション8.4以下)で上位人気に道悪適性不足")
+    }
+  }
+
+  const midHoleEvidenceReasons: string[] = []
+  const midHoleAxes: number[] = []
+  for (const sig of signals) {
+    if (sig.mark !== "▲" && sig.mark !== "☆") continue
+    if (sig.completeMinefield || sig.measuredDanger) continue
+    const pop = sig.horse.popularity
+    const odds = sig.horse.winOdds
+    const inMidPopBand = (pop >= 4 && pop <= 9) || (pop === 0 && odds >= 8 && odds < 50)
+    const inEvBand = sig.ev !== null && sig.ev >= 100 && sig.ev < 150
+    if (!inMidPopBand || !inEvBand) continue
+
+    const isUpgradeTennori =
+      rideFamiliarity(sig.horse) === "first" &&
+      typeof sig.horse.jockeyRideSample?.winRate === "number" &&
+      typeof sig.horse.prevJockeyRideSample?.winRate === "number" &&
+      sig.horse.jockeyRideSample.winRate - sig.horse.prevJockeyRideSample.winRate >= 8
+    const isPrevHighPace =
+      typeof sig.horse.prevPci === "number" &&
+      Number.isFinite(sig.horse.prevPci) &&
+      sig.horse.prevPci < 50 &&
+      ((sig.horse.prevFinish !== null && sig.horse.prevFinish > 0 && sig.horse.prevFinish <= 3) ||
+        (sig.horse.prevMarginSec !== null && Number.isFinite(sig.horse.prevMarginSec) && sig.horse.prevMarginSec <= 0.3))
+
+    const hits: string[] = []
+    if (sig.modalHotCount >= 2 && sig.trainingBonus >= 2) hits.push("注目2軸+×調教加点")
+    if (isModalHotCluster(sig.modalHotCount, sig.modalColdCount)) hits.push("狙い目集約")
+    if (sig.overBaseline && (sig.trainingBonus >= 2 || sig.courseScore >= 70)) hits.push("基準指数超え×調教/コース適性")
+    if (sig.pureModalScore >= 6 && (isUpgradeTennori || isPrevHighPace)) hits.push("エンジンB+6×鞍上強化/前走Hペース")
+    if (race.surface === "芝" && isHeavyGoing && (sig.cushionPedigree?.isCushionPedigreeGood || sig.heavyTurfPci?.isMatch)) {
+      hits.push("芝道悪×クッション血統/道悪実績")
+    }
+    if (hits.length > 0) {
+      midHoleAxes.push(sig.horse.number)
+      midHoleEvidenceReasons.push(`${sig.mark}${sig.horse.number}番:${hits[0]}`)
+    }
+  }
+
+  const upsetSwitch: UpsetSwitchResult = {
+    active: !maidenOrJump && favAnxietyReasons.length > 0 && midHoleEvidenceReasons.length > 0,
+    midHoleSpeedOverCount,
+    favAnxietyReasons,
+    midHoleEvidenceReasons,
+    midHoleAxes,
+  }
+
+  // 見送り条件の強化（新馬・障害 ＋ 芝重不良［非勝負・非波乱スイッチ］ ＋ 夏主要4場堅め［非勝負・非波乱スイッチ］ ＋ AI上位3頭に注意3軸以上2頭以上の混戦）
   let dataPass: { on: boolean; reason: string } = { on: false, reason: "" }
-  const gradedStatPass: { on: boolean; reason: string } = { on: false, reason: "" }
+  let gradedStatPass: { on: boolean; reason: string } = { on: false, reason: "" }
+  const top3AiSignals = probSorted.slice(0, 3)
+  const top3HighCautionCount = top3AiSignals.filter(
+    (s) => s.modalColdCount >= 3 && (evalByKey[s.key]?.modalCourseHotCount ?? 0) < 2
+  ).length
   if (maidenOrJump) {
     const isJump = race.surface === "障害" || `${race.raceCondition ?? ""} ${race.raceName}`.includes("障害")
     dataPass = {
@@ -1561,11 +1894,43 @@ export function buildStatBoard(
         ? "障害戦（競技特性相違のため完全見送り）"
         : "新馬戦（過去走データ不足のため完全見送り）",
     }
+  } else if (!graded && !upsetSwitch.active && race.surface === "芝" && isHeavyGoing && battleGrade === "B") {
+    dataPass = {
+      on: true,
+      reason: `芝${raceGoing}馬場（道悪による精度低下・勝負根拠なしのため見送り）`,
+    }
+  } else if (!graded && !upsetSwitch.active && isSummer && isMajorFour && upsetTier === "低波乱" && battleGrade === "B") {
+    dataPass = {
+      on: true,
+      reason: "夏期主要4場×堅め想定（裏付けなし人気決着リスクのため見送り）",
+    }
+  } else if (!graded && !upsetSwitch.active && top3AiSignals.length >= 3 && top3HighCautionCount >= 2 && battleGrade === "B") {
+    dataPass = {
+      on: true,
+      reason: "AI上位3頭中2頭以上が注意3軸以上の混戦（期待値不足のため見送り）",
+    }
+  } else if (graded && !upsetSwitch.active && race.surface === "芝" && isHeavyGoing && battleGrade === "B") {
+    gradedStatPass = {
+      on: true,
+      reason: `芝${raceGoing}馬場の重賞（参考印のみ公開・統計見送り）`,
+    }
   }
 
   const aiPlan = dataPass.on
     ? emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", dataPass.reason)
-    : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, trioDecision, pocketNote, pure15WinPick)
+    : buildAiPlanFromAxis(
+        head,
+        signals,
+        aiTitle,
+        aiTarget,
+        graded,
+        trioDecision,
+        pocketNote,
+        pure15WinPick,
+        battleGrade,
+        uniqueBattleReasons,
+        upsetSwitch
+      )
 
   const rawBoard: StatBoard = {
     baseline,
@@ -1579,6 +1944,9 @@ export function buildStatBoard(
     graded,
     dataPass,
     gradedStatPass,
+    battleGrade,
+    battleReasons: uniqueBattleReasons,
+    upsetSwitch,
   }
   return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision)
 }
