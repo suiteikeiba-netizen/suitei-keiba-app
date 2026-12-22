@@ -8,6 +8,7 @@ import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapsh
 import { readBundledFrozenTop10 } from "@/lib/frozen-top10-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
 import { LOCKED_HISTORY_THROUGH } from "@/lib/locked-history-through"
+import { isPastLockCutoff } from "@/lib/race-lock"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import {
   attachConfirmedToTop10Picks,
@@ -333,19 +334,32 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
         oddsPublishedByDate.set(date, await meetingDayOddsPublished(date))
       })
     )
+    let storedLoadFailed = false
     const stored =
       datesNeedingDb.length > 0
         ? await withSpotlightTimeout(
-            loadFrozenTop10ForDates(datesNeedingDb).catch(() => new Map<string, FrozenTop10Snapshot>()),
-            new Map<string, FrozenTop10Snapshot>()
+            loadFrozenTop10ForDates(datesNeedingDb).catch(() => {
+              storedLoadFailed = true
+              return new Map<string, FrozenTop10Snapshot>()
+            }),
+            (() => {
+              return null as Map<string, FrozenTop10Snapshot> | null
+            })()
           )
         : new Map<string, FrozenTop10Snapshot>()
+    if (stored === null) storedLoadFailed = true
+    const storedMap = stored ?? new Map<string, FrozenTop10Snapshot>()
     const days: SpotlightDayResult[] = []
     for (const day of groupedDays) {
       let picks: ExpectancyPick[] = []
       let oddsPending = false
-      const snap = bundled.get(day.date) ?? stored.get(day.date)
-      const isClosedDay = day.date <= LOCKED_HISTORY_THROUGH || day.date < today
+      const snap = bundled.get(day.date) ?? storedMap.get(day.date)
+      const daySummaries = index.summaries.filter((race) => race.meetingDate === day.date)
+      const pastDayFirstRaceCutoff = daySummaries.some((race) => {
+        const hasResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
+        return isPastLockCutoff(race.meetingDate, race.postTime, now, hasResult)
+      })
+      const isClosedDay = day.date <= LOCKED_HISTORY_THROUGH || day.date < today || pastDayFirstRaceCutoff
       if (day.date >= SERVICE_START) {
         if (snap?.locked && snap.picks.length > 0) {
           picks = snap.picks
@@ -357,7 +371,8 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
             picks = picksFromSnapshot(snap)
             const cooldownAt = spotlightComputeCooldown.get(day.date) ?? 0
             const onCooldown = now - cooldownAt < SPOTLIGHT_COMPUTE_COOLDOWN_MS
-            if (picks.length === 0 && !snap?.locked && !isClosedDay && !onCooldown) {
+            // ロック通過後・終了済み開催日・DB読込失敗時は仮の10頭を絶対に再計算しない
+            if (picks.length === 0 && !snap?.locked && !isClosedDay && !storedLoadFailed && !onCooldown) {
               const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
               spotlightComputeCooldown.set(day.date, Date.now())
               if (isHybridTop10Complete(refreshed)) {

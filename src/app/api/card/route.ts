@@ -57,8 +57,9 @@ import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
 import { buildStatBoard, emptyMaterials, isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
 import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
-import { readFastRaceCardSnapshotFallback } from "@/lib/fast-race-snapshot"
+import { readFastRaceCardSnapshotFallback, readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { readBundledFrozenRaceSnapshot } from "@/lib/frozen-race-snapshot"
+import { readBundledFrozenTop10 } from "@/lib/frozen-top10-snapshot"
 import {
   applyLiveRacePatch,
   defaultFeaturedRaceId,
@@ -467,6 +468,8 @@ function buildSingleRacePayloadFromRaw(rawRace: UpcomingRace, asOf = todayInToky
   return task
 }
 
+const LOCKED_RETRY_MESSAGE = "確定ロックデータの読み込みが混み合っています。少し時間をおいて再度お試しください。"
+
 async function loadFrozenRaceSnapshotWithBundled(raceId: string): Promise<FrozenRaceSnapshot | null> {
   const bundled = readBundledFrozenRaceSnapshot(raceId)
   if (bundled) return bundled
@@ -478,7 +481,8 @@ async function computeSingleRacePayload(
   asOf: string,
   preloadedFrozen?: FrozenRaceSnapshot | null
 ): Promise<RacePayload> {
-  if (!isOpenMeetingDate(rawRace.meetingDate) || isRacePastCutoff(rawRace)) {
+  const pastLock = !isOpenMeetingDate(rawRace.meetingDate) || isRacePastCutoff(rawRace)
+  if (pastLock) {
     const sealedPack = await readSealedCompletePackFast(rawRace.id)
     if (sealedPack) {
       rememberRace(sealedPack)
@@ -486,10 +490,17 @@ async function computeSingleRacePayload(
       return sealedPack
     }
   }
+  let frozenLoadFailed = false
   const frozenSnapshot =
     preloadedFrozen !== undefined
       ? (preloadedFrozen ?? readBundledFrozenRaceSnapshot(rawRace.id))
-      : await loadFrozenRaceSnapshotWithBundled(rawRace.id).catch(() => readBundledFrozenRaceSnapshot(rawRace.id))
+      : await loadFrozenRaceSnapshotWithBundled(rawRace.id).catch(() => {
+          frozenLoadFailed = true
+          return readBundledFrozenRaceSnapshot(rawRace.id)
+        })
+  if (pastLock && frozenLoadFailed && !frozenSnapshot) {
+    throw new Error("LOCKED_SNAPSHOT_UNAVAILABLE")
+  }
   if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) {
     return publishRace(frozenRacePayload(rawRace, asOf, frozenSnapshot))
   }
@@ -1606,17 +1617,22 @@ function buildFastRaceFallbackBody(raceId: string) {
   return { race, analysis, aiPrediction: usableAi, partial: true as const }
 }
 
-/** Supabase 無応答・タイムアウト時専用。確定ロック同梱データがあれば元の確定印・評価をそのまま返し、未ロックのみ同梱スナップショット＋AI予測から算出する。 */
+/** Supabase 無応答・タイムアウト時専用。確定ロック同梱データがあれば元の確定印・評価をそのまま返し、ロック通過後の未取得時は仮再計算を完全禁止する。 */
 function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | null {
   const fallbackRace = readFastRaceCardSnapshotFallback(raceId)
   if (!fallbackRace) return null
   const bundledFrozen = readBundledFrozenRaceSnapshot(raceId)
+  const hasBundledFrozen = canServeFrozenAnalysis(fallbackRace, bundledFrozen)
+  // 発走10分前ロック通過後または終了済み開催日で確定スナップショットが無い場合、仮の印・買い目は絶対に生成しない。
+  if (!hasBundledFrozen && (!isOpenMeetingDate(fallbackRace.meetingDate) || isRacePastCutoff(fallbackRace))) {
+    return null
+  }
   const bundledAi = readBundledAiPredictionForRace(raceId, { includeModels: false })
   const usableAi =
     (bundledFrozen?.analysis?.aiPrediction && raceAiBundleHasUsableProbs(bundledFrozen.analysis.aiPrediction)
       ? bundledFrozen.analysis.aiPrediction
       : null) ?? (raceAiBundleHasUsableProbs(bundledAi) ? bundledAi : null)
-  const analysis = canServeFrozenAnalysis(fallbackRace, bundledFrozen)
+  const analysis = hasBundledFrozen
     ? computeRaceAnalysis(fallbackRace, [], asOf, usableAi, bundledFrozen)
     : computeRaceAnalysis(fallbackRace, [], asOf, usableAi, null)
   const evalByKey: Record<
@@ -1880,17 +1896,48 @@ async function buildFastRaceResponseInner(raceId: string) {
   return await buildFastRaceLeanFromDb(raceId)
 }
 
+function enforceBundledLockedTop10(body: SpotlightBody): SpotlightBody {
+  let changed = false
+  const days = body.days.map((day) => {
+    const bundled = readBundledFrozenTop10(day.date)
+    if (!bundled) return day
+    const snapshotRaces = readFastRaceCardSnapshotsForDateFallback(day.date)
+    const picks =
+      snapshotRaces.length > 0
+        ? attachConfirmedToTop10Picks(
+            day.date,
+            bundled.picks,
+            snapshotRaces.map((race) => ({
+              venue: race.venue,
+              raceNo: race.raceNo,
+              payouts: race.payouts ?? null,
+              results: race.results ?? null,
+              horses: race.horses,
+            }))
+          )
+        : bundled.picks
+    changed = true
+    return {
+      ...day,
+      picks,
+      locked: true as const,
+      oddsPending: undefined,
+    }
+  })
+  return changed ? { ...body, days } : body
+}
+
 const readSharedSpotlight = unstable_cache(
   async (asOf: string) => {
     void asOf
     const warm = await withTimeoutFallback(readWarmSpotlight(), 2_000, null)
     if (warm) {
       const overlaid = await withTimeoutFallback(overlayWarmSpotlight(warm), 2_000, warm.body)
-      if (warmSpotlightReadyForServe(overlaid)) return overlaid
+      if (warmSpotlightReadyForServe(overlaid)) return enforceBundledLockedTop10(overlaid)
     }
-    return cachedSpotlight()
+    return enforceBundledLockedTop10(await cachedSpotlight())
   },
-  ["card-spotlight-response-v3-hybrid10"],
+  ["card-spotlight-response-v4-locked-bundled"],
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
@@ -1995,7 +2042,10 @@ async function handleCardGet(request: Request) {
               CACHE_NO_STORE
             )
           }
-          return json({ raceId, statBoard: null, locked: false }, CACHE_NO_STORE)
+          return json(
+            { raceId, statBoard: null, locked: false, retryable: true, error: LOCKED_RETRY_MESSAGE },
+            CACHE_NO_STORE
+          )
         }
         const frozen = await withRaceDbTimeout(
           loadFrozenRaceSnapshotWithBundled(raceId),
@@ -2003,6 +2053,11 @@ async function handleCardGet(request: Request) {
         )
         if (canServeFrozenAnalysis(rawRace, frozen)) {
           base = rememberRace(frozenRacePayload(rawRace, asOf, frozen))
+        } else if (!isOpenMeetingDate(rawRace.meetingDate) || isRacePastCutoff(rawRace)) {
+          return json(
+            { raceId, statBoard: null, locked: false, retryable: true, error: LOCKED_RETRY_MESSAGE },
+            CACHE_NO_STORE
+          )
         } else {
           base = await buildSingleRacePayloadFromRaw(rawRace, asOf)
         }
@@ -2132,11 +2187,25 @@ async function handleCardGet(request: Request) {
     if (!rawRace) {
       const fallback = buildFallbackStatPayload(raceId, asOf)
       if (fallback) {
-        return json(fastRaceBody(fallback), CACHE_NO_STORE)
+        return json(fastRaceBody(fallback), fallback.analysis.lockStatus.locked ? EDGE_CACHE_LOCKED : CACHE_NO_STORE)
       }
-      return json({ race: null, analysis: null, aiPrediction: null }, CACHE_NO_STORE)
+      return json(
+        { race: null, analysis: null, aiPrediction: null, retryable: true, error: LOCKED_RETRY_MESSAGE },
+        CACHE_NO_STORE
+      )
     }
-    const payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+    let payload: RacePayload
+    try {
+      payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+    } catch (error) {
+      if (errorText(error).includes("LOCKED_SNAPSHOT_UNAVAILABLE")) {
+        return json(
+          { race: null, analysis: null, aiPrediction: null, retryable: true, error: LOCKED_RETRY_MESSAGE },
+          CACHE_NO_STORE
+        )
+      }
+      throw error
+    }
     const body = await buildRacePartJson(payload)
     const locked = Boolean(body.analysis && "lockStatus" in body.analysis && body.analysis.lockStatus.locked)
     const unlockedWithoutHistory = !locked && (body.analysis?.referenceCount ?? 0) <= 0
