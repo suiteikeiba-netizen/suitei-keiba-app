@@ -5,7 +5,9 @@ import { isHybridTop10Complete, topExpectancy, type ExpectancyPick, type Precomp
 import type { StatBoard } from "@/lib/stat-plan"
 import { ROI_STATS_START, SERVICE_START } from "@/lib/expectancy-roi"
 import { readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
+import { readBundledFrozenTop10 } from "@/lib/frozen-top10-snapshot"
 import { attachHorseForm } from "@/lib/horse-form-load"
+import { LOCKED_HISTORY_THROUGH } from "@/lib/locked-history-through"
 import { loadRaceEntries, loadScoreEntriesForRaces, type MeetingSpan } from "@/lib/race-entries"
 import {
   attachConfirmedToTop10Picks,
@@ -92,6 +94,8 @@ export type SpotlightDayResult = {
   date: string
   label: string
   picks: ExpectancyPick[]
+  /** 確定ロック済みの注目馬10選のとき true */
+  locked?: boolean
   /** JRA公式単勝オッズ未発表のとき true（0頭表示） */
   oddsPending?: boolean
 }
@@ -310,19 +314,29 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
   if (spotlightPending) return spotlightPending
 
   const task = (async (): Promise<SpotlightBody> => {
+    const today = todayInTokyo()
     const index = await loadBoardMeetingIndex()
     const groupedDays = meetingDays(index.summaries)
     const displayDates = groupedDays.map((day) => day.date).filter((date) => date >= SERVICE_START)
+    const bundled = new Map<string, FrozenTop10Snapshot>()
+    for (const date of displayDates) {
+      const hit = readBundledFrozenTop10(date)
+      if (hit) bundled.set(date, hit)
+    }
+    const datesNeedingDb = displayDates.filter((date) => !bundled.has(date))
     const oddsPublishedByDate = new Map<string, boolean>()
+    for (const date of bundled.keys()) {
+      oddsPublishedByDate.set(date, true)
+    }
     await Promise.all(
-      displayDates.map(async (date) => {
+      datesNeedingDb.map(async (date) => {
         oddsPublishedByDate.set(date, await meetingDayOddsPublished(date))
       })
     )
     const stored =
-      displayDates.length > 0
+      datesNeedingDb.length > 0
         ? await withSpotlightTimeout(
-            loadFrozenTop10ForDates(displayDates).catch(() => new Map<string, FrozenTop10Snapshot>()),
+            loadFrozenTop10ForDates(datesNeedingDb).catch(() => new Map<string, FrozenTop10Snapshot>()),
             new Map<string, FrozenTop10Snapshot>()
           )
         : new Map<string, FrozenTop10Snapshot>()
@@ -330,22 +344,27 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     for (const day of groupedDays) {
       let picks: ExpectancyPick[] = []
       let oddsPending = false
+      const snap = bundled.get(day.date) ?? stored.get(day.date)
+      const isClosedDay = day.date <= LOCKED_HISTORY_THROUGH || day.date < today
       if (day.date >= SERVICE_START) {
-        const oddsPublished = oddsPublishedByDate.get(day.date) === true
-        if (!oddsPublished) {
-          oddsPending = true
+        if (snap?.locked && snap.picks.length > 0) {
+          picks = snap.picks
         } else {
-          const snap = stored.get(day.date)
-          picks = picksFromSnapshot(snap)
-          const cooldownAt = spotlightComputeCooldown.get(day.date) ?? 0
-          const onCooldown = now - cooldownAt < SPOTLIGHT_COMPUTE_COOLDOWN_MS
-          if (picks.length === 0 && !snap?.locked && !onCooldown) {
-            const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
-            spotlightComputeCooldown.set(day.date, Date.now())
-            if (isHybridTop10Complete(refreshed)) {
-              picks = refreshed
-              if (day.date >= ROI_STATS_START) {
-                void saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+          const oddsPublished = oddsPublishedByDate.get(day.date) === true
+          if (!oddsPublished) {
+            oddsPending = true
+          } else {
+            picks = picksFromSnapshot(snap)
+            const cooldownAt = spotlightComputeCooldown.get(day.date) ?? 0
+            const onCooldown = now - cooldownAt < SPOTLIGHT_COMPUTE_COOLDOWN_MS
+            if (picks.length === 0 && !snap?.locked && !isClosedDay && !onCooldown) {
+              const refreshed = await recomputeTop10ForDate(day.date, index.summaries).catch(() => [])
+              spotlightComputeCooldown.set(day.date, Date.now())
+              if (isHybridTop10Complete(refreshed)) {
+                picks = refreshed
+                if (day.date >= ROI_STATS_START) {
+                  void saveFrozenTop10ForDate(day.date, refreshed).catch(() => {})
+                }
               }
             }
           }
@@ -367,26 +386,39 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
           )
         }
       }
-      days.push({ date: day.date, label: day.label, picks, oddsPending: oddsPending || undefined })
+      days.push({
+        date: day.date,
+        label: day.label,
+        picks,
+        locked: snap?.locked === true && picks.length > 0 ? true : undefined,
+        oddsPending: oddsPending || undefined,
+      })
     }
     const body: SpotlightBody = {
       source: index.source,
       days,
       oddsPending: days.some((day) => day.date >= SERVICE_START && day.oddsPending) || undefined,
     }
-    const today = todayInTokyo()
-    const locked = groupedDays.length > 0 && groupedDays.every((day) => day.date < today)
+    const allLockedComplete =
+      days.length > 0 &&
+      days.every(
+        (day) =>
+          day.date < SERVICE_START ||
+          (day.date < today && day.locked === true && day.picks.length > 0)
+      )
     const allReady = days.every(
       (day) =>
         day.date < SERVICE_START ||
         day.oddsPending ||
         isHybridTop10Complete(day.picks) ||
-        (day.picks.length > 0 && stored.get(day.date)?.locked)
+        (day.picks.length > 0 && day.locked === true)
     )
-    spotlightCache = {
-      at: Date.now(),
-      ttl: locked ? SPOTLIGHT_LOCKED_TTL_MS : allReady ? SPOTLIGHT_COMPLETE_TTL_MS : SPOTLIGHT_TTL_MS,
-      body,
+    if (allLockedComplete || allReady) {
+      spotlightCache = {
+        at: Date.now(),
+        ttl: allLockedComplete ? SPOTLIGHT_LOCKED_TTL_MS : allReady ? SPOTLIGHT_COMPLETE_TTL_MS : SPOTLIGHT_TTL_MS,
+        body,
+      }
     }
     return body
   })().finally(() => {
