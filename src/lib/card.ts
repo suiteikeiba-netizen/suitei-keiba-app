@@ -254,6 +254,12 @@ export type HorseEvaluation = {
   prevSpeedIndex?: number | null
   /** 前走上がり3F順位（厳密PIT・同レース内順位） */
   prevLast3fRank?: number | null
+  /** 前走ラップ型（厳密PIT） */
+  prevLapType?: string | null
+  /** 前走脚質（厳密PIT） */
+  prevRunningStyle?: string | null
+  /** 今回騎手による過去連対あり再騎乗フラグ（厳密PIT） */
+  hasPastRerideTop2?: boolean
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -881,26 +887,50 @@ function broodmareSireOf(horse: UpcomingHorse, entries: RaceEntry[]) {
   return ""
 }
 
-function previousLast3fRank(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string): number | null {
+function previousRacePitMeta(
+  entries: RaceEntry[],
+  horse: UpcomingHorse,
+  raceDate: string
+): { prevLast3fRank: number | null; prevLapType: string | null; prevRunningStyle: string | null; hasPastRerideTop2: boolean } {
   const name = horseKey(horse.name)
-  if (!name || raceDate.length !== 10) return null
+  if (!name || raceDate.length !== 10) {
+    return { prevLast3fRank: null, prevLapType: null, prevRunningStyle: null, hasPastRerideTop2: false }
+  }
+  const curJockey = jockeyCanonicalKey(horse.jockey)
   let latest: RaceEntry | null = null
+  const pastStarts: RaceEntry[] = []
   for (const entry of entries) {
     if (horseKey(entry.horse) !== name || entry.date >= raceDate) continue
+    pastStarts.push(entry)
     if (!latest || entry.date > latest.date || (entry.date === latest.date && entry.id > latest.id)) latest = entry
   }
-  if (!latest || !(latest.last3f > 20 && latest.last3f < 60)) return null
-  const key = splitEntryId(latest.id)?.raceKey
-  if (!key) return null
-  let validPeers = 0
-  let faster = 0
-  for (const entry of entries) {
-    if (splitEntryId(entry.id)?.raceKey !== key || !(entry.last3f > 20 && entry.last3f < 60)) continue
-    validPeers += 1
-    if (entry.last3f < latest.last3f - 1e-6) faster += 1
+  const prevLapType = latest?.lapType ? String(latest.lapType).trim() || null : null
+  const prevRunningStyle = latest?.runningStyle ? String(latest.runningStyle).trim() || null : null
+  let hasPastRerideTop2 = false
+  if (curJockey && latest && jockeyCanonicalKey(latest.jockey) !== curJockey) {
+    for (const past of pastStarts) {
+      if (past === latest) continue
+      if (jockeyCanonicalKey(past.jockey) === curJockey && past.finish > 0 && past.finish <= 2) {
+        hasPastRerideTop2 = true
+        break
+      }
+    }
   }
-  if (validPeers < 4) return null
-  return faster + 1
+  let prevLast3fRank: number | null = null
+  if (latest && latest.last3f > 20 && latest.last3f < 60) {
+    const key = splitEntryId(latest.id)?.raceKey
+    if (key) {
+      let validPeers = 0
+      let faster = 0
+      for (const entry of entries) {
+        if (splitEntryId(entry.id)?.raceKey !== key || !(entry.last3f > 20 && entry.last3f < 60)) continue
+        validPeers += 1
+        if (entry.last3f < latest.last3f - 1e-6) faster += 1
+      }
+      if (validPeers >= 4) prevLast3fRank = faster + 1
+    }
+  }
+  return { prevLast3fRank, prevLapType, prevRunningStyle, hasPastRerideTop2 }
 }
 
 function previousAgariTopTwo(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string) {
@@ -2185,7 +2215,7 @@ export function evaluateRace(
         gradedPaceTreasure,
         dirtOuterDebut,
         prevSpeedIndex: resolvedPrevSpeedByKey.get(key) ?? null,
-        prevLast3fRank: previousLast3fRank(entries, horse, race.meetingDate),
+        ...previousRacePitMeta(entries, horse, race.meetingDate),
         jockey: nextJockey,
       },
     }

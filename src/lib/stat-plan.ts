@@ -658,54 +658,73 @@ function resolveRoleFormationSlots(head: Signal, signals: Signal[]): RoleFormati
   return { honmei: head, taikou, sankaku, hoshi, delta }
 }
 
+export type TrioTrifectaDecision = {
+  enabled: boolean
+  reason: string
+}
+
 /**
- * 3連複フォーメーション統一生成：
- * ・中波乱時（F2）：2頭軸流し（◎○ － ▲☆△、最大3点）
- * ・堅め・大波乱時（F3）：役割分担フォーメーション（[◎○] － [◎○▲] － [▲☆△]、最大7点）
+ * 3連系（3連複F2 3点・3連単T1 9点）の積極提示／見送り判定：
+ * ・見送り（2連系・単複優先）：ダート1400m以下、堅め（低波乱）、大波乱（高波乱：単複・ワイド優先）
+ * ・積極提示：中波乱、または（波乱度未確定時の）芝1400m以下・ダート1600m以上
  */
-function buildRoleTrioTickets(head: Signal, signals: Signal[], isMidUpset: boolean): StatTicket[] {
+export function resolveTrioTrifectaDecision(
+  race: Pick<UpcomingRace, "surface" | "distance">,
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
+): TrioTrifectaDecision {
+  if (race.surface === "ダート" && race.distance <= 1400) {
+    return {
+      enabled: false,
+      reason: "ダート1400m以下は3着紛れが大きいため3連系見送り（2連系・単複優先）",
+    }
+  }
+  if (upsetTier === "低波乱") {
+    return {
+      enabled: false,
+      reason: "堅め決着想定のため3連系見送り（2連系・単複優先）",
+    }
+  }
+  if (upsetTier === "高波乱") {
+    return {
+      enabled: false,
+      reason: "大波乱想定のため3連系見送り（単複・ワイド優先）",
+    }
+  }
+  if (
+    upsetTier === "中波乱" ||
+    (race.surface === "芝" && race.distance <= 1400) ||
+    (race.surface === "ダート" && race.distance >= 1600)
+  ) {
+    return {
+      enabled: true,
+      reason: "3連複F2(3点)＋3連単T1(9点)対象条件",
+    }
+  }
+  return {
+    enabled: false,
+    reason: "3連系対象外条件のため2連系・単複優先",
+  }
+}
+
+/**
+ * 3連複フォーメーション統一生成（F2：◎○ － ▲☆△、最大3点）。
+ */
+function buildRoleTrioTickets(head: Signal, signals: Signal[]): StatTicket[] {
   if (head.horse.number <= 0) return []
   const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
   const tickets: StatTicket[] = []
-
-  if (isMidUpset) {
-    // F2：2頭軸流し（◎○ － ▲☆△、3点）
-    if (!taikou) return tickets
-    const thirds = [sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
-    const seen = new Set<string>()
-    for (const t of thirds) {
-      const key = [honmei.horse.number, taikou.horse.number, t.horse.number].sort((a, b) => a - b).join("-")
-      if (seen.has(key)) continue
-      seen.add(key)
-      tickets.push({
-        kind: "3連複",
-        horses: [honmei.horse.number, taikou.horse.number, t.horse.number],
-        text: `3連複 ${honmei.label}-${taikou.label}-${t.label}`,
-      })
-    }
-    return tickets
-  }
-
-  // F3：役割分担フォーメーション（[◎○] － [◎○▲] － [▲☆△]、7点）
-  const col1 = [honmei, taikou].filter((s): s is Signal => s !== null && s.horse.number > 0)
-  const col2 = [honmei, taikou, sankaku].filter((s): s is Signal => s !== null && s.horse.number > 0)
-  const col3 = [sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
+  if (!taikou) return tickets
+  const thirds = [sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const seen = new Set<string>()
-  for (const a of col1) {
-    for (const b of col2) {
-      if (a.horse.number === b.horse.number) continue
-      for (const c of col3) {
-        if (c.horse.number === a.horse.number || c.horse.number === b.horse.number) continue
-        const key = [a.horse.number, b.horse.number, c.horse.number].sort((x, y) => x - y).join("-")
-        if (seen.has(key)) continue
-        seen.add(key)
-        tickets.push({
-          kind: "3連複",
-          horses: [a.horse.number, b.horse.number, c.horse.number],
-          text: `3連複 ${a.label}-${b.label}-${c.label}`,
-        })
-      }
-    }
+  for (const t of thirds) {
+    const key = [honmei.horse.number, taikou.horse.number, t.horse.number].sort((a, b) => a - b).join("-")
+    if (seen.has(key)) continue
+    seen.add(key)
+    tickets.push({
+      kind: "3連複",
+      horses: [honmei.horse.number, taikou.horse.number, t.horse.number],
+      text: `3連複 ${honmei.label}-${taikou.label}-${t.label}`,
+    })
   }
   return tickets
 }
@@ -735,7 +754,12 @@ function buildRoleTrifectaTickets(head: Signal, signals: Signal[]): StatTicket[]
   return tickets
 }
 
-function buildGradedTickets(head: Signal, partnerPool: Signal[], signals: Signal[], isMidUpset: boolean): StatTicket[] {
+function buildGradedTickets(
+  head: Signal,
+  partnerPool: Signal[],
+  signals: Signal[],
+  trioDecision: TrioTrifectaDecision
+): StatTicket[] {
   if (head.horse.number <= 0) return []
   const partners = partnerPool.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number).slice(0, 5)
   if (partners.length === 0) return []
@@ -770,9 +794,11 @@ function buildGradedTickets(head: Signal, partnerPool: Signal[], signals: Signal
       text: `馬単 ${head.label}→${p.label}`,
     })
   }
-  // 3連複（F2/F3統一）＋ 3連単（T1統一）
-  tickets.push(...buildRoleTrioTickets(head, signals, isMidUpset))
-  tickets.push(...buildRoleTrifectaTickets(head, signals))
+  // 3連複F2(3点)＋3連単T1(9点)：得意条件のみ積極提示、見送り条件は2連系・単複優先
+  if (trioDecision.enabled) {
+    tickets.push(...buildRoleTrioTickets(head, signals))
+    tickets.push(...buildRoleTrifectaTickets(head, signals))
+  }
   return tickets
 }
 
@@ -782,7 +808,7 @@ function buildAiPlanFromAxis(
   aiTitle: string,
   aiTarget: number,
   graded: boolean,
-  isMidUpset: boolean,
+  trioDecision: TrioTrifectaDecision,
   pocketNote = "",
   pure15WinPick: Signal | null = null
 ): StatPlanView {
@@ -824,7 +850,7 @@ function buildAiPlanFromAxis(
       for (const sig of safeRest) addCandidate(sig)
     }
     const topFivePartners = gradedPartners.slice(0, 5)
-    const tickets = buildGradedTickets(head, topFivePartners, signals, isMidUpset)
+    const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
       const treasureNotes: string[] = []
@@ -835,13 +861,13 @@ function buildAiPlanFromAxis(
           treasureNotes.push(`${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`)
         }
       }
-      const trioLabel = isMidUpset ? "3連複F2(3点)" : "3連複F3(7点)"
+      const trioLabel = trioDecision.enabled ? "・3連複F2(3点)・3連単T1(9点)" : `（${trioDecision.reason}）`
       const baseLabel =
         pocketNote
           ? pocketNote
           : head.ev !== null && head.ev >= 100
-            ? `【重賞EV100%超・単勝期待値特化軸】重賞専用構成（単勝1・複勝1・馬連5・馬単5・${trioLabel}・3連単T1(9点)）`
-            : `重賞専用構成（単勝1・複勝1・馬連5・馬単5・${trioLabel}・3連単T1(9点)）`
+            ? `【重賞EV100%超・単勝期待値特化軸】重賞専用構成（単勝1・複勝1・馬連5・馬単5${trioLabel}）`
+            : `重賞専用構成（単勝1・複勝1・馬連5・馬単5${trioLabel}）`
       const evLabel = treasureNotes.length > 0 ? `${treasureNotes.join(" ／ ")} ／ ${baseLabel}` : baseLabel
       return {
         id: "ai",
@@ -858,8 +884,8 @@ function buildAiPlanFromAxis(
   const baseTickets = fitTickets([head], partnerPool, aiTarget, false).filter(
     (ticket) => ticket.horses.length > 0
   )
-  const roleTrio = buildRoleTrioTickets(head, signals, isMidUpset)
-  const roleTrifecta = buildRoleTrifectaTickets(head, signals)
+  const roleTrio = trioDecision.enabled ? buildRoleTrioTickets(head, signals) : []
+  const roleTrifecta = trioDecision.enabled ? buildRoleTrifectaTickets(head, signals) : []
   const tickets = [...prependPure15Win(baseTickets), ...roleTrio, ...roleTrifecta]
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
@@ -871,10 +897,8 @@ function buildAiPlanFromAxis(
           ? `${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
           : `${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
       )
-    const summaryText =
-      treasureNotes.length > 0
-        ? [treasureNotes.join(" ／ "), pocketNote].filter(Boolean).join(" ／ ")
-        : pocketNote
+    const trioSkipNote = trioDecision.enabled ? "" : trioDecision.reason
+    const summaryText = [treasureNotes.join(" ／ "), pocketNote, trioSkipNote].filter(Boolean).join(" ／ ")
     return {
       id: "ai",
       title: aiTitle,
@@ -899,7 +923,7 @@ function guardStatBoardOutput(
   signals: Signal[],
   race: UpcomingRace,
   aiTarget: number,
-  isMidUpset: boolean
+  trioDecision: TrioTrifectaDecision
 ): StatBoard {
   if (board.dataPass?.on) {
     return {
@@ -996,7 +1020,7 @@ function guardStatBoardOutput(
       expectedTitle,
       Math.min(aiTarget, safeTarget),
       expectedGraded,
-      isMidUpset
+      trioDecision
     )
   }
 
@@ -1524,7 +1548,7 @@ export function buildStatBoard(
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  const isMidUpset = ai?.racePrediction?.upsetTier === "中波乱"
+  const trioDecision = resolveTrioTrifectaDecision(race, ai?.racePrediction?.upsetTier ?? null)
 
   // 見送り条件の統一：新馬戦・障害戦のみ完全見送り。平地レース（未勝利〜重賞）はすべて積極出力する。
   let dataPass: { on: boolean; reason: string } = { on: false, reason: "" }
@@ -1541,7 +1565,7 @@ export function buildStatBoard(
 
   const aiPlan = dataPass.on
     ? emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", dataPass.reason)
-    : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, isMidUpset, pocketNote, pure15WinPick)
+    : buildAiPlanFromAxis(head, signals, aiTitle, aiTarget, graded, trioDecision, pocketNote, pure15WinPick)
 
   const rawBoard: StatBoard = {
     baseline,
@@ -1556,7 +1580,7 @@ export function buildStatBoard(
     dataPass,
     gradedStatPass,
   }
-  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, isMidUpset)
+  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision)
 }
 
 export type PlanRoiCategory = "ai-normal" | "graded"

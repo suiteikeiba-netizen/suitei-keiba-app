@@ -165,7 +165,11 @@ export function topExpectancyByRace(
         if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
         evalByKey[`name:${row.horse.name}`] = snap
       }
-      const raceMarks = selectMarks(evaluated, aiBundle)
+      const raceMarks = selectMarks(evaluated, aiBundle, {
+        surface: race.surface,
+        distance: race.distance,
+        chaosLevel: aiBundle?.racePrediction?.upsetTier ?? undefined,
+      })
       const statBoard = precomputed?.statBoard ?? buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
       const sel = resolveStatPlanSelection(statBoard)
       if (isCompletePassSelection(sel) || sel.mode === "graded-pass") {

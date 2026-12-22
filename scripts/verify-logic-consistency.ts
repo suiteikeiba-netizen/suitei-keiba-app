@@ -10,10 +10,15 @@ import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import {
   BATSU_FORCE_COLD_AXES,
+  HIMO_DEAD_LAST3F_MIN_RANK,
+  HIMO_DELTA_LAST3F_MAX_RANK,
+  HIMO_DELTA_SCORE_RANK_MAX,
+  HIMO_DELTA_SCORE_RANK_MIN,
   HIMO_LOW_EV_THRESHOLD,
   HIMO_MAX_COLD_AXES,
   HIMO_PRIMARY_MIN_EV,
   HIMO_SECONDARY_MIN_EV,
+  HIMO_UPGRADE_JOCKEY_MIN_DIFF,
   SANKAKU_JOCKEY_SCORE_MAX,
   SANKAKU_JOCKEY_SCORE_MIN,
   SANKAKU_PURE_MODAL_MAX,
@@ -107,6 +112,7 @@ import {
   isCompletePassSelection,
   isMaidenOrJumpRace,
   isStatBoardBaselineReady,
+  resolveTrioTrifectaDecision,
   ROLE_TRIFECTA_T1_POINTS,
   ROLE_TRIO_F2_POINTS,
   ROLE_TRIO_F3_POINTS,
@@ -889,6 +895,25 @@ async function main() {
         odds: h.winOdds,
       }))
     )
+    ai.racePrediction = {
+      raceId: race.id,
+      raceKey: race.id,
+      raceDate: "2026-12-19",
+      venue: "中山",
+      raceNo: 11,
+      modelVersion: "test-v1",
+      upsetModelVersion: "upset-v1",
+      probFav1Loses: 0.5,
+      probUpsetTop3: 0.5,
+      upsetScore: 50,
+      upsetTier: "中波乱",
+      raceUncertainty: 0.5,
+      hasMarketOdds: true,
+      topWinGap: 0.1,
+      horseCount: horses.length,
+      metadata: {},
+      predictedAt: "2026-12-19T05:00:00Z",
+    }
     const marks = makeMarks([
       { mark: "◎", number: 1, name: "重賞馬1" },
       { mark: "○", number: 2, name: "重賞馬2" },
@@ -912,16 +937,16 @@ async function main() {
     const gTrio = board.aiPlan.tickets.filter((t) => t.kind === "3連複").length
     const gTrifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単").length
     if (
-      board.aiPlan.pointCount !== 28 ||
+      board.aiPlan.pointCount !== 24 ||
       gWin !== 1 ||
       gPlace !== 1 ||
       gUmaren !== 5 ||
       gUmatan !== 5 ||
-      gTrio !== 7 ||
+      gTrio !== 3 ||
       gTrifecta !== 9
     ) {
       c1Failures.push(
-        `ケース1E失敗: 重賞専用28点構成(F3+T1統一)ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
+        `ケース1E失敗: 重賞専用24点構成(F2+T1統一)ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
       )
     }
     if (all.includes(5)) {
@@ -4372,6 +4397,25 @@ async function main() {
         odds: h.winOdds,
       }))
     )
+    gAi.racePrediction = {
+      raceId: gRace.id,
+      raceKey: gRace.id,
+      raceDate: "2026-12-26",
+      venue: "中山",
+      raceNo: 11,
+      modelVersion: "test-v1",
+      upsetModelVersion: "upset-v1",
+      probFav1Loses: 0.5,
+      probUpsetTop3: 0.5,
+      upsetScore: 50,
+      upsetTier: "中波乱",
+      raceUncertainty: 0.5,
+      hasMarketOdds: true,
+      topWinGap: 0.1,
+      horseCount: gHorses.length,
+      metadata: {},
+      predictedAt: "2026-12-26T05:00:00Z",
+    }
     const gMarks = makeMarks([
       { mark: "◎", number: 1, name: "統一重賞馬1" },
       { mark: "○", number: 2, name: "統一重賞馬2" },
@@ -4382,11 +4426,11 @@ async function main() {
     ])
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
     const gPlaceTicket = gBoard.aiPlan.tickets.find((t) => t.kind === "複勝")
-    if (gBoard.aiPlan.pointCount !== 28 || gPlaceTicket?.horses[0] !== 2) {
-      c26Failures.push(`重賞28点構成(F3+T1統一)または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
+    if (gBoard.aiPlan.pointCount !== 24 || gPlaceTicket?.horses[0] !== 2) {
+      c26Failures.push(`重賞24点構成(F2+T1統一)または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
     }
     const gLinesJoined = gBoard.aiPlan.lines.join("\n")
-    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "合計：28点"]) {
+    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "合計：24点"]) {
       if (!gLinesJoined.includes(required)) {
         c26Failures.push(`重賞フォーメーション1行表示に ${required} が欠落`)
       }
@@ -4411,12 +4455,12 @@ async function main() {
       exactHit["複勝"]?.stake !== 100 ||
       exactHit["馬連"]?.stake !== 500 ||
       exactHit["馬単"]?.stake !== 500 ||
-      exactHit["3連複"]?.stake !== 700 ||
+      exactHit["3連複"]?.stake !== 300 ||
       exactHit["3連単"]?.stake !== 900 ||
       exactHit["馬単"]?.returned !== 1550 ||
       exactHit["3連単"]?.returned !== 8800
     ) {
-      c26Failures.push(`重賞28点(F3+T1統一)の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
+      c26Failures.push(`重賞24点(F2+T1統一)の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
     }
     if (!reverseMiss || (reverseMiss["馬単"]?.returned ?? 0) !== 0 || (reverseMiss["3連単"]?.returned ?? 0) !== 0) {
       c26Failures.push(`馬単・3連単の逆順払戻が誤って的中扱いになっている (${JSON.stringify(reverseMiss)})`)
@@ -4701,18 +4745,18 @@ async function main() {
       const trio = board.aiPlan.tickets.filter((t) => t.kind === "3連複")
       const trifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単")
       const allNums = new Set(board.aiPlan.tickets.flatMap((t) => t.horses))
-      if (trio.length !== 7 || trifecta.length !== 9 || allNums.has(6)) {
+      if (trio.length !== 3 || trifecta.length !== 9 || allNums.has(6)) {
         pushAbort29(
-          `${count}頭平場でF3(7点)+T1(9点)統一生成または危険馬除外が破綻`,
+          `${count}頭平場（ダート1800m）でF2(3点)+T1(9点)統一生成または危険馬除外が破綻`,
           "src/lib/stat-plan.ts",
           `trio=${trio.length},trifecta=${trifecta.length},hasDanger6=${allNums.has(6)}`,
-          "trio=7,trifecta=9,hasDanger6=false",
-          "全頭数共通の役割分担フォーメーション仕様が崩れる"
+          "trio=3,trifecta=9,hasDanger6=false",
+          "得意条件の役割分担フォーメーション仕様（F2+T1）が崩れる"
         )
       }
     }
 
-    c29Details.push("3連複5頭ボックス完全廃止OK ／ 10頭・12頭・15頭平場すべてでF3(7点)+T1(9点)統一生成＆危険馬6除外OK")
+    c29Details.push("3連複5頭ボックス完全廃止OK ／ 10頭・12頭・15頭平場（ダート1800m）すべてでF2(3点)+T1(9点)統一生成＆危険馬6除外OK")
   }
   results.push({
     id: "29",
@@ -4761,6 +4805,11 @@ async function main() {
       HIMO_MAX_COLD_AXES !== 3 ||
       HIMO_LOW_EV_THRESHOLD !== 80 ||
       BATSU_FORCE_COLD_AXES !== 4 ||
+      HIMO_UPGRADE_JOCKEY_MIN_DIFF !== 8 ||
+      HIMO_DEAD_LAST3F_MIN_RANK !== 6 ||
+      HIMO_DELTA_SCORE_RANK_MIN !== 3 ||
+      HIMO_DELTA_SCORE_RANK_MAX !== 6 ||
+      HIMO_DELTA_LAST3F_MAX_RANK !== 5 ||
       TOP2_DEMOTE_MIN_COLD_AXES !== 3 ||
       TOP2_SHORT_DISTANCE_MAX !== 1400 ||
       TOP2_PREV_AGARI_TOP_MAX_RANK !== 3 ||
@@ -5049,17 +5098,23 @@ async function main() {
       )
     }
 
-    // 5. 動的検査D：☆・△（EV120%超＋注意3軸以下最優先／EV100〜119%第二優先／低EV無バッジ割り込み禁止）＆ ×（注意4軸以上・注意3軸低EV狙い目なし降格）
+    // 5. 動的検査D：死に目除外（追込・免除なし地雷3軸/4軸・堅め/中波乱の連闘・通常テン乗り×上がり6位以下）＆ ☆・△優先
     const caseHimo = [
       mkRoleHorse({ number: 1, name: "軸1", score: 86, prob: 0.35, winOdds: 2.6, prevSpeedIndex: 84 }),
       mkRoleHorse({ number: 2, name: "軸2", score: 82, prob: 0.24, winOdds: 4.0, prevSpeedIndex: 82 }),
-      mkRoleHorse({ number: 3, name: "単穴3", score: 76, prob: 0.14, winOdds: 8.5, hotCount: 1, pureScoreOverride: 3 }),
+      mkRoleHorse({ number: 3, name: "単穴3", score: 76, prob: 0.14, winOdds: 8.5, hotCount: 1, pureScoreOverride: 3, prevLast3fRank: 2 }),
       mkRoleHorse({ number: 4, name: "低EV無バッジ馬", score: 75, prob: 0.05, winOdds: 12.0, badge: "様子見" }), // EV=60% < 80%
-      mkRoleHorse({ number: 5, name: "高EV120超ヒモ穴", score: 62, prob: 0.07, winOdds: 20.0, coldAxes: ["A", "B", "C"] }), // EV=140%, 注意3軸
-      mkRoleHorse({ number: 6, name: "EV110第二優先ヒモ", score: 60, prob: 0.055, winOdds: 20.0, coldAxes: ["A", "B"] }), // EV=110%, 注意2軸
+      mkRoleHorse({ number: 5, name: "高EV120超ヒモ穴", score: 62, prob: 0.07, winOdds: 20.0, coldAxes: ["A", "B"] }), // EV=140%, 注意2軸
+      mkRoleHorse({ number: 6, name: "EV110第二優先ヒモ", score: 60, prob: 0.055, winOdds: 20.0, coldAxes: ["A"], prevLast3fRank: 3 }), // EV=110%, 注意1軸
       mkRoleHorse({ number: 7, name: "注意4軸強制降格馬", score: 78, prob: 0.08, winOdds: 20.0, coldAxes: ["A", "B", "C", "D"] }), // EV=160%, 注意4軸
-      mkRoleHorse({ number: 8, name: "注意3軸低EV降格馬", score: 77, prob: 0.05, winOdds: 15.0, coldAxes: ["A", "B", "C"] }), // EV=75%, 注意3軸・狙い目なし
+      mkRoleHorse({ number: 8, name: "注意3軸地雷降格馬", score: 77, prob: 0.05, winOdds: 15.0, coldAxes: ["A", "B", "C"] }), // 地雷3軸免除なし
     ]
+    // 追込馬の死に目除外も検証
+    caseHimo.push({
+      ...mkRoleHorse({ number: 9, name: "追込死に目馬", score: 79, prob: 0.10, winOdds: 15.0 }),
+      horse: { ...mkRoleHorse({ number: 9, name: "追込死に目馬", score: 79, prob: 0.10, winOdds: 15.0 }).horse, runningStyle: "追込" },
+      evaluation: { ...mkRoleHorse({ number: 9, name: "追込死に目馬", score: 79, prob: 0.10, winOdds: 15.0 }).evaluation, prevRunningStyle: "追込" },
+    })
     const aiHimo = makeAiBundle("2026-12-26|中山|8", [
       { number: 1, name: "軸1", prob: 0.35, odds: 2.6 },
       { number: 2, name: "軸2", prob: 0.24, odds: 4.0 },
@@ -5068,9 +5123,10 @@ async function main() {
       { number: 5, name: "高EV120超ヒモ穴", prob: 0.07, odds: 20.0 },
       { number: 6, name: "EV110第二優先ヒモ", prob: 0.055, odds: 20.0 },
       { number: 7, name: "注意4軸強制降格馬", prob: 0.08, odds: 20.0 },
-      { number: 8, name: "注意3軸低EV降格馬", prob: 0.05, odds: 15.0 },
+      { number: 8, name: "注意3軸地雷降格馬", prob: 0.05, odds: 15.0 },
+      { number: 9, name: "追込死に目馬", prob: 0.10, odds: 15.0 },
     ])
-    const marksHimo = selectMarks(caseHimo, aiHimo)
+    const marksHimo = selectMarks(caseHimo, aiHimo, { surface: "芝", distance: 1600, chaosLevel: "中波乱" })
     const hoshi = marksHimo.find((m) => m.mark === "☆")
     const sankakuDelta = marksHimo.find((m) => m.mark === "△")
     const topFiveNums = marksHimo
@@ -5078,25 +5134,57 @@ async function main() {
       .map((m) => m.number)
     if (hoshi?.number !== 5 || sankakuDelta?.number !== 6) {
       pushAbort30(
-        "☆・△枠の3連系ヒモ穴優先ルール（EV120%超→☆、EV100〜119%→△、低EV無バッジ割り込み禁止）が破綻している",
+        "☆・△枠の3着候補優先ルール（EV120%超→☆、EV100%超/条件合致→△、低EV無バッジ割り込み禁止）が破綻している",
         "src/lib/forecast.ts",
         `☆=${hoshi?.number ?? "-"},△=${sankakuDelta?.number ?? "-"}`,
-        "☆=5(EV140%・注3),△=6(EV110%・注2)",
-        "3連複249.1%・3連単233.5%のヒモ穴条件が抜擢されず、低EV馬が割り込む"
+        "☆=5(EV140%),△=6(EV110%)",
+        "ヒモ穴条件が抜擢されず低EV馬が割り込む"
       )
     }
-    if (topFiveNums.includes(7) || topFiveNums.includes(8)) {
+    if (topFiveNums.includes(7) || topFiveNums.includes(8) || topFiveNums.includes(9)) {
       pushAbort30(
-        "注意4軸以上 または 注意3軸（狙い目なし・EV100%未満）の馬が ×/無印 へ降格されていない",
+        "死に目除外（注意4軸・免除なし地雷3軸・追込馬）が ×/無印 へ降格されていない",
         "src/lib/forecast.ts",
         `top5=${topFiveNums.join(",")}`,
-        "7番・8番を◎〜△から完全除外（×または無印）",
-        "高リスクの地雷馬が上位印に混入し回収率を毀損する"
+        "7番・8番・9番を◎〜△から完全除外（×または無印）",
+        "死に目馬が3着候補枠に混入し回収率を毀損する"
+      )
+    }
+
+    // 6. 動的検査E：▲の堅め特例（危険人気馬押さえ） vs 中波乱除外
+    const mkDangerPop3 = (num: number, name: string) => {
+      const base = mkRoleHorse({ number: num, name, score: 80, prob: 0.18, winOdds: 4.5, coldAxes: ["A", "B"], prevLast3fRank: 2 })
+      return {
+        ...base,
+        horse: { ...base.horse, popularity: 3, winOdds: 4.5 },
+      }
+    }
+    const caseSolidDangerPop = [
+      mkRoleHorse({ number: 1, name: "堅軸1", score: 88, prob: 0.36, winOdds: 2.2 }),
+      mkRoleHorse({ number: 2, name: "堅軸2", score: 84, prob: 0.24, winOdds: 3.8 }),
+      mkDangerPop3(3, "危険人気押さえ馬"),
+      mkRoleHorse({ number: 4, name: "普通4番手", score: 72, prob: 0.08, winOdds: 14.0 }),
+    ]
+    const aiSolidDp = makeAiBundle("2026-12-26|中山|5", [
+      { number: 1, name: "堅軸1", prob: 0.36, odds: 2.2 },
+      { number: 2, name: "堅軸2", prob: 0.24, odds: 3.8 },
+      { number: 3, name: "危険人気押さえ馬", prob: 0.18, odds: 4.5 },
+      { number: 4, name: "普通4番手", prob: 0.08, odds: 14.0 },
+    ])
+    const marksSolidDp = selectMarks(caseSolidDangerPop, aiSolidDp, { surface: "芝", distance: 1600, chaosLevel: "堅め" })
+    const marksMidDp = selectMarks(caseSolidDangerPop, aiSolidDp, { surface: "芝", distance: 1600, chaosLevel: "中波乱" })
+    if (marksSolidDp.find((m) => m.mark === "▲")?.number !== 3 || marksMidDp.find((m) => m.mark === "▲")?.number === 3) {
+      pushAbort30(
+        "▲枠の堅め特例（危険人気馬押さえ・中波乱では除外）が仕様と不一致",
+        "src/lib/forecast.ts",
+        `堅め▲=${marksSolidDp.find((m) => m.mark === "▲")?.number ?? "-"},中波乱▲=${marksMidDp.find((m) => m.mark === "▲")?.number ?? "-"}`,
+        "堅め▲=3,中波乱▲!=3",
+        "堅め時の3着残り押さえまたは中波乱時の危険人気馬除外が機能しない"
       )
     }
 
     c30Details.push(
-      "静的検査OK（旧エンジンB 6点以上優先の完全廃止・新◎○定数固定） ／ ◎○共通除外（注意3軸・中波乱騎手×脚質・大波乱騎手×人気）＆割引理由出力OK ／ 芝短・芝長・ダート短・ダート長の優先順位＆タイブレーク＆選出理由OK ／ ▲3〜5点帯＆狙い目優先OK ／ ☆EV120%超・△EV100〜119%優先＆注意4軸/注意3軸低EV降格OK"
+      "静的検査OK（新◎○定数・3着候補定数固定） ／ ◎○共通除外＆4区分優先順位OK ／ 死に目除外（追込・地雷3軸/4軸）・▲堅め危険人気馬特例・☆EV/ローテ優先・△連下優先OK"
     )
   }
   results.push({
@@ -5234,30 +5322,44 @@ async function main() {
       )
     }
 
-    // 3. 堅め（低波乱）・大波乱（高波乱）：F3（[◎○] － [◎○▲] － [▲☆△]、7点）＋ T1（9点）
-    const expectedF3 = ["1-2-3", "1-2-4", "1-2-5", "1-3-4", "1-3-5", "2-3-4", "2-3-5"]
+    // 3. 堅め（低波乱）・大波乱（高波乱）・ダート1400m以下：3連系見送り（3連複0点・3連単0点、2連系・単複優先へ誘導）
     for (const tier of ["低波乱", "高波乱"] as const) {
       const b31 = buildStatBoard(baseRace31, {}, makeBundleWithTier(tier), emptyMaterials(), baseMarks31)
-      const trio31 = b31.aiPlan.tickets
-        .filter((t) => t.kind === "3連複")
-        .map((t) => [...t.horses].sort((a, b) => a - b).join("-"))
-        .sort()
-      const trifecta31 = b31.aiPlan.tickets
-        .filter((t) => t.kind === "3連単")
-        .map((t) => t.horses.join("-"))
-        .sort()
-      if (trio31.join(",") !== expectedF3.join(",") || trifecta31.join(",") !== expectedT1.join(",")) {
+      const trio31 = b31.aiPlan.tickets.filter((t) => t.kind === "3連複")
+      const trifecta31 = b31.aiPlan.tickets.filter((t) => t.kind === "3連単")
+      if (trio31.length !== 0 || trifecta31.length !== 0 || !b31.aiPlan.active) {
         pushAbort31(
-          `${tier}時の3連複F3（7点）または3連単T1（9点）が仕様と不一致`,
+          `${tier}時の3連系見送り（3連複0点・3連単0点、2連系・単複優先）が仕様と不一致`,
           "src/lib/stat-plan.ts",
-          `F3=${trio31.join(",")} / T1=${trifecta31.length}点`,
-          `F3=${expectedF3.join(",")} / T1=9点`,
-          "堅め・大波乱時の役割分担フォーメーション（F3+T1）が破綻する"
+          `active=${b31.aiPlan.active},3連複=${trio31.length}点,3連単=${trifecta31.length}点`,
+          "active=true,3連複=0点,3連単=0点",
+          "苦手波乱度で回収率の低い3連系が提示されてしまう"
         )
       }
     }
+    const dirtShortRace31 = makeRace(baseHorses31, {
+      id: "2026-12-26|中山|4",
+      meetingDate: "2026-12-26",
+      surface: "ダート",
+      distance: 1200,
+    })
+    const dirtShortBoard31 = buildStatBoard(dirtShortRace31, {}, makeBundleWithTier("中波乱"), emptyMaterials(), baseMarks31)
+    if (
+      dirtShortBoard31.aiPlan.tickets.some((t) => t.kind === "3連複" || t.kind === "3連単") ||
+      resolveTrioTrifectaDecision({ surface: "ダート", distance: 1200 }, "中波乱").enabled ||
+      !resolveTrioTrifectaDecision({ surface: "芝", distance: 1200 }, null).enabled ||
+      !resolveTrioTrifectaDecision({ surface: "ダート", distance: 1800 }, null).enabled
+    ) {
+      pushAbort31(
+        "ダート1400m以下の3連系見送り または 芝1400m以下・ダート1600m以上の積極提示判定が不正",
+        "src/lib/stat-plan.ts",
+        `dirt1200Tickets=${dirtShortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連複" || t.kind === "3連単").length}`,
+        "ダート1200m=0点、芝1200m/ダート1800m=enabled",
+        "3連系得意条件・見送り条件の振り分けが破綻する"
+      )
+    }
 
-    // 4. 印不足時の注意3軸以下上位補完（◎○▲のみでも☆△を安全馬から自動補完し、危険馬を除外すること）
+    // 4. 印不足時の注意3軸以下上位補完（中波乱で◎○▲のみでも☆△を安全馬から自動補完し、危険馬を除外すること）
     const shortMarks31 = makeMarks([
       { mark: "◎", number: 1, name: "フォーメーション馬1" },
       { mark: "○", number: 2, name: "フォーメーション馬2" },
@@ -5266,30 +5368,58 @@ async function main() {
     const evalShort31: Parameters<typeof buildStatBoard>[1] = {
       "4": { lowRoiCount: 4, highRoiCount: 0, goodFactorCount: 0, modalColdCount: 4 }, // 注意4軸（除外されるべき）
     }
-    const shortBoard31 = buildStatBoard(baseRace31, evalShort31, makeBundleWithTier("低波乱"), emptyMaterials(), shortMarks31)
+    const shortBoard31 = buildStatBoard(baseRace31, evalShort31, makeBundleWithTier("中波乱"), emptyMaterials(), shortMarks31)
     const shortTrio31 = shortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連複")
     const shortTrifecta31 = shortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連単")
     const shortAllNums = new Set(shortBoard31.aiPlan.tickets.flatMap((t) => t.horses))
-    if (shortTrio31.length !== 7 || shortTrifecta31.length !== 9 || shortAllNums.has(4)) {
+    if (shortTrio31.length !== 3 || shortTrifecta31.length !== 9 || shortAllNums.has(4)) {
       pushAbort31(
         "印不足時の注意3軸以下上位補完（危険馬除外）が正常に機能していない",
         "src/lib/stat-plan.ts",
         `trio=${shortTrio31.length},trifecta=${shortTrifecta31.length},hasDanger4=${shortAllNums.has(4)}`,
-        "trio=7,trifecta=9,hasDanger4=false",
-        "印が3頭以下の平地レースでフォーメーションが欠落または危険馬が混入する"
+        "trio=3,trifecta=9,hasDanger4=false",
+        "印が3頭以下の得意条件レースでフォーメーションが欠落または危険馬が混入する"
       )
     }
 
     c31Details.push(
-      "見送り統一（新馬・障害のみ／flatLowEvPassReason完全削除）OK ／ 中波乱F2(3点)・堅め＆大波乱F3(7点)・3連単T1(9点)・印不足補完＆危険馬除外すべてOK"
+      "見送り統一（新馬・障害のみ）OK ／ 得意条件（中波乱・芝1400m以下・ダート1600m以上）F2(3点)+T1(9点)＆苦手条件（堅め・大波乱・ダート1400m以下）3連系見送りOK ／ 印不足補完＆危険馬除外OK"
     )
   }
   results.push({
     id: "31",
-    title: "見送り統一（新馬・障害のみ）・3連複F2/F3および3連単T1フォーメーション統一 防衛ロック",
+    title: "3連系得意条件限定（F2 3点＋T1 9点）＆苦手条件3連系見送り（2連系・単複優先）防衛ロック",
     passed: c31Failures.length === 0,
     details: c31Details,
     failures: c31Failures,
+  })
+
+  // --- チェック32：注目馬10選（expectancy.ts）における selectMarks の surface / distance 完全連動防衛ロック ---
+  const c32Failures: string[] = []
+  const c32Details: string[] = []
+  {
+    const expSrc32 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    const calls = [...expSrc32.matchAll(/selectMarks\s*\(([\s\S]*?)\)/g)]
+    if (calls.length === 0) {
+      c32Failures.push("src/lib/expectancy.ts に selectMarks 呼び出しが見つからない")
+    } else {
+      for (const m of calls) {
+        const body = m[1] ?? ""
+        if (!body.includes("surface:") || !body.includes("distance:")) {
+          c32Failures.push(`expectancy.ts の selectMarks 呼び出しに surface / distance が渡されていない (${body.trim().slice(0, 80)})`)
+        }
+      }
+    }
+    if (c32Failures.length === 0) {
+      c32Details.push(`expectancy.ts の全 selectMarks 呼び出し（${calls.length}箇所）で surface / distance 完全受け渡しを確認`)
+    }
+  }
+  results.push({
+    id: "32",
+    title: "注目馬10選（expectancy.ts）と新◎・○ロジック（surface/distance）完全連動 防衛ロック",
+    passed: c32Failures.length === 0,
+    details: c32Details,
+    failures: c32Failures,
   })
 
   // --- 結果出力 ---
