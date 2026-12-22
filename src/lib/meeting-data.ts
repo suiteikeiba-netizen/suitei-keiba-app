@@ -312,7 +312,6 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
   const task = (async (): Promise<SpotlightBody> => {
     const index = await loadBoardMeetingIndex()
     const groupedDays = meetingDays(index.summaries)
-    const statDates = groupedDays.map((day) => day.date).filter((date) => date >= ROI_STATS_START)
     const displayDates = groupedDays.map((day) => day.date).filter((date) => date >= SERVICE_START)
     const oddsPublishedByDate = new Map<string, boolean>()
     await Promise.all(
@@ -321,9 +320,9 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
       })
     )
     const stored =
-      statDates.length > 0
+      displayDates.length > 0
         ? await withSpotlightTimeout(
-            loadFrozenTop10ForDates(statDates).catch(() => new Map<string, FrozenTop10Snapshot>()),
+            loadFrozenTop10ForDates(displayDates).catch(() => new Map<string, FrozenTop10Snapshot>()),
             new Map<string, FrozenTop10Snapshot>()
           )
         : new Map<string, FrozenTop10Snapshot>()
@@ -379,7 +378,7 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
     const locked = groupedDays.length > 0 && groupedDays.every((day) => day.date < today)
     const allReady = days.every(
       (day) =>
-        day.date < ROI_STATS_START ||
+        day.date < SERVICE_START ||
         day.oddsPending ||
         isHybridTop10Complete(day.picks) ||
         (day.picks.length > 0 && stored.get(day.date)?.locked)

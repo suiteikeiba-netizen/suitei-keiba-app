@@ -36,7 +36,7 @@ import {
   WARM_HOLD_SECONDS,
 } from "@/lib/card-warmup"
 import { isHybridTop10Complete } from "@/lib/expectancy"
-import { ROI_STATS_START } from "@/lib/expectancy-roi"
+import { ROI_STATS_START, SERVICE_START } from "@/lib/expectancy-roi"
 import { attachCachedHorseForm, attachHorseForm } from "@/lib/horse-form-load"
 import { cachedSpotlight, type SpotlightBody } from "@/lib/meeting-data"
 import { annotateJockeySamples, applyStatBadgesToEvaluated, jockeySampleNames } from "@/lib/card"
@@ -1398,11 +1398,11 @@ async function readWarmSpotlight(): Promise<WarmSpotlight | null> {
 function warmSpotlightReadyForServe(body: SpotlightBody): boolean {
   if (body.oddsPending) return false
   for (const day of body.days) {
-    if (day.date < ROI_STATS_START) continue
+    if (day.date < SERVICE_START) continue
     if (day.oddsPending) return false
     if (!isHybridTop10Complete(day.picks)) return false
   }
-  return body.days.some((day) => day.date >= ROI_STATS_START)
+  return body.days.some((day) => day.date >= SERVICE_START)
 }
 
 /** 注目馬の順位は事前計算のまま、確定着順と払戻だけを最新行で重ねる。 */

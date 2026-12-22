@@ -555,40 +555,19 @@ export function GradedSnsModal({
                       Instagram縦長（1080×1350）
                     </button>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadGradedResultInstagram(
-                            {
-                              race,
-                              marks: resultMarks,
-                              gradeLabel: bundle.gradeBadge,
-                            },
-                            "portrait"
-                          )
-                        }
-                        className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
-                      >
-                        Instagram縦長（1080×1350）
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          downloadGradedResultInstagram(
-                            {
-                              race,
-                              marks: resultMarks,
-                              gradeLabel: bundle.gradeBadge,
-                            },
-                            "square"
-                          )
-                        }
-                        className="cursor-pointer rounded-full border border-white/75 bg-transparent px-3.5 py-1.5 text-xs font-bold text-white"
-                      >
-                        Instagram正方形（1080×1080）
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        downloadGradedResultInstagram({
+                          race,
+                          marks: resultMarks,
+                          gradeLabel: bundle.gradeBadge,
+                        })
+                      }
+                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
+                    >
+                      Instagram縦長（1080×1350）
+                    </button>
                   )
                 ) : isChunichiResult ? (
                   <button
