@@ -252,6 +252,8 @@ export type HorseEvaluation = {
   dirtOuterDebut?: DirtOuterDebutSummary
   /** 前走スピード指数（DB未格納・キャッシュ欠損時も過去走時計から算出補完） */
   prevSpeedIndex?: number | null
+  /** 前走上がり3F順位（厳密PIT・同レース内順位） */
+  prevLast3fRank?: number | null
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -877,6 +879,28 @@ function broodmareSireOf(horse: UpcomingHorse, entries: RaceEntry[]) {
     if (sire) return sire
   }
   return ""
+}
+
+function previousLast3fRank(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string): number | null {
+  const name = horseKey(horse.name)
+  if (!name || raceDate.length !== 10) return null
+  let latest: RaceEntry | null = null
+  for (const entry of entries) {
+    if (horseKey(entry.horse) !== name || entry.date >= raceDate) continue
+    if (!latest || entry.date > latest.date || (entry.date === latest.date && entry.id > latest.id)) latest = entry
+  }
+  if (!latest || !(latest.last3f > 20 && latest.last3f < 60)) return null
+  const key = splitEntryId(latest.id)?.raceKey
+  if (!key) return null
+  let validPeers = 0
+  let faster = 0
+  for (const entry of entries) {
+    if (splitEntryId(entry.id)?.raceKey !== key || !(entry.last3f > 20 && entry.last3f < 60)) continue
+    validPeers += 1
+    if (entry.last3f < latest.last3f - 1e-6) faster += 1
+  }
+  if (validPeers < 4) return null
+  return faster + 1
 }
 
 function previousAgariTopTwo(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string) {
@@ -2161,6 +2185,7 @@ export function evaluateRace(
         gradedPaceTreasure,
         dirtOuterDebut,
         prevSpeedIndex: resolvedPrevSpeedByKey.get(key) ?? null,
+        prevLast3fRank: previousLast3fRank(entries, horse, race.meetingDate),
         jockey: nextJockey,
       },
     }

@@ -19,7 +19,14 @@ import {
   SANKAKU_PURE_MODAL_MAX,
   SANKAKU_PURE_MODAL_MIN,
   selectMarks,
+  TOP2_COURSE_TIME_HIGH_CHAOS_DIRT_LONG_MAX_RANK,
+  TOP2_COURSE_TIME_SHORT_DIRT_MAX_RANK,
+  TOP2_DEMOTE_MIN_COLD_AXES,
   TOP2_HAZARD_COLD_AXES,
+  TOP2_HIGH_CHAOS_HAZARD_AXES,
+  TOP2_MID_CHAOS_HAZARD_AXES,
+  TOP2_PREV_AGARI_TOP_MAX_RANK,
+  TOP2_SHORT_DISTANCE_MAX,
   type ForecastMark,
   type MarkPick,
 } from "../src/lib/forecast"
@@ -4754,15 +4761,22 @@ async function main() {
       HIMO_MAX_COLD_AXES !== 3 ||
       HIMO_LOW_EV_THRESHOLD !== 80 ||
       BATSU_FORCE_COLD_AXES !== 4 ||
+      TOP2_DEMOTE_MIN_COLD_AXES !== 3 ||
+      TOP2_SHORT_DISTANCE_MAX !== 1400 ||
+      TOP2_PREV_AGARI_TOP_MAX_RANK !== 3 ||
+      TOP2_COURSE_TIME_SHORT_DIRT_MAX_RANK !== 3 ||
+      TOP2_COURSE_TIME_HIGH_CHAOS_DIRT_LONG_MAX_RANK !== 1 ||
+      !TOP2_MID_CHAOS_HAZARD_AXES.includes("騎手×脚質") ||
+      !TOP2_HIGH_CHAOS_HAZARD_AXES.includes("騎手×人気") ||
       !TOP2_HAZARD_COLD_AXES.includes("騎手×人気") ||
       !TOP2_HAZARD_COLD_AXES.includes("騎手×脚質")
     ) {
       pushAbort30(
-        "役割分担型印ロジックのしきい値定数が仕様と不一致",
+        "役割分担型印ロジックおよび◎・○連対最大化ロジックのしきい値定数が仕様と不一致",
         "src/lib/forecast.ts",
-        `modal=${SANKAKU_PURE_MODAL_MIN}-${SANKAKU_PURE_MODAL_MAX},jockey=${SANKAKU_JOCKEY_SCORE_MIN}-${SANKAKU_JOCKEY_SCORE_MAX},ev=${HIMO_PRIMARY_MIN_EV}/${HIMO_SECONDARY_MIN_EV}/${HIMO_LOW_EV_THRESHOLD},cold=${HIMO_MAX_COLD_AXES}/${BATSU_FORCE_COLD_AXES}`,
-        "modal=3-5,jockey=50-64,ev=120/100/80,cold=3/4,hazard=騎手×人気・騎手×脚質",
-        "全券種実測統計に基づく役割分担型印選出の境界値が崩れ、回収率が低下する"
+        `modal=${SANKAKU_PURE_MODAL_MIN}-${SANKAKU_PURE_MODAL_MAX},jockey=${SANKAKU_JOCKEY_SCORE_MIN}-${SANKAKU_JOCKEY_SCORE_MAX},ev=${HIMO_PRIMARY_MIN_EV}/${HIMO_SECONDARY_MIN_EV}/${HIMO_LOW_EV_THRESHOLD},cold=${HIMO_MAX_COLD_AXES}/${BATSU_FORCE_COLD_AXES},top2=${TOP2_DEMOTE_MIN_COLD_AXES}/${TOP2_SHORT_DISTANCE_MAX}/${TOP2_PREV_AGARI_TOP_MAX_RANK}/${TOP2_COURSE_TIME_SHORT_DIRT_MAX_RANK}/${TOP2_COURSE_TIME_HIGH_CHAOS_DIRT_LONG_MAX_RANK}`,
+        "modal=3-5,jockey=50-64,ev=120/100/80,cold=3/4,top2=3/1400/3/3/1,mid=騎手×脚質,high=騎手×人気",
+        "全券種実測統計および芝ダ×距離×波乱度別◎・○ロジックの境界値が崩れ、連対率・回収率が低下する"
       )
     }
 
@@ -4773,18 +4787,28 @@ async function main() {
       prob: number
       winOdds: number
       prevSpeedIndex?: number
+      prevLast3fRank?: number | null
+      bestCourseTimeSec?: number | null
+      rideStreak?: "テン乗り" | "継続2戦目" | "3〜4戦目" | "5戦目以上"
+      priorJockeys?: string[]
       jockeyScore?: number
       hotCount?: number
       coldAxes?: string[]
       badge?: "軸候補" | "妙味特注" | "単勝妙味あり" | "複勝妙味あり" | "人気ほどの裏付け薄" | "様子見"
       pureScoreOverride?: number
     }) => {
+      const rideStreak = opts.rideStreak ?? "継続2戦目"
+      const jockeyName = `騎手${opts.number}`
       const horse = makeHorse({
         number: opts.number,
         name: opts.name,
+        jockey: jockeyName,
         winOdds: opts.winOdds,
         popularity: opts.number,
         prevSpeedIndex: opts.prevSpeedIndex ?? 60,
+        bestCourseTimeSec: opts.bestCourseTimeSec ?? null,
+        rideStreak,
+        priorJockeys: opts.priorJockeys ?? (rideStreak === "テン乗り" ? [`別騎手${opts.number}`] : [jockeyName]),
       })
       const race = makeRace([horse])
       const baseEval = evaluateRace(
@@ -4827,6 +4851,7 @@ async function main() {
           highRoiCount: hotCount,
           jockeyGateDanger: false,
           prevSpeedIndex: opts.prevSpeedIndex ?? 60,
+          prevLast3fRank: opts.prevLast3fRank ?? null,
           jockey: {
             ...baseEval.jockey,
             score: opts.jockeyScore ?? 45,
@@ -4843,54 +4868,157 @@ async function main() {
       }
     }
 
-    // 2. 動的検査A：◎・○（スピード指数1〜2位合致最優先 ＋ 騎手×人気/注意・騎手×脚質/注意の◎○降格）
-    const caseTop2 = [
-      mkRoleHorse({ number: 1, name: "騎手人気注意馬", score: 88, prob: 0.32, winOdds: 3.0, prevSpeedIndex: 86, coldAxes: ["騎手×人気"] }),
-      mkRoleHorse({ number: 2, name: "騎手脚質注意馬", score: 86, prob: 0.28, winOdds: 3.5, prevSpeedIndex: 84, coldAxes: ["騎手×脚質"] }),
-      mkRoleHorse({ number: 3, name: "安定スコア上位馬", score: 84, prob: 0.24, winOdds: 4.0, prevSpeedIndex: 62 }),
-      mkRoleHorse({ number: 4, name: "スピード指数1位軸", score: 83, prob: 0.20, winOdds: 5.0, prevSpeedIndex: 88 }),
-      mkRoleHorse({ number: 5, name: "通常馬", score: 70, prob: 0.08, winOdds: 12.0, prevSpeedIndex: 60 }),
+    // 2. 動的検査A：共通除外（注意3軸以上・中波乱の騎手×脚質注意・大波乱の騎手×人気注意）および割引理由出力
+    const caseMidChaos = [
+      mkRoleHorse({ number: 1, name: "中波乱騎手脚質注意馬", score: 88, prob: 0.32, winOdds: 3.0, coldAxes: ["騎手×脚質"] }),
+      mkRoleHorse({ number: 2, name: "注意3軸地雷馬", score: 87, prob: 0.29, winOdds: 3.4, hotCount: 2, coldAxes: ["A", "B", "C"] }),
+      mkRoleHorse({ number: 3, name: "安全軸候補A", score: 84, prob: 0.24, winOdds: 4.0 }),
+      mkRoleHorse({ number: 4, name: "安全軸候補B", score: 82, prob: 0.20, winOdds: 5.0 }),
+      mkRoleHorse({ number: 5, name: "通常馬", score: 70, prob: 0.08, winOdds: 12.0 }),
     ]
-    const aiTop2 = makeAiBundle(
+    const aiMidChaos = makeAiBundle(
       "2026-12-26|中山|11",
-      caseTop2.map((r, i) => ({
+      caseMidChaos.map((r, i) => ({
         number: r.horse.number,
         name: r.horse.name,
-        prob: [0.32, 0.28, 0.24, 0.2, 0.08][i]!,
+        prob: [0.32, 0.29, 0.24, 0.2, 0.08][i]!,
         odds: r.horse.winOdds,
       }))
     )
-    const marksTop2 = selectMarks(caseTop2, aiTop2)
-    const top2Nums = marksTop2.filter((m) => m.mark === "◎" || m.mark === "○").map((m) => m.number)
-    if (top2Nums.includes(1) || top2Nums.includes(2)) {
+    const marksMidChaos = selectMarks(caseMidChaos, aiMidChaos, { surface: "芝", distance: 1600, chaosLevel: "中波乱" })
+    const midTop2 = marksMidChaos.filter((m) => m.mark === "◎" || m.mark === "○").map((m) => m.number)
+    const midDemoted1 = marksMidChaos.find((m) => m.number === 1)
+    if (midTop2.includes(1) || midTop2.includes(2)) {
       pushAbort30(
-        "騎手×人気/注意 または 騎手×脚質/注意 を持つ馬が ◎・○ から降格されていない",
+        "中波乱の騎手×脚質/注意 または 注意3軸以上の馬が ◎・○ から降格されていない",
         "src/lib/forecast.ts",
-        `top2=${top2Nums.join(",")}`,
+        `top2=${midTop2.join(",")}`,
         "1番・2番を◎・○から除外",
-        "危険度の高い15軸注意馬が連対軸に混入し、的中率と回収率が低下する"
+        "地雷馬・中波乱危険軸が連対軸に混入し、連対率と回収率が低下する"
+      )
+    }
+    if (!midDemoted1 || !midDemoted1.reason.includes("本命軸から割引")) {
+      pushAbort30(
+        "地雷除外で◎・○から降格した上位馬の割引理由が既存テキスト枠に出力されていない",
+        "src/lib/forecast.ts",
+        `reason=${midDemoted1?.reason ?? "none"}`,
+        "本命軸から割引 を含む理由文",
+        "ユーザーへ降格根拠が伝わらない"
       )
     }
 
-    // 3. 動的検査B：◎・○ エンジンA1〜2位 × 前走スピード指数1〜2位の最優先抜擢
-    const caseSpeed = [
-      mkRoleHorse({ number: 1, name: "エンジンA1位低指数", score: 85, prob: 0.30, winOdds: 3.2, prevSpeedIndex: 58 }),
-      mkRoleHorse({ number: 2, name: "エンジンA2位指数1位", score: 83, prob: 0.24, winOdds: 4.2, prevSpeedIndex: 88 }),
-      mkRoleHorse({ number: 3, name: "3位馬", score: 75, prob: 0.14, winOdds: 8.0, prevSpeedIndex: 62 }),
+    const caseHighChaos = [
+      mkRoleHorse({ number: 1, name: "大波乱騎手人気注意馬", score: 88, prob: 0.30, winOdds: 3.2, coldAxes: ["騎手×人気"] }),
+      mkRoleHorse({ number: 2, name: "大波乱安全A", score: 85, prob: 0.25, winOdds: 4.0 }),
+      mkRoleHorse({ number: 3, name: "大波乱安全B", score: 82, prob: 0.20, winOdds: 5.5 }),
     ]
-    const aiSpeed = makeAiBundle("2026-12-26|中山|10", [
-      { number: 1, name: "エンジンA1位低指数", prob: 0.30, odds: 3.2 },
-      { number: 2, name: "エンジンA2位指数1位", prob: 0.24, odds: 4.2 },
-      { number: 3, name: "3位馬", prob: 0.14, odds: 8.0 },
+    const aiHighChaos = makeAiBundle("2026-12-26|中山|12", [
+      { number: 1, name: "大波乱騎手人気注意馬", prob: 0.30, odds: 3.2 },
+      { number: 2, name: "大波乱安全A", prob: 0.25, odds: 4.0 },
+      { number: 3, name: "大波乱安全B", prob: 0.20, odds: 5.5 },
     ])
-    const marksSpeed = selectMarks(caseSpeed, aiSpeed)
-    if (marksSpeed[0]?.number !== 2 || marksSpeed[1]?.number !== 1) {
+    const marksHighChaos = selectMarks(caseHighChaos, aiHighChaos, { surface: "芝", distance: 1600, chaosLevel: "高波乱" })
+    const highTop2 = marksHighChaos.filter((m) => m.mark === "◎" || m.mark === "○").map((m) => m.number)
+    if (highTop2.includes(1)) {
       pushAbort30(
-        "エンジンA1〜2位 × 前走スピード指数1〜2位が ◎ に最優先抜擢されていない",
+        "大波乱の騎手×人気/注意 を持つ馬が ◎・○ から降格されていない",
         "src/lib/forecast.ts",
-        `◎=${marksSpeed[0]?.number ?? "-"},○=${marksSpeed[1]?.number ?? "-"}`,
-        "◎=2,○=1",
-        "単回収110.3%・勝率33.3%の高勝率軸条件が優先選出されない"
+        `top2=${highTop2.join(",")}`,
+        "1番を◎・○から除外",
+        "大波乱での騎手×人気注意馬が連対軸に混入する"
+      )
+    }
+
+    // 3. 動的検査B：芝×1400m以下・芝×1600m以上・ダート×1400m以下・ダート×1600m以上の◎・○優先順位＆タイブレーク
+    // B1: 芝×1400m以下（第1優先：AIスコア1-2位かつAI勝率1-2位、堅め/中波乱は継続騎乗優遇）
+    const caseTurfShort = [
+      mkRoleHorse({ number: 1, name: "芝短テン乗り上位", score: 86, prob: 0.30, winOdds: 3.0, rideStreak: "テン乗り" }),
+      mkRoleHorse({ number: 2, name: "芝短継続上位", score: 84, prob: 0.26, winOdds: 3.6, rideStreak: "継続2戦目" }),
+      mkRoleHorse({ number: 3, name: "芝短3位馬", score: 76, prob: 0.14, winOdds: 8.0, rideStreak: "継続2戦目" }),
+    ]
+    const aiTurfShort = makeAiBundle("2026-12-26|中山|6", [
+      { number: 1, name: "芝短テン乗り上位", prob: 0.30, odds: 3.0 },
+      { number: 2, name: "芝短継続上位", prob: 0.26, odds: 3.6 },
+      { number: 3, name: "芝短3位馬", prob: 0.14, odds: 8.0 },
+    ])
+    const marksTurfShort = selectMarks(caseTurfShort, aiTurfShort, { surface: "芝", distance: 1200, chaosLevel: "低波乱" })
+    if (marksTurfShort[0]?.number !== 2 || marksTurfShort[1]?.number !== 1 || !marksTurfShort[0]?.reason.includes("芝短距離")) {
+      pushAbort30(
+        "芝×1400m以下の優先順位・継続騎乗タイブレーク・選出理由が仕様と不一致",
+        "src/lib/forecast.ts",
+        `◎=${marksTurfShort[0]?.number ?? "-"}(${marksTurfShort[0]?.reason ?? ""}),○=${marksTurfShort[1]?.number ?? "-"}`,
+        "◎=2(継続騎乗・芝短距離理由),○=1",
+        "芝短距離の連対最大化ロジックが機能していない"
+      )
+    }
+
+    // B2: 芝×1600m以上（第1優先：AI勝率1位、堅め/中波乱は継続騎乗→前走上がり3F 1-3位）
+    const caseTurfLong = [
+      mkRoleHorse({ number: 1, name: "芝長スコア1位勝率2位", score: 86, prob: 0.25, winOdds: 3.5, rideStreak: "継続2戦目", prevLast3fRank: 2 }),
+      mkRoleHorse({ number: 2, name: "芝長勝率1位", score: 83, prob: 0.31, winOdds: 2.9, rideStreak: "継続2戦目", prevLast3fRank: 1 }),
+      mkRoleHorse({ number: 3, name: "芝長3位馬", score: 75, prob: 0.14, winOdds: 8.0 }),
+    ]
+    const aiTurfLong = makeAiBundle("2026-12-26|中山|7", [
+      { number: 2, name: "芝長勝率1位", prob: 0.31, odds: 2.9 },
+      { number: 1, name: "芝長スコア1位勝率2位", prob: 0.25, odds: 3.5 },
+      { number: 3, name: "芝長3位馬", prob: 0.14, odds: 8.0 },
+    ])
+    const marksTurfLong = selectMarks(caseTurfLong, aiTurfLong, { surface: "芝", distance: 1800, chaosLevel: "中波乱" })
+    if (marksTurfLong[0]?.number !== 2 || marksTurfLong[1]?.number !== 1 || !marksTurfLong[0]?.reason.includes("芝1600m以上")) {
+      pushAbort30(
+        "芝×1600m以上のAI勝率1位最優先・選出理由が仕様と不一致",
+        "src/lib/forecast.ts",
+        `◎=${marksTurfLong[0]?.number ?? "-"}(${marksTurfLong[0]?.reason ?? ""}),○=${marksTurfLong[1]?.number ?? "-"}`,
+        "◎=2(AI勝率1位・芝1600m以上理由),○=1",
+        "芝1600m以上の連対最大化ロジックが機能していない"
+      )
+    }
+
+    // B3: ダート×1400m以下（第1優先：AIスコア1-2位かつスピード指数1-2位）
+    const caseDirtShort = [
+      mkRoleHorse({ number: 1, name: "ダ短スコア1位低指数", score: 85, prob: 0.30, winOdds: 3.2, prevSpeedIndex: 58, rideStreak: "継続2戦目" }),
+      mkRoleHorse({ number: 2, name: "ダ短スコア2位指数1位", score: 83, prob: 0.24, winOdds: 4.2, prevSpeedIndex: 88, rideStreak: "継続2戦目", bestCourseTimeSec: 71.2 }),
+      mkRoleHorse({ number: 3, name: "ダ短3位馬", score: 75, prob: 0.14, winOdds: 8.0, prevSpeedIndex: 62, bestCourseTimeSec: 72.5 }),
+    ]
+    const aiDirtShort = makeAiBundle("2026-12-26|中山|10", [
+      { number: 1, name: "ダ短スコア1位低指数", prob: 0.30, odds: 3.2 },
+      { number: 2, name: "ダ短スコア2位指数1位", prob: 0.24, odds: 4.2 },
+      { number: 3, name: "ダ短3位馬", prob: 0.14, odds: 8.0 },
+    ])
+    const marksDirtShort = selectMarks(caseDirtShort, aiDirtShort, { surface: "ダート", distance: 1200, chaosLevel: "低波乱" })
+    if (marksDirtShort[0]?.number !== 2 || marksDirtShort[1]?.number !== 1 || !marksDirtShort[0]?.reason.includes("ダート短距離")) {
+      pushAbort30(
+        "ダート×1400m以下のAIスコア1-2位×スピード指数1-2位最優先が仕様と不一致",
+        "src/lib/forecast.ts",
+        `◎=${marksDirtShort[0]?.number ?? "-"}(${marksDirtShort[0]?.reason ?? ""}),○=${marksDirtShort[1]?.number ?? "-"}`,
+        "◎=2(ダート短距離・スピード指数上位),○=1",
+        "ダート短距離の連対最大化ロジックが機能していない"
+      )
+    }
+
+    // B4: ダート×1600m以上（第1優先：AIスコア1-2位かつAI勝率1-2位、大波乱は同コース持ちタイム1位を優遇）
+    const caseDirtLongHigh = [
+      mkRoleHorse({ number: 1, name: "ダ長勝率1位時計2位", score: 86, prob: 0.30, winOdds: 3.2, bestCourseTimeSec: 113.5, rideStreak: "継続2戦目" }),
+      mkRoleHorse({ number: 2, name: "ダ長時計1位馬", score: 84, prob: 0.26, winOdds: 3.8, bestCourseTimeSec: 111.8, rideStreak: "テン乗り" }),
+      mkRoleHorse({ number: 3, name: "ダ長3位馬", score: 75, prob: 0.12, winOdds: 9.0, bestCourseTimeSec: 114.0 }),
+    ]
+    const aiDirtLongHigh = makeAiBundle("2026-12-26|中山|11", [
+      { number: 1, name: "ダ長勝率1位時計2位", prob: 0.30, odds: 3.2 },
+      { number: 2, name: "ダ長時計1位馬", prob: 0.26, odds: 3.8 },
+      { number: 3, name: "ダ長3位馬", prob: 0.12, odds: 9.0 },
+    ])
+    const marksDirtLongHigh = selectMarks(caseDirtLongHigh, aiDirtLongHigh, { surface: "ダート", distance: 1800, chaosLevel: "高波乱" })
+    if (
+      marksDirtLongHigh[0]?.number !== 2 ||
+      marksDirtLongHigh[1]?.number !== 1 ||
+      !marksDirtLongHigh[0]?.reason.includes("大波乱×同コース持ちタイム1位を重視")
+    ) {
+      pushAbort30(
+        "ダート×1600m以上（大波乱）の同コース持ちタイム1位優遇・選出理由が仕様と不一致",
+        "src/lib/forecast.ts",
+        `◎=${marksDirtLongHigh[0]?.number ?? "-"}(${marksDirtLongHigh[0]?.reason ?? ""}),○=${marksDirtLongHigh[1]?.number ?? "-"}`,
+        "◎=2(大波乱×同コース持ちタイム1位を重視),○=1",
+        "ダート1600m以上・大波乱時の連対最大化ロジックが機能していない"
       )
     }
 
@@ -4968,7 +5096,7 @@ async function main() {
     }
 
     c30Details.push(
-      "静的検査OK（旧エンジンB 6点以上優先の完全廃止・しきい値定数固定） ／ ◎○危険注意降格＆スピード指数1〜2位最優先OK ／ ▲3〜5点帯＆狙い目優先OK ／ ☆EV120%超・△EV100〜119%優先＆注意4軸/注意3軸低EV降格OK"
+      "静的検査OK（旧エンジンB 6点以上優先の完全廃止・新◎○定数固定） ／ ◎○共通除外（注意3軸・中波乱騎手×脚質・大波乱騎手×人気）＆割引理由出力OK ／ 芝短・芝長・ダート短・ダート長の優先順位＆タイブレーク＆選出理由OK ／ ▲3〜5点帯＆狙い目優先OK ／ ☆EV120%超・△EV100〜119%優先＆注意4軸/注意3軸低EV降格OK"
     )
   }
   results.push({
