@@ -649,12 +649,16 @@ async function fetchRecentRealRaces(): Promise<{
             .map((h) => h.number)
         )
 
+        const MULTI_AXIS_MARKS = new Set<ForecastMark>(["◎", "○", "▲", "☆", "△"])
         const axes = extractAxisNumbers(board.aiPlan.tickets)
         const winAxes = [...new Set(board.aiPlan.tickets.filter((t) => t.kind === "単勝" && t.horses.length > 0).map((t) => t.horses[0]!))]
-        const allWinMarked = winAxes.every((num) => AXIS_MARKS.has(markByNumber.get(num) as ForecastMark))
-        if (axes.length !== 1 || !AXIS_MARKS.has(markByNumber.get(axes[0]!) as ForecastMark) || !allWinMarked) {
+        const isMultiAxisFormation = axes.length >= 2
+        const allowedAxisMarks = isMultiAxisFormation ? MULTI_AXIS_MARKS : AXIS_MARKS
+        const allAxesMarked = axes.length >= 1 && axes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
+        const allWinMarked = winAxes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
+        if (!allAxesMarked || !allWinMarked) {
           unmarkedAxisCount += 1
-          failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(◎〜☆)に一致しない`)
+          failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(${isMultiAxisFormation ? "◎〜△" : "◎〜☆"})に一致しない`)
         }
 
         // 本番開始日（ROI_STATS_START）以前のプレ稼働・移行期間のロック済みレースは危険混入チェック対象外

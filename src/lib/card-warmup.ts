@@ -117,11 +117,28 @@ async function writeWarmIndex(index: WarmIndex) {
 
 export async function mergeWarmMeeting(rev: string, date: string, venue: string, raceIds: string[]) {
   const current = await readWarmIndexRow()
-  const next: WarmIndex =
-    current && current.rev === rev
-      ? { ...current, meetings: { ...current.meetings }, at: Date.now() }
-      : { rev, meetings: {}, spotlight: false, at: Date.now() }
-  next.meetings[meetingKey(date, venue)] = raceIds
+  const today = todayInTokyo()
+  const preservedMeetings: Record<string, string[]> = {}
+  if (current) {
+    const sameRev = current.rev === rev
+    for (const [key, ids] of Object.entries(current.meetings)) {
+      if (!Array.isArray(ids) || ids.length === 0) continue
+      const keyDate = key.slice(0, 10)
+      // 同一rev、または当日以降・対象日の既存保存済み会場は他会場のタイムアウト失敗時に消失させないよう保持・マージする。
+      if (sameRev || keyDate >= today || keyDate === date) {
+        preservedMeetings[key] = ids
+      }
+    }
+  }
+  const next: WarmIndex = {
+    rev,
+    meetings: preservedMeetings,
+    spotlight: current && current.rev === rev ? current.spotlight : false,
+    at: Date.now(),
+  }
+  if (raceIds.length > 0) {
+    next.meetings[meetingKey(date, venue)] = raceIds
+  }
   await writeWarmIndex(next)
 }
 

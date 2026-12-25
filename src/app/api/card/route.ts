@@ -2320,34 +2320,32 @@ async function handleCardGet(request: Request) {
     }
     return null
   }
-  const snapshotSummaries = readBoardMeetingIndexSnapshot()
-  if (snapshotSummaries.length > 0) {
+  const emergencySnapshotBoard = async () => {
+    const snapshotSummaries = readBoardMeetingIndexSnapshot()
+    if (snapshotSummaries.length === 0) return null
     const week = { summaries: snapshotSummaries, source: "database" as const }
     const board = await buildBoardPayload(target, asOf, week)
-    if (board.races.length > 0) {
-      lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: board })
-      if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: board })
-    }
-    void getSharedBoardIndex(asOf).catch(() => {})
-    return json(board.races.length > 0 ? board : fallbackBoard() ?? board, EDGE_CACHE_BOARD)
+    return board.races.length > 0 ? board : null
   }
   try {
     // 枠順と出馬表の基本列だけ。過去成績・事前計算・ライブ差分の待ちは初回応答に載せない。
+    // DB からの最新データ取得を最優先し、同梱スナップショットは DB 取得失敗・0件時の緊急フォールバックのみに使用する。
     let week = await getSharedBoardIndex(asOf).catch((error: unknown) => {
       if (errorText(error).includes("EMPTY_BOARD_INDEX")) return null
       throw error
     })
-    if (!week) week = await loadBoardMeetingIndex()
+    if (!week || week.summaries.length === 0) week = await loadBoardMeetingIndex()
     const board = await buildBoardPayload(target, asOf, week)
     if (board.races.length === 0) {
-      const stale = fallbackBoard()
+      const stale = fallbackBoard() ?? (await emergencySnapshotBoard())
       return json(stale ?? emptyBoard(board.source), EDGE_CACHE_BOARD)
     }
     lastGoodBoardCache.set(boardCacheKey, { at: Date.now(), data: board })
     if (target) lastGoodBoardCache.set(`${asOf}|`, { at: Date.now(), data: board })
     return json(board, EDGE_CACHE_BOARD)
   } catch {
-    return json(fallbackBoard() ?? emptyBoard("database"), EDGE_CACHE_BOARD)
+    const fallback = fallbackBoard() ?? (await emergencySnapshotBoard().catch(() => null))
+    return json(fallback ?? emptyBoard("database"), EDGE_CACHE_BOARD)
   }
 }
 

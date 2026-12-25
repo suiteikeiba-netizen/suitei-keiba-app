@@ -814,15 +814,32 @@ let boardIndexCache: WeekIndexCache | null = null
 let boardIndexPending: Promise<WeekIndexCache> | null = null
 let boardIndexRefreshPending = false
 
-function builtBoardIndexFromSnapshot(): WeekIndexCache | null {
+function builtBoardIndexFromSnapshot(asOf: string = todayInTokyo()): WeekIndexCache | null {
   const summaries = readBoardMeetingIndexSnapshot()
   if (summaries.length === 0) return null
+  const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+  // 同梱スナップショットの最新開催日が基準日より過去なら期限切れとし、優先採用せず DB 取得へ進む。
+  if (!newest || newest < asOf) return null
   return {
     at: Date.now(),
     holdMs: BOARD_INDEX_SNAPSHOT_HOLD_MS,
     summaries,
     source: "database",
   }
+}
+
+/** ウォーム索引が DB の対象日・開催場・全レースを欠損なく網羅しているか照合する。 */
+function warmSummariesCoverDb(warmSummaries: UpcomingRace[], dbSummaries: UpcomingRace[]): boolean {
+  if (warmSummaries.length === 0 || dbSummaries.length === 0) return false
+  const warmIds = new Set(warmSummaries.map((race) => race.id))
+  for (const race of dbSummaries) {
+    if (!warmIds.has(race.id)) return false
+  }
+  const warmMeetings = new Set(warmSummaries.map((race) => `${race.meetingDate}|${race.venue}`))
+  for (const race of dbSummaries) {
+    if (!warmMeetings.has(`${race.meetingDate}|${race.venue}`)) return false
+  }
+  return true
 }
 
 function scheduleBoardIndexDatabaseRefresh(): void {
@@ -899,8 +916,24 @@ async function loadBoardMeetingIndexFromDatabase(): Promise<WeekIndexCache> {
     try {
       const today = todayInTokyo()
       const meetingWindow = await resolveMeetingWindow()
-      const fromWarm = await loadSummariesFromWarmIndex()
-      if (fromWarm && fromWarm.length > 0 && shouldPreferWarmSummaries(fromWarm, today, meetingWindow)) {
+      const [fromWarm, dbSummaries] = await Promise.all([
+        loadSummariesFromWarmIndex(),
+        readBoardIndexWithFallbacks(today, meetingWindow),
+      ])
+      const warmUsable = Boolean(fromWarm && fromWarm.length > 0 && shouldPreferWarmSummaries(fromWarm, today, meetingWindow))
+      // DB の upcoming_races と照合し、一部会場・レースでも欠損しているウォーム索引は採用しない。
+      if (dbSummaries && dbSummaries.length > 0) {
+        const chosen = warmUsable && fromWarm && warmSummariesCoverDb(fromWarm, dbSummaries) ? fromWarm : dbSummaries
+        const newest = chosen.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+        const built: WeekIndexCache = {
+          at: Date.now(),
+          holdMs: newest && newest < today ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
+          summaries: chosen,
+          source: "database",
+        }
+        return commitBoardIndexCache(built)
+      }
+      if (warmUsable && fromWarm) {
         const newestWarm = fromWarm.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
         const builtWarm: WeekIndexCache = {
           at: Date.now(),
@@ -910,17 +943,7 @@ async function loadBoardMeetingIndexFromDatabase(): Promise<WeekIndexCache> {
         }
         return commitBoardIndexCache(builtWarm)
       }
-
-      const summaries = await readBoardIndexWithFallbacks(today, meetingWindow)
-      if (!summaries) return empty
-      const newest = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
-      const built: WeekIndexCache = {
-        at: Date.now(),
-        holdMs: newest && newest < today ? FAST_CARD_LOCKED_TTL_MS : SERVER_CACHE_MS,
-        summaries,
-        source: "database",
-      }
-      return commitBoardIndexCache(built)
+      return empty
     } catch {
       return empty
     }
