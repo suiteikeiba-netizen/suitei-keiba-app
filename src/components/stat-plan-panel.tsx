@@ -4,26 +4,63 @@ import { cn } from "@/lib/utils"
 
 type ParsedBetLine = {
   title: string
-  body: string
+  bodyLines: string[]
   points: string
 }
 
 const BET_LINE_PATTERN = /^【([^】]+)】\s*(.+?)\s*[（(](\d+点)[）)]$/
+const TRIFECTA_GROUP_PATTERN = /^1着\s*(\d+)\s*・\s*2着\s*(\d+)\s*・\s*3着\s*(.+)$/
 
 function normalizeBetBody(body: string): string {
   return body
-    .replace(/、\s*/g, ", ")
-    .replace(/\s*→\s*/g, " － ")
+    .replace(/\s*[,、]\s*/g, ", ")
+    .replace(/\s*[→－-]\s*/g, " － ")
     .replace(/\s{2,}/g, " ")
     .trim()
+}
+
+function parseTrifectaGroupLines(body: string): string[] | null {
+  const parts = body.split(/\s*／\s*/).filter(Boolean)
+  if (parts.length === 0) return null
+  const formatted: string[] = []
+  for (const part of parts) {
+    const match = TRIFECTA_GROUP_PATTERN.exec(part.trim())
+    if (!match) return null
+    const first = match[1]
+    const second = match[2]
+    const thirds = match[3]
+      .split(/\s*,\s*/)
+      .map((num) => num.trim())
+      .filter(Boolean)
+    if (thirds.length === 0) return null
+    formatted.push(`${first} － ${second} － ${thirds.join(", ")}（${thirds.length}点）`)
+  }
+  return formatted
+}
+
+function formatBetBodyLines(title: string, body: string): string[] {
+  if (title === "【3連単】") {
+    const grouped = parseTrifectaGroupLines(body)
+    if (grouped) return grouped
+  }
+  if (body.includes("／")) {
+    const split = body
+      .split(/\s*／\s*/)
+      .map((part) => part.trim())
+      .filter(Boolean)
+    if (split.length > 0) return split
+  }
+  return [body]
 }
 
 function parseBetLine(line: string): ParsedBetLine | null {
   const match = BET_LINE_PATTERN.exec(line.trim())
   if (!match) return null
+  const title = `【${match[1]}】`
+  const body = normalizeBetBody(match[2].trim())
   return {
-    title: `【${match[1]}】`,
-    body: normalizeBetBody(match[2].trim()),
+    title,
+    bodyLines: formatBetBodyLines(title, body),
     points: `（${match[3]}）`,
   }
 }
@@ -156,9 +193,13 @@ export function StatPlanPanel({
                       <span className="text-sm leading-snug font-bold text-[#1B4332]">{parsed.title}</span>
                       <span className="text-xs leading-snug font-medium text-[#4A5568] tabular-nums">{parsed.points}</span>
                     </div>
-                    <p className="mt-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight text-[#1A202C] tabular-nums break-words">
-                      {parsed.body}
-                    </p>
+                    <div className="mt-0.5 space-y-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight text-[#1A202C] tabular-nums">
+                      {parsed.bodyLines.map((row, idx) => (
+                        <p key={`${idx}-${row}`} className="break-words">
+                          {row}
+                        </p>
+                      ))}
+                    </div>
                   </li>
                 )
               })}

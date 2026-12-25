@@ -1,12 +1,14 @@
 import type { BlogPost } from "@/lib/blog-content"
 import { BLOG_POSTS_20261219 } from "@/lib/blog-seed-20261219"
+import { BLOG_POSTS_20261225 } from "@/lib/blog-seed-20261225"
 
 const updated = "2026-12-08T06:00:00.000Z"
 
 /** Supabaseマージ・Nextキャッシュの世代（シード更新時に上げて一覧を再生成させる） */
-export const BLOG_SEED_REVISION = "20261219-1"
+export const BLOG_SEED_REVISION = "20261225-1"
 
 export const BLOG_SEED: BlogPost[] = [
+  ...BLOG_POSTS_20261225,
   ...BLOG_POSTS_20261219,
   {
     slug: "dec18-prelaunch-course-treasure-update-20261218",

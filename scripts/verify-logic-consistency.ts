@@ -597,6 +597,23 @@ async function fetchRecentRealRaces(): Promise<{
           : []
       const ai = (analysis?.aiPrediction ?? null) as RaceAiPredictionBundle | null
 
+      const aiHorseByNum = new Map<number, AiHorsePredictionRecord>()
+      const aiHorseByName = new Map<string, AiHorsePredictionRecord>()
+      for (const h of ai?.horses ?? []) {
+        if (typeof h.horseNumber === "number" && h.horseNumber > 0) aiHorseByNum.set(h.horseNumber, h)
+        if (typeof h.horse === "string" && h.horse.trim()) aiHorseByName.set(h.horse.trim(), h)
+      }
+      const activeHorses = race.horses.filter((h) => !h.scratched)
+      const aiProbs = activeHorses
+        .map((h) => {
+          const rec = (h.number > 0 ? aiHorseByNum.get(h.number) : undefined) ?? aiHorseByName.get(h.name.trim())
+          return { key: horseIdentityKey(h), prob: rec?.aiWinProb ?? 0 }
+        })
+        .filter((x) => Number.isFinite(x.prob) && x.prob > 0)
+        .sort((a, b) => b.prob - a.prob)
+      const aiRankByKey = new Map<string, number>()
+      aiProbs.forEach((x, idx) => aiRankByKey.set(x.key, idx + 1))
+
       const evalByKey: Record<
         string,
         {
@@ -618,7 +635,15 @@ async function fetchRecentRealRaces(): Promise<{
           modalColdCount: item.evaluation?.modal15?.coldCount,
           modalColdAxes: item.evaluation ? extractColdAxes(item.evaluation) : undefined,
         }
-        const rCtx = item.evaluation ? buildCautionRescueContext(item.evaluation) : undefined
+        const raceHorse =
+          (item.horseNumber > 0 ? race.horses.find((h) => h.number === item.horseNumber) : undefined) ??
+          (item.horseName ? race.horses.find((h) => h.name.trim() === item.horseName!.trim()) : undefined)
+        const aiRec =
+          (item.horseNumber > 0 ? aiHorseByNum.get(item.horseNumber) : undefined) ??
+          (item.horseName ? aiHorseByName.get(item.horseName.trim()) : undefined)
+        const aiWinRank =
+          (raceHorse ? aiRankByKey.get(horseIdentityKey(raceHorse)) : undefined) ?? aiRec?.aiWinRank ?? null
+        const rCtx = item.evaluation ? buildCautionRescueContext(item.evaluation, { aiWinRank }) : undefined
         if (item.horseNumber > 0) {
           evalByKey[String(item.horseNumber)] = snap
           rescueCtxByKey[String(item.horseNumber)] = rCtx
