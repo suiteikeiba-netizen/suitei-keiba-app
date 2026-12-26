@@ -1,8 +1,18 @@
 import cardLiveCacheVersion from "@/data/card-live-cache-version.json"
 
 const EDGE_CACHE_HEADER = "X-Suitei-Edge-Cache"
+const ROI_BROWSER_NO_STORE = "no-store, no-cache, max-age=0, must-revalidate"
 const CARD_LIVE_VERSION = String(cardLiveCacheVersion.version).trim()
 const SUITEI_EDGE_CACHE_KEY = `v${CARD_LIVE_VERSION}`
+
+function isRoiCardRequest(url: URL): boolean {
+  return url.pathname === "/api/card" && url.searchParams.get("part") === "roi"
+}
+
+function applyRoiBrowserNoStoreHeader(url: URL, headers: Headers): void {
+  if (!isRoiCardRequest(url)) return
+  headers.set("Cache-Control", ROI_BROWSER_NO_STORE)
+}
 
 type WorkersCacheStorage = CacheStorage & { default: Cache }
 
@@ -216,6 +226,7 @@ export async function trySuiteiEdgeCacheHit(request: Request): Promise<Response 
     }
     const headers = new Headers(cached.headers)
     headers.set(EDGE_CACHE_HEADER, "HIT")
+    applyRoiBrowserNoStoreHeader(url, headers)
     return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers })
   } catch {
     return null
@@ -229,6 +240,7 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
   headers.set(EDGE_CACHE_HEADER, "MISS")
 
   if (!cache || request.method !== "GET") {
+    applyRoiBrowserNoStoreHeader(url, headers)
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
   if (!isSuiteiEdgeCachePath(url.pathname)) {
@@ -237,6 +249,7 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
 
   const cacheControl = headers.get("Cache-Control") ?? ""
   if (response.status < 200 || response.status >= 400 || !cacheControl || cacheControlNoStore(cacheControl)) {
+    applyRoiBrowserNoStoreHeader(url, headers)
     return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
   }
 
@@ -254,6 +267,7 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
     body = null
   }
   if (!suiteiEdgeResponseStorable(url, response.status, cacheControl, body)) {
+    applyRoiBrowserNoStoreHeader(url, headers)
     return new Response(rawText, { status: response.status, statusText: response.statusText, headers })
   }
 
@@ -269,6 +283,7 @@ export async function storeSuiteiEdgeCache(request: Request, response: Response)
   } catch {
     // ignore cache write errors
   }
+  applyRoiBrowserNoStoreHeader(url, headers)
   return new Response(rawText, {
     status: response.status,
     statusText: response.statusText,

@@ -436,6 +436,7 @@ export function cachedJson<T>(
       try {
         const response = await fetch(requestUrl, {
           headers: { Accept: "application/json" },
+          cache: requestUrl.includes("part=roi") ? "no-store" : undefined,
           priority,
           signal: controller?.signal,
         })

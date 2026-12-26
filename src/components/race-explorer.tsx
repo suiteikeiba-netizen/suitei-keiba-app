@@ -821,8 +821,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     if (holdHeavy || !isHomeView) return
     let cancel = false
     const roiUrl = "/api/card?part=roi"
-    const fetchRoi = () => {
-      cachedJson<{ top10Records?: Top10RoiRecord[]; planRaces?: PlanRoiRace[] }>(roiUrl, "low")
+    const fetchRoi = (forceFresh = false) => {
+      cachedJson<{ top10Records?: Top10RoiRecord[]; planRaces?: PlanRoiRace[] }>(
+        roiUrl,
+        "low",
+        forceFresh ? 0 : undefined
+      )
         .then((data) => {
           if (cancel) return
           setRoiRecords({
@@ -836,7 +840,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     const onRoiVisibility = () => {
       if (document.visibilityState !== "visible") return
       dropCachedJson(roiUrl)
-      fetchRoi()
+      fetchRoi(true)
     }
     document.addEventListener("visibilitychange", onRoiVisibility)
     return () => {
