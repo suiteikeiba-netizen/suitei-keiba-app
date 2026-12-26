@@ -3,7 +3,9 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
+import { diagnoseField } from "../src/lib/chaos"
+import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
 import { hasPopularityData, isPreDrawRace, raceMeta } from "../src/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "../src/lib/window"
@@ -5941,6 +5943,215 @@ async function main() {
     passed: c37Failures.length === 0,
     details: c37Details,
     failures: c37Failures,
+  })
+
+  // --- チェック38：画面側（route.ts）とロック確定側（freeze-marks.ts）のルートA実計算100%一致防衛ロック ---
+  const c38Failures: string[] = []
+  const c38Details: string[] = []
+  {
+    const freezeSrc38 = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
+    const defenseAborts =
+      ((globalThis as { __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[] })
+        .__suiteiDefenseLockAborts ??= [])
+
+    // (a) 静的検証：freeze-marks.ts が statBadgesByKey / applyStatBadgesToEvaluated / computeFreezeRouteAPipeline を組み込んでいること
+    const freezeStaticOk =
+      freezeSrc38.includes("applyStatBadgesToEvaluated") &&
+      freezeSrc38.includes("computeFreezeRouteAPipeline") &&
+      freezeSrc38.includes("evaluateRace(race, entries, aiPrediction, statBadgesByKey)") &&
+      freezeSrc38.includes("topExpectancy(meeting, entries, aiByRaceId, precomputedForTop10)")
+    if (!freezeStaticOk) {
+      c38Failures.push("scripts/freeze-marks.ts にルートA（statBadgesByKey ＋ applyStatBadgesToEvaluated ＋ topExpectancy連携）の組み込みが欠落している")
+      defenseAborts.push({
+        rule: "ロック確定バッチのルートA統一違反",
+        file: "scripts/freeze-marks.ts",
+        actual: "applyStatBadgesToEvaluated / statBadgesByKey / computeFreezeRouteAPipeline の一部が未検出",
+        expected: "route.ts と同一のルートA計算パイプラインで評価・印・買い目・注目馬10選を確定",
+        risk: "発走10分前ロック前後で印・買い目が別物に変化する",
+      })
+    }
+
+    // (b) 実計算一致テスト：プラス加点バッジ馬および騎手枠脚質危険馬を含む実データ相当テストケースで
+    //     画面側（route.ts 方式）とロック側（freeze-marks.ts 方式）を実行し、スコア・評価・印・買い目の100%一致を検証
+    const testHorses38 = [
+      makeHorse({ number: 1, gate: 1, name: "危険人気馬テスト", popularity: 1, winOdds: 2.4, runningStyle: "先行" }),
+      makeHorse({ number: 2, gate: 2, name: "加点バッジ本命候補", popularity: 2, winOdds: 4.8, runningStyle: "先行" }),
+      makeHorse({ number: 3, gate: 3, name: "中穴スピード優位", popularity: 5, winOdds: 12.5, runningStyle: "差し" }),
+      makeHorse({ number: 4, gate: 4, name: "安定先行テスト", popularity: 3, winOdds: 6.2, runningStyle: "先行" }),
+      makeHorse({ number: 5, gate: 5, name: "差し穴馬テスト", popularity: 6, winOdds: 18.0, runningStyle: "差し" }),
+      makeHorse({ number: 6, gate: 6, name: "外枠差しテスト", popularity: 4, winOdds: 9.5, runningStyle: "差し" }),
+      makeHorse({ number: 7, gate: 7, name: "高配当穴テスト", popularity: 8, winOdds: 32.0, runningStyle: "追込" }),
+      makeHorse({ number: 8, gate: 8, name: "大穴テスト", popularity: 9, winOdds: 48.0, runningStyle: "差し" }),
+      makeHorse({ number: 9, gate: 8, name: "伏兵テスト", popularity: 7, winOdds: 24.0, runningStyle: "先行" }),
+      makeHorse({ number: 10, gate: 7, name: "下位人気テスト", popularity: 10, winOdds: 65.0, runningStyle: "追込" }),
+    ]
+    const testRace38 = makeRace(testHorses38, {
+      id: "2026-12-27|中山|11",
+      meetingDate: "2026-12-27",
+      venue: "中山",
+      raceNo: 11,
+      raceName: "有馬記念",
+      gradeCode: "A",
+      surface: "芝",
+      distance: 2500,
+    })
+    const testAi38 = makeAiBundle(testRace38.id, [
+      { number: 1, name: "危険人気馬テスト", prob: 0.21, odds: 2.4 },
+      { number: 2, name: "加点バッジ本命候補", prob: 0.19, odds: 4.8 },
+      { number: 3, name: "中穴スピード優位", prob: 0.14, odds: 12.5 },
+      { number: 4, name: "安定先行テスト", prob: 0.12, odds: 6.2 },
+      { number: 5, name: "差し穴馬テスト", prob: 0.10, odds: 18.0 },
+      { number: 6, name: "外枠差しテスト", prob: 0.08, odds: 9.5 },
+      { number: 7, name: "高配当穴テスト", prob: 0.06, odds: 32.0 },
+      { number: 8, name: "大穴テスト", prob: 0.04, odds: 48.0 },
+      { number: 9, name: "伏兵テスト", prob: 0.04, odds: 24.0 },
+      { number: 10, name: "下位人気テスト", prob: 0.02, odds: 65.0 },
+    ])
+    const testBadges38: Record<string, readonly { label: string }[]> = {
+      "1": [{ label: "騎手枠脚質危険" }],
+      "2": [{ label: "基準点+3超" }, { label: "コース好相性騎手" }],
+      "3": [{ label: "基準点超え" }, { label: "母父コース得意" }],
+      "5": [{ label: "騎手枠脚質危険" }],
+    }
+
+    // 画面表示側（route.ts 方式）: evaluateRace -> applyStatBadgesToEvaluated -> diagnoseField -> selectMarks -> buildStatBoard
+    const screenBase38 = evaluateRace(testRace38, [], testAi38)
+    const screenEval38 = applyStatBadgesToEvaluated(
+      testRace38,
+      screenBase38.map((r) => ({ horseNumber: r.horse.number, horseName: r.horse.name, evaluation: r.evaluation })),
+      testAi38,
+      testBadges38
+    )
+    const screenEvalByNum38 = new Map(screenEval38.map((e) => [e.horseNumber, e.evaluation]))
+    const screenScored38 = screenBase38.map((r) => ({
+      horse: r.horse,
+      evaluation: screenEvalByNum38.get(r.horse.number) ?? r.evaluation,
+    }))
+    const screenDiag38 = diagnoseField(testRace38, screenScored38, [])
+    const screenMarks38 = selectMarks(screenScored38, testAi38, {
+      surface: testRace38.surface,
+      distance: testRace38.distance,
+      chaosLevel: testAi38.racePrediction?.upsetTier ?? screenDiag38.level,
+      venue: testRace38.venue,
+      trackCondition: testRace38.trackCondition,
+      meetingDate: testRace38.meetingDate,
+    })
+    const screenSnap38: Record<string, Parameters<typeof buildStatBoard>[1][string]> = {}
+    for (const r of screenScored38) {
+      const snap = {
+        lowRoiCount: r.evaluation.lowRoiCount ?? 0,
+        highRoiCount: r.evaluation.highRoiCount ?? 0,
+        goodFactorCount: r.evaluation.goodFactorCount ?? 0,
+        pureModalScore: r.evaluation.modal15?.pureScore ?? r.evaluation.scoreBreakdown?.modal15Points ?? 0,
+        modalHotCount: r.evaluation.modal15?.hotCount ?? 0,
+        modalColdCount: r.evaluation.modal15?.coldCount ?? 0,
+        modalColdAxes: extractColdAxes(r.evaluation),
+        modalCourseHotCount: extractCourseHotCount(r.evaluation),
+        pedigreeTurf: r.evaluation.pedigreeTurf,
+        cushionPedigree: r.evaluation.cushionPedigree,
+        firstTimeTreasure: r.evaluation.firstTimeTreasure,
+        speedIndexTreasure: r.evaluation.speedIndexTreasure,
+        heavyTurfPci: r.evaluation.heavyTurfPci,
+        paceTreasure: r.evaluation.paceTreasure,
+        reboundFrontRunner: r.evaluation.reboundFrontRunner,
+        gradedPaceTreasure: r.evaluation.gradedPaceTreasure,
+        dirtOuterDebut: r.evaluation.dirtOuterDebut,
+        cautionRescue: buildCautionRescueContext(r.evaluation),
+      }
+      screenSnap38[String(r.horse.number)] = snap
+      screenSnap38[`name:${r.horse.name.trim()}`] = snap
+    }
+    const screenBoard38 = buildStatBoard(testRace38, screenSnap38, testAi38, emptyMaterials(), screenMarks38)
+    const screenSel38 = resolveStatPlanSelection(screenBoard38)
+
+    // ロック確定側（freeze-marks.ts 方式）: computeFreezeRouteAPipeline
+    const freezeRes38 = computeFreezeRouteAPipeline(testRace38, [], testAi38, testBadges38)
+
+    // 1. 全頭のスコア・ランク・lowRoi・jockeyGateDanger 一致検証
+    const scoreMismatches38: string[] = []
+    for (const sr of screenScored38) {
+      const fr = freezeRes38.scored.find((x) => x.horse.number === sr.horse.number)
+      if (
+        !fr ||
+        fr.evaluation.score !== sr.evaluation.score ||
+        fr.evaluation.rank !== sr.evaluation.rank ||
+        fr.evaluation.lowRoi !== sr.evaluation.lowRoi ||
+        fr.evaluation.jockeyGateDanger !== sr.evaluation.jockeyGateDanger
+      ) {
+        scoreMismatches38.push(
+          `#${sr.horse.number}(画面:${sr.evaluation.score}/${sr.evaluation.rank}/low=${sr.evaluation.lowRoi}/jgd=${sr.evaluation.jockeyGateDanger} vs ロック:${fr?.evaluation.score}/${fr?.evaluation.rank}/low=${fr?.evaluation.lowRoi}/jgd=${fr?.evaluation.jockeyGateDanger})`
+        )
+      }
+    }
+    if (scoreMismatches38.length > 0) {
+      c38Failures.push(`画面側とロック側の評価スコア・危険判定が不一致: ${scoreMismatches38.join(", ")}`)
+      defenseAborts.push({
+        rule: "画面側(route.ts)とロック側(freeze-marks.ts)のスコア・危険判定不一致",
+        file: "scripts/freeze-marks.ts",
+        actual: scoreMismatches38.join(", "),
+        expected: "全頭の score / rank / lowRoi / jockeyGateDanger が100%一致",
+        risk: "発走10分前ロック前後で評価スコアや危険馬除外が食い違う",
+      })
+    }
+
+    // 2. 印（◎○▲☆△×）100%一致検証
+    const screenMarkSig38 = screenMarks38.map((m) => `${m.mark}${m.number}`).join(",")
+    const freezeMarkSig38 = freezeRes38.forecast.marks.map((m) => `${m.mark}${m.number}`).join(",")
+    if (screenMarkSig38 !== freezeMarkSig38) {
+      c38Failures.push(`画面側とロック側の印が不一致 (画面=${screenMarkSig38} vs ロック=${freezeMarkSig38})`)
+      defenseAborts.push({
+        rule: "画面側(route.ts)とロック側(freeze-marks.ts)の印不一致",
+        file: "scripts/freeze-marks.ts",
+        actual: `ロック印=${freezeMarkSig38}`,
+        expected: `画面印=${screenMarkSig38}`,
+        risk: "発走10分前ロック前後で予想印が別物に変化する",
+      })
+    }
+
+    // 3. 買い目（lines・tickets・roiCategory）100%一致検証
+    const screenLines38 = screenSel38.plan?.lines.join(" / ") ?? "見送り"
+    const freezeLines38 = freezeRes38.statSelection.plan?.lines.join(" / ") ?? "見送り"
+    if (screenLines38 !== freezeLines38 || screenSel38.roiCategory !== freezeRes38.statSelection.roiCategory) {
+      c38Failures.push(`画面側とロック側の買い目が不一致 (画面=${screenLines38} vs ロック=${freezeLines38})`)
+      defenseAborts.push({
+        rule: "画面側(route.ts)とロック側(freeze-marks.ts)の買い目不一致",
+        file: "scripts/freeze-marks.ts",
+        actual: `ロック買い目=${freezeLines38}`,
+        expected: `画面買い目=${screenLines38}`,
+        risk: "発走10分前ロック前後で買い目および回収率統計が食い違う",
+      })
+    }
+
+    // 4. バッジ補正自体がロック側で機能していること（騎手枠脚質危険の1番にjgd=true、加点バッジの2番に+5点反映）
+    const freezeH1 = freezeRes38.scored.find((x) => x.horse.number === 1)?.evaluation
+    const freezeH2 = freezeRes38.scored.find((x) => x.horse.number === 2)?.evaluation
+    const h2HasBonus = Boolean(
+      freezeH2?.scoreBreakdown?.plusItems?.some((item) => item.label === "基準指数+3超" && item.points === 5) &&
+        freezeH2?.scoreBreakdown?.plusItems?.some((item) => item.label.includes("コース好相性騎手") && item.points === 5)
+    )
+    if (!freezeH1?.jockeyGateDanger || !h2HasBonus) {
+      c38Failures.push("ロック確定側パイプラインで統計バッジ補正（騎手枠脚質危険・プラス加点）が機能していない")
+      defenseAborts.push({
+        rule: "ロック確定側の統計バッジ補正未反映",
+        file: "scripts/freeze-marks.ts",
+        actual: `h1.jgd=${freezeH1?.jockeyGateDanger}, h2HasBonus=${h2HasBonus}`,
+        expected: "h1.jgd=true かつ h2HasBonus=true",
+        risk: "freeze-marks.ts がバッジ補正なしのルートBへ退行する",
+      })
+    }
+
+    if (c38Failures.length === 0) {
+      c38Details.push(
+        `画面側・ロック側の全10頭スコア/危険判定/印(${freezeMarkSig38})/買い目100%一致OK ／ 騎手枠脚質危険・プラス加点バッジ反映OK`
+      )
+    }
+  }
+  results.push({
+    id: "38",
+    title: "画面側(route.ts)とロック確定側(freeze-marks.ts)のルートA実計算100%一致防衛ロック",
+    passed: c38Failures.length === 0,
+    details: c38Details,
+    failures: c38Failures,
   })
 
   // --- 結果出力 ---

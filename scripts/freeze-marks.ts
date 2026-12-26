@@ -8,18 +8,24 @@ import type {
   AiRacePredictionRecord,
   RaceAiPredictionBundle,
 } from "../src/lib/ai-prediction-types"
-import { evaluateRace } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateRace } from "../src/lib/card"
 import { mergeCareerHistory } from "../src/lib/first-time-treasure"
 import { applyHorseForm, collectPriors } from "../src/lib/horse-form"
 import { diagnoseField } from "../src/lib/chaos"
 import { buildForecast } from "../src/lib/forecast"
-import { isHybridTop10Complete, topExpectancy } from "../src/lib/expectancy"
+import { isHybridTop10Complete, topExpectancy, type PrecomputedRaceForExpectancy } from "../src/lib/expectancy"
 import { buildAlertsByNumber, buildOddsByNumber } from "../src/lib/race-analysis"
 import { formatJstIso, isPastLockCutoff, lockCutoffMs } from "../src/lib/race-lock"
 import { isPlausibleClock, speedIndexFromClock } from "../src/lib/time"
 import { canonicalGoing, type RaceEntry, type Surface } from "../src/lib/types"
-import { extractColdAxes, extractCourseHotCount } from "../src/lib/recovery-judgment"
-import { buildStatBoard, emptyMaterials, resolveStatPlanSelection } from "../src/lib/stat-plan"
+import { buildCautionRescueContext, extractColdAxes, extractCourseHotCount } from "../src/lib/recovery-judgment"
+import {
+  buildStatBoard,
+  emptyMaterials,
+  reconcileStatBoardWithMarks,
+  resolveStatPlanSelection,
+  type StatBoard,
+} from "../src/lib/stat-plan"
 import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
 const LOG_START = "2026-12-12"
@@ -447,11 +453,96 @@ function evalSnapByScored(scored: ReturnType<typeof evaluateRace>) {
       reboundFrontRunner: row.evaluation.reboundFrontRunner,
       gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
       dirtOuterDebut: row.evaluation.dirtOuterDebut,
+      cautionRescue: buildCautionRescueContext(row.evaluation),
     }
     map[String(row.horse.number)] = snap
-    if (row.horse.name) map[`name:${row.horse.name}`] = snap
+    if (row.horse.name) map[`name:${row.horse.name.trim()}`] = snap
   }
   return map
+}
+
+export function extractStatBadgesByKey(
+  board: StatBoard | null | undefined
+): Record<string, readonly { id?: string; label: string }[]> {
+  const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
+  if (!board || !Array.isArray(board.horses)) return badgesByKey
+  for (const horseView of board.horses) {
+    if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
+    if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
+  }
+  return badgesByKey
+}
+
+/**
+ * 画面表示側（src/app/api/card/route.ts）と同一のルートA計算手順（statBadgesByKey ＋ applyStatBadgesToEvaluated）で
+ * 評価スコア・危険判定・印・買い目プランを一貫算出する共通パイプライン。
+ */
+export function computeFreezeRouteAPipeline(
+  race: UpcomingRace,
+  entries: RaceEntry[],
+  aiPrediction: RaceAiPredictionBundle | null,
+  statBadgesByKey: Record<string, readonly { id?: string; label: string }[]>,
+  cachedStatBoard?: StatBoard | null
+) {
+  const baseScored = evaluateRace(race, entries, aiPrediction, statBadgesByKey)
+  const baseEvaluated = baseScored.map((row) => ({
+    horseNumber: row.horse.number,
+    horseName: row.horse.name,
+    evaluation: row.evaluation,
+  }))
+  const badgedEvaluated = applyStatBadgesToEvaluated(race, baseEvaluated, aiPrediction, statBadgesByKey)
+  const evalByNumber = new Map<number, (typeof badgedEvaluated)[number]["evaluation"]>()
+  const evalByName = new Map<string, (typeof badgedEvaluated)[number]["evaluation"]>()
+  for (const item of badgedEvaluated) {
+    if (item.horseNumber > 0) evalByNumber.set(item.horseNumber, item.evaluation)
+    if (item.horseName) evalByName.set(item.horseName.trim(), item.evaluation)
+  }
+  const scored = baseScored.map((row) => ({
+    horse: row.horse,
+    evaluation:
+      (row.horse.number > 0 ? evalByNumber.get(row.horse.number) : undefined) ??
+      evalByName.get(row.horse.name.trim()) ??
+      row.evaluation,
+  }))
+  const diagnosis = diagnoseField(race, scored, entries)
+  const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
+  const evalSnap = evalSnapByScored(scored)
+  const exemptAxes = new Set<number>()
+  for (const row of scored) {
+    if (row.horse.number > 0 && (row.evaluation.lowRoi || row.evaluation.jockeyGateDanger)) {
+      exemptAxes.add(row.horse.number)
+    }
+  }
+  const statBoard =
+    cachedStatBoard && Array.isArray(cachedStatBoard.horses)
+      ? reconcileStatBoardWithMarks(cachedStatBoard, race, evalSnap, aiPrediction, forecast.marks, exemptAxes)
+      : buildStatBoard(race, evalSnap, aiPrediction, emptyMaterials(), forecast.marks)
+  const statSelection = resolveStatPlanSelection(statBoard)
+  return {
+    scored,
+    evaluated: badgedEvaluated.map((item) => ({
+      horseNumber: item.horseNumber,
+      evaluation: item.evaluation,
+    })),
+    diagnosis,
+    forecast,
+    statBoard,
+    statSelection,
+  }
+}
+
+function cachedStatBoardForRace(
+  existingById: Map<string, ExistingMarkLog>,
+  raceId: string
+): StatBoard | null {
+  for (const key of [`pack|${raceId}`, `card|${raceId}`]) {
+    const row = existingById.get(key)
+    const sb = row?.payload?.statBoard
+    if (sb && typeof sb === "object" && !Array.isArray(sb) && Array.isArray((sb as StatBoard).horses)) {
+      return sb as StatBoard
+    }
+  }
+  return null
 }
 
 function chooseLockedTimestamp(
@@ -487,6 +578,7 @@ function logsFor(
 ) {
   const nowIso = formatJstIso(nowMs)
   const logs: { id: string; kind: string; race_date: string; payload: object; frozen_at: string }[] = []
+  const precomputedForTop10 = new Map<string, PrecomputedRaceForExpectancy>()
   let protectedLockedCount = 0
   let newlyLockedCount = 0
   let updatedUnlockedCount = 0
@@ -545,13 +637,19 @@ function logsFor(
           source: aiPrediction.source,
         }
       : null
-    const scored = evaluateRace(race, entries, aiPrediction)
-    const diagnosis = diagnoseField(race, scored, entries)
-    const forecast = buildForecast(race, scored, diagnosis, entries, aiPrediction)
+    const cachedStatBoard = cachedStatBoardForRace(existingById, race.id)
+    const statBadgesByKey = extractStatBadgesByKey(cachedStatBoard)
+    const routeA = computeFreezeRouteAPipeline(
+      race,
+      entries,
+      aiPrediction,
+      statBadgesByKey,
+      cachedStatBoard
+    )
+    const { scored, evaluated, diagnosis, forecast, statBoard, statSelection } = routeA
+    precomputedForTop10.set(race.id, { evaluated: scored, statBoard })
     const oddsByNumber = buildOddsByNumber(race)
     const alertsByNumber = buildAlertsByNumber(race, aiPrediction)
-    const statBoard = buildStatBoard(race, evalSnapByScored(scored), aiPrediction, emptyMaterials(), forecast.marks)
-    const statSelection = resolveStatPlanSelection(statBoard)
     const statSelectionPayload = {
       mode: statSelection.mode,
       roiCategory: statSelection.roiCategory,
@@ -586,10 +684,7 @@ function logsFor(
           badge: row.evaluation.badge,
         })),
         analysis: {
-          evaluated: scored.map((row) => ({
-            horseNumber: row.horse.number,
-            evaluation: row.evaluation,
-          })),
+          evaluated,
           diagnosis,
           forecast,
           referenceCount: entries.length,
@@ -664,7 +759,7 @@ function logsFor(
       kind: "top10",
       race_date: day,
       payload: {
-        picks: topExpectancy(meeting, entries, aiByRaceId),
+        picks: topExpectancy(meeting, entries, aiByRaceId, precomputedForTop10),
         locked: pastTop10Lock,
         lockCutoffAt,
         lockedAt,
@@ -797,11 +892,19 @@ async function main() {
   )
 }
 
-main().catch((error: unknown) => {
-  const message = error instanceof Error ? error.message : String(error)
-  console.error(message)
-  if (message.includes("ai_mark_logs")) {
-    console.error("supabase/ai_mark_logs.sql を SQL Editor で実行してください。")
-  }
-  process.exit(1)
-})
+const isDirectFreezeMarksExecution =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  resolve(process.argv[1]) === resolve(fileURLToPath(import.meta.url))
+
+if (isDirectFreezeMarksExecution) {
+  main().catch((error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(message)
+    if (message.includes("ai_mark_logs")) {
+      console.error("supabase/ai_mark_logs.sql を SQL Editor で実行してください。")
+    }
+    process.exit(1)
+  })
+}
