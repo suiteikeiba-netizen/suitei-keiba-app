@@ -14,6 +14,7 @@ import {
 } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, settleStatPlan, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
+import type { GradedRoiMarkItem, GradedRoiRaceDetail, GradedRoiTop3Item } from "@/lib/graded-roi-sns"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { confirmedPayoutsOf, confirmedResultsOf, type ConfirmedPayout, type ConfirmedResult } from "@/lib/upcoming"
 import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
@@ -93,40 +94,124 @@ function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiR
   return settled
 }
 
-let planCache: { at: number; races: PlanRoiRace[] } | null = null
-let planPending: Promise<PlanRoiRace[]> | null = null
+let planCache: { at: number; races: PlanRoiRace[]; gradedDetails: GradedRoiRaceDetail[] } | null = null
+let planPending: Promise<{ races: PlanRoiRace[]; gradedDetails: GradedRoiRaceDetail[] }> | null = null
 
 /**
  * 本番統計開始日以降の確定レースについて、別枠プランだけの回収を読む。
  * 固定買い目の集計と発走ロックの保存内容は変更しない。
  */
 export async function loadPlanRoiRaces(): Promise<PlanRoiRace[]> {
+  const bundle = await loadPlanRoiBundle()
+  return bundle.planRaces
+}
+
+export async function loadPlanRoiBundle(): Promise<{
+  planRaces: PlanRoiRace[]
+  gradedDetails: GradedRoiRaceDetail[]
+}> {
   const now = Date.now()
-  if (planCache && now - planCache.at < ROI_MS) return planCache.races
-  if (planPending) return planPending
+  if (planCache && now - planCache.at < ROI_MS) {
+    return { planRaces: planCache.races, gradedDetails: planCache.gradedDetails }
+  }
+  if (planPending) {
+    const res = await planPending
+    return { planRaces: res.races, gradedDetails: res.gradedDetails }
+  }
   planPending = collectPlanRoi().finally(() => {
     planPending = null
   })
-  return planPending
+  const res = await planPending
+  return { planRaces: res.races, gradedDetails: res.gradedDetails }
 }
 
 async function collectPlanRoi() {
   const asOf = todayInTokyo()
   if (asOf < ROI_STATS_START) {
-    planCache = { at: Date.now(), races: [] }
-    return []
+    planCache = { at: Date.now(), races: [], gradedDetails: [] }
+    return { races: [], gradedDetails: [] }
   }
-  const races = await settleConfirmedPlans(ROI_STATS_START, asOf)
-  planCache = { at: Date.now(), races }
-  return races
+  const result = await settleConfirmedPlans(ROI_STATS_START, asOf)
+  planCache = { at: Date.now(), races: result.races, gradedDetails: result.gradedDetails }
+  return result
 }
 
 type SealedStatBoardRow = {
   raceId: string
   date: string
+  venue: string
+  raceNo: number
+  raceName: string
   surface: string
   locked: boolean
   statBoard: StatBoard
+  marks: { mark: string; number: number; name: string }[]
+}
+
+const REPORT_MARKS = new Set(["◎", "○", "▲", "☆", "△"])
+
+function parseReportMarks(raw: unknown): { mark: string; number: number; name: string }[] {
+  if (!Array.isArray(raw)) return []
+  const out: { mark: string; number: number; name: string }[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== "object") continue
+    const rec = item as Record<string, unknown>
+    const mark = String(rec.mark ?? "").trim()
+    const number = Number(rec.number ?? 0)
+    const name = String(rec.name ?? "").trim()
+    if (!REPORT_MARKS.has(mark) || !Number.isInteger(number) || number <= 0 || !name) continue
+    out.push({ mark, number, name })
+  }
+  return out.slice(0, 5)
+}
+
+function buildGradedDetail(
+  raceId: string,
+  date: string,
+  venue: string,
+  raceNo: number,
+  raceName: string,
+  rawMarks: { mark: string; number: number; name: string }[],
+  results: ConfirmedResult[],
+  byKind: PlanRoiRace["byKind"]
+): GradedRoiRaceDetail {
+  const finishByNumber = new Map<number, number>()
+  const nameByNumber = new Map<number, string>()
+  for (const row of results) {
+    if (row.number > 0 && row.finish > 0) {
+      finishByNumber.set(row.number, row.finish)
+      if (row.name) nameByNumber.set(row.number, row.name)
+    }
+  }
+  const markByNumber = new Map(rawMarks.map((m) => [m.number, m.mark]))
+  const marks: GradedRoiMarkItem[] = rawMarks
+    .filter((m): m is { mark: GradedRoiMarkItem["mark"]; number: number; name: string } => REPORT_MARKS.has(m.mark))
+    .map((m) => ({
+      mark: m.mark,
+      number: m.number,
+      name: m.name,
+      finish: finishByNumber.get(m.number) ?? null,
+    }))
+  const top3: GradedRoiTop3Item[] = results
+    .filter((r) => r.finish >= 1 && r.finish <= 3)
+    .sort((a, b) => a.finish - b.finish || a.number - b.number)
+    .slice(0, 3)
+    .map((r) => ({
+      finish: r.finish,
+      number: r.number,
+      name: r.name || nameByNumber.get(r.number) || `${r.number}番`,
+      mark: markByNumber.get(r.number) ?? null,
+    }))
+  return {
+    raceId,
+    date,
+    venue,
+    raceNo,
+    raceName,
+    marks,
+    top3,
+    byKind,
+  }
 }
 
 async function loadSealedStatBoards(
@@ -136,7 +221,7 @@ async function loadSealedStatBoards(
 ): Promise<Map<string, SealedStatBoardRow>> {
   const map = new Map<string, SealedStatBoardRow>()
   const selectCols =
-    "id, race_date, stat_board:payload->statBoard, surface:payload->race->>surface, locked:payload->analysis->lockStatus->>locked"
+    "id, race_date, stat_board:payload->statBoard, surface:payload->race->>surface, race_name:payload->race->>raceName, venue:payload->race->>venue, race_no:payload->race->>raceNo, forecast_marks:payload->analysis->forecast->marks, locked:payload->analysis->lockStatus->>locked"
   for (let page = 0; page < 8; page += 1) {
     const start = page * 100
     const res = await withStatRoiTimeout(
@@ -160,13 +245,20 @@ async function loadSealedStatBoards(
       const locked = row.locked === true || row.locked === "true"
       const board = row.stat_board
       if (!locked || !board || typeof board !== "object" || Array.isArray(board)) continue
-      const date = String(row.race_date ?? "").slice(0, 10) || raceId.slice(0, 10)
+      const parts = raceId.split("|")
+      const date = String(row.race_date ?? "").slice(0, 10) || (parts[0] ?? "")
+      const venue = String(row.venue ?? "").trim() || (parts[1] ?? "")
+      const raceNo = Number(row.race_no ?? parts[2] ?? 0)
       map.set(raceId, {
         raceId,
         date,
+        venue,
+        raceNo: Number.isFinite(raceNo) ? raceNo : 0,
+        raceName: String(row.race_name ?? "").trim(),
         surface: String(row.surface ?? ""),
         locked: true,
         statBoard: board as StatBoard,
+        marks: parseReportMarks(row.forecast_marks),
       })
     }
     if (rows.length < 100) break
@@ -174,7 +266,10 @@ async function loadSealedStatBoards(
   return map
 }
 
-async function settleConfirmedPlans(from: string, asOf: string) {
+async function settleConfirmedPlans(from: string, asOf: string): Promise<{
+  races: PlanRoiRace[]
+  gradedDetails: GradedRoiRaceDetail[]
+}> {
   const supabase = createSupabase()
   const res = await withStatRoiTimeout(
     supabase
@@ -186,7 +281,7 @@ async function settleConfirmedPlans(from: string, asOf: string) {
     null
   )
   if (!res || res.error || !res.data) {
-    return settleConfirmedPlansFromSnapshots(from, asOf)
+    return { races: settleConfirmedPlansFromSnapshots(from, asOf), gradedDetails: [] }
   }
   const { data } = res
   const meetings = new Map<string, { date: string; venue: string }>()
@@ -236,6 +331,7 @@ async function settleConfirmedPlans(from: string, asOf: string) {
   }
 
   const settled: PlanRoiRace[] = []
+  const gradedDetails: GradedRoiRaceDetail[] = []
   const settledRaceIds = new Set<string>()
   for (const [raceId, confirmed] of payoutByRaceId) {
     const sealed = sealedBoards.get(raceId)
@@ -251,6 +347,20 @@ async function settleConfirmedPlans(from: string, asOf: string) {
         category: selected.roiCategory,
         byKind: settledPlan,
       })
+      if (selected.roiCategory === "graded") {
+        gradedDetails.push(
+          buildGradedDetail(
+            raceId,
+            sealed.date,
+            sealed.venue,
+            sealed.raceNo,
+            sealed.raceName || `${sealed.venue}${sealed.raceNo}R`,
+            sealed.marks,
+            confirmed.results,
+            settledPlan
+          )
+        )
+      }
     }
   }
 
@@ -262,7 +372,7 @@ async function settleConfirmedPlans(from: string, asOf: string) {
     remainingMeetings.set(`${date}|${venue}`, { date, venue })
   }
   if (remainingMeetings.size === 0) {
-    return settled
+    return { races: settled, gradedDetails }
   }
 
   const frozenByDate = new Map<string, Awaited<ReturnType<typeof loadFrozenRaceSnapshotsForDate>>>()
@@ -305,8 +415,26 @@ async function settleConfirmedPlans(from: string, asOf: string) {
           category: selected.roiCategory,
           byKind: settledPlan,
         })
+        if (selected.roiCategory === "graded") {
+          const parsedMarks = marks
+            .filter((m) => REPORT_MARKS.has(m.mark))
+            .slice(0, 5)
+            .map((m) => ({ mark: m.mark, number: m.number, name: m.name }))
+          gradedDetails.push(
+            buildGradedDetail(
+              race.id,
+              race.meetingDate,
+              race.venue,
+              race.raceNo,
+              race.raceName || `${race.venue}${race.raceNo}R`,
+              parsedMarks,
+              race.results ?? [],
+              settledPlan
+            )
+          )
+        }
       }
     }
   }
-  return settled
+  return { races: settled, gradedDetails }
 }

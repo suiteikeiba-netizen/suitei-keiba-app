@@ -2,6 +2,14 @@
 
 import { useMemo, useState, useSyncExternalStore } from "react"
 import { ROI_STATS_PUBLIC_LABEL } from "@/lib/expectancy-roi"
+import {
+  buildGradedRoiInstagramCaption,
+  buildGradedRoiReportSummary,
+  buildGradedRoiXIntentUrl,
+  saveGradedRoiInstagramImage,
+  saveGradedRoiXImage,
+  type GradedRoiRaceDetail,
+} from "@/lib/graded-roi-sns"
 import type { PlanRoiCategory, PlanRoiRace, StatTicketKind } from "@/lib/stat-plan"
 import { todayInTokyo } from "@/lib/window"
 import { cn } from "@/lib/utils"
@@ -160,7 +168,13 @@ function summarizePlan(races: PlanRoiRace[], category: PlanRoiCategory, kind: St
   }
 }
 
-export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }) {
+export function TicketRoiChart({
+  planRaces = [],
+  gradedDetails = [],
+}: {
+  planRaces?: PlanRoiRace[]
+  gradedDetails?: GradedRoiRaceDetail[]
+}) {
   const [year, setYear] = useState("all")
   const [selectedYear, setSelectedYear] = useState<string | null>(null)
   const [month, setMonth] = useState(0)
@@ -176,6 +190,8 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
   const activePlanGroups = planGroupsForCategory(category)
   const [planGroupId, setPlanGroupId] = useState("single")
   const [descOpen, setDescOpen] = useState(false)
+  const [snsNotice, setSnsNotice] = useState<string | null>(null)
+  const [savingImageFor, setSavingImageFor] = useState<"instagram" | "x" | null>(null)
   const planGroup = activePlanGroups.find((item) => item.id === planGroupId) ?? activePlanGroups[0]
   const period = year === "all" ? (month === 0 ? "全期間" : `全期間・${month}月`) : month === 0 ? `${year}年` : `${year}年・${month}月`
   const planStats = useMemo(() => {
@@ -185,6 +201,67 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
     }))
   }, [category, planGroup, planRaces, year, month])
   const planCounted = planStats.reduce((max, item) => Math.max(max, item.summary.races), 0)
+  const gradedReportSummary = useMemo(
+    () =>
+      category === "graded"
+        ? buildGradedRoiReportSummary({
+            planRaces,
+            gradedDetails,
+            year,
+            month,
+            periodLabel: period,
+          })
+        : null,
+    [category, gradedDetails, month, period, planRaces, year]
+  )
+
+  const flashSnsNotice = (message: string) => {
+    setSnsNotice(message)
+    window.setTimeout(() => {
+      setSnsNotice((current) => (current === message ? null : current))
+    }, 2800)
+  }
+
+  const handleSaveGradedImage = async (target: "instagram" | "x") => {
+    if (!gradedReportSummary || savingImageFor) return
+    setSavingImageFor(target)
+    try {
+      const outcome =
+        target === "instagram"
+          ? await saveGradedRoiInstagramImage(gradedReportSummary)
+          : await saveGradedRoiXImage(gradedReportSummary)
+      flashSnsNotice(
+        target === "instagram"
+          ? outcome === "shared"
+            ? "Instagram用重賞結果画像を共有シートへ渡しました"
+            : "Instagram用重賞結果画像を保存しました"
+          : outcome === "shared"
+            ? "X用重賞結果画像を共有シートへ渡しました"
+            : "X用重賞結果画像を保存しました"
+      )
+    } catch {
+      flashSnsNotice("画像の生成に失敗しました。時間をおいて再度お試しください。")
+    } finally {
+      setSavingImageFor(null)
+    }
+  }
+
+  const handleCopyInstagramCaption = async () => {
+    if (!gradedReportSummary) return
+    const caption = buildGradedRoiInstagramCaption(gradedReportSummary)
+    try {
+      await navigator.clipboard.writeText(caption)
+      flashSnsNotice("Instagram用キャプションをコピーしました")
+    } catch {
+      flashSnsNotice("クリップボードへのコピーに失敗しました")
+    }
+  }
+
+  const handleOpenXPost = () => {
+    if (!gradedReportSummary) return
+    const url = buildGradedRoiXIntentUrl(gradedReportSummary)
+    window.open(url, "_blank", "noopener,noreferrer")
+  }
 
   return (
     <section aria-label="2区分回収率統計" className="relative w-full min-w-0 rounded-2xl border border-[#B7791F]/30 bg-white px-3.5 pt-4 pb-4 shadow-[0_4px_20px_rgba(27,67,50,0.06)] sm:px-5">
@@ -385,6 +462,67 @@ export function TicketRoiChart({ planRaces = [] }: { planRaces?: PlanRoiRace[] }
                   </div>
                 ))}
               </div>
+              {gradedReportSummary ? (
+                <div className="rounded-xl border border-[#1B4332]/20 bg-[#F8F9F6] px-3 py-3">
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
+                    <p className="text-xs font-bold text-[#1B4332]">
+                      【重賞専用】SNS結果報告（対象 {gradedReportSummary.raceCount}レースのみ）
+                    </p>
+                    <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
+                      合計 {gradedReportSummary.totalStake.toLocaleString("ja-JP")}円 →{" "}
+                      {gradedReportSummary.totalReturned.toLocaleString("ja-JP")}円（{gradedReportSummary.totalRoi.toFixed(1)}%）
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={savingImageFor !== null}
+                      onClick={() => void handleSaveGradedImage("instagram")}
+                      className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
+                        <rect x="3" y="3" width="18" height="18" rx="5" />
+                        <circle cx="12" cy="12" r="4" />
+                        <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
+                      </svg>
+                      <span>{savingImageFor === "instagram" ? "画像生成中..." : "Instagram"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Xで重賞結果を投稿"
+                      onClick={handleOpenXPost}
+                      className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
+                        <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+                      </svg>
+                      <span>Xで投稿</span>
+                    </button>
+                  </div>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyInstagramCaption()}
+                      className="inline-flex h-8 w-full cursor-pointer items-center justify-center rounded-lg border border-[#1B4332]/25 bg-white px-2 text-[11px] font-semibold whitespace-nowrap text-[#1B4332] transition-colors hover:bg-[#E8F1EC]"
+                    >
+                      Instagram本文をコピー
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingImageFor !== null}
+                      onClick={() => void handleSaveGradedImage("x")}
+                      className="inline-flex h-8 w-full cursor-pointer items-center justify-center rounded-lg border border-[#1B4332]/25 bg-white px-2 text-[11px] font-semibold whitespace-nowrap text-[#1B4332] transition-colors hover:bg-[#E8F1EC] disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {savingImageFor === "x" ? "画像生成中..." : "X添付用画像を保存"}
+                    </button>
+                  </div>
+                  {snsNotice ? (
+                    <p role="status" className="mt-2 text-center text-[11px] font-semibold text-[#1B4332]">
+                      {snsNotice}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
             </>
         )}
       </div>

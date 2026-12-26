@@ -54,7 +54,7 @@ import {
   resolveEffectiveOdds,
 } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
-import { loadPlanRoiRaces } from "@/lib/stat-roi"
+import { loadPlanRoiBundle } from "@/lib/stat-roi"
 import {
   buildStatBoard,
   emptyMaterials,
@@ -2061,7 +2061,7 @@ const readSharedSpotlight = unstable_cache(
 )
 
 async function fetchRoiPayloadOnce() {
-  const [body, planRaces] = await Promise.all([
+  const [body, planBundle] = await Promise.all([
     withTimeoutFallback(
       loadRoiRecords().catch(() => ({
         fromDate: ROI_STATS_START,
@@ -2075,9 +2075,13 @@ async function fetchRoiPayloadOnce() {
         ticketRaces: [],
       }
     ),
-    withTimeoutFallback(loadPlanRoiRaces().catch(() => []), 10_000, []),
+    withTimeoutFallback(
+      loadPlanRoiBundle().catch(() => ({ planRaces: [], gradedDetails: [] })),
+      10_000,
+      { planRaces: [], gradedDetails: [] }
+    ),
   ])
-  return { ...body, planRaces }
+  return { ...body, planRaces: planBundle.planRaces, gradedDetails: planBundle.gradedDetails }
 }
 
 const readSharedRoi = unstable_cache(
@@ -2515,6 +2519,7 @@ async function handleCardGet(request: Request) {
         top10Records: [],
         ticketRaces: [],
         planRaces: [],
+        gradedDetails: [],
       }))
       const isEmpty = fresh.top10Records.length === 0 || fresh.planRaces.length === 0
       return json(fresh, isEmpty ? EDGE_CACHE_UNCONFIRMED : EDGE_CACHE_LIVE)

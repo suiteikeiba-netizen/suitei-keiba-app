@@ -17,6 +17,7 @@ import { prefetchBoardBundle, prefetchSpotlightBundle } from "@/lib/card-prefetc
 import type { RaceEntry } from "@/lib/types"
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import type { RacePayout, Top10RoiRecord } from "@/lib/expectancy-roi"
+import type { GradedRoiRaceDetail } from "@/lib/graded-roi-sns"
 import type { PlanRoiRace } from "@/lib/stat-plan"
 import { isHybridTop10Complete } from "@/lib/expectancy"
 import type { SpotlightDayResult } from "@/lib/meeting-data"
@@ -273,6 +274,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const [roiRecords, setRoiRecords] = useState<{
     top10Records: Top10RoiRecord[]
     planRaces: PlanRoiRace[]
+    gradedDetails: GradedRoiRaceDetail[]
   } | null>(null)
   const prefetchedCardRef = useRef(false)
 
@@ -822,7 +824,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     let cancel = false
     const roiUrl = "/api/card?part=roi"
     const fetchRoi = (forceFresh = false) => {
-      cachedJson<{ top10Records?: Top10RoiRecord[]; planRaces?: PlanRoiRace[] }>(
+      cachedJson<{
+        top10Records?: Top10RoiRecord[]
+        planRaces?: PlanRoiRace[]
+        gradedDetails?: GradedRoiRaceDetail[]
+      }>(
         roiUrl,
         "low",
         forceFresh ? 0 : undefined
@@ -831,9 +837,11 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
           if (cancel) return
           const nextTop10 = Array.isArray(data.top10Records) ? data.top10Records : []
           const nextPlans = Array.isArray(data.planRaces) ? data.planRaces : []
+          const nextGraded = Array.isArray(data.gradedDetails) ? data.gradedDetails : []
           setRoiRecords((prev) => ({
             top10Records: nextTop10.length > 0 ? nextTop10 : (prev?.top10Records ?? []),
             planRaces: nextPlans.length > 0 ? nextPlans : (prev?.planRaces ?? []),
+            gradedDetails: nextGraded.length > 0 ? nextGraded : (prev?.gradedDetails ?? []),
           }))
         })
         .catch(() => {})
@@ -1137,7 +1145,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         {isHomeView ? (
           <>
             <RoiChart entries={[]} records={roiRecords?.top10Records} />
-            <TicketRoiChart planRaces={roiRecords?.planRaces ?? []} />
+            <TicketRoiChart
+              planRaces={roiRecords?.planRaces ?? []}
+              gradedDetails={roiRecords?.gradedDetails ?? []}
+            />
           </>
         ) : null}
       </main>
