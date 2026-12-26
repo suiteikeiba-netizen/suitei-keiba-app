@@ -176,14 +176,44 @@ export function suiteiEdgeResponseStorable(url: URL, status: number, cacheContro
   return true
 }
 
+export function isEdgeCachedLockExpired(url: URL, body: unknown, nowMs = Date.now()): boolean {
+  if (url.pathname !== "/api/card") return false
+  const part = url.searchParams.get("part")
+  if (part !== "race" && part !== "stat") return false
+  if (!body || typeof body !== "object" || Array.isArray(body)) return false
+  const analysis = (body as { analysis?: { lockStatus?: { locked?: unknown; lockCutoffAt?: unknown } } }).analysis
+  const lockStatus = analysis?.lockStatus
+  if (!lockStatus || lockStatus.locked !== false || typeof lockStatus.lockCutoffAt !== "string") return false
+  const cutoffMs = Date.parse(lockStatus.lockCutoffAt)
+  return Number.isFinite(cutoffMs) && nowMs >= cutoffMs
+}
+
 export async function trySuiteiEdgeCacheHit(request: Request): Promise<Response | null> {
   const cache = suiteiDefaultCache()
   if (!cache || request.method !== "GET") return null
-  const pathname = new URL(request.url).pathname
-  if (!isSuiteiEdgeCachePath(pathname)) return null
+  const url = new URL(request.url)
+  if (!isSuiteiEdgeCachePath(url.pathname)) return null
   try {
-    const cached = await cache.match(suiteiEdgeCacheKey(request))
+    const cacheKey = suiteiEdgeCacheKey(request)
+    const cached = await cache.match(cacheKey)
     if (!cached) return null
+    const part = url.searchParams.get("part")
+    if (url.pathname === "/api/card" && (part === "race" || part === "stat")) {
+      const rawText = await cached.text()
+      let body: unknown = null
+      try {
+        body = JSON.parse(rawText)
+      } catch {
+        body = null
+      }
+      if (isEdgeCachedLockExpired(url, body)) {
+        await cache.delete(cacheKey).catch(() => false)
+        return null
+      }
+      const headers = new Headers(cached.headers)
+      headers.set(EDGE_CACHE_HEADER, "HIT")
+      return new Response(rawText, { status: cached.status, statusText: cached.statusText, headers })
+    }
     const headers = new Headers(cached.headers)
     headers.set(EDGE_CACHE_HEADER, "HIT")
     return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers })

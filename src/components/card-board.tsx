@@ -1716,9 +1716,30 @@ function pushRaceHistory(id: string) {
       window.removeEventListener("resize", schedule)
     }
   }, [race?.id, rows])
+  const [lockClockTick, setLockClockTick] = useState(0)
+  const lockRefetchTriggeredRef = useRef<Set<string>>(new Set())
   const lockStatus = useMemo<RaceLockStatus | null>(() => {
+    void lockClockTick
     if (!race) return null
-    if (currentAnalysis?.lockStatus) return currentAnalysis.lockStatus
+    const hasConfirmedResult = Boolean((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0)
+    if (currentAnalysis?.lockStatus) {
+      const serverLock = currentAnalysis.lockStatus
+      if (!preDraw && !serverLock.locked && serverLock.lockCutoffAt) {
+        const cutoffMs = Date.parse(serverLock.lockCutoffAt)
+        if (Number.isFinite(cutoffMs) && Date.now() >= cutoffMs) {
+          return buildRaceLockStatus({
+            meetingDate: race.meetingDate,
+            postTime: race.postTime,
+            hasConfirmedResult,
+            lockedFromDb: false,
+            hasVerifiedSnapshot: true,
+            lockedAt: serverLock.lockCutoffAt,
+            updatedAt: serverLock.timestampAt,
+          })
+        }
+      }
+      return serverLock
+    }
     if (preDraw) {
       return {
         locked: false,
@@ -1731,7 +1752,6 @@ function pushRaceHistory(id: string) {
       }
     }
     const meta = currentAiBundle?.racePrediction?.metadata ?? {}
-    const hasConfirmedResult = Boolean((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0)
     return buildRaceLockStatus({
       meetingDate: race.meetingDate,
       postTime: race.postTime,
@@ -1744,7 +1764,54 @@ function pushRaceHistory(id: string) {
           ? meta.updatedAt
           : (currentAiBundle?.racePrediction?.predictedAt ?? null),
     })
-  }, [currentAiBundle, currentAnalysis, preDraw, race])
+  }, [currentAiBundle, currentAnalysis, lockClockTick, preDraw, race])
+  useEffect(() => {
+    if (!race || preDraw) return
+    const serverLock = currentAnalysis?.lockStatus
+    if (!serverLock || serverLock.locked || !serverLock.lockCutoffAt) return
+    const cutoffMs = Date.parse(serverLock.lockCutoffAt)
+    if (!Number.isFinite(cutoffMs)) return
+    let cancelled = false
+    let timer: number | null = null
+    const targetRaceId = race.id
+    const triggerCutoffLock = () => {
+      if (cancelled || Date.now() < cutoffMs) return
+      setLockClockTick((n) => n + 1)
+      if (lockRefetchTriggeredRef.current.has(targetRaceId)) return
+      lockRefetchTriggeredRef.current.add(targetRaceId)
+      const fastUrl = `/api/card?part=race&race=${encodeURIComponent(targetRaceId)}&fast=1`
+      const fullUrl = `/api/card?part=race&race=${encodeURIComponent(targetRaceId)}`
+      dropCachedJson(fastUrl)
+      dropCachedJson(fullUrl)
+      cachedJson<RaceApiPayload>(
+        fullUrl,
+        "high",
+        undefined,
+        undefined,
+        (data) => retainRaceCardJson(fullUrl, data)
+      )
+        .then((data) => {
+          if (cancelled || !data.race) return
+          if (shouldApplyRacePayload(data)) writeRacePayload(data, true)
+        })
+        .catch(() => {})
+    }
+    if (Date.now() >= cutoffMs) {
+      triggerCutoffLock()
+    } else {
+      const waitMs = Math.min(Math.max(0, cutoffMs - Date.now()) + 250, 2_147_483_647)
+      timer = window.setTimeout(triggerCutoffLock, waitMs)
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") triggerCutoffLock()
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => {
+      cancelled = true
+      if (timer !== null) window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", onVisibility)
+    }
+  }, [currentAnalysis?.lockStatus, preDraw, race, retainRaceCardJson, shouldApplyRacePayload, writeRacePayload])
   const [headerSnsModalMode, setHeaderSnsModalMode] = useState<"instagram" | "x" | null>(null)
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null

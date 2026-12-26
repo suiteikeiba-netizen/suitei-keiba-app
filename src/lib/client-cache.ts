@@ -250,12 +250,36 @@ function isUnconfirmedLivePayload(url: string, data: unknown): boolean {
   return false
 }
 
+function unlockedCutoffRemainingMs(data: unknown, nowMs = Date.now()): number | null {
+  if (!data || typeof data !== "object") return null
+  const lockStatus = (data as CardRaceJson).analysis?.lockStatus
+  if (!lockStatus || lockStatus.locked === true || typeof lockStatus.lockCutoffAt !== "string") return null
+  const cutoffMs = Date.parse(lockStatus.lockCutoffAt)
+  if (!Number.isFinite(cutoffMs)) return null
+  return cutoffMs - nowMs
+}
+
+export function isClientCachedLockExpired(data: unknown, nowMs = Date.now()): boolean {
+  const remaining = unlockedCutoffRemainingMs(data, nowMs)
+  return remaining !== null && remaining <= 0
+}
+
 function resolveCardJsonTtl(url: string, data: unknown, ttlMs?: number): number {
-  if (ttlMs !== undefined) return ttlMs
-  if (isFinishedCache(url, data)) return FINISHED_TTL_MS
-  if (isUnconfirmedLivePayload(url, data)) return UNCONFIRMED_LIVE_TTL_MS
-  if (fastPartialRacePayload(url, data)) return FAST_PARTIAL_RACE_TTL_MS
-  return defaultTtlFor(url)
+  const baseTtl =
+    ttlMs !== undefined
+      ? ttlMs
+      : isFinishedCache(url, data)
+        ? FINISHED_TTL_MS
+        : isUnconfirmedLivePayload(url, data)
+          ? UNCONFIRMED_LIVE_TTL_MS
+          : fastPartialRacePayload(url, data)
+            ? FAST_PARTIAL_RACE_TTL_MS
+            : defaultTtlFor(url)
+  const remaining = unlockedCutoffRemainingMs(data)
+  if (remaining !== null) {
+    return Math.min(baseTtl, Math.max(0, remaining))
+  }
+  return baseTtl
 }
 
 /** AI 未同梱・評価未算出・仮基準値・過去走未取得のレスポンスを長期保持しない。 */
@@ -366,7 +390,7 @@ export function dropCachedJson(url: string): void {
 export function peekCachedJson<T>(url: string): T | undefined {
   const requestUrl = liveCardUrl(url)
   let stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
-  if (stored && !shouldRetainCardJsonInMemory(requestUrl, stored.data)) {
+  if (stored && (!shouldRetainCardJsonInMemory(requestUrl, stored.data) || isClientCachedLockExpired(stored.data))) {
     memory.delete(requestUrl)
     stored = undefined
   }
@@ -385,7 +409,7 @@ export function cachedJson<T>(
 ): Promise<T> {
   const requestUrl = liveCardUrl(url)
   let stored = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
-  if (stored && !shouldRetainCardJsonInMemory(requestUrl, stored.data)) {
+  if (stored && (!shouldRetainCardJsonInMemory(requestUrl, stored.data) || isClientCachedLockExpired(stored.data))) {
     memory.delete(requestUrl)
     stored = undefined
   }
@@ -439,7 +463,7 @@ export function cachedJson<T>(
       } catch (error) {
         lastError = error
         let fallback = memory.get(requestUrl) ?? readSessionCache(requestUrl) ?? readFinishedCache(requestUrl)
-        if (fallback && !shouldRetainCardJsonInMemory(requestUrl, fallback.data)) {
+        if (fallback && (!shouldRetainCardJsonInMemory(requestUrl, fallback.data) || isClientCachedLockExpired(fallback.data))) {
           memory.delete(requestUrl)
           fallback = undefined
         }

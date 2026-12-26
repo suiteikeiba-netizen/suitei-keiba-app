@@ -37,6 +37,7 @@ import {
   type MarkPick,
 } from "../src/lib/forecast"
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
+import { isEdgeCachedLockExpired } from "../src/lib/suitei-edge-cache"
 import { resolveGraded } from "../src/lib/race-grade"
 import type { RaceEntry } from "../src/lib/types"
 import {
@@ -5684,6 +5685,78 @@ async function main() {
     passed: c34Failures.length === 0,
     details: c34Details,
     failures: c34Failures,
+  })
+
+  // --- チェック㉟：発走10分前ロック多層防御（Edge/CDN/クライアントキャッシュ境界失効・実時刻強制切替・5分間隔バッチ） ---
+  const c35Failures: string[] = []
+  const c35Details: string[] = []
+  {
+    const edgeCacheSrc = readFileSync(resolve(root, "src/lib/suitei-edge-cache.ts"), "utf8")
+    const cardRouteSrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const clientCacheSrc = readFileSync(resolve(root, "src/lib/client-cache.ts"), "utf8")
+    const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const registerTasksSrc = readFileSync(resolve(root, "scripts/register_jravan_tasks.ps1"), "utf8")
+
+    // (a) suitei-edge-cache.ts: lockCutoffAt 超過済み未ロックキャッシュ破棄
+    const edgeRaceUrl = new URL("https://suitei-keiba.jp/api/card?part=race&race=2026-12-26%7C%E9%98%AA%E7%A5%9E%7C7")
+    const unlockedPayload = { analysis: { lockStatus: { locked: false, lockCutoffAt: "2026-12-26T12:55:00+09:00" } } }
+    const lockedPayload = { analysis: { lockStatus: { locked: true, lockCutoffAt: "2026-12-26T12:55:00+09:00" } } }
+    if (isEdgeCachedLockExpired(edgeRaceUrl, unlockedPayload, Date.parse("2026-12-26T12:54:59+09:00"))) {
+      c35Failures.push("suitei-edge-cache.ts: 発走10分前より前の未ロック応答を誤って期限切れ判定している")
+    }
+    if (!isEdgeCachedLockExpired(edgeRaceUrl, unlockedPayload, Date.parse("2026-12-26T12:55:00+09:00"))) {
+      c35Failures.push("suitei-edge-cache.ts: 発走10分前超過後の未ロック応答を期限切れ判定していない")
+    }
+    if (isEdgeCachedLockExpired(edgeRaceUrl, lockedPayload, Date.parse("2026-12-26T12:58:00+09:00"))) {
+      c35Failures.push("suitei-edge-cache.ts: 確定ロック済み応答を誤って期限切れ判定している")
+    }
+    if (!edgeCacheSrc.includes("isEdgeCachedLockExpired") || !edgeCacheSrc.includes("cache.delete")) {
+      c35Failures.push("suitei-edge-cache.ts の trySuiteiEdgeCacheHit に lockCutoffAt 超過キャッシュ破棄（cache.delete）がない")
+    }
+
+    // (b) src/app/api/card/route.ts: 未ロック応答の残り秒数動的 TTL キャップ
+    if (
+      !cardRouteSrc.includes("unlockedRaceCacheControl") ||
+      !cardRouteSrc.includes("stale-while-revalidate=0") ||
+      !cardRouteSrc.includes("if (remainSec <= 0) return CACHE_NO_STORE")
+    ) {
+      c35Failures.push("src/app/api/card/route.ts に未ロック応答の残り秒数動的 TTL キャップ処理がない")
+    }
+
+    // (c) client-cache.ts および card-board.tsx: lockCutoffAt 超過時のキャッシュ失効・実時刻ロック切替
+    if (
+      !clientCacheSrc.includes("isClientCachedLockExpired") ||
+      !clientCacheSrc.includes("unlockedCutoffRemainingMs") ||
+      !clientCacheSrc.includes("Math.min(baseTtl, Math.max(0, remaining))")
+    ) {
+      c35Failures.push("src/lib/client-cache.ts に lockCutoffAt 超過失効および残り時間 TTL キャップがない")
+    }
+    if (
+      !cardBoardSrc.includes("lockRefetchTriggeredRef") ||
+      !cardBoardSrc.includes("triggerCutoffLock") ||
+      !cardBoardSrc.includes("visibilitychange") ||
+      !cardBoardSrc.includes("dropCachedJson(fastUrl)")
+    ) {
+      c35Failures.push("src/components/card-board.tsx に lockCutoffAt 実時刻監視・強制ロック切替・キャッシュ破棄再取得がない")
+    }
+
+    // (d) scripts/register_jravan_tasks.ps1: SuiteiJvlinkWeights が /RI 5 以下であること
+    const riMatch = /SuiteiJvlinkWeights[^\r\n]*\/RI\s+(\d+)/.exec(registerTasksSrc)
+    const riVal = riMatch ? Number(riMatch[1]) : Number.NaN
+    if (!Number.isFinite(riVal) || riVal > 5 || riVal <= 0) {
+      c35Failures.push(`scripts/register_jravan_tasks.ps1 の SuiteiJvlinkWeights 繰り返し間隔が5分以下ではない (/RI=${riMatch?.[1] ?? "未検出"})`)
+    }
+
+    if (c35Failures.length === 0) {
+      c35Details.push(`Edge境界失効OK ／ CDN動的TTLキャップOK ／ クライアント失効＆実時刻強制切替OK ／ バッチ間隔 /RI ${riVal} OK`)
+    }
+  }
+  results.push({
+    id: "35",
+    title: "発走10分前ロック多層防御（Edge・CDN・クライアントキャッシュ境界失効・実時刻切替・5分間隔バッチ）",
+    passed: c35Failures.length === 0,
+    details: c35Details,
+    failures: c35Failures,
   })
 
   // --- 結果出力 ---
