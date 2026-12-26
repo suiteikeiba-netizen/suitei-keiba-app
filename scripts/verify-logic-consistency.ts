@@ -4543,11 +4543,10 @@ async function main() {
       c26Failures.push("stat-plan-panel.tsx の見出しがシンプル表記（【AI推奨】/【重賞専用】）に統一されていない")
     }
     if (
-      statPlanPanelSrc26.includes("乾坤一擲") ||
       statPlanPanelSrc26.includes("3区分統計対象") ||
       statPlanPanelSrc26.includes("穴馬狙い・")
     ) {
-      c26Failures.push("stat-plan-panel.tsx に乾坤一擲残骸・重複サブバッジまたは旧カッコ表記が残存している")
+      c26Failures.push("stat-plan-panel.tsx に重複サブバッジまたは旧カッコ表記が残存している")
     }
     if (
       !roiChartSrc.includes("flex items-center justify-between gap-2") ||

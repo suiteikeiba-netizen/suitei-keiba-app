@@ -165,14 +165,23 @@ export function StatPlanPanel({
   const isDataPass = isCompletePassSelection(selected)
   const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
+  const isKenkon = !isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active)
+  const upsetReasons = isKenkon
+    ? [
+        ...(board.upsetSwitch?.favAnxietyReasons ?? []),
+        ...(board.upsetSwitch?.midHoleEvidenceReasons ?? []),
+      ].filter(Boolean)
+    : []
 
   const headingTitle = isDataPass
     ? "【見送りレース】"
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
-      : isGraded
-        ? "【重賞専用】"
-        : "【AI推奨】"
+      : isKenkon
+        ? "【乾坤一擲】"
+        : isGraded
+          ? "【重賞専用】"
+          : "【AI推奨】"
 
   return (
     <section
@@ -184,9 +193,11 @@ export function StatPlanPanel({
           "overflow-hidden rounded-xl border",
           isDataPass || isGradedPass
             ? "border-[#CBD5CE] bg-[#F8FAFC]"
-            : isGraded
-              ? "border-[#1B4332]/40 bg-[#F4F8F5]"
-              : "border-[#B7791F]/30 bg-[#F8F9F6]",
+            : isKenkon
+              ? "border-[#C9A3A3] bg-[#FDFBFB]"
+              : isGraded
+                ? "border-[#1B4332]/40 bg-[#F4F8F5]"
+                : "border-[#B7791F]/30 bg-[#F8F9F6]",
         )}
       >
         <div
@@ -196,9 +207,11 @@ export function StatPlanPanel({
               ? "border-b border-[#CBD5CE] bg-[#334155] text-white"
               : isGradedPass
                 ? "border-b border-[#1B4332]/30 bg-[#1E293B] text-[#FEF3C7]"
-                : isGraded
-                  ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
-                  : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
+                : isKenkon
+                  ? "border-b border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
+                  : isGraded
+                    ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
+                    : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
           )}
         >
           <p className="w-full text-base leading-snug font-bold tracking-[0.04em] sm:text-lg">{headingTitle}</p>
@@ -210,6 +223,12 @@ export function StatPlanPanel({
         </div>
 
         <div className="px-3.5 py-3">
+          {upsetReasons.length > 0 ? (
+            <p className="mb-2.5 text-xs leading-5 font-bold text-[#975A16]">
+              波乱スイッチON根拠: {upsetReasons.join(" / ")}
+            </p>
+          ) : null}
+
           {isDataPass ? (
             <div className="space-y-1.5">
               {selected.passReason ? (
@@ -238,11 +257,24 @@ export function StatPlanPanel({
                     </li>
                   )
                 }
+                const isTrioLine = parsed.title.startsWith("【3連複") || parsed.title.startsWith("【3連単")
                 return (
                   <li key={line}>
-                    <div className="flex flex-wrap items-baseline gap-x-1">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                       <span className="text-sm leading-snug font-bold text-[#1B4332]">{parsed.title}</span>
                       <span className="text-xs leading-snug font-medium text-[#4A5568] tabular-nums">{parsed.points}</span>
+                      {!isGraded && isTrioLine ? (
+                        <span
+                          className={cn(
+                            "rounded px-1.5 py-0.5 text-[10px] leading-none font-bold",
+                            isKenkon
+                              ? "border border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
+                              : "border border-[#1B4332]/25 bg-[#E8F1EC] text-[#1B4332]",
+                          )}
+                        >
+                          {isKenkon ? "【乾坤一擲・中穴軸3連系】" : "【本命軸・王道3連系】"}
+                        </span>
+                      ) : null}
                     </div>
                     <div className="mt-0.5 space-y-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight text-[#1A202C] tabular-nums">
                       {parsed.bodyLines.map((row, idx) => (
