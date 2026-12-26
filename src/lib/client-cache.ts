@@ -19,6 +19,8 @@ if (LIVE_TTL_MS > 600 * 1000) {
 }
 const CARD_LIVE_CACHE_VERSION = cardLiveCacheVersion.version
 const STATIC_TTL_MS = 15 * 60 * 1000
+/** 未確定のライブ差分・当日注目馬・回収率応答は長期固定せず短TTLにする。 */
+const UNCONFIRMED_LIVE_TTL_MS = 15 * 1000
 /** fast=1 で AI・評価未同梱の出走馬のみ応答を短期保持（再読み込みは dropCachedJson で破棄）。 */
 const FAST_PARTIAL_RACE_TTL_MS = 25_000
 export const RACE_FAST_FETCH_TIMEOUT_MS = 15_000
@@ -118,6 +120,7 @@ function readSessionCache(requestUrl: string): CacheEntry | undefined {
 
 function writeSessionCache(requestUrl: string, entry: CacheEntry): void {
   if (typeof window === "undefined" || !isSessionPersistable(requestUrl)) return
+  if (isUnconfirmedLivePayload(requestUrl, entry.data)) return
   try {
     const serialized = JSON.stringify(entry)
     if (serialized.length > SESSION_CACHE_MAX_CHARS) return
@@ -179,9 +182,42 @@ function fastPartialRacePayload(url: string, data: unknown): boolean {
   return true
 }
 
+function hasConfirmedLivePatch(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false
+  const patch = (data as { patch?: { hasPayouts?: unknown; payouts?: unknown; results?: unknown } | null }).patch
+  if (!patch || typeof patch !== "object") return false
+  if (patch.hasPayouts !== true) return false
+  const hasPayouts = Array.isArray(patch.payouts) && patch.payouts.length > 0
+  const hasResults = Array.isArray(patch.results) && patch.results.length > 0
+  return hasPayouts || hasResults
+}
+
+function isUnconfirmedLivePayload(url: string, data: unknown): boolean {
+  if (!url.includes("/api/card") || !data || typeof data !== "object") return false
+  if (url.includes("part=live")) {
+    return !hasConfirmedLivePatch(data)
+  }
+  if (url.includes("part=spotlight")) {
+    const today = todayInTokyo()
+    const days = (data as { days?: { date?: string; picks?: { finish?: number; scratched?: boolean }[] }[] }).days
+    if (!Array.isArray(days)) return true
+    return days.some(
+      (day) =>
+        day.date === today &&
+        Array.isArray(day.picks) &&
+        day.picks.some((pick) => !pick.finish && !pick.scratched)
+    )
+  }
+  if (url.includes("part=roi")) {
+    return true
+  }
+  return false
+}
+
 function resolveCardJsonTtl(url: string, data: unknown, ttlMs?: number): number {
   if (ttlMs !== undefined) return ttlMs
   if (isFinishedCache(url, data)) return FINISHED_TTL_MS
+  if (isUnconfirmedLivePayload(url, data)) return UNCONFIRMED_LIVE_TTL_MS
   if (fastPartialRacePayload(url, data)) return FAST_PARTIAL_RACE_TTL_MS
   return defaultTtlFor(url)
 }
@@ -214,7 +250,10 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
     if (isUnlockedWithoutHistory(statPayload.analysis)) return false
     return true
   }
-  if (url.includes("part=board") || url.includes("part=roi") || url.includes("part=live")) {
+  if (url.includes("part=live")) {
+    return hasConfirmedLivePatch(data)
+  }
+  if (url.includes("part=board") || url.includes("part=roi")) {
     return true
   }
   const payload = data as CardRaceJson

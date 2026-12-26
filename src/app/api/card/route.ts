@@ -76,15 +76,17 @@ import { horseIdentityKey, isPreDrawRace, type UpcomingRace } from "@/lib/upcomi
 import {
   purgeSuiteiEdgeCacheForRace,
   purgeSuiteiEdgeCacheUrls,
-  suiteiEdgeCacheSpotlightUrl,
   suiteiEdgeCacheUrlsForMeeting,
   suiteiEdgeCacheUrlsForRace,
+  suiteiEdgeCacheUrlsForRoi,
+  suiteiEdgeCacheUrlsForSpotlight,
   withSuiteiEdgeCache,
 } from "@/lib/suitei-edge-cache"
 import { todayInTokyo } from "@/lib/window"
 
-// Edge CDNキャッシュ設定（未確定・当日レースは5分キャッシュ＋1時間SWR、確定ロック済・過去開催は24時間キャッシュ＋7日SWR）
+// Edge CDNキャッシュ設定（未確定・当日レースは短TTL、確定ロック済・過去開催は長期CDNキャッシュ。ブラウザ側には常に max-age=0 を明示する）
 const EDGE_CACHE_LIVE = "public, s-maxage=20, stale-while-revalidate=40"
+const EDGE_CACHE_UNCONFIRMED = "public, max-age=0, s-maxage=15, stale-while-revalidate=15"
 const EDGE_CACHE_BOARD = "public, max-age=0, s-maxage=60, stale-while-revalidate=120"
 const EDGE_CACHE_LOCKED = "public, s-maxage=3600, stale-while-revalidate=86400"
 const CACHE_NO_STORE = "private, no-store"
@@ -117,8 +119,16 @@ function errorText(error: unknown) {
   return error instanceof Error ? error.message : String(error ?? "")
 }
 
+function normalizeBrowserCacheControl(cacheControl: string): string {
+  if (!cacheControl.includes("public") || /\bmax-age=/.test(cacheControl)) {
+    return cacheControl
+  }
+  return cacheControl.replace(/^public,\s*/, "public, max-age=0, ")
+}
+
 function json(body: unknown, cacheControl: string = EDGE_CACHE_LIVE) {
-  const headers: Record<string, string> = { "Cache-Control": cacheControl }
+  const browserCacheControl = normalizeBrowserCacheControl(cacheControl)
+  const headers: Record<string, string> = { "Cache-Control": browserCacheControl }
   if (process.env.SUITEI_EDGE_HOST === "cloudflare") {
     headers["CDN-Cache-Control"] = cacheControl
   }
@@ -998,11 +1008,11 @@ function hasAllRaceBodyWeights(race: UpcomingRace | null | undefined): boolean {
 }
 
 function raceCacheControl(payload: { race?: UpcomingRace | null; analysis?: ComputedRaceAnalysis | null } | null | undefined) {
-  if (!payload?.race || !payload.analysis) return EDGE_CACHE_LIVE
+  if (!payload?.race || !payload.analysis) return EDGE_CACHE_UNCONFIRMED
   const lockedOrPast = payload.analysis.lockStatus.locked || payload.race.meetingDate < todayInTokyo()
-  return lockedOrPast && hasAllRaceBodyWeights(payload.race)
+  return lockedOrPast && hasAllRaceBodyWeights(payload.race) && hasConfirmedRaceResult(payload.race)
     ? EDGE_CACHE_LOCKED
-    : EDGE_CACHE_LIVE
+    : EDGE_CACHE_UNCONFIRMED
 }
 
 function saveImmutableSnapshot(payload: RacePayload) {
@@ -2113,11 +2123,14 @@ async function handleCardGet(request: Request) {
 
   if (part === "live") {
     const raceId = url.searchParams.get("race") ?? ""
-    if (!RACE_ID.test(raceId)) return json({ raceId, patch: null }, EDGE_CACHE_LIVE)
+    if (!RACE_ID.test(raceId)) return json({ raceId, patch: null }, EDGE_CACHE_UNCONFIRMED)
     const patches = await withTimeoutFallback(loadLiveRacePatches([raceId]).catch(() => new Map()), 3_000, new Map())
     const dbPatch = patches.get(raceId) ?? null
     if (dbPatch) {
-      return json({ raceId, patch: dbPatch }, EDGE_CACHE_LIVE)
+      const hasConfirmedLive =
+        dbPatch.hasPayouts &&
+        Boolean((dbPatch.payouts && dbPatch.payouts.length > 0) || (dbPatch.results && dbPatch.results.length > 0))
+      return json({ raceId, patch: dbPatch }, hasConfirmedLive ? EDGE_CACHE_LIVE : EDGE_CACHE_UNCONFIRMED)
     }
     const fallbackRace = readFastRaceCardSnapshotFallback(raceId)
     if (fallbackRace) {
@@ -2187,7 +2200,12 @@ async function handleCardGet(request: Request) {
     if (!rawRace) {
       const fallback = buildFallbackStatPayload(raceId, asOf)
       if (fallback) {
-        return json(fastRaceBody(fallback), fallback.analysis.lockStatus.locked ? EDGE_CACHE_LOCKED : CACHE_NO_STORE)
+        return json(
+          fastRaceBody(fallback),
+          fallback.analysis.lockStatus.locked && hasConfirmedRaceResult(fallback.race)
+            ? EDGE_CACHE_LOCKED
+            : CACHE_NO_STORE
+        )
       }
       return json(
         { race: null, analysis: null, aiPrediction: null, retryable: true, error: LOCKED_RETRY_MESSAGE },
@@ -2297,7 +2315,56 @@ async function handleCardGet(request: Request) {
   }
 
   if (part === "spotlight") {
-    const body: SpotlightBody = await readSharedSpotlight(todayInTokyo())
+    const today = todayInTokyo()
+    let body: SpotlightBody = await readSharedSpotlight(today)
+    const unconfirmedRaceIds = [
+      ...new Set(
+        body.days
+          .filter((day) => day.date >= SERVICE_START && day.date <= today)
+          .flatMap((day) =>
+            day.picks
+              .filter((pick) => !pick.finish && !pick.scratched)
+              .map((pick) => `${day.date}|${pick.venue}|${pick.raceNo}`)
+          )
+      ),
+    ]
+    if (unconfirmedRaceIds.length > 0) {
+      const livePatches = await withTimeoutFallback(
+        loadLiveRacePatches(unconfirmedRaceIds).catch(() => new Map()),
+        2_000,
+        new Map()
+      )
+      if (livePatches.size > 0) {
+        body = {
+          ...body,
+          days: body.days.map((day) => {
+            if (day.date < SERVICE_START || day.date > today || day.picks.length === 0) return day
+            const racesOfDay = [...new Set(day.picks.map((pick) => `${day.date}|${pick.venue}|${pick.raceNo}`))]
+              .map((raceId) => {
+                const patch = livePatches.get(raceId)
+                if (!patch) return null
+                const parts = raceId.split("|")
+                const venue = parts[1] ?? ""
+                const raceNo = Number(parts[2] ?? 0)
+                if (!venue || !Number.isFinite(raceNo) || raceNo <= 0) return null
+                return {
+                  venue,
+                  raceNo,
+                  payouts: patch.hasPayouts ? patch.payouts : null,
+                  results: patch.hasPayouts ? patch.results : null,
+                  horses: patch.horses,
+                }
+              })
+              .filter((item): item is NonNullable<typeof item> => item !== null)
+            if (racesOfDay.length === 0) return day
+            return {
+              ...day,
+              picks: attachConfirmedToTop10Picks(day.date, day.picks, racesOfDay),
+            }
+          }),
+        }
+      }
+    }
     const complete =
       !body.oddsPending &&
       Array.isArray(body.days) &&
@@ -2307,7 +2374,7 @@ async function handleCardGet(request: Request) {
 
   if (part === "roi") {
     const body = await readSharedRoi(todayInTokyo())
-    return Response.json(body, { headers: { "Cache-Control": EDGE_CACHE_LIVE } })
+    return json(body, EDGE_CACHE_LIVE)
   }
 
   const target = url.searchParams.get("target") ?? ""
@@ -2462,6 +2529,8 @@ export async function POST(request: Request) {
       const purgeUrls = [
         ...suiteiEdgeCacheUrlsForMeeting(warmupOrigin, date, venue),
         ...warmed.flatMap((item) => suiteiEdgeCacheUrlsForRace(warmupOrigin, item.race.id)),
+        ...suiteiEdgeCacheUrlsForSpotlight(warmupOrigin),
+        ...suiteiEdgeCacheUrlsForRoi(warmupOrigin),
       ]
       await purgeSuiteiEdgeCacheUrls(purgeUrls).catch(() => {})
       return warmupJson({
@@ -2505,7 +2574,11 @@ export async function POST(request: Request) {
         }
         throw error
       }
-      await purgeSuiteiEdgeCacheUrls([suiteiEdgeCacheSpotlightUrl(new URL(request.url).origin)]).catch(() => {})
+      const spotlightOrigin = new URL(request.url).origin
+      await purgeSuiteiEdgeCacheUrls([
+        ...suiteiEdgeCacheUrlsForSpotlight(spotlightOrigin),
+        ...suiteiEdgeCacheUrlsForRoi(spotlightOrigin),
+      ]).catch(() => {})
       return warmupJson({ days: body.days.length, races: races.length })
     }
 

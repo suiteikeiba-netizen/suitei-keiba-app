@@ -17,7 +17,7 @@ import {
   type FrozenTop10Snapshot,
 } from "@/lib/roi-records"
 import { createServerSupabase } from "@/lib/supabase-server"
-import { loadBoardMeetingIndex, loadUpcomingRaces, loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
+import { loadBoardMeetingIndex, loadLiveRacePatches, loadUpcomingRaces, loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
 import type { RacePayout } from "@/lib/expectancy-roi"
 import type { RaceEntry } from "@/lib/types"
 import {
@@ -309,6 +309,118 @@ async function recomputeTop10ForDate(date: string, summaries: UpcomingRace[]): P
  * 本日の高期待値・注目馬10選。
  * オッズ未発表時は重い計算をせず0頭で待機。発表後は完成10頭のみ保存・表示する。
  */
+async function attachSpotlightConfirmedResults(
+  date: string,
+  picks: ExpectancyPick[]
+): Promise<ExpectancyPick[]> {
+  if (picks.length === 0) return picks
+  const raceIds = [...new Set(picks.map((pick) => `${date}|${pick.venue}|${pick.raceNo}`))]
+  const patches = await withSpotlightTimeout(
+    loadLiveRacePatches(raceIds).catch(() => null),
+    null,
+    SPOTLIGHT_DB_TIMEOUT_MS
+  )
+
+  let nextPicks = picks
+  let dbReached = false
+  if (patches && patches.size > 0) {
+    dbReached = true
+    const racesOfDay = raceIds
+      .map((raceId) => {
+        const patch = patches.get(raceId)
+        if (!patch) return null
+        const parts = raceId.split("|")
+        const venue = parts[1] ?? ""
+        const raceNo = Number(parts[2] ?? 0)
+        if (!venue || !Number.isFinite(raceNo) || raceNo <= 0) return null
+        return {
+          venue,
+          raceNo,
+          payouts: patch.hasPayouts ? patch.payouts : null,
+          results: patch.hasPayouts ? patch.results : null,
+          horses: patch.horses,
+        }
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null)
+    if (racesOfDay.length > 0) {
+      nextPicks = attachConfirmedToTop10Picks(date, nextPicks, racesOfDay)
+    }
+  }
+
+  const needsEntrySupplement = nextPicks.some((pick) => !pick.finish && !pick.scratched)
+  if (needsEntrySupplement) {
+    const entryRows = await withSpotlightTimeout(
+      (async () => {
+        const supabase = createServerSupabase()
+        const { data, error } = await supabase
+          .from("race_entries")
+          .select("venue,horse,finish,win_payout,place_payout")
+          .eq("date", date)
+          .limit(600)
+        if (error || !Array.isArray(data)) return null
+        return data as {
+          venue?: string | null
+          horse?: string | null
+          finish?: number | null
+          win_payout?: number | null
+          place_payout?: number | null
+        }[]
+      })().catch(() => null),
+      null,
+      SPOTLIGHT_DB_TIMEOUT_MS
+    )
+    if (entryRows && entryRows.length > 0) {
+      dbReached = true
+      const byVenueHorse = new Map<string, { finish: number; winPayout: number; placePayout: number }>()
+      for (const row of entryRows) {
+        const venue = String(row.venue ?? "").trim()
+        const horse = String(row.horse ?? "").replace(/[\s\u3000]+/g, "").trim()
+        const finish = Number(row.finish ?? 0)
+        if (!venue || !horse || !Number.isFinite(finish) || finish <= 0) continue
+        const winPayout = Number(row.win_payout ?? 0)
+        const placePayout = Number(row.place_payout ?? 0)
+        byVenueHorse.set(`${venue}|${horse}`, {
+          finish,
+          winPayout: Number.isFinite(winPayout) && winPayout > 0 ? winPayout : 0,
+          placePayout: Number.isFinite(placePayout) && placePayout > 0 ? placePayout : 0,
+        })
+      }
+      if (byVenueHorse.size > 0) {
+        nextPicks = nextPicks.map((pick) => {
+          if (pick.finish || pick.scratched) return pick
+          const key = `${pick.venue}|${String(pick.name ?? "").replace(/[\s\u3000]+/g, "").trim()}`
+          const found = byVenueHorse.get(key)
+          if (!found) return pick
+          return {
+            ...pick,
+            finish: found.finish,
+            winPayout: found.winPayout,
+            placePayout: found.placePayout,
+          }
+        })
+      }
+    }
+  }
+
+  if (!dbReached) {
+    const snapshotRaces = readFastRaceCardSnapshotsForDateFallback(date)
+    if (snapshotRaces.length > 0) {
+      nextPicks = attachConfirmedToTop10Picks(
+        date,
+        nextPicks,
+        snapshotRaces.map((race) => ({
+          venue: race.venue,
+          raceNo: race.raceNo,
+          payouts: race.payouts ?? null,
+          results: race.results ?? null,
+          horses: race.horses,
+        }))
+      )
+    }
+  }
+  return nextPicks
+}
+
 export async function cachedSpotlight(): Promise<SpotlightBody> {
   const now = Date.now()
   if (spotlightCache && now - spotlightCache.at < spotlightCache.ttl) return spotlightCache.body
@@ -386,20 +498,7 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
         }
       }
       if (picks.length > 0) {
-        const snapshotRaces = readFastRaceCardSnapshotsForDateFallback(day.date)
-        if (snapshotRaces.length > 0) {
-          picks = attachConfirmedToTop10Picks(
-            day.date,
-            picks,
-            snapshotRaces.map((race) => ({
-              venue: race.venue,
-              raceNo: race.raceNo,
-              payouts: race.payouts ?? null,
-              results: race.results ?? null,
-              horses: race.horses,
-            }))
-          )
-        }
+        picks = await attachSpotlightConfirmedResults(day.date, picks)
       }
       days.push({
         date: day.date,
@@ -428,10 +527,19 @@ export async function cachedSpotlight(): Promise<SpotlightBody> {
         isHybridTop10Complete(day.picks) ||
         (day.picks.length > 0 && day.locked === true)
     )
+    const hasUnconfirmedToday = days.some(
+      (day) => day.date === today && day.picks.some((pick) => !pick.finish && !pick.scratched)
+    )
     if (allLockedComplete || allReady) {
       spotlightCache = {
         at: Date.now(),
-        ttl: allLockedComplete ? SPOTLIGHT_LOCKED_TTL_MS : allReady ? SPOTLIGHT_COMPLETE_TTL_MS : SPOTLIGHT_TTL_MS,
+        ttl: allLockedComplete
+          ? SPOTLIGHT_LOCKED_TTL_MS
+          : hasUnconfirmedToday
+            ? SPOTLIGHT_TTL_MS
+            : allReady
+              ? SPOTLIGHT_COMPLETE_TTL_MS
+              : SPOTLIGHT_TTL_MS,
         body,
       }
     }

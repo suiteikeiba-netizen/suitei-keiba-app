@@ -1312,7 +1312,14 @@ function pushRaceHistory(id: string) {
         return
       }
       if (current && current.horses.some((horse) => horse.name !== "") && hasAnalysis) {
-        cachedJson<{ patch: LiveRacePatch | null }>(`/api/card?part=live&race=${encodeURIComponent(raceId)}`, "high")
+        const liveUrl = `/api/card?part=live&race=${encodeURIComponent(raceId)}`
+        const hasConfirmedCurrent = Boolean(
+          (current.payouts && current.payouts.length > 0) || (current.results && current.results.length > 0)
+        )
+        if (!hasConfirmedCurrent) {
+          dropCachedJson(liveUrl)
+        }
+        cachedJson<{ patch: LiveRacePatch | null }>(liveUrl, "high")
           .then((data) => {
             if (cancel || !data.patch) return
             const nextRace = applyLiveRacePatch(current, data.patch)

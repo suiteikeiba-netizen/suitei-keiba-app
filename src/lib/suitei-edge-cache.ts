@@ -1,7 +1,8 @@
 import cardLiveCacheVersion from "@/data/card-live-cache-version.json"
 
 const EDGE_CACHE_HEADER = "X-Suitei-Edge-Cache"
-const SUITEI_EDGE_CACHE_KEY = `v${cardLiveCacheVersion.version}`
+const CARD_LIVE_VERSION = String(cardLiveCacheVersion.version).trim()
+const SUITEI_EDGE_CACHE_KEY = `v${CARD_LIVE_VERSION}`
 
 type WorkersCacheStorage = CacheStorage & { default: Cache }
 
@@ -34,24 +35,48 @@ function suiteiPublicOrigin(): string {
 export function suiteiEdgeCacheUrlsForRace(origin: string, raceId: string): string[] {
   const base = origin.replace(/\/$/, "")
   const enc = encodeURIComponent(raceId)
+  const lv = encodeURIComponent(CARD_LIVE_VERSION)
   return [
     `${base}/api/card?part=race&race=${enc}`,
+    `${base}/api/card?part=race&race=${enc}&lv=${lv}`,
     `${base}/api/card?part=race&fast=1&race=${enc}`,
+    `${base}/api/card?part=race&race=${enc}&fast=1`,
+    `${base}/api/card?part=race&race=${enc}&fast=1&lv=${lv}`,
+    `${base}/api/card?part=race&fast=1&race=${enc}&lv=${lv}`,
     `${base}/api/card?part=stat&race=${enc}`,
+    `${base}/api/card?part=stat&race=${enc}&lv=${lv}`,
     `${base}/api/card?part=live&race=${enc}`,
+    `${base}/api/card?part=live&race=${enc}&lv=${lv}`,
     `${base}/api/ai-predictions?race=${enc}`,
   ]
 }
 
 export function suiteiEdgeCacheUrlsForMeeting(origin: string, date: string, venue: string): string[] {
   const base = origin.replace(/\/$/, "")
+  const dateEnc = encodeURIComponent(date)
   const venueEnc = encodeURIComponent(venue)
-  return [`${base}/api/card?part=meeting&date=${encodeURIComponent(date)}&venue=${venueEnc}`]
+  const lv = encodeURIComponent(CARD_LIVE_VERSION)
+  return [
+    `${base}/api/card?part=meeting&date=${dateEnc}&venue=${venueEnc}`,
+    `${base}/api/card?part=meeting&date=${dateEnc}&venue=${venueEnc}&lv=${lv}`,
+  ]
 }
 
 export function suiteiEdgeCacheSpotlightUrl(origin?: string): string {
   const base = (origin ?? suiteiPublicOrigin()).replace(/\/$/, "")
   return `${base}/api/card?part=spotlight`
+}
+
+export function suiteiEdgeCacheUrlsForSpotlight(origin?: string): string[] {
+  const base = (origin ?? suiteiPublicOrigin()).replace(/\/$/, "")
+  const lv = encodeURIComponent(CARD_LIVE_VERSION)
+  return [`${base}/api/card?part=spotlight`, `${base}/api/card?part=spotlight&lv=${lv}`]
+}
+
+export function suiteiEdgeCacheUrlsForRoi(origin?: string): string[] {
+  const base = (origin ?? suiteiPublicOrigin()).replace(/\/$/, "")
+  const lv = encodeURIComponent(CARD_LIVE_VERSION)
+  return [`${base}/api/card?part=roi`, `${base}/api/card?part=roi&lv=${lv}`]
 }
 
 export async function purgeSuiteiEdgeCacheUrls(urls: string[]): Promise<void> {

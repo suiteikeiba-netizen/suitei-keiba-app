@@ -788,9 +788,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
         })
     }
     fetchSpotlight(0)
+    const onSpotlightVisibility = () => {
+      if (document.visibilityState !== "visible") return
+      dropCachedJson(spotlightUrl)
+      fetchSpotlight(0)
+    }
+    document.addEventListener("visibilitychange", onSpotlightVisibility)
     return () => {
       cancel = true
       if (retryTimer !== null) clearTimeout(retryTimer)
+      document.removeEventListener("visibilitychange", onSpotlightVisibility)
     }
   }, [holdHeavy, isTop10Open])
 
@@ -813,17 +820,28 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   useEffect(() => {
     if (holdHeavy || !isHomeView) return
     let cancel = false
-    cachedJson<{ top10Records?: Top10RoiRecord[]; planRaces?: PlanRoiRace[] }>("/api/card?part=roi", "low")
-      .then((data) => {
-        if (cancel) return
-        setRoiRecords({
-          top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
-          planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
+    const roiUrl = "/api/card?part=roi"
+    const fetchRoi = () => {
+      cachedJson<{ top10Records?: Top10RoiRecord[]; planRaces?: PlanRoiRace[] }>(roiUrl, "low")
+        .then((data) => {
+          if (cancel) return
+          setRoiRecords({
+            top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
+            planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
+          })
         })
-      })
-      .catch(() => {})
+        .catch(() => {})
+    }
+    fetchRoi()
+    const onRoiVisibility = () => {
+      if (document.visibilityState !== "visible") return
+      dropCachedJson(roiUrl)
+      fetchRoi()
+    }
+    document.addEventListener("visibilitychange", onRoiVisibility)
     return () => {
       cancel = true
+      document.removeEventListener("visibilitychange", onRoiVisibility)
     }
   }, [holdHeavy, isHomeView])
 
