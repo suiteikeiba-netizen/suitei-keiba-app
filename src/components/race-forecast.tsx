@@ -9,6 +9,20 @@ import type { GradedSnsSourceInput } from "@/lib/sns-post-data"
 import { horseIdentityKey, type UpcomingHorse } from "@/lib/upcoming"
 import { cn } from "@/lib/utils"
 
+function formatPassRaceCommentary(text: string): string {
+  return text
+    .replace(/暫定本命◎/g, "暫定最上位評価の")
+    .replace(/本命◎/g, "最上位評価の")
+    .replace(/相手筆頭には○([^。]+?)を据える。/g, "次点評価の$1が続く。")
+    .replace(/相手筆頭には○/g, "次点評価の")
+    .replace(/◎・○軸から割引評価/g, "上位軸から割引評価")
+    .replace(/◎・○軸/g, "上位軸")
+    .replace(/上位印を軸に/g, "上位評価馬を軸に")
+    .replace(/上位印/g, "上位評価馬")
+    .replace(/×(?=\d+番|印|評価|降格|枠)/g, "")
+    .replace(/[◎○▲☆△]/g, "")
+}
+
 function ForecastTicketRoiBars({ tickets, best }: { tickets: TicketRoi[]; best: TicketName }) {
   const rows = tickets.filter((item) => Number.isFinite(item.roi)).slice(0, 6)
   if (rows.length === 0) {
@@ -187,7 +201,9 @@ export function RaceForecastPanel({
           </section>
           <section>
             <BubbleHeading>AI展開予想・分析見解</BubbleHeading>
-            <p className="mt-2 text-sm leading-7 text-foreground">{forecast.commentary}</p>
+            <p className="mt-2 text-sm leading-7 text-foreground">
+              {isDataPassRace ? formatPassRaceCommentary(forecast.commentary) : forecast.commentary}
+            </p>
           </section>
           <section>
             <BubbleHeading>券種別 期待回収率</BubbleHeading>
