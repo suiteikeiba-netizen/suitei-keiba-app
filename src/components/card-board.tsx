@@ -3852,6 +3852,45 @@ function pushRaceHistory(id: string) {
           isDataPassRace={isDataPassRace}
         />
       ) : null}
+      {race && gradedSnsSource && Boolean((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0) ? (
+        <section
+          aria-label="重賞結果報告"
+          className="rounded-2xl border border-[#1B4332]/25 bg-white px-3.5 py-3.5 shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-5"
+        >
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
+            <h3 className="text-xs font-bold tracking-[0.04em] text-[#1B4332] sm:text-sm">
+              【重賞結果報告】SNS投稿・結果画像出力（{race.raceName}）
+            </h3>
+            <span className="text-[11px] font-semibold text-[#4A5568]">
+              確定着順・払戻・AI印まとめ
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setHeaderSnsModalMode("instagram")}
+              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
+                <rect x="3" y="3" width="18" height="18" rx="5" />
+                <circle cx="12" cy="12" r="4" />
+                <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
+              </svg>
+              <span>重賞結果報告（Instagram）</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setHeaderSnsModalMode("x")}
+              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
+              <span>重賞結果報告（X）</span>
+            </button>
+          </div>
+        </section>
+      ) : null}
       {race ? (
         <div className="rounded-2xl border border-[#E2E8E4] bg-white p-3 shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:p-4">
           <RaceQuickNav

@@ -5849,6 +5849,117 @@ async function main() {
     failures: c36Failures,
   })
 
+  // --- チェック37：発走10分前ロック後の評価・印・買い目書換遮断 ＆ 重賞結果報告ボタン防衛ロック ---
+  const c37Failures: string[] = []
+  const c37Details: string[] = []
+  {
+    const routeSrc37 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const boardSrc37 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const roiChartSrc37 = readFileSync(resolve(root, "src/components/ticket-roi-chart.tsx"), "utf8")
+    const defenseAborts =
+      ((globalThis as { __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[] })
+        .__suiteiDefenseLockAborts ??= [])
+
+    // (a) overlayRacePayload および全 applyStatBadgesToEvaluated 呼び出しが lockStatus.locked === true を遮断していること
+    const overlayIdx = routeSrc37.indexOf("async function overlayRacePayload(")
+    const overlayEnd = routeSrc37.indexOf("async function overlayMeetingItems(", overlayIdx)
+    const overlayBody = overlayIdx >= 0 && overlayEnd > overlayIdx ? routeSrc37.slice(overlayIdx, overlayEnd) : ""
+
+    const overlayLockedGuardOk =
+      overlayBody.includes("const lockedRace = finished.analysis.lockStatus.locked === true") &&
+      overlayBody.includes("const nextEvaluated = lockedRace") &&
+      overlayBody.includes("? finished.analysis.evaluated") &&
+      overlayBody.includes("const withFinalMarks = lockedRace ? updated : withLiveMarks(updated)")
+    if (!overlayLockedGuardOk) {
+      c37Failures.push("src/app/api/card/route.ts の overlayRacePayload にロック済み evaluated・marks 書換遮断ガードがない")
+      defenseAborts.push({
+        rule: "発走10分前ロック済みレースの evaluated・marks 書換遮断違反",
+        file: "src/app/api/card/route.ts (overlayRacePayload)",
+        actual: "lockStatus.locked 時の applyStatBadgesToEvaluated / evaluated 書換ガード欠落",
+        expected: "lockedRace === true 時は finished.analysis.evaluated と marks をそのまま保持",
+        risk: "発走10分前ロック後にAIスコア・ランク・内訳・期待値が書き換わる",
+      })
+    }
+
+    // route.ts 内の全 applyStatBadgesToEvaluated( 呼び出しに locked ガードがあること
+    const applyCalls = [...routeSrc37.matchAll(/applyStatBadgesToEvaluated\(/g)]
+    for (const match of applyCalls) {
+      const pos = match.index ?? 0
+      const windowBefore = routeSrc37.slice(Math.max(0, pos - 220), pos)
+      if (!windowBefore.includes("lockedRace") && !windowBefore.includes("analysis.lockStatus.locked")) {
+        c37Failures.push("src/app/api/card/route.ts にロック判定なしで applyStatBadgesToEvaluated を呼ぶ箇所がある")
+        defenseAborts.push({
+          rule: "ロック判定なしの applyStatBadgesToEvaluated 呼び出し検出",
+          file: "src/app/api/card/route.ts",
+          actual: "locked チェックなしで applyStatBadgesToEvaluated を実行",
+          expected: "全呼び出し箇所で lockStatus.locked === true 時にスキップ",
+          risk: "ロック確定後にスコア・ランクが再計算されて変動する",
+        })
+      }
+    }
+
+    // 一時ロック（lockedFromDb: false）の永続保存遮断ガード
+    const transientGuardOk =
+      routeSrc37.includes("const transientSealedRaceIds = new Set<string>()") &&
+      routeSrc37.includes("if (transientSealedRaceIds.has(payload.race.id)) return false") &&
+      routeSrc37.includes("if (transientSealedRaceIds.has(payload.race.id)) return")
+    if (!transientGuardOk) {
+      c37Failures.push("src/app/api/card/route.ts に一時ロック（lockedFromDb: false）の永続保存遮断ガードがない")
+      defenseAborts.push({
+        rule: "発走10分前隙間時間の一時ロック永続保存遮断違反",
+        file: "src/app/api/card/route.ts (sealOpenRace / persistCompletePack / shouldPersistRace)",
+        actual: "transientSealedRaceIds ガード欠落",
+        expected: "一時ロックは card-pack-v1 / card-cache へ永続保存しない",
+        risk: "バッチ保存完了前の仮ロック数値が永続キャッシュへ固定される",
+      })
+    }
+
+    // (b) 「重賞結果報告」ボタンが card-board.tsx および ticket-roi-chart.tsx に存在すること
+    const boardReportOk =
+      boardSrc37.includes('aria-label="重賞結果報告"') &&
+      boardSrc37.includes("重賞結果報告（Instagram）") &&
+      boardSrc37.includes("重賞結果報告（X）")
+    if (!boardReportOk) {
+      c37Failures.push("src/components/card-board.tsx に確定重賞向け「重賞結果報告」ボタンが存在しない")
+      defenseAborts.push({
+        rule: "重賞レース画面の「重賞結果報告」ボタン欠落",
+        file: "src/components/card-board.tsx",
+        actual: "重賞結果報告ボタンの描画コードが未検出",
+        expected: "確定重賞の払戻直下に Instagram / X の重賞結果報告ボタンを描画",
+        risk: "重賞確定後にユーザーが結果報告ボタンへ到達できない",
+      })
+    }
+
+    const roiReportOk =
+      roiChartSrc37.includes("【重賞結果報告】") &&
+      roiChartSrc37.includes("buildGradedRoiReportSummary") &&
+      roiChartSrc37.includes("handleSaveGradedImage") &&
+      roiChartSrc37.includes("handleOpenXPost")
+    if (!roiReportOk) {
+      c37Failures.push("src/components/ticket-roi-chart.tsx に2区分回収率統計の「重賞結果報告」ボタンが存在しない")
+      defenseAborts.push({
+        rule: "2区分回収率統計の「重賞結果報告」ボタン欠落",
+        file: "src/components/ticket-roi-chart.tsx",
+        actual: "重賞結果報告ボタン・SNS出力ハンドラが未検出",
+        expected: "重賞確定レース存在時に2区分回収率統計下部へ重賞結果報告ボタンを描画",
+        risk: "トップページ回収率統計から重賞結果報告を行えない",
+      })
+    }
+
+    if (c37Failures.length === 0) {
+      c37Details.push(
+        "ロック済み evaluated・marks 書換遮断OK ／ 一時ロック永続保存遮断OK ／ 重賞レース画面＆回収率統計「重賞結果報告」ボタン維持OK"
+      )
+    }
+  }
+  results.push({
+    id: "37",
+    title: "発走10分前ロック後スコア・印書換遮断 ＆ 重賞結果報告ボタン防衛ロック",
+    passed: c37Failures.length === 0,
+    details: c37Details,
+    failures: c37Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

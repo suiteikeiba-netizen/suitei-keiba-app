@@ -203,16 +203,14 @@ export function TicketRoiChart({
   const planCounted = planStats.reduce((max, item) => Math.max(max, item.summary.races), 0)
   const gradedReportSummary = useMemo(
     () =>
-      category === "graded"
-        ? buildGradedRoiReportSummary({
-            planRaces,
-            gradedDetails,
-            year,
-            month,
-            periodLabel: period,
-          })
-        : null,
-    [category, gradedDetails, month, period, planRaces, year]
+      buildGradedRoiReportSummary({
+        planRaces,
+        gradedDetails,
+        year,
+        month,
+        periodLabel: period,
+      }),
+    [gradedDetails, month, period, planRaces, year]
   )
 
   const flashSnsNotice = (message: string) => {
@@ -466,7 +464,7 @@ export function TicketRoiChart({
                 <div className="rounded-xl border border-[#1B4332]/20 bg-[#F8F9F6] px-3 py-3">
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-1">
                     <p className="text-xs font-bold text-[#1B4332]">
-                      【重賞専用】SNS結果報告（対象 {gradedReportSummary.raceCount}レースのみ）
+                      【重賞結果報告】重賞専用SNS出力（対象 {gradedReportSummary.raceCount}レースのみ）
                     </p>
                     <span className="text-[11px] font-semibold tabular-nums text-[#4A5568]">
                       合計 {gradedReportSummary.totalStake.toLocaleString("ja-JP")}円 →{" "}

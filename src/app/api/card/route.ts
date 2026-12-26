@@ -339,6 +339,8 @@ function isRacePastCutoff(race: UpcomingRace) {
   return isPastLockCutoff(race.meetingDate, race.postTime, Date.now(), hasConfirmedResult)
 }
 
+const transientSealedRaceIds = new Set<string>()
+
 function sealOpenRace(payload: RacePayload): RacePayload {
   const race = payload.race
   const hasConfirmedResult = Boolean((race.payouts && race.payouts.length > 0) || (race.results && race.results.length > 0))
@@ -351,6 +353,7 @@ function sealOpenRace(payload: RacePayload): RacePayload {
     lockedAt: new Date().toISOString(),
     updatedAt: payload.analysis.lockStatus.timestampAt,
   })
+  transientSealedRaceIds.add(race.id)
   return {
     ...payload,
     analysis: {
@@ -429,6 +432,7 @@ function shouldPersistRace(payload: RacePayload) {
   if (!isOpenMeetingDate(payload.race.meetingDate)) return false
   if (isPreDrawRace(payload.race)) return false
   if (!racePayloadHasUsableAi(payload)) return false
+  if (transientSealedRaceIds.has(payload.race.id)) return false
   if (payload.analysis.lockStatus.locked) {
     return (
       (payload.analysis.forecast?.marks?.length ?? 0) > 0 &&
@@ -441,7 +445,7 @@ function shouldPersistRace(payload: RacePayload) {
 /** 過去走0件ガードを通過した評価を、その場で共有キャッシュへ上書きする。 */
 function publishRace(payload: RacePayload) {
   rememberRace(payload)
-  if (payload.analysis.lockStatus.locked && isFullyImmutableSnapshot(payload)) {
+  if (!transientSealedRaceIds.has(payload.race.id) && payload.analysis.lockStatus.locked && isFullyImmutableSnapshot(payload)) {
     saveImmutableSnapshot(payload)
   }
   if (!shouldPersistRace(payload)) return payload
@@ -529,6 +533,8 @@ async function computeSingleRacePayload(
     throw new Error("LOCKED_SNAPSHOT_UNAVAILABLE")
   }
   if (canServeFrozenAnalysis(rawRace, frozenSnapshot)) {
+    transientSealedRaceIds.delete(rawRace.id)
+    sealedOpenRaces.delete(rawRace.id)
     return publishRace(frozenRacePayload(rawRace, asOf, frozenSnapshot))
   }
   if (isOpenMeetingDate(rawRace.meetingDate)) {
@@ -953,6 +959,7 @@ function isSealedCompletePack(payload: RacePayload, asOf = todayInTokyo()) {
 const completePackWritten = new Set<string>()
 
 function persistCompletePack(payload: RacePayload, force = false) {
+  if (transientSealedRaceIds.has(payload.race.id)) return
   if (!isSealedCompletePack(payload)) return
   saveImmutableSnapshot(payload)
   if (!force && completePackWritten.has(payload.race.id)) return
@@ -1379,26 +1386,31 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
     ])
     if (statBoard && isStatBoardRealReady(statBoard)) {
       const raceWithSpeed = applySpeedIndexFromStatBoard(finished.race, statBoard)
+      const lockedRace = finished.analysis.lockStatus.locked === true
       const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
-      for (const horseView of statBoard.horses) {
-        if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
-        if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
+      if (!lockedRace) {
+        for (const horseView of statBoard.horses) {
+          if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
+          if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
+        }
       }
-      const nextEvaluated = applyStatBadgesToEvaluated(
-        raceWithSpeed,
-        finished.analysis.evaluated,
-        ai,
-        badgesByKey
-      )
-      const updated: RacePayload = {
-        ...finished,
-        race: raceWithSpeed,
-        analysis: {
-          ...finished.analysis,
-          evaluated: nextEvaluated,
-        },
-      }
-      const withFinalMarks = finished.analysis.lockStatus.locked ? updated : withLiveMarks(updated)
+      const nextEvaluated = lockedRace
+        ? finished.analysis.evaluated
+        : applyStatBadgesToEvaluated(raceWithSpeed, finished.analysis.evaluated, ai, badgesByKey)
+      const updated: RacePayload = lockedRace
+        ? {
+            ...finished,
+            race: raceWithSpeed,
+          }
+        : {
+            ...finished,
+            race: raceWithSpeed,
+            analysis: {
+              ...finished.analysis,
+              evaluated: nextEvaluated,
+            },
+          }
+      const withFinalMarks = lockedRace ? updated : withLiveMarks(updated)
       const finalMarks = withFinalMarks.analysis.forecast.marks
       const marksChanged = marksSignature(finalMarks) !== marksSignature(finished.analysis.forecast.marks)
       const needsFinalBoard =
