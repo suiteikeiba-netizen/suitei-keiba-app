@@ -24,7 +24,7 @@ import {
 import { addIsoDays, todayInTokyo } from "@/lib/window"
 
 const ROI_CACHE_MS = 60 * 1000
-const ROI_DB_TIMEOUT_MS = 3_000
+const ROI_DB_TIMEOUT_MS = 6_000
 
 function withRoiDbTimeout<T>(promise: PromiseLike<T>, fallback: T, ms = ROI_DB_TIMEOUT_MS): Promise<T> {
   return new Promise<T>((resolve) => {
@@ -430,7 +430,9 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const logs = await withRoiDbTimeout(readMarkLogs(supabase, fromDate), null)
     if (!logs) {
       const fallback = buildFallbackRoiRecords(fromDate, asOf)
-      roiCache = { at: Date.now(), data: fallback }
+      if (fallback.top10Records.length > 0 || fallback.ticketRaces.length > 0) {
+        roiCache = { at: Date.now(), data: fallback }
+      }
       return fallback
     }
     const top10ByDate = new Map<string, Record<string, unknown>>()
@@ -465,7 +467,9 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const upcomingRows = await withRoiDbTimeout(readPayoutRowsForRaces(supabase, [...payoutRaceIds]), null)
     if (!upcomingRows) {
       const fallback = buildFallbackRoiRecords(fromDate, asOf)
-      roiCache = { at: Date.now(), data: fallback }
+      if (fallback.top10Records.length > 0 || fallback.ticketRaces.length > 0) {
+        roiCache = { at: Date.now(), data: fallback }
+      }
       return fallback
     }
     const upcomingByRaceId = confirmedRacesFromRows(upcomingRows, fromDate)

@@ -159,6 +159,11 @@ function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
       return true
     }
   }
+  if (part === "roi") {
+    const top10 = Array.isArray(record.top10Records) ? record.top10Records : []
+    const plans = Array.isArray(record.planRaces) ? record.planRaces : []
+    if (top10.length === 0 || plans.length === 0) return true
+  }
   if (part === "meeting" && Array.isArray(record.items) && record.items.length === 0) return true
   if (!part && Array.isArray(record.races) && record.races.length === 0) return true
   return false

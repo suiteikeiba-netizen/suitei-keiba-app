@@ -1951,28 +1951,36 @@ const readSharedSpotlight = unstable_cache(
   { revalidate: CARD_REVALIDATE_SECONDS }
 )
 
+async function fetchRoiPayloadOnce() {
+  const [body, planRaces] = await Promise.all([
+    withTimeoutFallback(
+      loadRoiRecords().catch(() => ({
+        fromDate: ROI_STATS_START,
+        top10Records: [],
+        ticketRaces: [],
+      })),
+      10_000,
+      {
+        fromDate: ROI_STATS_START,
+        top10Records: [],
+        ticketRaces: [],
+      }
+    ),
+    withTimeoutFallback(loadPlanRoiRaces().catch(() => []), 10_000, []),
+  ])
+  return { ...body, planRaces }
+}
+
 const readSharedRoi = unstable_cache(
   async (asOf: string) => {
     void asOf
-    const [body, planRaces] = await Promise.all([
-      withTimeoutFallback(
-        loadRoiRecords().catch(() => ({
-          fromDate: ROI_STATS_START,
-          top10Records: [],
-          ticketRaces: [],
-        })),
-        6_000,
-        {
-          fromDate: ROI_STATS_START,
-          top10Records: [],
-          ticketRaces: [],
-        }
-      ),
-      withTimeoutFallback(loadPlanRoiRaces().catch(() => []), 6_000, []),
-    ])
-    return { ...body, planRaces }
+    const payload = await fetchRoiPayloadOnce()
+    if (payload.top10Records.length === 0 || payload.planRaces.length === 0) {
+      throw new Error("EMPTY_ROI_DATA")
+    }
+    return payload
   },
-  ["card-roi-response-v3-20261226"],
+  ["card-roi-response-v4-20261226"],
   { revalidate: 10 * 60 }
 )
 
@@ -2373,8 +2381,20 @@ async function handleCardGet(request: Request) {
   }
 
   if (part === "roi") {
-    const body = await readSharedRoi(todayInTokyo())
-    return json(body, EDGE_CACHE_LIVE)
+    try {
+      const body = await readSharedRoi(todayInTokyo())
+      const isEmpty = body.top10Records.length === 0 || body.planRaces.length === 0
+      return json(body, isEmpty ? EDGE_CACHE_UNCONFIRMED : EDGE_CACHE_LIVE)
+    } catch {
+      const fresh = await fetchRoiPayloadOnce().catch(() => ({
+        fromDate: ROI_STATS_START,
+        top10Records: [],
+        ticketRaces: [],
+        planRaces: [],
+      }))
+      const isEmpty = fresh.top10Records.length === 0 || fresh.planRaces.length === 0
+      return json(fresh, isEmpty ? EDGE_CACHE_UNCONFIRMED : EDGE_CACHE_LIVE)
+    }
   }
 
   const target = url.searchParams.get("target") ?? ""

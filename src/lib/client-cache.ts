@@ -104,14 +104,50 @@ function isSessionPersistable(url: string): boolean {
   )
 }
 
+let staleSessionPurged = false
+
+function purgeStaleVersionSessionCache(): void {
+  if (typeof window === "undefined" || staleSessionPurged) return
+  staleSessionPurged = true
+  try {
+    const expectedToken = `lv=${CARD_LIVE_CACHE_VERSION}`
+    const keysToRemove: string[] = []
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const key = window.sessionStorage.key(i)
+      if (!key || !key.startsWith(SESSION_CACHE_PREFIX)) continue
+      if (key.includes("/api/card") && !key.includes(expectedToken)) {
+        keysToRemove.push(key)
+      }
+    }
+    for (const key of keysToRemove) {
+      window.sessionStorage.removeItem(key)
+    }
+  } catch {
+    // ストレージアクセス不可時は無視
+  }
+}
+
 function readSessionCache(requestUrl: string): CacheEntry | undefined {
   if (typeof window === "undefined" || !isSessionPersistable(requestUrl)) return undefined
+  purgeStaleVersionSessionCache()
+  if (requestUrl.includes("/api/card")) {
+    const match = /[?&]lv=([^&]+)/.exec(requestUrl)
+    if (!match || match[1] !== CARD_LIVE_CACHE_VERSION) return undefined
+  }
   try {
-    const raw = window.sessionStorage.getItem(`${SESSION_CACHE_PREFIX}${requestUrl}`)
+    const storageKey = `${SESSION_CACHE_PREFIX}${requestUrl}`
+    const raw = window.sessionStorage.getItem(storageKey)
     if (!raw) return undefined
     const parsed = JSON.parse(raw) as Partial<CacheEntry>
     if (typeof parsed.at !== "number" || parsed.data === undefined) return undefined
-    if (Date.now() - parsed.at > SESSION_FALLBACK_MAX_AGE_MS) return undefined
+    if (Date.now() - parsed.at > SESSION_FALLBACK_MAX_AGE_MS) {
+      window.sessionStorage.removeItem(storageKey)
+      return undefined
+    }
+    if (isUnconfirmedLivePayload(requestUrl, parsed.data)) {
+      window.sessionStorage.removeItem(storageKey)
+      return undefined
+    }
     return { at: parsed.at, data: parsed.data }
   } catch {
     return undefined
