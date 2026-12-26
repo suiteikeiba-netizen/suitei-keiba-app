@@ -213,12 +213,11 @@ function ExpectancySnsModal({
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
 
-  const activePhase: ExpectancySnsPhase =
-    phase === "result" && hasResult
-      ? "result"
-      : !isInstagram && phase === "update"
-        ? "update"
-        : "forecast"
+  const activePhase: ExpectancySnsPhase = hasResult
+    ? "result"
+    : !isInstagram && phase === "update"
+      ? "update"
+      : "forecast"
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -408,9 +407,9 @@ function ExpectancySnsModal({
             </button>
           </div>
 
-          {/* 段階切替ステップUI（Instagram：2段階 ／ X：3段階） ＆ 保存ボタン */}
+          {/* 段階切替ステップUI（開催前のみ表示・確定後は結果報告画面を直接表示） ＆ 保存ボタン */}
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            {isInstagram ? (
+            {hasResult ? null : isInstagram ? (
               <div
                 role="tablist"
                 aria-label="Instagram投稿段階切替"
