@@ -55,7 +55,15 @@ import {
 } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
 import { loadPlanRoiRaces } from "@/lib/stat-roi"
-import { buildStatBoard, emptyMaterials, isStatBoardBaselineReady, type StatBoard } from "@/lib/stat-plan"
+import {
+  buildStatBoard,
+  emptyMaterials,
+  isStatBoardBaselineReady,
+  isStatBoardConsistentWithMarks,
+  marksSignature,
+  reconcileStatBoardWithMarks,
+  type StatBoard,
+} from "@/lib/stat-plan"
 import { readBoardMeetingIndexSnapshot } from "@/lib/board-index-snapshot"
 import { readFastRaceCardSnapshotFallback, readFastRaceCardSnapshotsForDateFallback } from "@/lib/fast-race-snapshot"
 import { readBundledFrozenRaceSnapshot } from "@/lib/frozen-race-snapshot"
@@ -379,7 +387,16 @@ function withLiveMarks(payload: RacePayload): RacePayload {
     if (!evaluation) return payload
     rows.push({ horse, evaluation })
   }
-  const marks = selectMarks(rows, payload.aiPrediction ?? payload.analysis.aiPrediction ?? null)
+  const race = payload.race
+  const ai = payload.aiPrediction ?? payload.analysis.aiPrediction ?? null
+  const marks = selectMarks(rows, ai, {
+    surface: race.surface,
+    distance: race.distance,
+    chaosLevel: payload.analysis.diagnosis?.level ?? null,
+    venue: race.venue,
+    trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
+    meetingDate: race.meetingDate,
+  })
   return {
     ...payload,
     analysis: {
@@ -883,8 +900,8 @@ const statBoardInputs = new Map<
 >()
 
 const readSharedStatBoard = unstable_cache(
-  async (raceId: string, bucket: string) => {
-    const input = statBoardInputs.get(`${raceId}|${bucket}`)
+  async (raceId: string, bucket: string, signature: string) => {
+    const input = statBoardInputs.get(`${raceId}|${bucket}|${signature}`)
     if (!input) throw new Error("STAT_INPUT_MISS")
     return loadStatBoardForRace(input.race, input.evaluated, input.ai, input.locked ?? null, input.marks)
   },
@@ -1055,7 +1072,9 @@ function saveImmutableStatBoard(raceId: string, board: StatBoard) {
 
 function statBoardOddsSignature(
   race: RacePayload["race"],
-  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null
+  locked: RacePayload["analysis"]["lockedOddsByNumber"] | null,
+  marks: RacePayload["analysis"]["forecast"]["marks"],
+  ai: RaceAiPredictionBundle | null
 ) {
   const parts = race.horses
     .filter((horse) => !horse.scratched)
@@ -1070,7 +1089,9 @@ function statBoardOddsSignature(
       })
       return `${horse.number}:${resolved.popularity}:${resolved.winOdds}`
     })
-  return `${locked ? "L" : "U"}|${parts.join(",")}`
+  const markSig = marksSignature(marks)
+  const aiPredictedAt = raceAiPredictedAtMs(ai)
+  return `${locked ? "L" : "U"}|${parts.join(",")}|M:${markSig}|A:${aiPredictedAt}`
 }
 
 function loadCachedStatBoard(
@@ -1081,26 +1102,33 @@ function loadCachedStatBoard(
   marks: RacePayload["analysis"]["forecast"]["marks"]
 ) {
   const isImmutable = Boolean(locked) || race.meetingDate < todayInTokyo()
+  const signature = statBoardOddsSignature(race, locked, marks, ai)
   if (isImmutable) {
     const pinnedBoard = immutableStatBoardCache.get(race.id)
-    if (pinnedBoard && isStatBoardBaselineReady(pinnedBoard)) return Promise.resolve(pinnedBoard)
+    if (
+      pinnedBoard &&
+      isStatBoardBaselineReady(pinnedBoard) &&
+      isStatBoardConsistentWithMarks(pinnedBoard, marks, exemptAxisNumbersOf(evaluated))
+    ) {
+      return Promise.resolve(pinnedBoard)
+    }
   }
-  const signature = statBoardOddsSignature(race, locked)
   const hit = statBoardCache.get(race.id)
   if (
     hit &&
     isStatBoardBaselineReady(hit.board) &&
-    (isImmutable ? hit.signature === signature : Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)
+    hit.signature === signature &&
+    (isImmutable || Date.now() - hit.at < CARD_REVALIDATE_SECONDS * 1000)
   ) {
     if (isImmutable) saveImmutableStatBoard(race.id, hit.board)
     return Promise.resolve(hit.board)
   }
   const bucket = isImmutable ? "locked" : String(Math.floor(Date.now() / (CARD_REVALIDATE_SECONDS * 1000)))
-  const inflightKey = `${race.id}|${bucket}`
+  const inflightKey = `${race.id}|${bucket}|${signature}`
   const pending = statBoardInflight.get(inflightKey)
   if (pending) return pending
   statBoardInputs.set(inflightKey, { race, evaluated, ai, locked: locked ?? null, marks })
-  const task = readSharedStatBoard(race.id, bucket)
+  const task = readSharedStatBoard(race.id, bucket, signature)
     .catch((error) => {
       if (!errorText(error).includes("STAT_INPUT_MISS")) throw error
       return loadStatBoardForRace(race, evaluated, ai, locked ?? null, marks)
@@ -1118,6 +1146,62 @@ function loadCachedStatBoard(
     })
   statBoardInflight.set(inflightKey, task)
   return task
+}
+
+function buildEvalSnapByKey(evaluated: RacePayload["analysis"]["evaluated"]): Parameters<typeof buildStatBoard>[1] {
+  const evalByKey: Parameters<typeof buildStatBoard>[1] = {}
+  for (const row of evaluated) {
+    const snap = {
+      lowRoiCount: row.evaluation.lowRoiCount ?? 0,
+      highRoiCount: row.evaluation.highRoiCount ?? 0,
+      goodFactorCount: row.evaluation.goodFactorCount ?? 0,
+      modalHotCount: row.evaluation.modal15?.hotCount,
+      modalColdCount: row.evaluation.modal15?.coldCount,
+      modalColdAxes: extractColdAxes(row.evaluation),
+      modalCourseHotCount: extractCourseHotCount(row.evaluation),
+      pureModalScore: row.evaluation.modal15?.pureScore,
+      pedigreeTurf: row.evaluation.pedigreeTurf,
+      cushionPedigree: row.evaluation.cushionPedigree,
+      firstTimeTreasure: row.evaluation.firstTimeTreasure,
+      speedIndexTreasure: row.evaluation.speedIndexTreasure,
+      heavyTurfPci: row.evaluation.heavyTurfPci,
+      paceTreasure: row.evaluation.paceTreasure,
+      reboundFrontRunner: row.evaluation.reboundFrontRunner,
+      gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
+      dirtOuterDebut: row.evaluation.dirtOuterDebut,
+      cautionRescue: buildCautionRescueContext(row.evaluation),
+    }
+    if (row.horseNumber > 0) evalByKey[String(row.horseNumber)] = snap
+    if (row.horseName) evalByKey[`name:${row.horseName.trim()}`] = snap
+  }
+  return evalByKey
+}
+
+function exemptAxisNumbersOf(evaluated: RacePayload["analysis"]["evaluated"]): Set<number> {
+  const exempt = new Set<number>()
+  for (const row of evaluated) {
+    if (row.horseNumber <= 0) continue
+    if (row.evaluation.lowRoi || row.evaluation.jockeyGateDanger) {
+      exempt.add(row.horseNumber)
+    }
+  }
+  return exempt
+}
+
+function ensureConsistentStatBoard(payload: RacePayload): RacePayload {
+  const board = payload.statBoard
+  if (!board) return payload
+  const marks = payload.analysis?.forecast?.marks ?? []
+  const exempt = exemptAxisNumbersOf(payload.analysis?.evaluated ?? [])
+  const reconciled = reconcileStatBoardWithMarks(
+    board,
+    payload.race,
+    buildEvalSnapByKey(payload.analysis?.evaluated ?? []),
+    payload.analysis?.aiPrediction ?? payload.aiPrediction ?? null,
+    marks,
+    exempt
+  )
+  return reconciled === board ? payload : { ...payload, statBoard: reconciled }
 }
 
 function hasTrainingMetaEntries(meta: Record<string, unknown> | null | undefined): boolean {
@@ -1198,12 +1282,18 @@ function fastRaceBody(payload: RacePayload) {
   const hasAnalysis = Boolean(enrichedAnalysis?.forecast && enrichedAnalysis.evaluated?.length)
   const statReady = isStatBoardBaselineReady(cachedBoard)
   if (cachedBoard) {
-    return {
+    const safePayload = ensureConsistentStatBoard({
       race: shown.race,
       analysis: enrichedAnalysis,
       aiPrediction: enrichedAi,
       statBoard: cachedBoard,
-      partial: !hasAnalysis || (!statReady && !enrichedAnalysis.lockStatus.locked),
+    })
+    return {
+      race: safePayload.race,
+      analysis: safePayload.analysis,
+      aiPrediction: safePayload.aiPrediction,
+      statBoard: safePayload.statBoard ?? cachedBoard,
+      partial: !hasAnalysis || (!statReady && !safePayload.analysis.lockStatus.locked),
     }
   }
   return {
@@ -1308,10 +1398,30 @@ async function overlayRacePayload(payload: RacePayload, skipLivePatch = false): 
           evaluated: nextEvaluated,
         },
       }
-      const merged = finished.analysis.lockStatus.locked
-        ? { ...updated, statBoard }
-        : { ...withLiveMarks(updated), statBoard }
-      if (isImmutableRace(merged)) saveImmutableStatBoard(merged.race.id, statBoard)
+      const withFinalMarks = finished.analysis.lockStatus.locked ? updated : withLiveMarks(updated)
+      const finalMarks = withFinalMarks.analysis.forecast.marks
+      const marksChanged = marksSignature(finalMarks) !== marksSignature(finished.analysis.forecast.marks)
+      const needsFinalBoard =
+        marksChanged ||
+        !isStatBoardConsistentWithMarks(statBoard, finalMarks, exemptAxisNumbersOf(withFinalMarks.analysis.evaluated))
+      let finalStatBoard = statBoard
+      if (needsFinalBoard) {
+        const rebuiltBoard = await Promise.race([
+          loadCachedStatBoard(
+            withFinalMarks.race,
+            withFinalMarks.analysis.evaluated,
+            ai,
+            locked,
+            finalMarks
+          ),
+          new Promise<null>((resolve) => setTimeout(() => resolve(null), STAT_BOARD_OVERLAY_TIMEOUT_MS)),
+        ]).catch(() => null)
+        if (rebuiltBoard && isStatBoardRealReady(rebuiltBoard)) {
+          finalStatBoard = rebuiltBoard
+        }
+      }
+      const merged = ensureConsistentStatBoard({ ...withFinalMarks, statBoard: finalStatBoard })
+      if (isImmutableRace(merged) && merged.statBoard) saveImmutableStatBoard(merged.race.id, merged.statBoard)
       saveImmutableSnapshot(merged)
       persistCompletePack(merged)
       return merged
@@ -1664,45 +1774,17 @@ function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | n
   const analysis = hasBundledFrozen
     ? computeRaceAnalysis(fallbackRace, [], asOf, usableAi, bundledFrozen)
     : computeRaceAnalysis(fallbackRace, [], asOf, usableAi, null)
-  const evalByKey: Record<
-    string,
-    {
-      lowRoiCount: number
-      highRoiCount: number
-      goodFactorCount: number
-      modalHotCount?: number
-      modalColdCount?: number
-      modalColdAxes?: string[]
-      modalCourseHotCount?: number
-      pureModalScore?: number
-      cautionRescue?: ReturnType<typeof buildCautionRescueContext>
-    }
-  > = {}
-  for (const row of analysis.evaluated) {
-    const snap = {
-      lowRoiCount: row.evaluation.lowRoiCount ?? 0,
-      highRoiCount: row.evaluation.highRoiCount ?? 0,
-      goodFactorCount: row.evaluation.goodFactorCount ?? 0,
-      modalHotCount: row.evaluation.modal15?.hotCount,
-      modalColdCount: row.evaluation.modal15?.coldCount,
-      modalColdAxes: extractColdAxes(row.evaluation),
-      modalCourseHotCount: extractCourseHotCount(row.evaluation),
-      pureModalScore: row.evaluation.modal15?.pureScore,
-      cautionRescue: buildCautionRescueContext(row.evaluation),
-    }
-    if (row.horseNumber > 0) evalByKey[String(row.horseNumber)] = snap
-    if (row.horseName) evalByKey[`name:${row.horseName.trim()}`] = snap
-  }
-  const statBoard = buildStatBoard(
+  const evalByKey = buildEvalSnapByKey(analysis.evaluated)
+  const initialStatBoard = buildStatBoard(
     fallbackRace,
     evalByKey,
     usableAi,
     emptyMaterials(),
     analysis.forecast.marks
   )
-  const raceWithSpeed = applySpeedIndexFromStatBoard(fallbackRace, statBoard)
+  const raceWithSpeed = applySpeedIndexFromStatBoard(fallbackRace, initialStatBoard)
   const badgesByKey: Record<string, readonly { id?: string; label: string }[]> = {}
-  for (const horseView of statBoard.horses) {
+  for (const horseView of initialStatBoard.horses) {
     if (horseView.number > 0) badgesByKey[String(horseView.number)] = horseView.badges
     if (horseView.name) badgesByKey[`name:${horseView.name.trim()}`] = horseView.badges
   }
@@ -1716,9 +1798,17 @@ function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | n
       evaluated: nextEvaluated,
     },
     aiPrediction: usableAi,
-    statBoard,
+    statBoard: initialStatBoard,
   }
-  return updated.analysis.lockStatus.locked ? updated : { ...withLiveMarks(updated), statBoard }
+  const withFinalMarks = updated.analysis.lockStatus.locked ? updated : withLiveMarks(updated)
+  const finalStatBoard = buildStatBoard(
+    withFinalMarks.race,
+    buildEvalSnapByKey(withFinalMarks.analysis.evaluated),
+    usableAi,
+    emptyMaterials(),
+    withFinalMarks.analysis.forecast.marks
+  )
+  return ensureConsistentStatBoard({ ...withFinalMarks, statBoard: finalStatBoard })
 }
 
 function withTimeoutFallback<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
@@ -2047,17 +2137,31 @@ async function handleCardGet(request: Request) {
     }
     const immutable = immutableSnapshotCache.get(raceId)
     if (immutable?.statBoard && isStatBoardBaselineReady(immutable.statBoard)) {
-      return json({ raceId, statBoard: immutable.statBoard, locked: true }, EDGE_CACHE_LOCKED)
-    }
-    const pinnedBoard = immutableStatBoardCache.get(raceId)
-    if (pinnedBoard && isStatBoardBaselineReady(pinnedBoard)) {
-      return json({ raceId, statBoard: pinnedBoard, locked: true }, EDGE_CACHE_LOCKED)
+      const safeImmutable = ensureConsistentStatBoard(immutable)
+      return json(
+        {
+          raceId,
+          statBoard: safeImmutable.statBoard ?? null,
+          analysis: safeImmutable.analysis,
+          locked: true,
+        },
+        EDGE_CACHE_LOCKED
+      )
     }
     const sealedPack = await readSealedCompletePackFast(raceId)
     if (sealedPack?.statBoard && isStatBoardBaselineReady(sealedPack.statBoard)) {
-      rememberRace(sealedPack)
-      saveImmutableSnapshot(sealedPack)
-      return json({ raceId, statBoard: sealedPack.statBoard, locked: true }, EDGE_CACHE_LOCKED)
+      const safePack = ensureConsistentStatBoard(sealedPack)
+      rememberRace(safePack)
+      saveImmutableSnapshot(safePack)
+      return json(
+        {
+          raceId,
+          statBoard: safePack.statBoard ?? null,
+          analysis: safePack.analysis,
+          locked: true,
+        },
+        EDGE_CACHE_LOCKED
+      )
     }
     const statTask = (async () => {
       const asOf = todayInTokyo()
@@ -2116,18 +2220,16 @@ async function handleCardGet(request: Request) {
           )
         }
       }
+      const safeOverlaid = ensureConsistentStatBoard(overlaid)
       const unlockedWithoutHistory =
-        !overlaid.analysis.lockStatus.locked && overlaid.analysis.referenceCount <= 0
-      const cacheHeader = hasStat && !unlockedWithoutHistory ? raceCacheControl(overlaid) : CACHE_NO_STORE
-      if (overlaid.analysis.lockStatus.locked) {
-        return json({ raceId, statBoard: overlaid.statBoard ?? null, locked: true }, cacheHeader)
-      }
+        !safeOverlaid.analysis.lockStatus.locked && safeOverlaid.analysis.referenceCount <= 0
+      const cacheHeader = hasStat && !unlockedWithoutHistory ? raceCacheControl(safeOverlaid) : CACHE_NO_STORE
       return json(
         {
           raceId,
-          statBoard: overlaid.statBoard ?? null,
-          analysis: overlaid.analysis,
-          locked: false,
+          statBoard: safeOverlaid.statBoard ?? null,
+          analysis: safeOverlaid.analysis,
+          locked: safeOverlaid.analysis.lockStatus.locked,
         },
         cacheHeader
       )

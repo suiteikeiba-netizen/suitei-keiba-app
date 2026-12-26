@@ -597,7 +597,8 @@ function selectAiAxis(signals: Signal[]): Signal | null {
 
 function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
   const isNewTreasure = (item: Signal) => item.isGradedPaceTreasure || item.isDirtOuterDebutTreasure
-  const markedPartners = signals
+  // 買い目の相手馬は有印馬（◎ ○ ▲ ☆ △）のみに厳格限定し、無印馬プールからの穴埋めは行わない。
+  return signals
     .filter(
       (item) =>
         item.key !== head.key &&
@@ -621,26 +622,6 @@ function selectAiPartners(head: Signal, signals: Signal[]): Signal[] {
         a.horse.number - b.horse.number
       )
     })
-  const markedKeys = new Set(markedPartners.map((item) => item.key))
-  const statPartners = signals
-    .filter(
-      (item) =>
-        item.key !== head.key &&
-        !markedKeys.has(item.key) &&
-        !item.measuredDanger &&
-        !item.completeMinefield &&
-        !(item.horse.winOdds >= HOLE_ODDS_MAX) &&
-        (isNewTreasure(item) || (item.hotBadgeCount > 0 && !item.belowBaseline))
-    )
-    .sort(
-      (a, b) =>
-        Number(isNewTreasure(b)) - Number(isNewTreasure(a)) ||
-        b.aiProb - a.aiProb ||
-        b.hotBadgeCount - a.hotBadgeCount ||
-        (b.ev ?? 0) - (a.ev ?? 0) ||
-        a.horse.number - b.horse.number
-    )
-  return [...markedPartners, ...statPartners]
 }
 
 type RoleFormationSlots = {
@@ -653,7 +634,7 @@ type RoleFormationSlots = {
 
 /**
  * 新・役割分担型印（◎○＝安定軸、▲＝狙い目・妙味馬、☆△＝期待値ヒモ穴）に対応する5枠を解決する。
- * 印不足時は注意3軸以下（かつ危険条件非該当）の上位評価馬で補完する。
+ * 買い目に入る馬は有印馬（◎ ○ ▲ ☆ △）のみに厳格限定し、印不足時も無印馬で穴埋めしない。
  */
 function resolveRoleFormationSlots(head: Signal, signals: Signal[]): RoleFormationSlots {
   const used = new Set<string>([head.key])
@@ -663,14 +644,9 @@ function resolveRoleFormationSlots(head: Signal, signals: Signal[]): RoleFormati
       !sig.measuredDanger &&
       !sig.completeMinefield &&
       sig.modalColdCount <= 3 &&
-      sig.horse.number > 0
-  )
-  const sortedSupplement = [...safePool].sort(
-    (a, b) =>
-      b.aiProb - a.aiProb ||
-      (b.ev ?? -1) - (a.ev ?? -1) ||
-      b.hotBadgeCount - a.hotBadgeCount ||
-      a.horse.number - b.horse.number
+      sig.horse.number > 0 &&
+      sig.mark !== null &&
+      PARTNER_MARKS.includes(sig.mark)
   )
   const pickByMarks = (preferred: readonly ForecastMark[]): Signal | null => {
     for (const m of preferred) {
@@ -680,15 +656,13 @@ function resolveRoleFormationSlots(head: Signal, signals: Signal[]): RoleFormati
         return found
       }
     }
-    const fallback = sortedSupplement.find((sig) => !used.has(sig.key)) ?? null
-    if (fallback) used.add(fallback.key)
-    return fallback
+    return null
   }
 
-  const taikou = pickByMarks(["○", "◎", "▲", "☆", "△", "×"])
-  const sankaku = pickByMarks(["▲", "☆", "△", "○", "×"])
-  const hoshi = pickByMarks(["☆", "△", "▲", "×"])
-  const delta = pickByMarks(["△", "☆", "×"])
+  const taikou = pickByMarks(["○", "◎", "▲", "☆", "△"])
+  const sankaku = pickByMarks(["▲", "☆", "△", "○"])
+  const hoshi = pickByMarks(["☆", "△", "▲"])
+  const delta = pickByMarks(["△", "☆"])
   return { honmei: head, taikou, sankaku, hoshi, delta }
 }
 
@@ -989,12 +963,6 @@ function buildAiPlanFromAxis(
     for (const sig of signals) {
       if (sig.mark === "×") addCandidate(sig)
     }
-    if (gradedPartners.length < 5) {
-      const safeRest = signals
-        .filter((sig) => !usedKeys.has(sig.key) && !sig.measuredDanger && sig.horse.number > 0)
-        .sort((a, b) => b.aiProb - a.aiProb || (b.ev ?? 0) - (a.ev ?? 0) || a.horse.number - b.horse.number)
-      for (const sig of safeRest) addCandidate(sig)
-    }
     const topFivePartners = gradedPartners.slice(0, 5)
     const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision)
     const lines = planLines(tickets)
@@ -1167,7 +1135,11 @@ function guardStatBoardOutput(
     if (!needsRebuild) {
       for (const num of allNumbers) {
         const sig = byNumber.get(num)
-        if (!sig || sig.measuredDanger || sig.completeMinefield) {
+        const markAllowed =
+          sig !== undefined &&
+          sig.mark !== null &&
+          (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×"))
+        if (!sig || sig.measuredDanger || sig.completeMinefield || !markAllowed) {
           needsRebuild = true
           break
         }
@@ -2096,5 +2068,94 @@ export function emptyMaterials(): StatMaterials {
     courseRpci: [],
     startsLoaded: false,
     startsByHorse: {},
+  }
+}
+
+/** 印配列（◎○▲☆△×）からキャッシュキー・変更検知用の署名文字列を生成する。 */
+export function marksSignature(marks: readonly MarkPick[] | null | undefined): string {
+  if (!marks || marks.length === 0) return ""
+  return marks.map((item) => `${item.mark}:${item.number}`).join(",")
+}
+
+/**
+ * 最終出力直前のフェイルセーフ検証：
+ * 1. 【AI推奨】買い目に含まれる全馬番が、現在の最終印（◎ ○ ▲ ☆ △）の馬番集合に含まれること（無印・×の混入禁止）。
+ * 2. 本命軸（◎）が危険免除対象でない場合、買い目の軸馬番が ◎ と一致していること。
+ */
+export function isStatBoardConsistentWithMarks(
+  board: StatBoard | null | undefined,
+  marks: readonly MarkPick[] | null | undefined,
+  exemptAxisNumbers?: ReadonlySet<number> | null
+): boolean {
+  if (!board || !board.aiPlan?.active || board.dataPass?.on || board.gradedStatPass?.on) return true
+  if (!marks || marks.length === 0) return true
+  const allowedPartners = new Set<number>()
+  const allowedAxes = new Set<number>()
+  let honmeiNumber: number | null = null
+  for (const item of marks) {
+    if (item.number <= 0) continue
+    if (PARTNER_MARKS.includes(item.mark) || (board.graded && item.mark === "×")) {
+      allowedPartners.add(item.number)
+    }
+    if (AXIS_MARKS.includes(item.mark)) allowedAxes.add(item.number)
+    if (item.mark === "◎" && honmeiNumber === null) honmeiNumber = item.number
+  }
+  if (allowedPartners.size === 0) return false
+
+  const mainAxes = new Set<number>()
+  for (const ticket of board.aiPlan.tickets) {
+    for (const num of ticket.horses) {
+      if (num > 0 && !allowedPartners.has(num)) return false
+    }
+    if (
+      ticket.horses.length > 0 &&
+      ticket.kind !== "単勝" &&
+      ticket.kind !== "複勝" &&
+      ticket.kind !== "3連複" &&
+      ticket.kind !== "3連単"
+    ) {
+      mainAxes.add(ticket.horses[0]!)
+    }
+  }
+  if (mainAxes.size === 0) {
+    for (const ticket of board.aiPlan.tickets) {
+      if (ticket.horses.length > 0 && (ticket.kind === "複勝" || ticket.kind === "単勝")) {
+        mainAxes.add(ticket.horses[0]!)
+      }
+    }
+  }
+  for (const axis of mainAxes) {
+    if (!allowedAxes.has(axis)) return false
+  }
+  if (honmeiNumber !== null && mainAxes.size > 0) {
+    const honmeiView = board.horses.find((h) => h.number === honmeiNumber)
+    const hasDangerBadge = Boolean(
+      honmeiView?.badges?.some((b) => b.tone === "danger" || b.id === "jockey-gate-danger")
+    )
+    const isExempt = hasDangerBadge || Boolean(exemptAxisNumbers?.has(honmeiNumber))
+    if (!isExempt && (mainAxes.size !== 1 || !mainAxes.has(honmeiNumber))) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * 印と買い目の不整合を検知した場合に、その場で現在の最終印から statBoard の買い目を即時再構築するフェイルセーフ。
+ */
+export function reconcileStatBoardWithMarks(
+  board: StatBoard,
+  race: UpcomingRace,
+  evalByKey: Record<string, EvalSnap>,
+  ai: RaceAiPredictionBundle | null,
+  marks: MarkPick[],
+  exemptAxisNumbers?: ReadonlySet<number> | null
+): StatBoard {
+  if (isStatBoardConsistentWithMarks(board, marks, exemptAxisNumbers)) return board
+  const rebuilt = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
+  return {
+    ...rebuilt,
+    baseline: board.baseline,
+    horses: board.horses.length > 0 ? board.horses : rebuilt.horses,
   }
 }

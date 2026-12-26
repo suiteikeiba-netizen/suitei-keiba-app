@@ -21,6 +21,9 @@ import {
   isCompletePassSelection,
   isMaidenOrJumpRace,
   isStatBoardBaselineReady,
+  isStatBoardConsistentWithMarks,
+  marksSignature,
+  reconcileStatBoardWithMarks,
   resolveStatPlanSelection,
   type PlanRoiRace,
   type StatBoard,
@@ -60,6 +63,8 @@ import { formatGradedPaceTreasureBadge } from "@/lib/graded-pace-treasure-filter
 import { formatDirtOuterDebutBadge } from "@/lib/dirt-outer-debut-filter"
 import {
   buildCautionRescueContext,
+  extractColdAxes,
+  extractCourseHotCount,
   formatModalCaution2RescuedBadge,
   formatModalDangerPopularBadge,
   formatModalHotClusterBadge,
@@ -1057,7 +1062,27 @@ function pushRaceHistory(id: string) {
   function writeRacePayload(data: RaceApiPayload, replace: boolean) {
     if (!data.race) return
     const id = data.race.id
-    saveRaceMemory(id, data)
+    const prevAnalysis = analysisCache.get(id) ?? raceMemoryCache.get(id)?.payload.analysis ?? null
+    const incomingAnalysis = data.analysis ?? null
+    const marksChanged = Boolean(
+      incomingAnalysis?.forecast?.marks &&
+        prevAnalysis?.forecast?.marks &&
+        marksSignature(incomingAnalysis.forecast.marks) !== marksSignature(prevAnalysis.forecast.marks)
+    )
+    const lockTransitioned = Boolean(incomingAnalysis?.lockStatus.locked && !prevAnalysis?.lockStatus.locked)
+    const incomingHasReadyStat = isStatBoardBaselineReady(data.statBoard ?? null)
+    const shouldInvalidateStat = (marksChanged || lockTransitioned) && !incomingHasReadyStat
+    if (shouldInvalidateStat) {
+      const statUrl = `/api/card?part=stat&race=${encodeURIComponent(id)}`
+      dropCachedJson(statUrl)
+      statFetchStartedRef.current.delete(id)
+      statRetryCountRef.current.delete(id)
+      const existingMem = raceMemoryCache.get(id)?.payload
+      if (existingMem) {
+        saveRaceMemory(id, { ...existingMem, statBoard: null })
+      }
+    }
+    saveRaceMemory(id, shouldInvalidateStat ? { ...data, statBoard: null } : data)
     const merged = raceMemoryCache.get(id)?.payload ?? data
     raceLoadedAtRef.current.set(id, Date.now())
     setRacesCache((prev) => {
@@ -1089,7 +1114,17 @@ function pushRaceHistory(id: string) {
         return next
       })
     }
-    if (isStatBoardBaselineReady(merged.statBoard ?? null)) {
+    if (shouldInvalidateStat) {
+      setStatBoardCache((prev) => {
+        if (!prev.has(id)) return prev
+        const next = new Map(prev)
+        next.delete(id)
+        return next
+      })
+      if (isRaceAnalysisReady(merged)) {
+        startStatBoardFetch(id)
+      }
+    } else if (isStatBoardBaselineReady(merged.statBoard ?? null)) {
       setStatBoardCache((prev) => {
         const next = new Map(prev)
         next.set(id, merged.statBoard!)
@@ -1661,13 +1696,69 @@ function pushRaceHistory(id: string) {
   const aiMarkByNumber = useMemo(() => {
     const map: Record<string, PickedMark> = {}
     if (isDataPassRace) return map
-    const sourceMarks = forecast?.marks ?? (race ? selectMarks(evaluated, currentAiBundle) : [])
+    const sourceMarks =
+      forecast?.marks ??
+      (race
+        ? selectMarks(evaluated, currentAiBundle, {
+            surface: race.surface,
+            distance: race.distance,
+            chaosLevel: diagnosis?.level ?? null,
+            venue: race.venue,
+            trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
+            meetingDate: race.meetingDate,
+          })
+        : [])
     for (const item of sourceMarks) {
       const picked = asPickedMark(item.mark)
       if (picked) map[horseIdentityKey(item)] = picked
     }
     return map
-  }, [currentAiBundle, evaluated, forecast, isDataPassRace, race])
+  }, [currentAiBundle, diagnosis, evaluated, forecast, isDataPassRace, race])
+  const displayedStatBoard = useMemo(() => {
+    if (!statBoard || !race) return statBoard
+    const activeMarks =
+      forecast?.marks ??
+      selectMarks(evaluated, currentAiBundle, {
+        surface: race.surface,
+        distance: race.distance,
+        chaosLevel: diagnosis?.level ?? null,
+        venue: race.venue,
+        trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
+        meetingDate: race.meetingDate,
+      })
+    const exemptAxes = new Set<number>()
+    const evalByKey: Parameters<typeof reconcileStatBoardWithMarks>[2] = {}
+    for (const row of evaluated) {
+      const ev = row.evaluation
+      if (row.horse.number > 0 && (ev.lowRoi || ev.jockeyGateDanger)) {
+        exemptAxes.add(row.horse.number)
+      }
+      const snap = {
+        lowRoiCount: ev.lowRoiCount ?? 0,
+        highRoiCount: ev.highRoiCount ?? 0,
+        goodFactorCount: ev.goodFactorCount ?? 0,
+        modalHotCount: ev.modal15?.hotCount,
+        modalColdCount: ev.modal15?.coldCount,
+        modalColdAxes: extractColdAxes(ev),
+        modalCourseHotCount: extractCourseHotCount(ev),
+        pureModalScore: ev.modal15?.pureScore,
+        pedigreeTurf: ev.pedigreeTurf,
+        cushionPedigree: ev.cushionPedigree,
+        firstTimeTreasure: ev.firstTimeTreasure,
+        speedIndexTreasure: ev.speedIndexTreasure,
+        heavyTurfPci: ev.heavyTurfPci,
+        paceTreasure: ev.paceTreasure,
+        reboundFrontRunner: ev.reboundFrontRunner,
+        gradedPaceTreasure: ev.gradedPaceTreasure,
+        dirtOuterDebut: ev.dirtOuterDebut,
+        cautionRescue: buildCautionRescueContext(ev),
+      }
+      if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
+      if (row.horse.name) evalByKey[`name:${row.horse.name.trim()}`] = snap
+    }
+    if (isStatBoardConsistentWithMarks(statBoard, activeMarks, exemptAxes)) return statBoard
+    return reconcileStatBoardWithMarks(statBoard, race, evalByKey, currentAiBundle, activeMarks, exemptAxes)
+  }, [currentAiBundle, diagnosis, evaluated, forecast, race, statBoard])
   // 未編集は推奨印に合わせる。見送りのAI印は空（画面は－）。ユーザーが保存した印だけ手動表示する。
   const raceMarks = useMemo(
     () => (hasCustomMarks ? customRaceMarks : isDataPassRace ? {} : aiMarkByNumber),
@@ -1781,8 +1872,12 @@ function pushRaceHistory(id: string) {
       lockRefetchTriggeredRef.current.add(targetRaceId)
       const fastUrl = `/api/card?part=race&race=${encodeURIComponent(targetRaceId)}&fast=1`
       const fullUrl = `/api/card?part=race&race=${encodeURIComponent(targetRaceId)}`
+      const statUrl = `/api/card?part=stat&race=${encodeURIComponent(targetRaceId)}`
       dropCachedJson(fastUrl)
       dropCachedJson(fullUrl)
+      dropCachedJson(statUrl)
+      statFetchStartedRef.current.delete(targetRaceId)
+      statRetryCountRef.current.delete(targetRaceId)
       cachedJson<RaceApiPayload>(
         fullUrl,
         "high",
@@ -1792,7 +1887,12 @@ function pushRaceHistory(id: string) {
       )
         .then((data) => {
           if (cancelled || !data.race) return
-          if (shouldApplyRacePayload(data)) writeRacePayload(data, true)
+          if (shouldApplyRacePayload(data)) {
+            writeRacePayload(data, true)
+            if (!isStatBoardBaselineReady(data.statBoard ?? null)) {
+              startStatBoardFetch(targetRaceId)
+            }
+          }
         })
         .catch(() => {})
     }
@@ -3707,9 +3807,9 @@ function pushRaceHistory(id: string) {
 
       {race ? (
         <StatPlanPanel
-          board={statBoard}
-          loading={!statBoard && !statFailedRaceIds.has(race.id) && !currentAnalysis?.forecast}
-          failed={!statBoard && statFailedRaceIds.has(race.id)}
+          board={displayedStatBoard}
+          loading={!displayedStatBoard && !statFailedRaceIds.has(race.id) && !currentAnalysis?.forecast}
+          failed={!displayedStatBoard && statFailedRaceIds.has(race.id)}
           onRetry={() => {
             statRetryCountRef.current.delete(race.id)
             statFetchStartedRef.current.delete(race.id)

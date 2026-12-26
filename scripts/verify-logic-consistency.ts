@@ -968,16 +968,17 @@ async function main() {
     const gTrio = board.aiPlan.tickets.filter((t) => t.kind === "3連複").length
     const gTrifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単").length
     if (
-      board.aiPlan.pointCount !== 24 ||
+      board.aiPlan.pointCount !== 16 ||
       gWin !== 1 ||
       gPlace !== 1 ||
-      gUmaren !== 5 ||
-      gUmatan !== 5 ||
-      gTrio !== 3 ||
-      gTrifecta !== 9
+      gUmaren !== 3 ||
+      gUmatan !== 3 ||
+      gTrio !== 2 ||
+      gTrifecta !== 6 ||
+      !all.every((n) => [1, 2, 3, 4].includes(n))
     ) {
       c1Failures.push(
-        `ケース1E失敗: 重賞専用24点構成(F2+T1統一)ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta})`
+        `ケース1E失敗: 重賞専用(危険馬5除外・無印馬補完禁止)の有印馬16点構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta}, all=${all.join(",")})`
       )
     }
     if (all.includes(5)) {
@@ -5393,31 +5394,37 @@ async function main() {
       )
     }
 
-    // 4. 印不足時の注意3軸以下上位補完（中波乱で◎○▲のみでも☆△を安全馬から自動補完し、危険馬を除外すること）
+    // 4. 印不足時は無印馬で穴埋めせず有印馬（◎○▲☆△）のみでフォーメーションを組むこと（無印馬4・5・6の混入禁止）
     const shortMarks31 = makeMarks([
       { mark: "◎", number: 1, name: "フォーメーション馬1" },
       { mark: "○", number: 2, name: "フォーメーション馬2" },
       { mark: "▲", number: 3, name: "フォーメーション馬3" },
     ])
     const evalShort31: Parameters<typeof buildStatBoard>[1] = {
-      "4": { lowRoiCount: 4, highRoiCount: 0, goodFactorCount: 0, modalColdCount: 4 }, // 注意4軸（除外されるべき）
+      "4": { lowRoiCount: 4, highRoiCount: 0, goodFactorCount: 0, modalColdCount: 4 },
     }
     const shortBoard31 = buildStatBoard(baseRace31, evalShort31, makeBundleWithTier("中波乱"), emptyMaterials(), shortMarks31)
     const shortTrio31 = shortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連複")
     const shortTrifecta31 = shortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連単")
     const shortAllNums = new Set(shortBoard31.aiPlan.tickets.flatMap((t) => t.horses))
-    if (shortTrio31.length !== 3 || shortTrifecta31.length !== 9 || shortAllNums.has(4)) {
+    if (
+      shortTrio31.length !== 1 ||
+      shortTrifecta31.length !== 2 ||
+      shortAllNums.has(4) ||
+      shortAllNums.has(5) ||
+      shortAllNums.has(6)
+    ) {
       pushAbort31(
-        "印不足時の注意3軸以下上位補完（危険馬除外）が正常に機能していない",
+        "印不足時に無印馬が買い目フォーメーションへ混入している",
         "src/lib/stat-plan.ts",
-        `trio=${shortTrio31.length},trifecta=${shortTrifecta31.length},hasDanger4=${shortAllNums.has(4)}`,
-        "trio=3,trifecta=9,hasDanger4=false",
-        "印が3頭以下の得意条件レースでフォーメーションが欠落または危険馬が混入する"
+        `trio=${shortTrio31.length},trifecta=${shortTrifecta31.length},horses=${[...shortAllNums].join(",")}`,
+        "trio=1,trifecta=2,無印馬(4,5,6)ゼロ",
+        "出走表で無印の馬が【AI推奨】買い目に混入する矛盾が発生する"
       )
     }
 
     c31Details.push(
-      "見送り統一（新馬・障害のみ）OK ／ 得意条件（中波乱・芝1400m以下・ダート1600m以上）F2(3点)+T1(9点)＆苦手条件（堅め・大波乱・ダート1400m以下）3連系見送りOK ／ 印不足補完＆危険馬除外OK"
+      "見送り統一（新馬・障害のみ）OK ／ 得意条件（中波乱・芝1400m以下・ダート1600m以上）F2(3点)+T1(9点)＆苦手条件（堅め・大波乱・ダート1400m以下）3連系見送りOK ／ 印不足時の無印馬混入禁止OK"
     )
   }
   results.push({
@@ -5757,6 +5764,89 @@ async function main() {
     passed: c35Failures.length === 0,
     details: c35Details,
     failures: c35Failures,
+  })
+
+  // --- チェック36：出走表の印と【AI推奨】買い目の5重整合防衛ロック ---
+  const c36Failures: string[] = []
+  const c36Details: string[] = []
+  {
+    const routeSrc36 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const boardSrc36 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const statPlanSrc36 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+
+    // (a) route.ts の withLiveMarks が selectMarks に第3引数（SelectMarksContext）を渡していること
+    const withLiveMarksMatch = /function withLiveMarks\([\s\S]*?\n\}/.exec(routeSrc36)
+    const withLiveMarksBody = withLiveMarksMatch?.[0] ?? ""
+    if (
+      !withLiveMarksBody.includes("selectMarks(") ||
+      !withLiveMarksBody.includes("surface:") ||
+      !withLiveMarksBody.includes("distance:") ||
+      !withLiveMarksBody.includes("chaosLevel:") ||
+      !withLiveMarksBody.includes("venue:") ||
+      !withLiveMarksBody.includes("trackCondition:")
+    ) {
+      c36Failures.push("src/app/api/card/route.ts の withLiveMarks が selectMarks に第3引数（SelectMarksContext）を渡していない")
+    }
+
+    // (b) route.ts の statBoard キャッシュキー／判定に印署名（marksSignature）・オッズ署名・aiPredictedAt が含まれていること
+    if (
+      !routeSrc36.includes("marksSignature(") ||
+      !routeSrc36.includes("hit.signature === signature") ||
+      !routeSrc36.includes("readSharedStatBoard(race.id, bucket, signature)") ||
+      !routeSrc36.includes("raceAiPredictedAtMs(ai)")
+    ) {
+      c36Failures.push("src/app/api/card/route.ts の statBoard キャッシュキー／判定に marksSignature・オッズ署名・aiPredictedAt が不足している")
+    }
+
+    // (c) card-board.tsx の triggerCutoffLock および writeRacePayload に part=stat キャッシュ破棄・同期処理が存在すること
+    const writePayloadMatch = /function writeRacePayload\([\s\S]*?\n  \}/.exec(boardSrc36)
+    const writePayloadBody = writePayloadMatch?.[0] ?? ""
+    const cutoffMatch = /const triggerCutoffLock = \(\) => \{[\s\S]*?\n    \}/.exec(boardSrc36)
+    const cutoffBody = cutoffMatch?.[0] ?? ""
+    if (
+      !writePayloadBody.includes("marksSignature(") ||
+      !writePayloadBody.includes("part=stat") ||
+      !writePayloadBody.includes("dropCachedJson(")
+    ) {
+      c36Failures.push("src/components/card-board.tsx の writeRacePayload に印変更時の part=stat キャッシュ破棄・同期処理がない")
+    }
+    if (!cutoffBody.includes("part=stat") || !cutoffBody.includes("dropCachedJson(statUrl)")) {
+      c36Failures.push("src/components/card-board.tsx の triggerCutoffLock に part=stat キャッシュ破棄処理がない")
+    }
+
+    // (d) stat-plan.ts に無印馬プール（statPartners / sortedSupplement）による相手・枠補完が混入していないこと
+    if (statPlanSrc36.includes("const statPartners") || statPlanSrc36.includes("const sortedSupplement")) {
+      c36Failures.push("src/lib/stat-plan.ts に無印馬プール（statPartners / sortedSupplement）による相手・枠補完が残存している")
+    }
+
+    // (e) route.ts および card-board.tsx に最終出力直前の印・買い目整合チェック（フェイルセーフ）が存在すること
+    if (
+      !routeSrc36.includes("ensureConsistentStatBoard") ||
+      !routeSrc36.includes("isStatBoardConsistentWithMarks") ||
+      !routeSrc36.includes("reconcileStatBoardWithMarks")
+    ) {
+      c36Failures.push("src/app/api/card/route.ts に最終出力直前の印・買い目整合フェイルセーフがない")
+    }
+    if (
+      !boardSrc36.includes("isStatBoardConsistentWithMarks") ||
+      !boardSrc36.includes("reconcileStatBoardWithMarks") ||
+      !boardSrc36.includes("board={displayedStatBoard}")
+    ) {
+      c36Failures.push("src/components/card-board.tsx に画面描画直前の印・買い目整合フェイルセーフがない")
+    }
+
+    if (c36Failures.length === 0) {
+      c36Details.push(
+        "withLiveMarks SelectMarksContext統一OK ／ statBoard印署名キャッシュ同期OK ／ card-board part=stat破棄同期OK ／ stat-plan無印馬補完廃止OK ／ API・画面フェイルセーフ整合ガードOK"
+      )
+    }
+  }
+  results.push({
+    id: "36",
+    title: "出走表の印と【AI推奨】買い目の5重整合防衛ロック",
+    passed: c36Failures.length === 0,
+    details: c36Details,
+    failures: c36Failures,
   })
 
   // --- 結果出力 ---
