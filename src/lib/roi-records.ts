@@ -320,22 +320,50 @@ type UpcomingConfirmedRace = {
 
 type MarkLogClient = ReturnType<typeof createServerSupabase>
 
-async function readMarkLogPage(supabase: MarkLogClient, fromDate: string, page: number) {
+const ROI_MARK_LOG_SELECT =
+  "id, kind, race_date, locked:payload->locked, picks:payload->picks, marks:payload->marks, strategy:payload->strategy, statSelection:payload->statSelection, forecast_marks:payload->analysis->forecast->marks, forecast_strategy:payload->analysis->forecast->strategy"
+
+function hydrateProjectedMarkLogRow(row: Record<string, unknown>): Record<string, unknown> {
+  if ("payload" in row && row.payload !== undefined) return row
+  const forecast: Record<string, unknown> = {}
+  if (row.forecast_marks !== undefined && row.forecast_marks !== null) forecast.marks = row.forecast_marks
+  if (row.forecast_strategy !== undefined && row.forecast_strategy !== null) forecast.strategy = row.forecast_strategy
+  const payload: Record<string, unknown> = {
+    locked: row.locked === true,
+    picks: row.picks ?? null,
+    marks: row.marks ?? null,
+    strategy: row.strategy ?? null,
+    statSelection: row.statSelection ?? null,
+  }
+  if (Object.keys(forecast).length > 0) {
+    payload.analysis = { forecast }
+  }
+  return {
+    id: row.id,
+    kind: row.kind,
+    race_date: row.race_date,
+    payload,
+  }
+}
+
+async function readMarkLogPage(supabase: MarkLogClient, fromDate: string, asOf: string, page: number) {
   const from = page * 200
   const { data, error } = await supabase
     .from("ai_mark_logs")
-    .select("id, kind, race_date, payload")
+    .select(ROI_MARK_LOG_SELECT)
+    .in("kind", ["top10", "marks"])
     .gte("race_date", fromDate)
+    .lte("race_date", asOf)
     .order("race_date", { ascending: true })
     .range(from, from + 199)
   if (error) throw new Error(error.message)
-  return (data ?? []) as Record<string, unknown>[]
+  return ((data ?? []) as unknown as Record<string, unknown>[]).map(hydrateProjectedMarkLogRow)
 }
 
-async function readMarkLogs(supabase: MarkLogClient, fromDate: string) {
-  const first = await readMarkLogPage(supabase, fromDate, 0)
+async function readMarkLogs(supabase: MarkLogClient, fromDate: string, asOf: string) {
+  const first = await readMarkLogPage(supabase, fromDate, asOf, 0)
   if (first.length < 200) return first
-  const rest = await Promise.all([1, 2, 3, 4, 5, 6, 7].map((page) => readMarkLogPage(supabase, fromDate, page)))
+  const rest = await Promise.all([1, 2, 3, 4, 5, 6, 7].map((page) => readMarkLogPage(supabase, fromDate, asOf, page)))
   const rows = [...first]
   for (const chunk of rest) {
     rows.push(...chunk)
@@ -427,7 +455,7 @@ export async function loadRoiRecords(): Promise<RoiRecordsBundle> {
     const ticketFromDate = fromDate > TICKET_START ? fromDate : TICKET_START
     const supabase = createServerSupabase()
 
-    const logs = await withRoiDbTimeout(readMarkLogs(supabase, fromDate), null)
+    const logs = await withRoiDbTimeout(readMarkLogs(supabase, fromDate, asOf), null)
     if (!logs) {
       const fallback = buildFallbackRoiRecords(fromDate, asOf)
       if (fallback.top10Records.length > 0 || fallback.ticketRaces.length > 0) {

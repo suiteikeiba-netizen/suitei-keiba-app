@@ -313,7 +313,13 @@ export function shouldRetainCardJsonInMemory(url: string, data: unknown): boolea
   if (url.includes("part=live")) {
     return hasConfirmedLivePatch(data)
   }
-  if (url.includes("part=board") || url.includes("part=roi")) {
+  if (url.includes("part=roi")) {
+    const body = data as { top10Records?: unknown[]; planRaces?: unknown[] }
+    const hasTop10 = Array.isArray(body.top10Records) && body.top10Records.length > 0
+    const hasPlans = Array.isArray(body.planRaces) && body.planRaces.length > 0
+    return hasTop10 && hasPlans
+  }
+  if (url.includes("part=board")) {
     return true
   }
   const payload = data as CardRaceJson
@@ -353,7 +359,7 @@ function defaultTimeoutFor(url: string): number {
 function maxAttemptsFor(url: string): number {
   if (url.includes("/api/career-table")) return 2
   if (isFastFetchUrl(url)) return FAST_FETCH_MAX_ATTEMPTS
-  if (url.includes("part=stat")) return 2
+  if (url.includes("part=stat") || url.includes("part=roi")) return 2
   return DEFAULT_FETCH_MAX_ATTEMPTS
 }
 

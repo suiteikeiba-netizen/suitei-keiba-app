@@ -2090,7 +2090,7 @@ const readSharedRoi = unstable_cache(
     return payload
   },
   ["card-roi-response-v4-20261226"],
-  { revalidate: 10 * 60 }
+  { revalidate: 60 }
 )
 
 export async function GET(request: Request) {

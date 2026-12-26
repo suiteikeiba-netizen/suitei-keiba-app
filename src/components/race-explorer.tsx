@@ -829,10 +829,12 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       )
         .then((data) => {
           if (cancel) return
-          setRoiRecords({
-            top10Records: Array.isArray(data.top10Records) ? data.top10Records : [],
-            planRaces: Array.isArray(data.planRaces) ? data.planRaces : [],
-          })
+          const nextTop10 = Array.isArray(data.top10Records) ? data.top10Records : []
+          const nextPlans = Array.isArray(data.planRaces) ? data.planRaces : []
+          setRoiRecords((prev) => ({
+            top10Records: nextTop10.length > 0 ? nextTop10 : (prev?.top10Records ?? []),
+            planRaces: nextPlans.length > 0 ? nextPlans : (prev?.planRaces ?? []),
+          }))
         })
         .catch(() => {})
     }

@@ -13,7 +13,7 @@ import {
   extractCourseHotCount,
 } from "@/lib/recovery-judgment"
 import { loadStatBoardForRace } from "@/lib/stat-context"
-import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, settleStatPlan, type PlanRoiRace } from "@/lib/stat-plan"
+import { buildStatBoard, emptyMaterials, resolveStatPlanSelection, settleStatPlan, type PlanRoiRace, type StatBoard } from "@/lib/stat-plan"
 import { createServerSupabase as createSupabase } from "@/lib/supabase-server"
 import { confirmedPayoutsOf, confirmedResultsOf, type ConfirmedPayout, type ConfirmedResult } from "@/lib/upcoming"
 import { loadUpcomingVenueRacesRaw } from "@/lib/upcoming-load"
@@ -121,6 +121,59 @@ async function collectPlanRoi() {
   return races
 }
 
+type SealedStatBoardRow = {
+  raceId: string
+  date: string
+  surface: string
+  locked: boolean
+  statBoard: StatBoard
+}
+
+async function loadSealedStatBoards(
+  supabase: ReturnType<typeof createSupabase>,
+  from: string,
+  asOf: string
+): Promise<Map<string, SealedStatBoardRow>> {
+  const map = new Map<string, SealedStatBoardRow>()
+  const selectCols =
+    "id, race_date, stat_board:payload->statBoard, surface:payload->race->>surface, locked:payload->analysis->lockStatus->>locked"
+  for (let page = 0; page < 8; page += 1) {
+    const start = page * 100
+    const res = await withStatRoiTimeout(
+      supabase
+        .from("ai_mark_logs")
+        .select(selectCols)
+        .eq("kind", "card-pack-v1")
+        .gte("race_date", from)
+        .lte("race_date", asOf)
+        .order("race_date", { ascending: true })
+        .range(start, start + 99),
+      null,
+      5_000
+    )
+    if (!res || res.error || !Array.isArray(res.data)) break
+    const rows = res.data as unknown as Record<string, unknown>[]
+    for (const row of rows) {
+      const rawId = String(row.id ?? "")
+      const raceId = rawId.startsWith("pack|") ? rawId.slice("pack|".length) : rawId
+      if (!raceId) continue
+      const locked = row.locked === true || row.locked === "true"
+      const board = row.stat_board
+      if (!locked || !board || typeof board !== "object" || Array.isArray(board)) continue
+      const date = String(row.race_date ?? "").slice(0, 10) || raceId.slice(0, 10)
+      map.set(raceId, {
+        raceId,
+        date,
+        surface: String(row.surface ?? ""),
+        locked: true,
+        statBoard: board as StatBoard,
+      })
+    }
+    if (rows.length < 100) break
+  }
+  return map
+}
+
 async function settleConfirmedPlans(from: string, asOf: string) {
   const supabase = createSupabase()
   const res = await withStatRoiTimeout(
@@ -149,17 +202,27 @@ async function settleConfirmedPlans(from: string, asOf: string) {
   // 軽量化により loadUpcomingVenueRacesRaw は payouts 列を省くため、集計対象レースのみ確定払戻・着順を補完する。
   const payoutByRaceId = new Map<string, { payouts: ConfirmedPayout[]; results: ConfirmedResult[] }>()
   const idList = [...raceIds]
+  const payoutChunks: string[][] = []
   for (let i = 0; i < idList.length; i += 30) {
-    const chunk = idList.slice(i, i + 30)
-    const payRes = await withStatRoiTimeout(
-      supabase
-        .from("upcoming_races")
-        .select("race_id, payouts")
-        .in("race_id", chunk)
-        .not("payouts", "is", null)
-        .limit(800),
-      null
-    )
+    payoutChunks.push(idList.slice(i, i + 30))
+  }
+  const [payoutResults, sealedBoards] = await Promise.all([
+    Promise.all(
+      payoutChunks.map((chunk) =>
+        withStatRoiTimeout(
+          supabase
+            .from("upcoming_races")
+            .select("race_id, payouts")
+            .in("race_id", chunk)
+            .not("payouts", "is", null)
+            .limit(800),
+          null
+        )
+      )
+    ),
+    loadSealedStatBoards(supabase, from, asOf).catch(() => new Map<string, SealedStatBoardRow>()),
+  ])
+  for (const payRes of payoutResults) {
     if (!payRes || payRes.error || !payRes.data) continue
     for (const row of payRes.data as { race_id?: string; payouts?: unknown }[]) {
       const id = String(row.race_id ?? "")
@@ -172,9 +235,38 @@ async function settleConfirmedPlans(from: string, asOf: string) {
     }
   }
 
-  const frozenByDate = new Map<string, Awaited<ReturnType<typeof loadFrozenRaceSnapshotsForDate>>>()
   const settled: PlanRoiRace[] = []
-  for (const meeting of meetings.values()) {
+  const settledRaceIds = new Set<string>()
+  for (const [raceId, confirmed] of payoutByRaceId) {
+    const sealed = sealedBoards.get(raceId)
+    if (!sealed) continue
+    settledRaceIds.add(raceId)
+    if (sealed.surface === "障害") continue
+    const selected = resolveStatPlanSelection(sealed.statBoard)
+    if (!selected.roiCategory) continue
+    const settledPlan = settleStatPlan(selected.plan, confirmed.payouts)
+    if (settledPlan) {
+      settled.push({
+        date: sealed.date,
+        category: selected.roiCategory,
+        byKind: settledPlan,
+      })
+    }
+  }
+
+  const remainingMeetings = new Map<string, { date: string; venue: string }>()
+  for (const raceId of payoutByRaceId.keys()) {
+    if (settledRaceIds.has(raceId)) continue
+    const [date, venue] = raceId.split("|")
+    if (!date || !venue) continue
+    remainingMeetings.set(`${date}|${venue}`, { date, venue })
+  }
+  if (remainingMeetings.size === 0) {
+    return settled
+  }
+
+  const frozenByDate = new Map<string, Awaited<ReturnType<typeof loadFrozenRaceSnapshotsForDate>>>()
+  for (const meeting of remainingMeetings.values()) {
     let frozen = frozenByDate.get(meeting.date)
     if (!frozen) {
       frozen = await loadFrozenRaceSnapshotsForDate(meeting.date).catch(() => new Map())
@@ -188,7 +280,11 @@ async function settleConfirmedPlans(from: string, asOf: string) {
       return { ...race, payouts: confirmed.payouts, results: confirmed.results }
     })
     const confirmedRaw = hydratedRaw.filter(
-      (race) => race.surface !== "障害" && Boolean(race.payouts?.length) && Boolean(race.results?.length)
+      (race) =>
+        !settledRaceIds.has(race.id) &&
+        race.surface !== "障害" &&
+        Boolean(race.payouts?.length) &&
+        Boolean(race.results?.length)
     )
     if (confirmedRaw.length === 0) continue
     const card = await attachHorseForm(confirmedRaw).catch(() => confirmedRaw)
