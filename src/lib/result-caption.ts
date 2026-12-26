@@ -215,20 +215,32 @@ export function buildGradedResultCaption(input: {
     horses: input.horses,
   })
   const review = reflectionLines.join("\n")
+  const payoutSummaryLines = (["単勝", "複勝", "馬連", "ワイド", "3連複", "3連単"] as const)
+    .map((kind) => {
+      const items = (input.payouts ?? []).filter((p) => p.type === kind && Number.isFinite(p.payout) && p.payout > 0)
+      if (items.length === 0) return ""
+      const text = items
+        .slice(0, kind === "複勝" || kind === "ワイド" ? 3 : 1)
+        .map((p) => `${p.combo} ${Math.round(p.payout).toLocaleString("ja-JP")}円`)
+        .join(" ／ ")
+      return `・${kind}：${text}`
+    })
+    .filter(Boolean)
+
   const instagram = [
-    `【${tag || input.raceName}】AI全頭評価 結果報告`,
+    `【${tag || input.raceName} 結果報告】発走10分前ロック済`,
     "",
-    "発走約60分前の馬体重・最新オッズを反映し、発走10分前に印を完全ロックしています。",
-    "",
-    "確定着順",
+    "確定着順（1着〜3着）",
     ...orderLines,
     "",
-    "AI確定印",
+    "AI確定印（着順照合）",
     ...markLines,
+    ...(payoutSummaryLines.length > 0 ? ["", "確定払戻金（100円あたり）", ...payoutSummaryLines] : []),
     "",
-    "AIデータ振り返り・反省",
+    "AIデータ振り返り",
     review,
     "",
+    "翠蹄 - SUITEI TURF LAB",
     resultSiteUrl(),
     `#${tag || "重賞"} #競馬AI #中央競馬 #競馬予想 #データ競馬`,
   ].join("\n")

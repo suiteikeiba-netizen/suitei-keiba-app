@@ -19,11 +19,8 @@ import {
 import { buildGradedResultCaption, gradedMarksFromForecast, raceHasConfirmedResult } from "@/lib/result-caption"
 import {
   chunichiLockedCaption,
-  downloadChunichiResultInstagram,
-  downloadChunichiResultX,
-  downloadGradedResultInstagram,
-  downloadGradedResultX,
   renderChunichiResultXDataUrl,
+  renderGradedResultInstagramDataUrl,
   renderGradedResultXDataUrl,
   showChunichiResultButtons,
 } from "@/lib/sns-result-image"
@@ -148,7 +145,6 @@ export function GradedSnsModal({
     result: null,
   })
   const [copiedTarget, setCopiedTarget] = useState<"x" | "x-reply" | "ig" | null>(null)
-  const [resultCopied, setResultCopied] = useState<"x" | "ig" | null>(null)
   const [downloadingAll, setDownloadingAll] = useState(false)
   const [zoomSlideId, setZoomSlideId] = useState<string | null>(null)
 
@@ -200,23 +196,27 @@ export function GradedSnsModal({
     }
   }, [courseKey, race.distance, race.surface, race.venue])
 
-  const effectivePhase: SnsRacePhase =
-    isInstagram && phase !== "result" ? preRacePhase : phase
+  const isChunichiResult = showChunichiResultButtons(race.raceName, race.meetingDate)
+  const hasConfirmedResult = raceHasConfirmedResult(race) || isChunichiResult
+  const isResultOnly = hasConfirmedResult
+  const effectivePhase: SnsRacePhase = isResultOnly
+    ? "result"
+    : isInstagram && phase !== "result"
+      ? preRacePhase
+      : phase
   const xPhaseLabel =
     effectivePhase === "entries"
       ? "第1段階・開催前（予想・展望版）"
       : effectivePhase === "drawn"
         ? "第2段階・直前・更新版"
-        : "第3段階・確定後（結果報告）"
+        : "確定後・結果報告"
   const igPhaseLabel =
-    effectivePhase === "result" ? "第2段階・確定後（結果報告版）" : "第1段階・開催前（予想版）"
+    effectivePhase === "result" ? "確定後・結果報告" : "第1段階・開催前（予想版）"
 
   const bundle = useMemo(
     () => buildGradedSnsBundle(source, courseReport, effectivePhase),
     [courseReport, effectivePhase, source]
   )
-  const isChunichiResult = showChunichiResultButtons(race.raceName, race.meetingDate)
-  const hasConfirmedResult = raceHasConfirmedResult(race) || isChunichiResult
   const resultMarks = useMemo(() => {
     const fromForecast = gradedMarksFromForecast(source.forecast.marks, race.horses)
     if (fromForecast.length > 0) return fromForecast
@@ -241,39 +241,64 @@ export function GradedSnsModal({
   }, [hasConfirmedResult, isChunichiResult, race, resultMarks])
 
   const defaultXReplyText = bundle.xReplyText || xThreadReplyText()
-  const xText = xTextOverrides[effectivePhase] ?? bundle.xPostText
+  const defaultXText =
+    effectivePhase === "result" && resultCaption?.x ? resultCaption.x : bundle.xPostText
+  const defaultIgCaption =
+    effectivePhase === "result" && resultCaption?.instagram ? resultCaption.instagram : bundle.igCaptionText
+  const xText = xTextOverrides[effectivePhase] ?? defaultXText
   const xReplyText = xReplyOverrides[effectivePhase] ?? defaultXReplyText
-  const igCaption = igCaptionOverrides[effectivePhase] ?? bundle.igCaptionText
+  const igCaption = igCaptionOverrides[effectivePhase] ?? defaultIgCaption
 
-  // Canvas画像生成（ブラウザクライアント側で即時描画・全3フェーズ自動切替）
+  // Canvas画像生成（確定後モードはInstagram・Xともに結果報告専用1枚完結画像のみ生成）
   useEffect(() => {
     let raf = 0
     raf = window.requestAnimationFrame(() => {
-      setIgSlides(renderInstagramSlides(bundle))
       if (bundle.phase === "result") {
-        const dataUrl = isChunichiResult
+        const slug = race.meetingDate || "graded"
+        const igDataUrl = isChunichiResult
+          ? renderChunichiResultXDataUrl()
+          : renderGradedResultInstagramDataUrl({
+              race,
+              marks: resultMarks,
+              gradeLabel: bundle.gradeBadge,
+            })
+        const xDataUrl = isChunichiResult
           ? renderChunichiResultXDataUrl()
           : renderGradedResultXDataUrl({
               race,
               marks: resultMarks,
               gradeLabel: bundle.gradeBadge,
             })
-        const slug = race.meetingDate || "graded"
+        setIgSlides([
+          {
+            id: "ig-result-portrait",
+            index: 1,
+            title: "重賞レース確定結果報告カード（Instagram 1080×1350）",
+            subtitle: "発走10分前ロック済・確定着順・AI印照合・確定払戻金・振り返り",
+            filename: isChunichiResult
+              ? "chunichi-shimbun-hai-g3-result-ig-portrait.png"
+              : `graded-result-${slug}-${race.raceNo}r-ig-portrait.png`,
+            width: 1080,
+            height: 1350,
+            dataUrl: igDataUrl,
+          },
+        ])
         setXSlides([
           {
             id: "x-result-portrait",
             index: 1,
-            title: "重賞レース結果報告カード（X縦長 1080×1350）",
-            subtitle: "確定着順・確定払戻金・的中バッジ・AIデータ振り返り・反省",
+            title: "重賞レース確定結果報告カード（X 1080×1350）",
+            subtitle: "発走10分前ロック済・確定着順・AI印照合・確定払戻金・振り返り",
             filename: isChunichiResult
               ? "chunichi-shimbun-hai-g3-result-x-portrait.png"
               : `graded-result-${slug}-${race.raceNo}r-x-portrait.png`,
             width: 1080,
             height: 1350,
-            dataUrl,
+            dataUrl: xDataUrl,
           },
         ])
       } else {
+        setIgSlides(renderInstagramSlides(bundle))
         setXSlides(renderXSlides(bundle))
       }
     })
@@ -289,25 +314,6 @@ export function GradedSnsModal({
   const xReplyCharCount = xReplyText.length
   const xIntentHref = useMemo(() => buildXIntentUrl(xText), [xText])
   const xReplyIntentHref = useMemo(() => buildXIntentUrl(xReplyText), [xReplyText])
-
-  async function copyResult(target: "x" | "ig", text: string) {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      const el = document.createElement("textarea")
-      el.value = text
-      el.style.position = "fixed"
-      el.style.opacity = "0"
-      document.body.appendChild(el)
-      el.select()
-      document.execCommand("copy")
-      document.body.removeChild(el)
-    }
-    setResultCopied(target)
-    window.setTimeout(() => {
-      setResultCopied((prev) => (prev === target ? null : prev))
-    }, 2000)
-  }
 
   async function copyText(target: "x" | "x-reply" | "ig", text: string) {
     try {
@@ -411,9 +417,13 @@ export function GradedSnsModal({
             </button>
           </div>
 
-          {/* 段階切替ステップUI（Instagram：2段階 ／ X：3段階） */}
+          {/* 段階切替ステップUI（開催前のみ表示・確定後は結果報告画面を直接表示） */}
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-            {isInstagram ? (
+            {isResultOnly ? (
+              <p className="text-xs font-semibold text-white/90">
+                確定着順・AI確定印照合・確定払戻金の結果報告専用画面です（発走10分前ロック済）。
+              </p>
+            ) : isInstagram ? (
               <div
                 role="tablist"
                 aria-label="Instagram投稿段階切替"
@@ -500,9 +510,13 @@ export function GradedSnsModal({
             >
               {downloadingAll
                 ? "保存中..."
-                : isInstagram
-                  ? "Instagram画像をまとめて保存"
-                  : "X画像を保存"}
+                : bundle.phase === "result"
+                  ? isInstagram
+                    ? "Instagram縦長（1080×1350）を保存"
+                    : "X縦長（1080×1350）を保存"
+                  : isInstagram
+                    ? "Instagram画像をまとめて保存"
+                    : "X画像を保存"}
             </button>
           </div>
 
@@ -527,95 +541,6 @@ export function GradedSnsModal({
 
         {/* モーダル本文（ヘッダー固定のままこのパネル内をスクロール） */}
         <div className={cn(modalBodyClass, "space-y-5 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] sm:p-6")}>
-          {hasConfirmedResult && effectivePhase === "result" ? (
-            <section
-              className={cn(
-                "rounded-2xl border p-4 text-white",
-                isInstagram
-                  ? "border-[#E1306C]/35 bg-gradient-to-r from-[#833AB4] via-[#C13584] to-[#E1306C]"
-                  : "border-white/15 bg-[#0F1419]"
-              )}
-            >
-              <h3 className="text-sm font-bold text-white">
-                {isInstagram
-                  ? "重賞レース結果報告カード（Instagram専用）"
-                  : "重賞レース結果報告カード（X専用）"}
-              </h3>
-              <p className="mt-1 text-[11px] leading-5 text-white/85">
-                確定着順（1着〜3着）・確定払戻金・的中バッジ・AIデータ振り返り・反省を収めた結果報告画像を書き出します。
-              </p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {isInstagram ? (
-                  isChunichiResult ? (
-                    <button
-                      type="button"
-                      onClick={() => downloadChunichiResultInstagram()}
-                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
-                    >
-                      Instagram縦長（1080×1350）
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        downloadGradedResultInstagram({
-                          race,
-                          marks: resultMarks,
-                          gradeLabel: bundle.gradeBadge,
-                        })
-                      }
-                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
-                    >
-                      Instagram縦長（1080×1350）
-                    </button>
-                  )
-                ) : isChunichiResult ? (
-                  <button
-                    type="button"
-                    onClick={() => downloadChunichiResultX()}
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
-                  >
-                    X縦長（1080×1350）
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      downloadGradedResultX({
-                        race,
-                        marks: resultMarks,
-                        gradeLabel: bundle.gradeBadge,
-                      })
-                    }
-                    className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
-                  >
-                    X縦長（1080×1350）
-                  </button>
-                )}
-              </div>
-              {resultCaption ? (
-                <div className="mt-2 flex flex-wrap gap-2">
-                  {isInstagram ? (
-                    <button
-                      type="button"
-                      onClick={() => void copyResult("ig", resultCaption.instagram)}
-                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#C13584]"
-                    >
-                      {resultCopied === "ig" ? "コピーしました" : "結果キャプションをコピー（Instagram専用）"}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => void copyResult("x", resultCaption.x)}
-                      className="cursor-pointer rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-[#0F1419]"
-                    >
-                      {resultCopied === "x" ? "コピーしました" : "結果投稿文をコピー（X専用・140文字以内）"}
-                    </button>
-                  )}
-                </div>
-              ) : null}
-            </section>
-          ) : null}
           {/* Xモード：全3段階共通ツリー型2回構成（1投稿目URLなし140文字以内＋2投稿目ツリー返信） */}
           {mode === "x" ? (
             <section className="space-y-4 rounded-2xl border border-[#E2DFD4] bg-white p-4 shadow-xs">
@@ -834,10 +759,12 @@ export function GradedSnsModal({
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-sm font-bold text-[#1B4332]">
-                {mode === "instagram"
-                  ? `Instagram カルーセルプレビュー（4:5 ／ 全7枚・${bundle.phaseLabel}）`
-                  : bundle.phase === "result"
-                    ? "X 結果報告カードプレビュー（縦長 1080×1350）"
+                {bundle.phase === "result"
+                  ? mode === "instagram"
+                    ? "Instagram 結果報告カードプレビュー（縦長 1080×1350・1枚完結）"
+                    : "X 結果報告カードプレビュー（縦長 1080×1350・1枚完結）"
+                  : mode === "instagram"
+                    ? `Instagram カルーセルプレビュー（4:5 ／ 全7枚・${bundle.phaseLabel}）`
                     : `X レポートプレビュー（3:4 ／ 1080×1440・${bundle.phaseLabel}）`}
               </h3>
               <span className="text-xs text-[#4A5568]">
@@ -853,7 +780,7 @@ export function GradedSnsModal({
               <div
                 className={cn(
                   "grid gap-4",
-                  mode === "instagram"
+                  mode === "instagram" && bundle.phase !== "result"
                     ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
                     : "mx-auto grid w-full max-w-[520px] grid-cols-1"
                 )}
