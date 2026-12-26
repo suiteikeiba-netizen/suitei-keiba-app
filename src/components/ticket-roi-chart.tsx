@@ -39,14 +39,14 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
         }
       : {
           id: "pair",
-          label: "ワイド・馬連",
+          label: "馬連・馬単",
           tickets: [
-            { name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" },
-            { name: "馬連", tone: "win", betLabel: "馬連（1点100円）" },
+            { name: "馬連", tone: "place", betLabel: "馬連（1点100円）" },
+            { name: "馬単", tone: "win", betLabel: "馬単（1点100円）" },
           ],
         }
 
-  return [
+  const groups: PlanGroup[] = [
     {
       id: "single",
       label: "単勝・複勝",
@@ -55,6 +55,15 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
         { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
       ],
     },
+  ]
+  if (category !== "graded") {
+    groups.push({
+      id: "wide",
+      label: "ワイド",
+      tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" }],
+    })
+  }
+  groups.push(
     pairGroup,
     {
       id: "trio",
@@ -65,8 +74,9 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
       id: "trifecta",
       label: "3連単",
       tickets: [{ name: "3連単", tone: "win", betLabel: "3連単（1点100円）" }],
-    },
-  ]
+    }
+  )
+  return groups
 }
 
 function arcColor(value: number, tone: "win" | "place") {
@@ -327,7 +337,7 @@ export function TicketRoiChart({
           </label>
         </div>
         <div
-          className="grid grid-cols-2 gap-1 sm:grid-cols-4"
+          className={cn("grid grid-cols-2 gap-1", activePlanGroups.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4")}
           role="tablist"
           aria-label="券種"
         >

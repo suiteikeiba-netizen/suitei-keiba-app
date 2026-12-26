@@ -83,6 +83,8 @@ export const ROLE_TRIO_F2_POINTS = 3
 export const ROLE_TRIO_F3_POINTS = 7
 export const ROLE_TRIFECTA_T1_POINTS = 9
 export const ROLE_TRIFECTA_T2_POINTS = 15
+/** 2連系（馬連：冬以外 ／ 馬単：全季節）の1強・拮抗分岐スコア差（8pt未満で2頭軸フォーメーション）。 */
+export const PAIR_CLOSE_SCORE_DIFF_THRESHOLD = 8
 /** 5年PIT実測（16,617R）で1番人気敗退率・10万馬券率が跳ね上がる4番人気以下（単勝8.0倍以上）の基準スピード指数超え頭数しきい値。 */
 export const UPSET_MID_HOLE_SPEED_OVER_THRESHOLD = 3
 export const UPSET_CUSHION_HEAVY_MAX = 8.4
@@ -213,6 +215,7 @@ export type StatMaterials = {
 }
 
 type EvalSnap = {
+  score?: number
   lowRoiCount: number
   highRoiCount: number
   goodFactorCount: number
@@ -261,6 +264,7 @@ type Signal = {
   holeCaution2Rescued: boolean
   hotBadgeCount: number
   aiProb: number
+  markScore: number | null
   pureModalScore: number
   modalHotCount: number
   modalColdCount: number
@@ -792,16 +796,104 @@ function buildRoleTrifectaTickets(head: Signal, signals: Signal[], expanded = fa
   return tickets
 }
 
+function resolvePairBranchContext(head: Signal, partners: Signal[]) {
+  const validPartners = partners.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number)
+  const axis2 = validPartners.find((p) => p.mark === "○") ?? validPartners[0] ?? null
+  const isCloseMatch =
+    head.markScore !== null &&
+    axis2 !== null &&
+    axis2.markScore !== null &&
+    head.markScore - axis2.markScore < PAIR_CLOSE_SCORE_DIFF_THRESHOLD
+  const pool: Signal[] = [head]
+  const seen = new Set<number>([head.horse.number])
+  for (const p of validPartners) {
+    if (!seen.has(p.horse.number)) {
+      seen.add(p.horse.number)
+      pool.push(p)
+    }
+  }
+  return { validPartners, axis2, isCloseMatch, pool }
+}
+
+function buildQuinellaTickets(head: Signal, partners: Signal[], useTwoAxis: boolean): StatTicket[] {
+  if (head.horse.number <= 0) return []
+  const { validPartners, axis2, pool } = resolvePairBranchContext(head, partners)
+  if (validPartners.length === 0) return []
+  const tickets: StatTicket[] = []
+  if (!useTwoAxis || !axis2) {
+    for (const p of validPartners) {
+      tickets.push({
+        kind: "馬連",
+        horses: [head.horse.number, p.horse.number],
+        text: `馬連 ${head.label}-${p.label}`,
+      })
+    }
+    return tickets
+  }
+  const seen = new Set<string>()
+  for (const axis of [head, axis2]) {
+    for (const target of pool) {
+      if (axis.horse.number === target.horse.number) continue
+      const key =
+        axis.horse.number < target.horse.number
+          ? `${axis.horse.number}-${target.horse.number}`
+          : `${target.horse.number}-${axis.horse.number}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      tickets.push({
+        kind: "馬連",
+        horses: [axis.horse.number, target.horse.number],
+        text: `馬連 ${axis.label}-${target.label}`,
+      })
+    }
+  }
+  return tickets
+}
+
+function buildExactaTickets(head: Signal, partners: Signal[], useTwoAxis: boolean): StatTicket[] {
+  if (head.horse.number <= 0) return []
+  const { validPartners, axis2, pool } = resolvePairBranchContext(head, partners)
+  if (validPartners.length === 0) return []
+  const tickets: StatTicket[] = []
+  if (!useTwoAxis || !axis2) {
+    for (const p of validPartners) {
+      tickets.push({
+        kind: "馬単",
+        horses: [head.horse.number, p.horse.number],
+        text: `馬単 ${head.label}→${p.label}`,
+      })
+    }
+    return tickets
+  }
+  const seen = new Set<string>()
+  for (const axis of [head, axis2]) {
+    for (const target of pool) {
+      if (axis.horse.number === target.horse.number) continue
+      const key = `${axis.horse.number}>${target.horse.number}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      tickets.push({
+        kind: "馬単",
+        horses: [axis.horse.number, target.horse.number],
+        text: `馬単 ${axis.label}→${target.label}`,
+      })
+    }
+  }
+  return tickets
+}
+
 function buildGradedTickets(
   head: Signal,
   partnerPool: Signal[],
   signals: Signal[],
-  trioDecision: TrioTrifectaDecision
+  trioDecision: TrioTrifectaDecision,
+  isWinter: boolean
 ): StatTicket[] {
   if (head.horse.number <= 0) return []
   const partners = partnerPool.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number).slice(0, 5)
   if (partners.length === 0) return []
   const tickets: StatTicket[] = []
+  const { isCloseMatch } = resolvePairBranchContext(head, partners)
 
   // 単勝：◎（1点）
   tickets.push({
@@ -816,22 +908,10 @@ function buildGradedTickets(
     horses: [taikou.horse.number],
     text: `複勝 ${taikou.label}`,
   })
-  // 馬連流し：◎ － ○, ▲, ☆, △, ×（最大5点）
-  for (const p of partners) {
-    tickets.push({
-      kind: "馬連",
-      horses: [head.horse.number, p.horse.number],
-      text: `馬連 ${head.label}-${p.label}`,
-    })
-  }
-  // 馬単流し：◎ → ○, ▲, ☆, △, ×（最大5点）
-  for (const p of partners) {
-    tickets.push({
-      kind: "馬単",
-      horses: [head.horse.number, p.horse.number],
-      text: `馬単 ${head.label}→${p.label}`,
-    })
-  }
+  // 馬連：冬は1頭軸流し固定、冬以外は1強/拮抗(8pt未満)分岐
+  tickets.push(...buildQuinellaTickets(head, partners, !isWinter && isCloseMatch))
+  // 馬単：全季節で1強/拮抗(8pt未満)分岐
+  tickets.push(...buildExactaTickets(head, partners, isCloseMatch))
   // 3連複F2(3点)＋3連単T1(9点)：得意条件のみ積極提示、見送り条件は2連系・単複優先
   if (trioDecision.enabled) {
     tickets.push(...buildRoleTrioTickets(head, signals))
@@ -926,6 +1006,7 @@ function buildAiPlanFromAxis(
   aiTarget: number,
   graded: boolean,
   trioDecision: TrioTrifectaDecision,
+  isWinter: boolean,
   pocketNote = "",
   pure15WinPick: Signal | null = null,
   battleGrade: BattleRaceGrade = "B",
@@ -964,7 +1045,7 @@ function buildAiPlanFromAxis(
       if (sig.mark === "×") addCandidate(sig)
     }
     const topFivePartners = gradedPartners.slice(0, 5)
-    const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision)
+    const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision, isWinter)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
       const treasureNotes: string[] = []
@@ -995,9 +1076,28 @@ function buildAiPlanFromAxis(
     }
     return emptyPlan("ai", aiTitle, "買い目を組めませんでした")
   }
-  const baseTickets = fitTickets([head], partnerPool, aiTarget, false).filter(
-    (ticket) => ticket.horses.length > 0
-  )
+  const maxPartners = Math.min(partnerPool.length, Math.max(0, Math.floor((aiTarget - 2) / 2)))
+  const normalPartners = partnerPool
+    .filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number)
+    .slice(0, maxPartners)
+  const baseTickets: StatTicket[] = []
+  if (head.horse.number > 0) {
+    baseTickets.push({ kind: "単勝", horses: [head.horse.number], text: `単勝 ${head.label}` })
+    baseTickets.push({ kind: "複勝", horses: [head.horse.number], text: `複勝 ${head.label}` })
+    const { isCloseMatch } = resolvePairBranchContext(head, normalPartners)
+    // ワイド：全季節・現行どおり軸1の1頭軸流し固定
+    for (const p of normalPartners) {
+      baseTickets.push({
+        kind: "ワイド",
+        horses: [head.horse.number, p.horse.number],
+        text: `ワイド ${head.label}-${p.label}`,
+      })
+    }
+    // 馬連：冬は1頭軸流し固定、冬以外は1強/拮抗(8pt未満)分岐
+    baseTickets.push(...buildQuinellaTickets(head, normalPartners, !isWinter && isCloseMatch))
+    // 馬単：全季節で1強/拮抗(8pt未満)分岐（平場・乾坤一擲にも新規追加）
+    baseTickets.push(...buildExactaTickets(head, normalPartners, isCloseMatch))
+  }
   const expanded = battleGrade === "S" || battleGrade === "A"
   const upsetActive = Boolean(upsetSwitch?.active)
   const roleTrio = upsetActive
@@ -1054,7 +1154,8 @@ function guardStatBoardOutput(
   signals: Signal[],
   race: UpcomingRace,
   aiTarget: number,
-  trioDecision: TrioTrifectaDecision
+  trioDecision: TrioTrifectaDecision,
+  isWinter: boolean
 ): StatBoard {
   if (board.dataPass?.on) {
     return {
@@ -1093,21 +1194,20 @@ function guardStatBoardOutput(
     for (const signal of signals) {
       if (signal.horse.number > 0) byNumber.set(signal.horse.number, signal)
     }
-    const axisNumbers = new Set<number>()
+    const wideAxes = new Set<number>()
+    const pairAxes = new Set<number>()
     const allNumbers = new Set<number>()
     for (const ticket of aiPlan.tickets) {
-      // 純粋15軸単勝特注の追加単勝・重賞の複勝○・役割分担3連複フォーメーション(F3は1列目◎○の2頭)は1頭軸チェックから除外（全馬の危険チェックは下で厳格実施）
-      if (
-        ticket.horses.length > 0 &&
-        ticket.kind !== "単勝" &&
-        ticket.kind !== "複勝" &&
-        ticket.kind !== "3連複" &&
-        ticket.kind !== "3連単"
-      ) {
-        axisNumbers.add(ticket.horses[0]!)
+      if (ticket.horses.length > 0) {
+        if (ticket.kind === "ワイド") {
+          wideAxes.add(ticket.horses[0]!)
+        } else if (ticket.kind === "馬連" || ticket.kind === "馬単") {
+          pairAxes.add(ticket.horses[0]!)
+        }
       }
       for (const num of ticket.horses) allNumbers.add(num)
     }
+    const axisNumbers = pairAxes.size > 0 ? pairAxes : wideAxes
     if (axisNumbers.size === 0) {
       for (const ticket of aiPlan.tickets) {
         if (ticket.horses.length > 0) axisNumbers.add(ticket.horses[0]!)
@@ -1115,20 +1215,29 @@ function guardStatBoardOutput(
     }
 
     const expectedAxis = selectAiAxis(signals)
-    if (axisNumbers.size !== 1 || !expectedAxis) {
+    const wideAxisInvalid =
+      wideAxes.size > 0 && (wideAxes.size !== 1 || !expectedAxis || !wideAxes.has(expectedAxis.horse.number))
+    if (
+      wideAxisInvalid ||
+      axisNumbers.size < 1 ||
+      axisNumbers.size > 2 ||
+      !expectedAxis ||
+      !axisNumbers.has(expectedAxis.horse.number)
+    ) {
       needsRebuild = true
     } else {
-      const [axisNum] = [...axisNumbers]
-      const axisSignal = byNumber.get(axisNum!)
-      if (
-        !axisSignal ||
-        axisSignal.mark === null ||
-        !AXIS_MARKS.includes(axisSignal.mark) ||
-        axisSignal.measuredDanger ||
-        (axisSignal.mark === "◎" && axisSignal.dangerPopular) ||
-        axisSignal.key !== expectedAxis.key
-      ) {
-        needsRebuild = true
+      for (const axisNum of axisNumbers) {
+        const axisSignal = byNumber.get(axisNum)
+        if (
+          !axisSignal ||
+          axisSignal.mark === null ||
+          !AXIS_MARKS.includes(axisSignal.mark) ||
+          axisSignal.measuredDanger ||
+          (axisSignal.mark === "◎" && axisSignal.dangerPopular)
+        ) {
+          needsRebuild = true
+          break
+        }
       }
     }
 
@@ -1156,7 +1265,8 @@ function guardStatBoardOutput(
       expectedTitle,
       Math.min(aiTarget, safeTarget),
       expectedGraded,
-      trioDecision
+      trioDecision,
+      isWinter
     )
   }
 
@@ -1526,6 +1636,12 @@ export function buildStatBoard(
     const modalEvalSnap = evalByKey[key] ?? evalByKey[String(horse.number)]
     const markEntry = marks.find((m) => (horse.number > 0 ? m.number === horse.number : m.name.trim() === horse.name.trim()))
     const pureModalScore = modalEvalSnap?.pureModalScore ?? markEntry?.pureModalScore ?? 0
+    const markScore =
+      typeof markEntry?.score === "number" && Number.isFinite(markEntry.score)
+        ? markEntry.score
+        : typeof modalEvalSnap?.score === "number" && Number.isFinite(modalEvalSnap.score)
+          ? modalEvalSnap.score
+          : null
     const modalHotCount = modalEvalSnap?.modalHotCount ?? markEntry?.modalHotCount ?? 0
     const modalColdCount = modalEvalSnap?.modalColdCount ?? markEntry?.modalColdCount ?? 0
     return {
@@ -1556,6 +1672,7 @@ export function buildStatBoard(
       holeCaution2Rescued,
       hotBadgeCount,
       aiProb: prob,
+      markScore,
       pureModalScore,
       modalHotCount,
       modalColdCount,
@@ -1897,6 +2014,7 @@ export function buildStatBoard(
         aiTarget,
         graded,
         trioDecision,
+        isWinter,
         pocketNote,
         pure15WinPick,
         battleGrade,
@@ -1920,7 +2038,7 @@ export function buildStatBoard(
     battleReasons: uniqueBattleReasons,
     upsetSwitch,
   }
-  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision)
+  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision, isWinter)
 }
 
 export type PlanRoiCategory = "ai-normal" | "graded"
@@ -2102,19 +2220,19 @@ export function isStatBoardConsistentWithMarks(
   }
   if (allowedPartners.size === 0) return false
 
+  const wideAxes = new Set<number>()
   const mainAxes = new Set<number>()
   for (const ticket of board.aiPlan.tickets) {
     for (const num of ticket.horses) {
       if (num > 0 && !allowedPartners.has(num)) return false
     }
-    if (
-      ticket.horses.length > 0 &&
-      ticket.kind !== "単勝" &&
-      ticket.kind !== "複勝" &&
-      ticket.kind !== "3連複" &&
-      ticket.kind !== "3連単"
-    ) {
-      mainAxes.add(ticket.horses[0]!)
+    if (ticket.horses.length > 0) {
+      if (ticket.kind === "ワイド") {
+        wideAxes.add(ticket.horses[0]!)
+        mainAxes.add(ticket.horses[0]!)
+      } else if (ticket.kind === "馬連" || ticket.kind === "馬単") {
+        mainAxes.add(ticket.horses[0]!)
+      }
     }
   }
   if (mainAxes.size === 0) {
@@ -2133,8 +2251,13 @@ export function isStatBoardConsistentWithMarks(
       honmeiView?.badges?.some((b) => b.tone === "danger" || b.id === "jockey-gate-danger")
     )
     const isExempt = hasDangerBadge || Boolean(exemptAxisNumbers?.has(honmeiNumber))
-    if (!isExempt && (mainAxes.size !== 1 || !mainAxes.has(honmeiNumber))) {
-      return false
+    if (!isExempt) {
+      if (wideAxes.size > 0 && (wideAxes.size !== 1 || !wideAxes.has(honmeiNumber))) {
+        return false
+      }
+      if (mainAxes.size < 1 || mainAxes.size > 2 || !mainAxes.has(honmeiNumber)) {
+        return false
+      }
     }
   }
   return true

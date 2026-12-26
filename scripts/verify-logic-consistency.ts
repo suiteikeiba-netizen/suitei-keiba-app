@@ -258,13 +258,16 @@ function makeAiBundle(
   }
 }
 
-function makeMarks(items: { mark: ForecastMark; number: number; name: string }[]): MarkPick[] {
+function makeMarks(
+  items: { mark: ForecastMark; number: number; name: string; score?: number }[],
+  scoreStep = 10
+): MarkPick[] {
   return items.map((item, idx) => ({
     mark: item.mark,
     number: item.number,
     name: item.name,
     reason: "test",
-    score: 80 - idx * 5,
+    score: item.score ?? 85 - idx * scoreStep,
   }))
 }
 
@@ -985,6 +988,78 @@ async function main() {
     }
     if (all.includes(5)) {
       c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
+    }
+  }
+
+  // ケース1F: 2連系季節最適化（冬=馬連1頭軸固定・馬単8pt未満2頭軸 / 冬以外=馬連・馬単とも8pt未満2頭軸 / ワイド全季節1頭軸固定 / 平場馬単生成）
+  {
+    const horses = Array.from({ length: 16 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `分岐馬${num}`,
+        winOdds: 3.0 + num * 1.5,
+        popularity: num,
+      })
+    })
+    const evalByKey: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {
+      "1": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 2 },
+      "2": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 1 },
+      "3": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "4": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+      "5": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
+    }
+    const closeMarks = makeMarks(
+      [
+        { mark: "◎", number: 1, name: "分岐馬1", score: 80 },
+        { mark: "○", number: 2, name: "分岐馬2", score: 75 },
+        { mark: "▲", number: 3, name: "分岐馬3", score: 68 },
+        { mark: "☆", number: 4, name: "分岐馬4", score: 64 },
+        { mark: "△", number: 5, name: "分岐馬5", score: 60 },
+      ],
+      5
+    )
+    // 冬（12月）・拮抗（差5pt < 8pt）：ワイド1頭軸4点、馬連1頭軸4点、馬単2頭軸8点
+    const winterRace = makeRace(horses, { id: "2026-12-26|中山|10", meetingDate: "2026-12-26" })
+    const winterAi = makeAiBundle(
+      winterRace.id,
+      horses.map((h) => ({ number: h.number, name: h.name, prob: h.number <= 5 ? 0.2 - h.number * 0.02 : 0.02, odds: h.winOdds }))
+    )
+    const winterBoard = buildStatBoard(winterRace, evalByKey, winterAi, emptyMaterials(), closeMarks)
+    const wWide = winterBoard.aiPlan.tickets.filter((t) => t.kind === "ワイド")
+    const wUmaren = winterBoard.aiPlan.tickets.filter((t) => t.kind === "馬連")
+    const wUmatan = winterBoard.aiPlan.tickets.filter((t) => t.kind === "馬単")
+    if (
+      wWide.length !== 4 ||
+      !wWide.every((t) => t.horses[0] === 1) ||
+      wUmaren.length !== 4 ||
+      !wUmaren.every((t) => t.horses[0] === 1) ||
+      wUmatan.length !== 8
+    ) {
+      c1Failures.push(
+        `ケース1F(冬・拮抗)失敗: ワイド4(1軸)/馬連4(1軸固定)/馬単8(2軸)不一致 (ワイド=${wWide.length}, 馬連=${wUmaren.length}, 馬単=${wUmatan.length})`
+      )
+    }
+
+    // 秋（10月）・拮抗（差5pt < 8pt）：ワイド1頭軸4点、馬連2頭軸7点、馬単2頭軸8点
+    const autumnRace = makeRace(horses, { id: "2026-10-18|東京|10", meetingDate: "2026-10-18" })
+    const autumnAi = makeAiBundle(
+      autumnRace.id,
+      horses.map((h) => ({ number: h.number, name: h.name, prob: h.number <= 5 ? 0.2 - h.number * 0.02 : 0.02, odds: h.winOdds }))
+    )
+    const autumnBoard = buildStatBoard(autumnRace, evalByKey, autumnAi, emptyMaterials(), closeMarks)
+    const aWide = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "ワイド")
+    const aUmaren = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "馬連")
+    const aUmatan = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "馬単")
+    if (
+      aWide.length !== 4 ||
+      !aWide.every((t) => t.horses[0] === 1) ||
+      aUmaren.length !== 7 ||
+      aUmatan.length !== 8
+    ) {
+      c1Failures.push(
+        `ケース1F(秋・拮抗)失敗: ワイド4(1軸)/馬連7(2軸)/馬単8(2軸)不一致 (ワイド=${aWide.length}, 馬連=${aUmaren.length}, 馬単=${aUmatan.length})`
+      )
     }
   }
 
@@ -4509,7 +4584,10 @@ async function main() {
     if (
       !ticketRoiChartSrc.includes('id: "trifecta"') ||
       !ticketRoiChartSrc.includes('label: "3連単"') ||
-      !ticketRoiChartSrc.includes("grid-cols-2 gap-1 sm:grid-cols-4") ||
+      !ticketRoiChartSrc.includes('id: "wide"') ||
+      !ticketRoiChartSrc.includes('name: "馬単"') ||
+      !ticketRoiChartSrc.includes("sm:grid-cols-5") ||
+      !ticketRoiChartSrc.includes("sm:grid-cols-4") ||
       !ticketRoiChartSrc.includes("総投資額：") ||
       !ticketRoiChartSrc.includes("総払戻金：") ||
       !ticketRoiChartSrc.includes('label: "AI推奨"') ||
@@ -4517,7 +4595,7 @@ async function main() {
       !ticketRoiChartSrc.includes("説明を見る") ||
       !ticketRoiChartSrc.includes("説明を閉じる")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx のシンプル2区分・説明を見る集約・4タブ構成（3連単）・総投資額/総払戻金表示が不足している")
+      c26Failures.push("ticket-roi-chart.tsx のシンプル2区分・説明を見る集約・馬単対応タブ構成（3連単含む）・総投資額/総払戻金表示が不足している")
     }
     if (
       ticketRoiChartSrc.includes("AI推奨（通常）") ||

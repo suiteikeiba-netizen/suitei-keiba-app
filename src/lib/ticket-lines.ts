@@ -20,6 +20,32 @@ function wheelLine(title: string, combos: number[][], ordered: boolean) {
     if (ordered) return `【${name}】${axis} → ${partners}（${combos.length}点）`
     return `【${name}】${axis} － ${partners}（${combos.length}点）`
   }
+  // 2頭軸フォーメーション（馬連: 軸1, 軸2 － プール ／ 馬単: 軸1, 軸2 → プール）
+  if (combos.length >= 3 && combos.every((combo) => combo.length === 2)) {
+    const firsts: number[] = []
+    const pool: number[] = []
+    for (const [a, b] of combos) {
+      if (!firsts.includes(a!)) firsts.push(a!)
+      if (!pool.includes(a!)) pool.push(a!)
+      if (!pool.includes(b!)) pool.push(b!)
+    }
+    if (firsts.length === 2 && pool.length >= 3) {
+      const actualKeys = new Set(
+        combos.map((c) => (ordered ? `${c[0]}>${c[1]}` : [c[0]!, c[1]!].sort((x, y) => x - y).join("-")))
+      )
+      const expectedKeys = new Set<string>()
+      for (const a of firsts) {
+        for (const b of pool) {
+          if (a === b) continue
+          expectedKeys.add(ordered ? `${a}>${b}` : [a, b].sort((x, y) => x - y).join("-"))
+        }
+      }
+      if (expectedKeys.size === actualKeys.size && [...expectedKeys].every((k) => actualKeys.has(k))) {
+        const joiner = ordered ? " → " : " － "
+        return `【${title}フォーメーション】${firsts.join(", ")}${joiner}${pool.join(", ")}（${combos.length}点）`
+      }
+    }
+  }
   const sep = ordered ? "→" : "－"
   const body = combos.map((combo) => combo.join(sep)).join(", ")
   return `【${title}】${body}（${combos.length}点）`
