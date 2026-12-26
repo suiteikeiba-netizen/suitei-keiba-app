@@ -10,6 +10,55 @@ type ParsedBetLine = {
 
 const BET_LINE_PATTERN = /^【([^】]+)】\s*(.+?)\s*[（(](\d+点)[）)]$/
 const TRIFECTA_GROUP_PATTERN = /^1着\s*(\d+)\s*・\s*2着\s*(\d+)\s*・\s*3着\s*(.+)$/
+const HORSE_LIST_PATTERN = /^\d+(?:,\s*\d+)*$/
+
+function parseHorseColumns(line: string): string[][] | null {
+  const parts = line
+    .split(/\s*－\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+  if (parts.length < 2 || parts.length > 3) return null
+  if (!parts.every((part) => HORSE_LIST_PATTERN.test(part))) return null
+  return parts.map((part) =>
+    part
+      .split(/\s*,\s*/)
+      .map((num) => num.trim())
+      .filter(Boolean),
+  )
+}
+
+function sameHorseGroup(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false
+  const setA = new Set(a)
+  return setA.size === b.length && b.every((horse) => setA.has(horse))
+}
+
+function resolveBetTitle(rawTitle: string, bodyLines: string[]): string {
+  if (bodyLines.length === 1) {
+    const cols = parseHorseColumns(bodyLines[0]!)
+    if (cols) {
+      if (rawTitle.startsWith("3連複")) {
+        if (cols.length === 2) {
+          if (cols[0]!.length === 2 && cols[1]!.length >= 1) return "【3連複軸2頭流し】"
+          if (cols[0]!.length === 1 && cols[1]!.length >= 2) return "【3連複軸1頭流し】"
+        }
+        if (cols.length === 3) return "【3連複フォーメーション】"
+      }
+      if (rawTitle.startsWith("3連単")) {
+        if (cols.length === 2 && cols[0]!.length === 1 && cols[1]!.length >= 2) {
+          return "【3連単1着流し】"
+        }
+        if (cols.length === 3) {
+          if (cols[0]!.length === 1 && cols[1]!.length >= 2 && sameHorseGroup(cols[1]!, cols[2]!)) {
+            return "【3連単1着流し】"
+          }
+          return "【3連単フォーメーション】"
+        }
+      }
+    }
+  }
+  return `【${rawTitle}】`
+}
 
 function normalizeBetBody(body: string): string {
   return body
@@ -56,11 +105,13 @@ function formatBetBodyLines(title: string, body: string): string[] {
 function parseBetLine(line: string): ParsedBetLine | null {
   const match = BET_LINE_PATTERN.exec(line.trim())
   if (!match) return null
-  const title = `【${match[1]}】`
-  const body = normalizeBetBody(match[2].trim())
+  const rawTitle = match[1]!
+  const rawHeading = `【${rawTitle}】`
+  const body = normalizeBetBody(match[2]!.trim())
+  const bodyLines = formatBetBodyLines(rawHeading, body)
   return {
-    title,
-    bodyLines: formatBetBodyLines(title, body),
+    title: resolveBetTitle(rawTitle, bodyLines),
+    bodyLines,
     points: `（${match[3]}）`,
   }
 }
