@@ -166,19 +166,13 @@ export function StatPlanPanel({
   const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
   const isKenkon = !isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active)
-  const upsetReasons = isKenkon
-    ? [
-        ...(board.upsetSwitch?.favAnxietyReasons ?? []),
-        ...(board.upsetSwitch?.midHoleEvidenceReasons ?? []),
-      ].filter(Boolean)
-    : []
 
   const headingTitle = isDataPass
     ? "【見送りレース】"
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
       : isKenkon
-        ? "【乾坤一擲】"
+        ? "【AI推奨・乾坤一擲】"
         : isGraded
           ? "【重賞専用】"
           : "【AI推奨】"
@@ -223,12 +217,6 @@ export function StatPlanPanel({
         </div>
 
         <div className="px-3.5 py-3">
-          {upsetReasons.length > 0 ? (
-            <p className="mb-2.5 text-xs leading-5 font-bold text-[#975A16]">
-              波乱スイッチON根拠: {upsetReasons.join(" / ")}
-            </p>
-          ) : null}
-
           {isDataPass ? (
             <div className="space-y-1.5">
               {selected.passReason ? (
@@ -257,24 +245,37 @@ export function StatPlanPanel({
                     </li>
                   )
                 }
-                const isTrioLine = parsed.title.startsWith("【3連複") || parsed.title.startsWith("【3連単")
+                const isSanrenpuku = parsed.title.startsWith("【3連複")
+                const isSanrentan = parsed.title.startsWith("【3連単")
+                const trioBadgeLabel =
+                  !isGraded && isSanrenpuku
+                    ? isKenkon
+                      ? "【乾坤一擲・中穴軸3連複】"
+                      : "【本命軸・王道3連複】"
+                    : !isGraded && isSanrentan
+                      ? isKenkon
+                        ? "【乾坤一擲・中穴軸3連単】"
+                        : "【本命軸・王道3連単】"
+                      : null
                 return (
                   <li key={line}>
-                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                      <span className="text-sm leading-snug font-bold text-[#1B4332]">{parsed.title}</span>
-                      <span className="text-xs leading-snug font-medium text-[#4A5568] tabular-nums">{parsed.points}</span>
-                      {!isGraded && isTrioLine ? (
+                    {trioBadgeLabel ? (
+                      <div className="mb-1">
                         <span
                           className={cn(
-                            "rounded px-1.5 py-0.5 text-[10px] leading-none font-bold",
+                            "inline-block rounded px-1.5 py-0.5 text-[10px] leading-none font-bold",
                             isKenkon
                               ? "border border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
                               : "border border-[#1B4332]/25 bg-[#E8F1EC] text-[#1B4332]",
                           )}
                         >
-                          {isKenkon ? "【乾坤一擲・中穴軸3連系】" : "【本命軸・王道3連系】"}
+                          {trioBadgeLabel}
                         </span>
-                      ) : null}
+                      </div>
+                    ) : null}
+                    <div className="flex flex-wrap items-baseline gap-x-1">
+                      <span className="text-sm leading-snug font-bold text-[#1B4332]">{parsed.title}</span>
+                      <span className="text-xs leading-snug font-medium text-[#4A5568] tabular-nums">{parsed.points}</span>
                     </div>
                     <div className="mt-0.5 space-y-0.5 pl-3 font-mono text-sm leading-snug font-semibold tracking-tight text-[#1A202C] tabular-nums">
                       {parsed.bodyLines.map((row, idx) => (
