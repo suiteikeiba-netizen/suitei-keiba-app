@@ -1912,7 +1912,7 @@ function pushRaceHistory(id: string) {
       document.removeEventListener("visibilitychange", onVisibility)
     }
   }, [currentAnalysis?.lockStatus, preDraw, race, retainRaceCardJson, shouldApplyRacePayload, writeRacePayload])
-  const [headerSnsModalMode, setHeaderSnsModalMode] = useState<"instagram" | "x" | null>(null)
+  const [headerSnsModal, setHeaderSnsModal] = useState<{ mode: "instagram" | "x"; scope: "pre-race" | "result" } | null>(null)
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null
   const isGradedForSns = Boolean(
@@ -2340,7 +2340,7 @@ function pushRaceHistory(id: string) {
                 <div className="mt-3 grid w-full grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setHeaderSnsModalMode("instagram")}
+                    onClick={() => setHeaderSnsModal({ mode: "instagram", scope: "pre-race" })}
                     className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
                   >
                     <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
@@ -2353,7 +2353,7 @@ function pushRaceHistory(id: string) {
                   <button
                     type="button"
                     aria-label="X SNS出力"
-                    onClick={() => setHeaderSnsModalMode("x")}
+                    onClick={() => setHeaderSnsModal({ mode: "x", scope: "pre-race" })}
                     className="inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
                   >
                     <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
@@ -3835,11 +3835,12 @@ function pushRaceHistory(id: string) {
           snsSource={gradedSnsSource}
         />
       ) : null}
-      {headerSnsModalMode && gradedSnsSource ? (
+      {headerSnsModal && gradedSnsSource ? (
         <GradedSnsModal
           source={gradedSnsSource}
-          initialMode={headerSnsModalMode}
-          onClose={() => setHeaderSnsModalMode(null)}
+          initialMode={headerSnsModal.mode}
+          scope={headerSnsModal.scope}
+          onClose={() => setHeaderSnsModal(null)}
         />
       ) : null}
       {race ? (
@@ -3869,7 +3870,7 @@ function pushRaceHistory(id: string) {
             <button
               type="button"
               aria-label="重賞結果報告（Instagram）"
-              onClick={() => setHeaderSnsModalMode("instagram")}
+              onClick={() => setHeaderSnsModal({ mode: "instagram", scope: "result" })}
               className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
             >
               <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
@@ -3882,7 +3883,7 @@ function pushRaceHistory(id: string) {
             <button
               type="button"
               aria-label="重賞結果報告（X）"
-              onClick={() => setHeaderSnsModalMode("x")}
+              onClick={() => setHeaderSnsModal({ mode: "x", scope: "result" })}
               className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
             >
               <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">

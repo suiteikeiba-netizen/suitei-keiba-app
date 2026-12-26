@@ -82,17 +82,16 @@ async function saveSingleSlide(slide: RenderedSnsSlide) {
 export function GradedSnsModal({
   source,
   initialMode,
+  scope = "pre-race",
   onClose,
 }: {
   source: GradedSnsSourceInput
   initialMode?: SnsMode
+  scope?: "pre-race" | "result"
   onClose: () => void
 }) {
-  const mode: SnsMode =
-    initialMode ??
-    (raceHasConfirmedResult(source.race) || showChunichiResultButtons(source.race.raceName, source.race.meetingDate)
-      ? "x"
-      : "instagram")
+  const isResultOnly = scope === "result"
+  const mode: SnsMode = initialMode ?? (isResultOnly ? "x" : "instagram")
   const isInstagram = mode === "instagram"
   const preRacePhase: SnsRacePhase = useMemo(() => {
     const resolved = resolveSnsRacePhase(source.race)
@@ -100,13 +99,7 @@ export function GradedSnsModal({
     const hasDraw = source.race.horses.some((h) => h.number > 0)
     return hasDraw ? "drawn" : "entries"
   }, [source.race])
-  const [phase, setPhase] = useState<SnsRacePhase>(() => {
-    const resolved = resolveSnsRacePhase(source.race)
-    if (mode === "instagram") {
-      return resolved === "result" ? "result" : preRacePhase
-    }
-    return resolved
-  })
+  const [phase, setPhase] = useState<SnsRacePhase>(() => (isResultOnly ? "result" : preRacePhase))
   const [courseFetch, setCourseFetch] = useState<{
     key: string
     report: CourseReport | null
@@ -198,20 +191,16 @@ export function GradedSnsModal({
 
   const isChunichiResult = showChunichiResultButtons(race.raceName, race.meetingDate)
   const hasConfirmedResult = raceHasConfirmedResult(race) || isChunichiResult
-  const isResultOnly = hasConfirmedResult
   const effectivePhase: SnsRacePhase = isResultOnly
     ? "result"
-    : isInstagram && phase !== "result"
-      ? preRacePhase
-      : phase
-  const xPhaseLabel =
-    effectivePhase === "entries"
-      ? "第1段階・開催前（予想・展望版）"
-      : effectivePhase === "drawn"
-        ? "第2段階・直前・更新版"
-        : "確定後・結果報告"
-  const igPhaseLabel =
-    effectivePhase === "result" ? "確定後・結果報告" : "第1段階・開催前（予想版）"
+    : phase === "entries"
+      ? "entries"
+      : "drawn"
+  const phaseBadgeLabel = isResultOnly
+    ? "確定後・結果報告"
+    : effectivePhase === "entries"
+      ? "出走馬確定"
+      : "枠順確定"
 
   const bundle = useMemo(
     () => buildGradedSnsBundle(source, courseReport, effectivePhase),
@@ -396,7 +385,7 @@ export function GradedSnsModal({
                   {bundle.gradeBadge}
                 </span>
                 <span className="rounded border border-white/35 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-white">
-                  【{isInstagram ? igPhaseLabel : xPhaseLabel}】
+                  【{phaseBadgeLabel}】
                 </span>
               </div>
               <h2
@@ -417,59 +406,25 @@ export function GradedSnsModal({
             </button>
           </div>
 
-          {/* 段階切替ステップUI（開催前のみ表示・確定後は結果報告画面を直接表示） */}
+          {/* 段階切替ステップUI（出馬表上部は「出走馬確定」「枠順確定」の2パターンのみ・下部結果報告は結果報告専用画面を表示） */}
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             {isResultOnly ? (
               <p className="text-xs font-semibold text-white/90">
                 確定着順・AI確定印照合・確定払戻金の結果報告専用画面です（発走10分前ロック済）。
               </p>
-            ) : isInstagram ? (
-              <div
-                role="tablist"
-                aria-label="Instagram投稿段階切替"
-                className="grid w-full grid-cols-2 gap-1.5 rounded-xl bg-black/25 p-1 sm:max-w-lg"
-              >
-                {(
-                  [
-                    { id: preRacePhase, step: "第1段階", label: "開催前（予想版）" },
-                    { id: "result" as const, step: "第2段階", label: "確定後（結果報告版）" },
-                  ] as const
-                ).map((item) => {
-                  const active = item.id === "result" ? effectivePhase === "result" : effectivePhase !== "result"
-                  return (
-                    <button
-                      key={item.step}
-                      type="button"
-                      role="tab"
-                      aria-selected={active}
-                      onClick={() => {
-                        setPhase(item.id)
-                        setZoomSlideId(null)
-                      }}
-                      className={cn(
-                        "flex min-h-11 cursor-pointer flex-col items-center justify-center rounded-lg px-2 py-1.5 text-center transition-colors",
-                        active
-                          ? "bg-white text-[#C13584] shadow-sm"
-                          : "text-white/90 hover:bg-white/15 hover:text-white"
-                      )}
-                    >
-                      <span className="text-[10px] leading-tight font-extrabold opacity-80">{item.step}</span>
-                      <span className="text-[11px] leading-tight font-bold sm:text-xs">{item.label}</span>
-                    </button>
-                  )
-                })}
-              </div>
             ) : (
               <div
                 role="tablist"
-                aria-label="X投稿段階切替"
-                className="grid w-full grid-cols-3 gap-1.5 rounded-xl bg-white/10 p-1 sm:max-w-2xl"
+                aria-label={isInstagram ? "Instagram投稿段階切替" : "X投稿段階切替"}
+                className={cn(
+                  "grid w-full grid-cols-2 gap-1.5 rounded-xl p-1 sm:max-w-lg",
+                  isInstagram ? "bg-black/25" : "bg-white/10"
+                )}
               >
                 {(
                   [
-                    { id: "entries" as const, step: "第1段階", label: "開催前", sub: "予想・展望版" },
-                    { id: "drawn" as const, step: "第2段階", label: "直前・更新版", sub: "オッズ確定・更新" },
-                    { id: "result" as const, step: "第3段階", label: "確定後", sub: "結果・ツリー2回" },
+                    { id: "entries" as const, label: "出走馬確定" },
+                    { id: "drawn" as const, label: "枠順確定" },
                   ] as const
                 ).map((item) => {
                   const active = effectivePhase === item.id
@@ -484,15 +439,15 @@ export function GradedSnsModal({
                         setZoomSlideId(null)
                       }}
                       className={cn(
-                        "flex min-h-12 cursor-pointer flex-col items-center justify-center rounded-lg px-1.5 py-1.5 text-center transition-colors",
+                        "flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2 py-1.5 text-center text-xs font-bold transition-colors",
                         active
-                          ? "bg-white text-[#0F1419] shadow-sm"
-                          : "text-white/85 hover:bg-white/15 hover:text-white"
+                          ? isInstagram
+                            ? "bg-white text-[#C13584] shadow-sm"
+                            : "bg-white text-[#0F1419] shadow-sm"
+                          : "text-white/90 hover:bg-white/15 hover:text-white"
                       )}
                     >
-                      <span className="text-[10px] leading-tight font-extrabold opacity-75">{item.step}</span>
-                      <span className="text-[11px] leading-tight font-bold sm:text-xs">{item.label}</span>
-                      <span className="hidden text-[10px] leading-tight opacity-75 sm:inline">{item.sub}</span>
+                      {item.label}
                     </button>
                   )
                 })}
