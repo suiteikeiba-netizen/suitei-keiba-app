@@ -897,11 +897,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
               decoding="async"
               className="mx-auto block h-auto w-full sm:max-h-[420px] sm:object-cover sm:object-center"
             />
-            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center gap-2.5 px-3.5 py-3 sm:px-6 sm:py-3.5 lg:px-8">
-              <p className="intro-copy text-center text-sm leading-relaxed font-medium text-[#2A302B]">
-                <span className="whitespace-nowrap">独自AIの勝率×期待値診断とデータ検索。</span>
-                <br />
-                <span className="whitespace-nowrap">感覚を排除し、データで勝ちを導く競馬ラボ。</span>
+            <div className="relative z-10 mx-auto flex w-full max-w-7xl flex-col items-center gap-2.5 px-3.5 py-3.5 sm:gap-3 sm:px-6 sm:py-4 lg:px-8">
+              <p className="intro-copy mx-auto text-center text-[13px] leading-relaxed font-medium text-[#2A302B] sm:text-sm md:whitespace-nowrap">
+                <span className="block md:inline">独自AIの勝率×期待値診断とデータ検索。</span>
+                <span className="block md:inline">感覚を排除し、データで勝ちを導く競馬ラボ。</span>
               </p>
               <SiteMenu current="lab" />
             </div>
