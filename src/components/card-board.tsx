@@ -3868,25 +3868,27 @@ function pushRaceHistory(id: string) {
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
+              aria-label="重賞結果報告（Instagram）"
               onClick={() => setHeaderSnsModalMode("instagram")}
-              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
+              className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:brightness-105"
             >
               <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-none stroke-current stroke-2">
                 <rect x="3" y="3" width="18" height="18" rx="5" />
                 <circle cx="12" cy="12" r="4" />
                 <circle cx="17.5" cy="6.5" r="1" className="fill-current stroke-none" />
               </svg>
-              <span>重賞結果報告（Instagram）</span>
+              <span>Instagram</span>
             </button>
             <button
               type="button"
+              aria-label="重賞結果報告（X）"
               onClick={() => setHeaderSnsModalMode("x")}
-              className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2.5 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
+              className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2 text-xs font-bold whitespace-nowrap text-white shadow-xs transition hover:bg-black"
             >
               <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5 shrink-0 fill-current">
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
               </svg>
-              <span>重賞結果報告（X）</span>
+              <span>重賞結果報告</span>
             </button>
           </div>
         </section>
