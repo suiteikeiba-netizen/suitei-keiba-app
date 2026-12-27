@@ -694,6 +694,25 @@ def compute_pit_speed_index_avg3_map(
         return {}
 
 
+VALID_RUNNING_STYLES = ("逃げ", "先行", "差し", "追込")
+
+
+def resolve_dominant_running_style(starts: list[dict], fallback: str = "先行") -> str:
+    """直近最大5走の running_style の最頻値を返す（同数はより直近の走を優先、0件時は fallback）。"""
+    counts: dict[str, int] = {}
+    first_index: dict[str, int] = {}
+    for idx, item in enumerate(starts[:5]):
+        style = str(item.get("running_style") or "").strip()
+        if style not in VALID_RUNNING_STYLES:
+            continue
+        counts[style] = counts.get(style, 0) + 1
+        if style not in first_index:
+            first_index[style] = idx
+    if not counts:
+        return fallback
+    return max(counts.keys(), key=lambda s: (counts[s], -first_index[s]))
+
+
 def distance_change(previous: int | None, current: int) -> str:
     if previous is None or previous == current:
         return "同距離"
@@ -4006,9 +4025,9 @@ def enrich_priors(rows: list[dict], env: dict[str, str]) -> None:
             if isinstance(previous_distance, int):
                 row["distance_change"] = distance_change(previous_distance, int(row.get("distance") or 0))
             row["ride_streak"] = ride_streak_label(_same_jockeys(str(row.get("jockey") or ""), starts), True)
-            style = latest.get("running_style")
-            if style in {"逃げ", "先行", "差し", "追込"}:
-                row["running_style"] = style
+            dominant_style = resolve_dominant_running_style(starts, str(row.get("running_style") or "先行"))
+            if dominant_style in VALID_RUNNING_STYLES:
+                row["running_style"] = dominant_style
             named = next(
                 (str(item.get("sire") or "").strip() for item in starts if str(item.get("sire") or "").strip() not in {"", "不明"}),
                 "",

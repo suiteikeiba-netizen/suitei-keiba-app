@@ -138,6 +138,38 @@ function asStyle(value: string): RunningStyle | null {
 }
 
 /**
+ * 直近最大5走（日付降順）の runningStyle の最頻値を返す。
+ * 出現回数が同数の場合はより直近（インデックスが小さい方）に出現した脚質を優先する。
+ * 有効な過去走脚質が1件もない場合は null を返す。
+ */
+export function resolveDominantRunningStyle(
+  history: readonly Pick<PriorStart, "runningStyle">[]
+): RunningStyle | null {
+  const counts = new Map<RunningStyle, number>()
+  const firstIndex = new Map<RunningStyle, number>()
+  const recent = history.slice(0, 5)
+  for (let idx = 0; idx < recent.length; idx += 1) {
+    const style = asStyle(recent[idx]?.runningStyle ?? "")
+    if (!style) continue
+    counts.set(style, (counts.get(style) ?? 0) + 1)
+    if (!firstIndex.has(style)) firstIndex.set(style, idx)
+  }
+  if (counts.size === 0) return null
+  let best: RunningStyle | null = null
+  let bestCount = -1
+  let bestFirst = Number.POSITIVE_INFINITY
+  for (const [style, count] of counts) {
+    const first = firstIndex.get(style) ?? Number.POSITIVE_INFINITY
+    if (count > bestCount || (count === bestCount && first < bestFirst)) {
+      best = style
+      bestCount = count
+      bestFirst = first
+    }
+  }
+  return best
+}
+
+/**
  * 厳密PIT独自スピード指数（csi15）で過去走指数を算出する。
  * 旧DB `speed_index` 列（120張り付き）は一切参照せず、上限120キャップも撤廃。
  */
@@ -206,7 +238,7 @@ function withForm(race: UpcomingRace, horse: UpcomingHorse, starts: PriorStart[]
   if (!latest) return horse
   const days = daysBetween(latest.date, race.meetingDate)
   const interval = intervalFromDays(days)
-  const style = asStyle(latest.runningStyle)
+  const style = resolveDominantRunningStyle(history)
   const speed = priorSpeed(latest)
   const sameCourse = history.filter((start) => {
     if (start.venue !== race.venue || start.surface !== race.surface || start.distance !== race.distance) return false

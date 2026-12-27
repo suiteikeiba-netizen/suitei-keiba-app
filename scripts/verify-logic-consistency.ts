@@ -141,7 +141,7 @@ import {
   SPEED_INDEX_TURF_BASE_SPEED,
   speedIndexFromClock,
 } from "../src/lib/time"
-import { priorSpeed } from "../src/lib/horse-form"
+import { applyHorseForm, priorSpeed, resolveDominantRunningStyle, type PriorStart } from "../src/lib/horse-form"
 import { buildGradedSnsBundle, resolveSnsRacePhase } from "../src/lib/sns-post-data"
 import { buildGradedResultCaption, buildGradedResultReflection } from "../src/lib/result-caption"
 import { siteUrl } from "../src/lib/share"
@@ -6029,6 +6029,8 @@ async function main() {
     const freezeSrc38 = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
     const raceEntriesSrc38 = readFileSync(resolve(root, "src/lib/race-entries.ts"), "utf8")
     const routeSrc38 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const horseFormSrc38 = readFileSync(resolve(root, "src/lib/horse-form.ts"), "utf8")
+    const importJravanSrc38 = readFileSync(resolve(root, "scripts/import_jravan.py"), "utf8")
     const defenseAborts =
       ((globalThis as { __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[] })
         .__suiteiDefenseLockAborts ??= [])
@@ -6089,6 +6091,48 @@ async function main() {
       })
     }
 
+    // (a4) 静的検証：import_jravan.py / horse-form.ts / freeze-marks.ts の直近5走最頻値脚質統一（単走コピー先祖返り禁止）
+    const styleModeStaticOk =
+      importJravanSrc38.includes("def resolve_dominant_running_style(") &&
+      importJravanSrc38.includes("resolve_dominant_running_style(starts") &&
+      !importJravanSrc38.includes('style = latest.get("running_style")') &&
+      horseFormSrc38.includes("export function resolveDominantRunningStyle(") &&
+      horseFormSrc38.includes("resolveDominantRunningStyle(history)") &&
+      !horseFormSrc38.includes("asStyle(latest.runningStyle)") &&
+      freezeSrc38.includes("applyHorseForm(")
+    if (!styleModeStaticOk) {
+      c38Failures.push("脚質判定が直近5走最頻値ロジック（resolveDominantRunningStyle / resolve_dominant_running_style）へ統一されていない")
+      defenseAborts.push({
+        rule: "脚質判定の直近5走最頻値統一違反",
+        file: "src/lib/horse-form.ts / scripts/import_jravan.py / scripts/freeze-marks.ts",
+        actual: "単走コピー（starts[0] / latest.runningStyle）の残存または共通最頻値ヘルパー未検出",
+        expected: "全経路で直近5走最頻値（同数時は直近優先）を使用する",
+        risk: "前走1回の出遅れ等で本来の脚質と異なる判定になり画面側・ロック側の評価が歪む",
+      })
+    }
+
+    // (a5) 単体検証：resolveDominantRunningStyle の最頻値・同数直近優先・空配列フォールバック
+    const styleMajority = resolveDominantRunningStyle([
+      { runningStyle: "差し" },
+      { runningStyle: "先行" },
+      { runningStyle: "先行" },
+      { runningStyle: "先行" },
+      { runningStyle: "差し" },
+    ])
+    const styleTieRecent = resolveDominantRunningStyle([
+      { runningStyle: "差し" },
+      { runningStyle: "先行" },
+      { runningStyle: "差し" },
+      { runningStyle: "先行" },
+      { runningStyle: "追込" },
+    ])
+    const styleEmpty = resolveDominantRunningStyle([])
+    if (styleMajority !== "先行" || styleTieRecent !== "差し" || styleEmpty !== null) {
+      c38Failures.push(
+        `resolveDominantRunningStyle 単体検証失敗 (majority=${styleMajority}, tie=${styleTieRecent}, empty=${styleEmpty})`
+      )
+    }
+
     // (b) 実計算一致テスト：実過去走サンプル（騎手・種牡馬・コース実績あり）と統計バッジを含むテストケースで
     //     画面側（route.ts 方式）とロック側（freeze-marks.ts 方式）を実行し、スコア・modal15・評価・印・買い目の100%一致を検証
     const testHorses38 = [
@@ -6103,7 +6147,7 @@ async function main() {
       makeHorse({ number: 9, gate: 8, name: "伏兵テスト", jockey: "騎手I", sire: "ディープインパクト", popularity: 7, winOdds: 24.0, runningStyle: "先行" }),
       makeHorse({ number: 10, gate: 7, name: "下位人気テスト", jockey: "騎手J", sire: "キングカメハメハ", popularity: 10, winOdds: 65.0, runningStyle: "追込" }),
     ]
-    const testRace38 = makeRace(testHorses38, {
+    const testRace38Raw = makeRace(testHorses38, {
       id: "2026-12-27|中山|11",
       meetingDate: "2026-12-27",
       venue: "中山",
@@ -6113,6 +6157,39 @@ async function main() {
       surface: "芝",
       distance: 2500,
     })
+    // 2番（加点バッジ本命候補）に複数走の異なる脚質履歴［差し, 先行, 先行, 先行, 差し］を applyHorseForm 経由で適用し、最頻値「先行」になることを検証
+    const mkPrior38 = (date: string, runningStyle: string, finish: number): PriorStart => ({
+      date,
+      horse: "加点バッジ本命候補",
+      jockey: "騎手B",
+      finish,
+      distance: 2500,
+      venue: "中山",
+      surface: "芝",
+      runningStyle,
+      finishTimeSec: 152.5,
+      speedIndex: 100,
+      going: "良",
+      interval: "中2週",
+      pci: 50,
+    })
+    const priors38 = new Map<string, PriorStart[]>([
+      [
+        "2026-12-27|加点バッジ本命候補",
+        [
+          mkPrior38("2026-12-01", "差し", 4),
+          mkPrior38("2026-11-10", "先行", 2),
+          mkPrior38("2026-10-20", "先行", 1),
+          mkPrior38("2026-09-25", "先行", 2),
+          mkPrior38("2026-08-30", "差し", 3),
+        ],
+      ],
+    ])
+    const testRace38 = applyHorseForm([testRace38Raw], priors38, new Set<string>())[0]!
+    const h2AppliedStyle38 = testRace38.horses.find((h) => h.number === 2)?.runningStyle
+    if (h2AppliedStyle38 !== "先行") {
+      c38Failures.push(`applyHorseForm 経由の直近5走最頻値脚質判定が不一致 (期待=先行 / 実際=${h2AppliedStyle38})`)
+    }
     const testEntries38: RaceEntry[] = []
     const pushTestEntry = (idx: number, overrides: Partial<RaceEntry>) => {
       testEntries38.push({
