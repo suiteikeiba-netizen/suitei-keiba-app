@@ -400,6 +400,8 @@ function withLiveMarks(payload: RacePayload): RacePayload {
     trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
     meetingDate: race.meetingDate,
     diagnosisLevel: payload.analysis.diagnosis?.level ?? null,
+    coursePci3: payload.analysis.forecast?.coursePci3 ?? null,
+    courseRpci: payload.analysis.forecast?.courseRpci ?? null,
     raceName: race.raceName,
     raceCondition: race.raceCondition,
     raceLabel: race.label,
@@ -520,6 +522,12 @@ async function computeSingleRacePayload(
   if (pastLock) {
     const sealedPack = await readSealedCompletePackFast(rawRace.id)
     if (sealedPack) {
+      if (hasConfirmedRaceResult(rawRace) && !hasConfirmedRaceResult(sealedPack.race)) {
+        const mergedPack = mergeLiveOddsIntoPinned(sealedPack, rawRace)
+        rememberRace(mergedPack)
+        persistCompletePack(mergedPack, true)
+        return mergedPack
+      }
       rememberRace(sealedPack)
       saveImmutableSnapshot(sealedPack)
       return sealedPack
@@ -1028,6 +1036,13 @@ async function restoreMeetingFromCompletePacks(date: string, venue: string): Pro
     if (!payload || payload.race.id !== race.id || !isSealedCompletePack(payload)) return null
     const accepted = await acceptCachedRacePayload(race.id, payload)
     if (!accepted) return null
+    if (hasConfirmedRaceResult(race) && !hasConfirmedRaceResult(accepted.race)) {
+      const mergedPack = mergeLiveOddsIntoPinned(accepted, race)
+      rememberRace(mergedPack)
+      persistCompletePack(mergedPack, true)
+      items.push(mergedPack)
+      continue
+    }
     items.push(accepted)
   }
   return items

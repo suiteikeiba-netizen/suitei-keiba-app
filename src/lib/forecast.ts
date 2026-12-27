@@ -61,6 +61,8 @@ export type RaceForecast = {
   best: TicketName
   plan: string
   basis: string
+  coursePci3?: number | null
+  courseRpci?: number | null
 }
 
 type ScoredHorse = {
@@ -274,7 +276,7 @@ export type SelectMarksContext = {
   raceLabel?: string | null
 }
 
-function computeCoursePciBaseline(
+export function computeCoursePciBaseline(
   race: UpcomingRace,
   entries: RaceEntry[]
 ): { coursePci3: number | null; courseRpci: number | null } {
@@ -1718,5 +1720,7 @@ export function buildForecast(
     best: priced.best,
     plan: "",
     basis: priced.basis,
+    coursePci3,
+    courseRpci,
   }
 }

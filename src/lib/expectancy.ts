@@ -9,7 +9,7 @@ import {
   type CardRank,
 } from "@/lib/card"
 import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
-import { selectMarks } from "@/lib/forecast"
+import { computeCoursePciBaseline, selectMarks } from "@/lib/forecast"
 import {
   buildCautionRescueContext,
   extractColdAxes,
@@ -244,6 +244,7 @@ export function topExpectancyByRace(
         if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
         evalByKey[`name:${row.horse.name}`] = snap
       }
+      const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
       const raceMarks = selectMarks(evaluated, aiBundle, {
         surface: race.surface,
         distance: race.distance,
@@ -251,6 +252,8 @@ export function topExpectancyByRace(
         venue: race.venue,
         trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
         meetingDate: race.meetingDate,
+        coursePci3,
+        courseRpci,
         raceName: race.raceName,
         raceCondition: race.raceCondition,
         raceLabel: race.label,
