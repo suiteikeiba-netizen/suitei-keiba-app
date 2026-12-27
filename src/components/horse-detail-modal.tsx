@@ -144,6 +144,7 @@ type FactorNoteRow = {
   text: string
   delta: number | null
   showZeroDelta?: boolean
+  tone?: "default" | "plus" | "minus"
 }
 
 type ModalTrainingInfo = {
@@ -230,12 +231,31 @@ function describePciType(pci: number): string {
   return "瞬発力勝負型"
 }
 
-function buildHorsePciDisplayRow(
+function formatPciPaceItemLabel(
+  item: NonNullable<HorseEvaluation["pciPace"]>["items"][number],
+  style: string
+): string {
+  if (item.key === "rpciGap") {
+    return style !== "－" ? `${style}のペースズレ（コースRPCI差5.0超）` : "ペースズレ（コースRPCI差5.0超）"
+  }
+  if (item.key === "turfGoodFastCloser") {
+    return "芝良×瞬発PCI（53超）×差し追込"
+  }
+  if (item.key === "turfWetFront") {
+    return "芝稍重〜不良×逃げ先行"
+  }
+  if (item.key === "slowFastTreasure") {
+    return "スロー想定×瞬発PCI（53超）×高期待値／お宝"
+  }
+  return item.label
+}
+
+function buildHorsePciDisplayRows(
   originalText: string,
   race: UpcomingRace,
   horse: UpcomingHorse,
   evaluation: HorseEvaluation
-): FactorNoteRow {
+): FactorNoteRow[] {
   const pciPace = evaluation.pciPace
   const prevPci =
     typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
@@ -251,74 +271,87 @@ function buildHorsePciDisplayRow(
   // 元のコース共通メモからコース好走PCI帯のみ抽出（例：45.0〜49.9(やや前傾)）
   const courseBandMatch = /同コース(?:好走は|の好走PCIは)([^\s、。]+?)(?:が多く|に寄っています)/.exec(originalText)
   const courseBand = courseBandMatch ? courseBandMatch[1] : null
-  const courseRpciText =
-    typeof pciPace?.courseRpci === "number" && Number.isFinite(pciPace.courseRpci)
-      ? `コースRPCI ${pciPace.courseRpci.toFixed(1)}`
-      : null
-  const coursePci3Text =
-    typeof pciPace?.coursePci3 === "number" && Number.isFinite(pciPace.coursePci3)
-      ? `コースPCI3 ${pciPace.coursePci3.toFixed(1)}`
-      : null
-  const courseRefLabel = [courseRpciText, coursePci3Text].filter(Boolean).join("・") || (courseBand ? `コース傾向：${courseBand}` : null)
-
-  if (primaryPci === null) {
-    const suffix = courseRefLabel ? `／${courseRefLabel}` : ""
-    const netDelta = pciPace && pciPace.netPoints !== 0 ? pciPace.netPoints : null
-    const extra = pciPace && pciPace.items.length > 0 ? `／${pciPace.items.map((it) => it.label).join("・")}` : ""
-    return {
-      text: `PCI 個別データなし（初出走・過去走不足${suffix}）${extra}`,
-      delta: netDelta,
-    }
-  }
-
-  const pciType = describePciType(primaryPci)
-  const pciHead =
-    prevPci !== null && recentAvg3 !== null
-      ? `前走${prevPci.toFixed(1)}（近3走平均${recentAvg3.toFixed(1)}・${pciType}）`
-      : prevPci !== null
-        ? `前走${prevPci.toFixed(1)}（${pciType}）`
-        : recentAvg3 !== null
-          ? `近3走平均${recentAvg3.toFixed(1)}（${pciType}）`
-          : `好走平均${primaryPci.toFixed(1)}（${pciType}）`
+  const hasCourseRpci = typeof pciPace?.courseRpci === "number" && Number.isFinite(pciPace.courseRpci)
+  const hasCoursePci3 = typeof pciPace?.coursePci3 === "number" && Number.isFinite(pciPace.coursePci3)
+  const courseRefLabel =
+    hasCourseRpci && hasCoursePci3
+      ? `コースRPCI：${pciPace!.courseRpci!.toFixed(1)}・PCI3：${pciPace!.coursePci3!.toFixed(1)}`
+      : hasCourseRpci
+        ? `コースRPCI：${pciPace!.courseRpci!.toFixed(1)}`
+        : hasCoursePci3
+          ? `コースPCI3：${pciPace!.coursePci3!.toFixed(1)}`
+          : courseBand
+            ? `コース傾向：${courseBand}`
+            : null
 
   const style = formatRunningStyleLabel(horse)
-  const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
-  const isWet = going === "稍重" || going === "重" || going === "不良"
+  const rows: FactorNoteRow[] = []
 
-  const notes: string[] = []
-  if (pciPace && pciPace.items.length > 0) {
-    for (const item of pciPace.items) {
-      notes.push(item.label)
-    }
+  // (1) 基本数値行（馬PCIとコース基準値を1行に整理）
+  if (primaryPci === null) {
+    const suffix = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
+    rows.push({
+      text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
+      delta: null,
+    })
   } else {
+    const pciType = describePciType(primaryPci)
+    const coursePart = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
+    rows.push({
+      text: `馬PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}`,
+      delta: null,
+    })
+  }
+
+  // (2) 減点項目がある場合の独立行
+  const minusItems = (pciPace?.items ?? []).filter((item) => item.kind === "minus" || item.points < 0)
+  for (const item of minusItems) {
+    const label = formatPciPaceItemLabel(item, style)
+    rows.push({
+      text: `【減点 ${item.points}点】${label}`,
+      delta: item.points,
+      tone: "minus",
+    })
+  }
+
+  // (3) 加点項目がある場合の独立行
+  const plusItems = (pciPace?.items ?? []).filter((item) => item.kind === "plus" && item.points > 0)
+  for (const item of plusItems) {
+    const label = formatPciPaceItemLabel(item, style)
+    rows.push({
+      text: `【加点 +${item.points}点】${label}`,
+      delta: item.points,
+      tone: "plus",
+    })
+  }
+
+  // PCI加減点ルール非該当時の補足メモ（該当がある場合のみ独立行で表示）
+  if (primaryPci !== null && minusItems.length === 0 && plusItems.length === 0) {
+    const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+    const isWet = going === "稍重" || going === "重" || going === "不良"
+    const extraNotes: string[] = []
     if (evaluation.heavyTurfPci?.isMatch) {
-      notes.push("道悪消耗戦の適性に合致")
+      extraNotes.push("道悪消耗戦の適性に合致")
     } else if (race.surface === "芝" && isWet && primaryPci < 50) {
-      notes.push(`${going}馬場の芝で持続力が活きやすい`)
+      extraNotes.push(`${going}馬場の芝で持続力が活きやすい`)
     } else if (race.surface === "芝" && going === "良" && primaryPci > 53 && (style === "差し" || style === "追込")) {
-      notes.push("良馬場の芝で瞬発力が活きやすい")
+      extraNotes.push("良馬場の芝で瞬発力が活きやすい")
+    }
+    const foughtOn =
+      isCloseLoss(horse.prevFinish, horse.prevMarginSec) ||
+      (horse.prevFinish !== null && horse.prevFinish <= 3)
+    if (prevPci !== null && prevPci < 50 && foughtOn) {
+      extraNotes.push("前走ハイペース善戦")
+    }
+    if (extraNotes.length > 0) {
+      rows.push({
+        text: extraNotes.join("・"),
+        delta: null,
+      })
     }
   }
 
-  const foughtOn =
-    isCloseLoss(horse.prevFinish, horse.prevMarginSec) ||
-    (horse.prevFinish !== null && horse.prevFinish <= 3)
-  if (prevPci !== null && prevPci < 50 && foughtOn) {
-    notes.push("前走ハイペース善戦")
-  }
-
-  if (courseRefLabel) {
-    notes.push(courseRefLabel)
-  }
-
-  const stylePrefix = style !== "－" ? `${style}・` : ""
-  const detail = notes.length > 0 ? `／${stylePrefix}${notes.join("・")}` : style !== "－" ? `／脚質：${style}` : ""
-  const netDelta = pciPace && pciPace.netPoints !== 0 ? pciPace.netPoints : null
-
-  return {
-    text: `PCI ${pciHead}${detail}`,
-    delta: netDelta,
-  }
+  return rows
 }
 
 function stripSampleRunCounts(raw: string): string {
@@ -480,7 +513,15 @@ function FactorNoteList({ rows }: { rows: FactorNoteRow[] }) {
     <ul className="space-y-1 text-xs leading-relaxed text-[#4A5568]">
       {rows.map((row, idx) => (
         <li key={`${row.text}-${idx}`} className="flex items-start justify-between gap-2">
-          <span className="min-w-0 flex-1 break-words">・{row.text}</span>
+          <span
+            className={cn(
+              "min-w-0 flex-1 break-words",
+              row.tone === "minus" && "font-medium text-rose-700",
+              row.tone === "plus" && "font-medium text-emerald-700"
+            )}
+          >
+            ・{row.text}
+          </span>
           <ScoreDeltaBadge delta={row.delta} showZero={row.showZeroDelta} />
         </li>
       ))}
@@ -1307,10 +1348,10 @@ export function HorseDetailModal({
               horse
             )
               .filter((row) => !isExcludedFactorNoteRow(row.text))
-              .map((row) =>
+              .flatMap((row) =>
                 row.text.startsWith("PCI")
-                  ? buildHorsePciDisplayRow(row.text, race, horse, evaluation)
-                  : row
+                  ? buildHorsePciDisplayRows(row.text, race, horse, evaluation)
+                  : [row]
               )
 
             const factorCards: Array<{
