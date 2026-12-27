@@ -6131,9 +6131,33 @@ async function main() {
       c38Failures.push(
         `resolveDominantRunningStyle 単体検証失敗 (majority=${styleMajority}, tie=${styleTieRecent}, empty=${styleEmpty})`
       )
+      defenseAborts.push({
+        rule: "脚質判定（直近5走最頻値）単体ロジック違反",
+        file: "src/lib/horse-form.ts",
+        actual: `majority=${styleMajority}, tie=${styleTieRecent}, empty=${styleEmpty}`,
+        expected: "majority=先行, tie=差し, empty=null",
+        risk: "直近5走最頻値・同数直近優先・0件フォールバックが破損する",
+      })
     }
 
-    // (a6) 前走二桁着順（10着以下）×今走4番人気以下×お宝非該当の減点補正・◎除外ユニット検証
+    // (a6) 前走二桁着順（10着以下）×今走4番人気以下×お宝非該当の減点補正・◎除外ユニット＆静的検証
+    const cardSrc38 = readFileSync(resolve(root, "src/lib/card.ts"), "utf8")
+    const forecastSrc38 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const ddStaticOk =
+      cardSrc38.includes("export function resolvePrevDoubleDigitLongshotPenalty(") &&
+      forecastSrc38.includes("resolvePrevDoubleDigitLongshotPenalty(") &&
+      cardSrc38.includes("export function resolveCourseBaselineBonus(") &&
+      cardSrc38.includes("wtBig && !courseBaseline.beatsBaseline")
+    if (!ddStaticOk) {
+      c38Failures.push("src/lib/card.ts または src/lib/forecast.ts に前走二桁着順ルール／基準タイム超えルールの組み込みが欠落している")
+      defenseAborts.push({
+        rule: "前走二桁着順・基準タイム超えルール組み込み欠落",
+        file: "src/lib/card.ts / src/lib/forecast.ts",
+        actual: "resolvePrevDoubleDigitLongshotPenalty / resolveCourseBaselineBonus / 馬体重減点免除のいずれかが未検出",
+        expected: "全ルールが card.ts・forecast.ts に組み込まれ route.ts と freeze-marks.ts で共通適用されること",
+        risk: "実測統計に基づく減点・加点・◎除外・馬体重減点免除が先祖返りする",
+      })
+    }
     const dd13Long = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 13, popularity: 8 }, null, null)
     const dd15Long = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 15, popularity: 6 }, null, null)
     const dd13Fav = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 13, popularity: 2 }, null, null)
@@ -6170,6 +6194,13 @@ async function main() {
       c38Failures.push(
         `前走二桁着順×人気薄ユニット検証失敗 (13着8人=${dd13Long.points}/${dd13Long.excluded}, 15着6人=${dd15Long.points}/${dd15Long.excluded}, 13着2人=${dd13Fav.points}/${dd13Fav.excluded}, お宝=${dd13Treasure.points}/${dd13Treasure.excluded})`
       )
+      defenseAborts.push({
+        rule: "前走二桁着順×人気薄ユニット検証違反",
+        file: "src/lib/card.ts",
+        actual: `13着8人=${dd13Long.points}/${dd13Long.excluded}, 15着6人=${dd15Long.points}/${dd15Long.excluded}, 13着2人=${dd13Fav.points}/${dd13Fav.excluded}`,
+        expected: "10〜13着=-6/除外、14着以下=-8/除外、1〜3人気・お宝該当・9着以下・欠損=0/非除外",
+        risk: "前走二桁着順の減点または◎除外判定が誤作動する",
+      })
     }
 
     // (b) 実計算一致テスト：実過去走サンプル（騎手・種牡馬・コース実績あり）と統計バッジを含むテストケースで
@@ -6228,6 +6259,13 @@ async function main() {
     const h2AppliedStyle38 = testRace38.horses.find((h) => h.number === 2)?.runningStyle
     if (h2AppliedStyle38 !== "先行") {
       c38Failures.push(`applyHorseForm 経由の直近5走最頻値脚質判定が不一致 (期待=先行 / 実際=${h2AppliedStyle38})`)
+      defenseAborts.push({
+        rule: "applyHorseForm 直近5走最頻値脚質不一致",
+        file: "src/lib/horse-form.ts",
+        actual: `h2.runningStyle=${h2AppliedStyle38}`,
+        expected: "先行",
+        risk: "画面側・ロック確定側で直近5走最頻値脚質が適用されない",
+      })
     }
     const testEntries38: RaceEntry[] = []
     const pushTestEntry = (idx: number, overrides: Partial<RaceEntry>) => {
@@ -6519,6 +6557,13 @@ async function main() {
       c38Failures.push(
         `前走二桁着順×人気薄の実計算検証失敗 (minus6=${ddHasMinus6}, 画面◎=#${ddHonmeiScreen}, ロック◎=#${ddHonmeiFreeze})`
       )
+      defenseAborts.push({
+        rule: "前走二桁着順×人気薄の実計算◎除外違反",
+        file: "src/lib/card.ts / src/lib/forecast.ts",
+        actual: `minus6=${ddHasMinus6}, 画面◎=#${ddHonmeiScreen}, ロック◎=#${ddHonmeiFreeze}`,
+        expected: "minus6=true かつ 1番が◎除外かつ画面◎=ロック◎",
+        risk: "前走二桁着順の人気薄馬が減点されず◎へ選出される",
+      })
     }
 
     // 今走1〜3番人気の前走10着以下馬は◎対象外にならないこと
@@ -6550,6 +6595,13 @@ async function main() {
       c38Failures.push(
         `今走1〜3人気の前走二桁着順馬が誤除外された (noMinus=${ddFavNoMinus}, ロック◎=#${ddFavHonmei})`
       )
+      defenseAborts.push({
+        rule: "今走1〜3人気の前走二桁着順馬の誤除外違反",
+        file: "src/lib/card.ts / src/lib/forecast.ts",
+        actual: `noMinus=${ddFavNoMinus}, ロック◎=#${ddFavHonmei}`,
+        expected: "noMinus=true かつ ロック◎=#1",
+        risk: "今走1〜3番人気の巻き返し実力馬が誤って減点・◎除外される",
+      })
     }
 
     // 6. 基準タイム超え加点（低回収軸0=+5/1=+2/2以上=0、下級条件+2、格上記録+3）および馬体重±16kg減点免除の検証
@@ -6557,15 +6609,24 @@ async function main() {
     // 芝2000m 基準タイム = 2000 / 16.65 = 120.12秒 -> 119.5秒は -0.62秒（基準タイム超え）
     const cb0LowerUpper = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "2勝" }, cbRace1Win, 0)
     const cb0LowerSame = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "1勝" }, cbRace1Win, 0)
+    const cb1Same = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "2勝" }, { surface: "芝" as const, distance: 2000, raceName: "3歳以上2勝クラス", raceCondition: "2勝クラス", gradeCode: "" }, 1)
     const cb2Mine = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "2勝" }, cbRace1Win, 2)
     if (
       !cb0LowerUpper.beatsBaseline || cb0LowerUpper.basePoints !== 5 || cb0LowerUpper.lowerClassPoints !== 2 || cb0LowerUpper.upperRecordPoints !== 3 || cb0LowerUpper.totalPoints !== 10 ||
       cb0LowerSame.totalPoints !== 7 ||
+      cb1Same.basePoints !== 2 || cb1Same.totalPoints !== 2 ||
       !cb2Mine.beatsBaseline || cb2Mine.totalPoints !== 0
     ) {
       c38Failures.push(
-        `基準タイム超えユニット検証失敗 (0軸下級格上=${cb0LowerUpper.totalPoints}, 0軸下級同級=${cb0LowerSame.totalPoints}, 地雷帯2軸=${cb2Mine.totalPoints})`
+        `基準タイム超えユニット検証失敗 (0軸下級格上=${cb0LowerUpper.totalPoints}, 0軸下級同級=${cb0LowerSame.totalPoints}, 1軸2勝=${cb1Same.totalPoints}, 地雷帯2軸=${cb2Mine.totalPoints})`
       )
+      defenseAborts.push({
+        rule: "基準タイム超え段階加点ユニット検証違反",
+        file: "src/lib/card.ts",
+        actual: `0軸下級格上=${cb0LowerUpper.totalPoints}, 0軸下級同級=${cb0LowerSame.totalPoints}, 1軸2勝=${cb1Same.totalPoints}, 地雷帯2軸=${cb2Mine.totalPoints}`,
+        expected: "0軸下級格上=10, 0軸下級同級=7, 1軸2勝=2, 地雷帯2軸=0",
+        risk: "直近5年実測統計に基づく基準タイム超え加点が破損する",
+      })
     }
     const cbHorses = [
       makeHorse({ number: 1, gate: 1, name: "基準超え馬体増免除", jockey: "騎手B", sire: "エピファネイア", popularity: 3, winOdds: 5.5, bestCourseTimeSec: 119.5, bestCourseClass: "2勝", bodyWeight: 500, bodyWeightDiff: 18, runningStyle: "先行" }),
@@ -6614,6 +6675,13 @@ async function main() {
       c38Failures.push(
         `基準タイム超え実計算検証失敗 (h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score})`
       )
+      defenseAborts.push({
+        rule: "基準タイム超え・馬体重減点免除の実計算一致違反",
+        file: "src/lib/card.ts / scripts/freeze-marks.ts",
+        actual: `h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score}`,
+        expected: "h1Plus=true, h1WtExempt=true, h2WtPenalty=true, screen===freeze",
+        risk: "基準タイム超え加点・馬体重減点免除が破損または画面側とロック側で不一致になる",
+      })
     }
 
     if (c38Failures.length === 0) {
