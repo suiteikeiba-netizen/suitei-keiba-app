@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty } from "../src/lib/card"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
@@ -6549,6 +6549,70 @@ async function main() {
     if (!ddFavNoMinus || ddFavHonmei !== 1) {
       c38Failures.push(
         `今走1〜3人気の前走二桁着順馬が誤除外された (noMinus=${ddFavNoMinus}, ロック◎=#${ddFavHonmei})`
+      )
+    }
+
+    // 6. 基準タイム超え加点（低回収軸0=+5/1=+2/2以上=0、下級条件+2、格上記録+3）および馬体重±16kg減点免除の検証
+    const cbRace1Win = { surface: "芝" as const, distance: 2000, raceName: "3歳以上1勝クラス", raceCondition: "1勝クラス", gradeCode: "" }
+    // 芝2000m 基準タイム = 2000 / 16.65 = 120.12秒 -> 119.5秒は -0.62秒（基準タイム超え）
+    const cb0LowerUpper = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "2勝" }, cbRace1Win, 0)
+    const cb0LowerSame = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "1勝" }, cbRace1Win, 0)
+    const cb2Mine = resolveCourseBaselineBonus({ bestCourseTimeSec: 119.5, bestCourseClass: "2勝" }, cbRace1Win, 2)
+    if (
+      !cb0LowerUpper.beatsBaseline || cb0LowerUpper.basePoints !== 5 || cb0LowerUpper.lowerClassPoints !== 2 || cb0LowerUpper.upperRecordPoints !== 3 || cb0LowerUpper.totalPoints !== 10 ||
+      cb0LowerSame.totalPoints !== 7 ||
+      !cb2Mine.beatsBaseline || cb2Mine.totalPoints !== 0
+    ) {
+      c38Failures.push(
+        `基準タイム超えユニット検証失敗 (0軸下級格上=${cb0LowerUpper.totalPoints}, 0軸下級同級=${cb0LowerSame.totalPoints}, 地雷帯2軸=${cb2Mine.totalPoints})`
+      )
+    }
+    const cbHorses = [
+      makeHorse({ number: 1, gate: 1, name: "基準超え馬体増免除", jockey: "騎手B", sire: "エピファネイア", popularity: 3, winOdds: 5.5, bestCourseTimeSec: 119.5, bestCourseClass: "2勝", bodyWeight: 500, bodyWeightDiff: 18, runningStyle: "先行" }),
+      makeHorse({ number: 2, gate: 2, name: "基準超えなし馬体増", jockey: "騎手C", sire: "ロードカナロア", popularity: 2, winOdds: 4.2, bestCourseTimeSec: 121.0, bodyWeight: 500, bodyWeightDiff: 18, runningStyle: "先行" }),
+      makeHorse({ number: 3, gate: 3, name: "通常馬テスト", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 1, winOdds: 2.8, runningStyle: "差し" }),
+      makeHorse({ number: 4, gate: 4, name: "伏兵テスト", jockey: "騎手E", sire: "ハーツクライ", popularity: 4, winOdds: 9.0, runningStyle: "差し" }),
+      makeHorse({ number: 5, gate: 5, name: "穴馬テスト", jockey: "騎手F", sire: "モーリス", popularity: 5, winOdds: 15.0, runningStyle: "追込" }),
+      makeHorse({ number: 6, gate: 6, name: "大穴テスト", jockey: "騎手G", sire: "ハービンジャー", popularity: 6, winOdds: 25.0, runningStyle: "追込" }),
+    ]
+    const cbRace = makeRace(cbHorses, {
+      id: "2026-12-27|阪神|8",
+      meetingDate: "2026-12-27",
+      venue: "阪神",
+      raceNo: 8,
+      raceName: "3歳以上1勝クラス",
+      raceCondition: "1勝クラス",
+      surface: "芝",
+      distance: 2000,
+    })
+    const cbAi = makeAiBundle(cbRace.id, [
+      { number: 1, name: "基準超え馬体増免除", prob: 0.22, odds: 5.5 },
+      { number: 2, name: "基準超えなし馬体増", prob: 0.24, odds: 4.2 },
+      { number: 3, name: "通常馬テスト", prob: 0.26, odds: 2.8 },
+      { number: 4, name: "伏兵テスト", prob: 0.12, odds: 9.0 },
+      { number: 5, name: "穴馬テスト", prob: 0.10, odds: 15.0 },
+      { number: 6, name: "大穴テスト", prob: 0.06, odds: 25.0 },
+    ])
+    const cbScreenBase = evaluateRace(cbRace, [], cbAi)
+    const cbScreenEval = applyStatBadgesToEvaluated(
+      cbRace,
+      cbScreenBase.map((r) => ({ horseNumber: r.horse.number, horseName: r.horse.name, evaluation: r.evaluation })),
+      cbAi,
+      {}
+    )
+    const cbFreeze = computeFreezeRouteAPipeline(cbRace, [], cbAi, {})
+    const cbH1Screen = cbScreenEval.find((x) => x.horseNumber === 1)?.evaluation
+    const cbH1Freeze = cbFreeze.scored.find((x) => x.horse.number === 1)?.evaluation
+    const cbH2Freeze = cbFreeze.scored.find((x) => x.horse.number === 2)?.evaluation
+    const cbH1HasPlus = Boolean(
+      cbH1Freeze?.scoreBreakdown?.plusItems?.some((x) => x.label.startsWith("基準タイム超え") && x.points === 7) &&
+        cbH1Freeze?.scoreBreakdown?.plusItems?.some((x) => x.label === "格上クラス基準タイム記録" && x.points === 3)
+    )
+    const cbH1WtExempt = !cbH1Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重±16kg以上"))
+    const cbH2WtPenalty = Boolean(cbH2Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重±16kg以上") && x.points === -5))
+    if (!cbH1HasPlus || !cbH1WtExempt || !cbH2WtPenalty || cbH1Screen?.score !== cbH1Freeze?.score) {
+      c38Failures.push(
+        `基準タイム超え実計算検証失敗 (h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score})`
       )
     }
 

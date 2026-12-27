@@ -27,6 +27,7 @@ import {
 import { isGradedRace } from "@/lib/stakes"
 import { summarize, type Summary } from "@/lib/stats"
 import {
+  baseSpeedForDistance,
   formatBestTime,
   formatFinishTime,
   isCloseLoss,
@@ -260,6 +261,8 @@ export type HorseEvaluation = {
   prevRunningStyle?: string | null
   /** 今回騎手による過去連対あり再騎乗フラグ（厳密PIT） */
   hasPastRerideTop2?: boolean
+  /** 同コース最速持ちタイムを記録したときのレースクラス（厳密PIT） */
+  bestCourseClass?: string | null
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -1823,6 +1826,165 @@ function appendPrevDoubleDigitNote(note: string, penalty: { excluded: boolean; p
   return note ? `${note} / ${snippet}` : snippet
 }
 
+function courseBaselineSecondsForCard(race: Pick<UpcomingRace, "surface" | "distance">): number | null {
+  if (race.surface !== "芝" && race.surface !== "ダート") return null
+  if (!Number.isFinite(race.distance) || race.distance <= 0) return null
+  const speed = baseSpeedForDistance(race.distance, race.surface)
+  if (!Number.isFinite(speed) || speed <= 0) return null
+  return race.distance / speed
+}
+
+function raceClassTierOf(raw: string | null | undefined): number {
+  const text = String(raw ?? "").trim()
+  if (!text) return -1
+  if (text.includes("重賞") || text.includes("G1") || text.includes("G2") || text.includes("G3") || text.includes("Ｇ１") || text.includes("Ｇ２") || text.includes("Ｇ３")) return 6
+  if (text.includes("OP") || text.includes("オープン") || text.includes("リステッド") || text.includes("(L)")) return 5
+  if (text.includes("3勝") || text.includes("３勝") || text.includes("1600万")) return 4
+  if (text.includes("2勝") || text.includes("２勝") || text.includes("1000万")) return 3
+  if (text.includes("1勝") || text.includes("１勝") || text.includes("500万")) return 2
+  if (text.includes("未勝利")) return 1
+  if (text.includes("新馬")) return 0
+  return -1
+}
+
+function currentRaceClassTier(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">): number {
+  if (race.gradeCode === "A" || race.gradeCode === "B" || race.gradeCode === "C") return 6
+  const fromCond = raceClassTierOf(race.raceCondition)
+  if (fromCond >= 0) return fromCond
+  return raceClassTierOf(race.raceName)
+}
+
+function resolveBestCourseClassFromEntries(
+  horse: Pick<UpcomingHorse, "name" | "bestCourseClass">,
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "meetingDate">,
+  entries: RaceEntry[]
+): string | null {
+  if (horse.bestCourseClass) return horse.bestCourseClass
+  const hName = horse.name.trim()
+  if (!hName) return null
+  const recent8 = entries
+    .filter((e) => e.horse.trim() === hName && e.date < race.meetingDate && e.finish > 0)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .slice(0, 8)
+  let bestSec = Number.POSITIVE_INFINITY
+  let bestClass: string | null = null
+  for (const e of recent8) {
+    if (e.venue !== race.venue || e.surface !== race.surface || e.distance !== race.distance) continue
+    if (e.finishTimeSec === null || !isPlausibleClock(e.distance, e.finishTimeSec, e.surface)) continue
+    if (e.finishTimeSec < bestSec) {
+      bestSec = e.finishTimeSec
+      bestClass = String(e.raceClass ?? "").trim() || null
+    }
+  }
+  return bestClass
+}
+
+export type CourseBaselineBonusResult = {
+  beatsBaseline: boolean
+  baselineSec: number | null
+  heldSec: number | null
+  basePoints: number
+  lowerClassPoints: number
+  upperRecordPoints: number
+  totalPoints: number
+  baseLabel: string
+  upperLabel: string
+  lowerLabel: string
+}
+
+/**
+ * 直近5年実測統計（232,389走）に基づく「基準タイム超え」段階加点・格上記録加点・下級条件安定ボーナス。
+ * ・基準タイム超え：bestCourseTimeSec <= courseBaselineSeconds - 0.1（0.1秒以上速い）
+ * ・A. 基本加点：低回収軸0個=+5点 / 1個=+2点 / 2個以上(地雷帯)=0点
+ * ・B. 格上クラス記録ボーナス（地雷帯除く）：+3点
+ * ・C. 下級条件（未勝利・1勝クラス）安定ボーナス（地雷帯除く）：+2点
+ */
+export function resolveCourseBaselineBonus(
+  horse: Pick<UpcomingHorse, "bestCourseTimeSec" | "bestCourseClass">,
+  race: Pick<UpcomingRace, "surface" | "distance" | "raceName" | "raceCondition" | "gradeCode">,
+  coldCount: number,
+  recordedClass?: string | null
+): CourseBaselineBonusResult {
+  const baselineSec = courseBaselineSecondsForCard(race)
+  const heldSec =
+    horse.bestCourseTimeSec !== null && Number.isFinite(horse.bestCourseTimeSec) && horse.bestCourseTimeSec > 0
+      ? horse.bestCourseTimeSec
+      : null
+  const beatsBaseline = Boolean(baselineSec !== null && heldSec !== null && heldSec <= baselineSec - 0.1)
+  if (!beatsBaseline || baselineSec === null || heldSec === null) {
+    return {
+      beatsBaseline: false,
+      baselineSec,
+      heldSec,
+      basePoints: 0,
+      lowerClassPoints: 0,
+      upperRecordPoints: 0,
+      totalPoints: 0,
+      baseLabel: "",
+      upperLabel: "",
+      lowerLabel: "",
+    }
+  }
+  if (coldCount >= 2) {
+    return {
+      beatsBaseline: true,
+      baselineSec,
+      heldSec,
+      basePoints: 0,
+      lowerClassPoints: 0,
+      upperRecordPoints: 0,
+      totalPoints: 0,
+      baseLabel: "",
+      upperLabel: "",
+      lowerLabel: "",
+    }
+  }
+  const basePoints = coldCount === 0 ? 5 : 2
+  const curTier = currentRaceClassTier(race)
+  const recTier = raceClassTierOf(recordedClass ?? horse.bestCourseClass)
+  const lowerClassPoints = curTier === 1 || curTier === 2 ? 2 : 0
+  const upperRecordPoints = recTier >= 0 && curTier >= 0 && recTier > curTier ? 3 : 0
+  const totalPoints = basePoints + lowerClassPoints + upperRecordPoints
+  const baseLabel = `基準タイム超え（${formatFinishTime(heldSec)} / 基準${formatFinishTime(baselineSec)}）`
+  const lowerLabel = lowerClassPoints > 0 ? "基準タイム超え（下級条件安定）" : ""
+  const upperLabel = upperRecordPoints > 0 ? "格上クラス基準タイム記録" : ""
+  return {
+    beatsBaseline: true,
+    baselineSec,
+    heldSec,
+    basePoints,
+    lowerClassPoints,
+    upperRecordPoints,
+    totalPoints,
+    baseLabel,
+    upperLabel,
+    lowerLabel,
+  }
+}
+
+function appendCourseBaselineNotes(
+  note: string,
+  cb: CourseBaselineBonusResult,
+  wtExempted: boolean
+): string {
+  const additions: string[] = []
+  if (cb.basePoints > 0 && cb.baseLabel) {
+    const mainPts = cb.basePoints + cb.lowerClassPoints
+    const snippet = `${cb.baseLabel}+${mainPts}点`
+    if (!note.includes(cb.baseLabel)) additions.push(snippet)
+  }
+  if (cb.upperRecordPoints > 0 && cb.upperLabel) {
+    const snippet = `${cb.upperLabel} +${cb.upperRecordPoints}点`
+    if (!note.includes(cb.upperLabel)) additions.push(snippet)
+  }
+  if (wtExempted) {
+    const snippet = "基準タイム超えにより馬体重増減減点免除"
+    if (!note.includes(snippet)) additions.push(snippet)
+  }
+  if (additions.length === 0) return note
+  return note ? `${note} / ${additions.join(" / ")}` : additions.join(" / ")
+}
+
 function buildTransparentScore(args: {
   race: UpcomingRace
   legacy: HorseEvaluation
@@ -1841,6 +2003,7 @@ function buildTransparentScore(args: {
   reboundFrontRunner?: ReboundFrontRunnerSummary
   gradedPaceTreasure?: GradedPaceTreasureSummary
   dirtOuterDebut?: DirtOuterDebutSummary
+  bestCourseClass?: string | null
   trainingInfo?: TrainingMeta | null
 }): {
   score: number
@@ -2015,12 +2178,29 @@ function buildTransparentScore(args: {
     minusItems.push({ label: `8歳以上（高齢馬・${horse.age}歳）`, points: -6, kind: "minus" })
   }
   const wtBig = horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16
+  const courseBaseline = resolveCourseBaselineBonus(horse, race, coldCount, args.bestCourseClass)
+  if (courseBaseline.basePoints > 0 && courseBaseline.baseLabel) {
+    plusItems.push({
+      label: courseBaseline.baseLabel,
+      points: courseBaseline.basePoints + courseBaseline.lowerClassPoints,
+      kind: "plus",
+    })
+  }
+  if (courseBaseline.upperRecordPoints > 0 && courseBaseline.upperLabel) {
+    plusItems.push({
+      label: courseBaseline.upperLabel,
+      points: courseBaseline.upperRecordPoints,
+      kind: "plus",
+    })
+  }
+  const wtBigEffective = wtBig && !courseBaseline.beatsBaseline
   const impBig =
     horse.prevImpost !== null &&
     Number.isFinite(horse.impost) &&
     Math.round((horse.impost - horse.prevImpost) * 10) / 10 >= 3
-  if (wtBig || impBig) {
-    const reason = wtBig && impBig ? "馬体重±16kg以上・斤量+3kg以上" : wtBig ? "馬体重±16kg以上" : "斤量+3kg以上"
+  if (wtBigEffective || impBig) {
+    const reason =
+      wtBigEffective && impBig ? "馬体重±16kg以上・斤量+3kg以上" : wtBigEffective ? "馬体重±16kg以上" : "斤量+3kg以上"
     minusItems.push({ label: reason, points: -5, kind: "minus" })
   }
   if (hasAiProb && horse.popularity >= 1 && horse.popularity <= 2 && effectiveAiRank !== null && effectiveAiRank >= 7) {
@@ -2117,9 +2297,20 @@ export function applyStatBadgesToEvaluated(
       reboundFrontRunner: entry.evaluation.reboundFrontRunner,
       gradedPaceTreasure: entry.evaluation.gradedPaceTreasure,
       dirtOuterDebut: entry.evaluation.dirtOuterDebut,
+      bestCourseClass: entry.evaluation.bestCourseClass ?? horse.bestCourseClass ?? null,
       trainingInfo,
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(horse, entry.evaluation, validAi)
+    const m15ForCb = entry.evaluation.modal15
+    const cbCold = m15ForCb ? m15ForCb.coldCount : (entry.evaluation.lowRoiCount ?? 0)
+    const courseBaseline = resolveCourseBaselineBonus(
+      horse,
+      race,
+      cbCold,
+      entry.evaluation.bestCourseClass ?? horse.bestCourseClass ?? null
+    )
+    const wtExempted =
+      horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16 && courseBaseline.beatsBaseline
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     const m15 = entry.evaluation.modal15
     const unifiedColdCount = m15 ? m15.coldCount : (entry.evaluation.lowRoiCount ?? 0)
@@ -2138,9 +2329,13 @@ export function applyStatBadgesToEvaluated(
     const unifiedLowRoi =
       isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds, rescueCtx) ||
       isModalMinefield(unifiedColdCount, rescueCtx)
-    const nextRotationNote = appendPrevDoubleDigitNote(
-      appendTrainingNote(entry.evaluation.rotation.note, trainingInfo),
-      prevDoubleDigit
+    const nextRotationNote = appendCourseBaselineNotes(
+      appendPrevDoubleDigitNote(
+        appendTrainingNote(entry.evaluation.rotation.note, trainingInfo),
+        prevDoubleDigit
+      ),
+      courseBaseline,
+      wtExempted
     )
     const nextRotation =
       nextRotationNote !== entry.evaluation.rotation.note
@@ -2269,6 +2464,7 @@ export function evaluateRace(
     const dirtOuterDebut = evaluateDirtOuterDebutFilter(entries, horse, race)
 
     const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
+    const bestCourseClass = resolveBestCourseClassFromEntries(horse, race, entries)
     const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
       race,
       legacy,
@@ -2287,6 +2483,7 @@ export function evaluateRace(
       reboundFrontRunner,
       gradedPaceTreasure,
       dirtOuterDebut,
+      bestCourseClass,
       trainingInfo,
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
@@ -2304,14 +2501,21 @@ export function evaluateRace(
       },
       validAi
     )
+    const courseBaseline = resolveCourseBaselineBonus(horse, race, modal15.coldCount, bestCourseClass)
+    const wtExempted =
+      horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16 && courseBaseline.beatsBaseline
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
     const rideNote = rideAdjustmentNote(rideAdj)
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
-    const nextRotationNote = appendPrevDoubleDigitNote(
-      appendTrainingNote(legacy.rotation.note, trainingInfo),
-      prevDoubleDigit
+    const nextRotationNote = appendCourseBaselineNotes(
+      appendPrevDoubleDigitNote(
+        appendTrainingNote(legacy.rotation.note, trainingInfo),
+        prevDoubleDigit
+      ),
+      courseBaseline,
+      wtExempted
     )
     const nextRotation = nextRotationNote !== legacy.rotation.note ? { ...legacy.rotation, note: nextRotationNote } : legacy.rotation
     const nextTags = mergeTrainingTag(legacy.tags, trainingInfo)
@@ -2355,6 +2559,7 @@ export function evaluateRace(
         dirtOuterDebut,
         prevSpeedIndex: resolvedPrevSpeedByKey.get(key) ?? null,
         ...previousRacePitMeta(entries, horse, race.meetingDate),
+        bestCourseClass,
         jockey: nextJockey,
       },
     }

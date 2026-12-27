@@ -58,6 +58,7 @@ export type UpcomingHorse = {
   prevFinish: number | null
   bestCourseTimeSec: number | null
   bestCourseGoing: TrackCondition | null
+  bestCourseClass?: string | null
   prevMarginSec: number | null
   prevMarginLabel: string | null
   prevPci: number | null
