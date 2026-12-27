@@ -22,10 +22,20 @@ import { buildCautionRescueContext, extractColdAxes, extractCourseHotCount } fro
 import {
   buildStatBoard,
   emptyMaterials,
+  isStatBoardBaselineReady,
+  raceClassKey,
   reconcileStatBoardWithMarks,
   resolveStatPlanSelection,
+  type HorseStartSnap,
+  type JockeyRunSnap,
+  type PedigreeRunSnap,
+  type PodiumSnap,
   type StatBoard,
+  type StatMaterials,
+  type TrainerRunSnap,
 } from "../src/lib/stat-plan"
+import { jockeyCanonicalKey, jockeyQueryVariants } from "../src/lib/jockey-name"
+import { addIsoDays } from "../src/lib/window"
 import { isPreDrawRace, racesFromRows, type UpcomingRace } from "../src/lib/upcoming"
 
 const LOG_START = "2026-12-12"
@@ -54,6 +64,14 @@ function pruneOldCacheFiles(dir: string, keepDay: string) {
   try {
     for (const file of readdirSync(dir)) {
       if (!file.startsWith("freeze-")) continue
+      if (file.startsWith("freeze-entries-") && !file.startsWith("freeze-entries-v3-full-")) {
+        try {
+          unlinkSync(join(dir, file))
+        } catch {
+          // ignore individual delete failures
+        }
+        continue
+      }
       if (file.includes(keepDay)) continue
       try {
         unlinkSync(join(dir, file))
@@ -272,9 +290,6 @@ function asEntry(row: Record<string, unknown>): RaceEntry {
 }
 
 async function loadEntries(before: string, races: UpcomingRace[]) {
-  const sires = [...new Set(races.flatMap((race) => race.horses.map((horse) => horse.sire)).filter((name) => name && name !== "不明"))]
-  const jockeys = [...new Set(races.flatMap((race) => race.horses.map((horse) => horse.jockey)).filter(Boolean))]
-  const venues = [...new Set(races.map((race) => race.venue).filter(Boolean))]
   const columns = [
     "id", "date", "race_name", "horse", "venue", "surface", "distance", "direction", "loop",
     "course_code", "meeting_day", "race_class", "field_size", "sire", "sire_line", "broodmare_sire",
@@ -285,30 +300,118 @@ async function loadEntries(before: string, races: UpcomingRace[]) {
   ].join(",")
   const rows: Record<string, unknown>[] = []
   const seen = new Set<string>()
-  const pull = async (column: string, values: string[], from: string, to: string) => {
-    for (let index = 0; index < values.length; index += 20) {
-      const chunk = values.slice(index, index + 20).map((value) => encodeURIComponent(value)).join(",")
+  const addPage = (page: Record<string, unknown>[] | null) => {
+    for (const row of page ?? []) {
+      const id = String(row.id ?? "")
+      if (!id || seen.has(id)) continue
+      seen.add(id)
+      rows.push(row)
+    }
+  }
+
+  const fetchPaged = async (baseQuery: string, maxPages = 12) => {
+    for (let pageIdx = 0; pageIdx < maxPages; pageIdx += 1) {
+      const offset = pageIdx * 1000
       const page = (await rest(
-        `race_entries?select=${columns}&date=gte.${from}&date=lt.${to}&${column}=in.(${chunk})&finish=gt.0&order=date.desc&limit=1000`
+        `${baseQuery}&order=date.desc,id.desc&limit=1000&offset=${offset}`
       )) as Record<string, unknown>[] | null
-      for (const row of page ?? []) {
-        const id = String(row.id ?? "")
-        if (!id || seen.has(id)) continue
-        seen.add(id)
-        rows.push(row)
+      addPage(page)
+      if (!page || page.length < 1000) break
+    }
+  }
+
+  // 1. コース別スライス（画面側 race-entries.ts の loadScoreEntriesForRaces と同一：直近 -730日 全件ページネーション）
+  const fromCourse = addIsoDays(before, -730)
+  const coursePairs = [
+    ...new Map(
+      races
+        .filter((race) => race.venue && race.surface)
+        .map((race) => [`${race.venue}|${race.surface}`, { venue: race.venue, surface: race.surface }])
+    ).values(),
+  ]
+  for (const pair of coursePairs) {
+    await fetchPaged(
+      `race_entries?select=${columns}&venue=eq.${encodeURIComponent(pair.venue)}&surface=eq.${encodeURIComponent(pair.surface)}&date=gte.${fromCourse}&date=lt.${before}&finish=gt.0`
+    )
+  }
+
+  // 2. 種牡馬別スライス（画面側と同一：直近 -480日、3頭まとめ取得＋1000行到達時は個別ページネーションへフォールバック）
+  const fromActor = addIsoDays(before, -480)
+  const sires = [
+    ...new Set(
+      races
+        .flatMap((race) => race.horses.map((horse) => horse.sire))
+        .filter((name) => Boolean(name) && name !== "不明")
+    ),
+  ]
+  for (let i = 0; i < sires.length; i += 3) {
+    const chunk = sires.slice(i, i + 3)
+    if (chunk.length === 1) {
+      await fetchPaged(
+        `race_entries?select=${columns}&sire=eq.${encodeURIComponent(chunk[0]!)}&date=gte.${fromActor}&date=lt.${before}&finish=gt.0`,
+        6
+      )
+      continue
+    }
+    const inList = chunk.map((value) => encodeURIComponent(value)).join(",")
+    const page = (await rest(
+      `race_entries?select=${columns}&sire=in.(${inList})&date=gte.${fromActor}&date=lt.${before}&finish=gt.0&order=date.desc,id.desc&limit=1000`
+    )) as Record<string, unknown>[] | null
+    if (page && page.length < 1000) {
+      addPage(page)
+    } else {
+      for (const sire of chunk) {
+        await fetchPaged(
+          `race_entries?select=${columns}&sire=eq.${encodeURIComponent(sire)}&date=gte.${fromActor}&date=lt.${before}&finish=gt.0`,
+          6
+        )
       }
     }
   }
-  let cursor = before
-  for (let step = 0; step < 2; step += 1) {
-    const from = new Date(`${cursor}T00:00:00Z`)
-    from.setUTCDate(from.getUTCDate() - 240)
-    const start = from.toISOString().slice(0, 10)
-    await pull("sire", sires, start, cursor)
-    await pull("jockey", jockeys, start, cursor)
-    await pull("venue", venues, start, cursor)
-    cursor = start
+
+  // 3. 騎手別スライス（画面側と同一：直近 -480日、jockeyQueryVariants 展開＋2名まとめ取得＋1000行到達時は個別ページネーション）
+  const jockeyVariantMap = new Map<string, Set<string>>()
+  for (const race of races) {
+    for (const horse of race.horses) {
+      if (!horse.jockey) continue
+      const canon = jockeyCanonicalKey(horse.jockey)
+      if (!canon) continue
+      const set = jockeyVariantMap.get(canon) ?? new Set<string>()
+      for (const variant of jockeyQueryVariants(horse.jockey)) set.add(variant)
+      jockeyVariantMap.set(canon, set)
+    }
   }
+  const jockeyEntries = [...jockeyVariantMap.entries()]
+  for (let i = 0; i < jockeyEntries.length; i += 2) {
+    const chunk = jockeyEntries.slice(i, i + 2)
+    if (chunk.length === 1) {
+      const variants = [...chunk[0]![1]]
+      const inList = variants.map((value) => encodeURIComponent(value)).join(",")
+      await fetchPaged(
+        `race_entries?select=${columns}&jockey=in.(${inList})&date=gte.${fromActor}&date=lt.${before}&finish=gt.0`,
+        6
+      )
+      continue
+    }
+    const allVariants = [...new Set(chunk.flatMap(([, set]) => [...set]))]
+    const inList = allVariants.map((value) => encodeURIComponent(value)).join(",")
+    const page = (await rest(
+      `race_entries?select=${columns}&jockey=in.(${inList})&date=gte.${fromActor}&date=lt.${before}&finish=gt.0&order=date.desc,id.desc&limit=1000`
+    )) as Record<string, unknown>[] | null
+    if (page && page.length < 1000) {
+      addPage(page)
+    } else {
+      for (const [, variantSet] of chunk) {
+        const variants = [...variantSet]
+        const singleIn = variants.map((value) => encodeURIComponent(value)).join(",")
+        await fetchPaged(
+          `race_entries?select=${columns}&jockey=in.(${singleIn})&date=gte.${fromActor}&date=lt.${before}&finish=gt.0`,
+          6
+        )
+      }
+    }
+  }
+
   return rows.map(asEntry)
 }
 
@@ -538,11 +641,156 @@ function cachedStatBoardForRace(
   for (const key of [`pack|${raceId}`, `card|${raceId}`]) {
     const row = existingById.get(key)
     const sb = row?.payload?.statBoard
-    if (sb && typeof sb === "object" && !Array.isArray(sb) && Array.isArray((sb as StatBoard).horses)) {
+    if (
+      sb &&
+      typeof sb === "object" &&
+      !Array.isArray(sb) &&
+      Array.isArray((sb as StatBoard).horses) &&
+      (sb as StatBoard).horses.length > 0 &&
+      isStatBoardBaselineReady(sb as StatBoard)
+    ) {
       return sb as StatBoard
     }
   }
   return null
+}
+
+function statRaceKeyOf(id: string): string {
+  const parts = id.split("-")
+  return parts.length >= 4 ? parts.slice(0, 3).join("-") : id
+}
+
+function statBandRange(distance: number): [number, number] {
+  if (distance <= 1400) return [1000, 1400]
+  if (distance <= 1800) return [1401, 1800]
+  if (distance <= 2400) return [1801, 2400]
+  return [2401, 4000]
+}
+
+/**
+ * ウォームアップ未完了等で pack / card の statBoard が不在・欠落している場合でも、
+ * 取得済み正規過去走（entries）から最新データで StatMaterials と StatBoard を構築する。
+ */
+export function buildStatBoardFromEntries(
+  race: UpcomingRace,
+  entries: RaceEntry[],
+  aiPrediction: RaceAiPredictionBundle | null
+): StatBoard {
+  const targetClass = raceClassKey(race)
+  const [bandMin, bandMax] = statBandRange(race.distance)
+  const podiumExact: PodiumSnap[] = []
+  const podiumBand: PodiumSnap[] = []
+  const podiumVenueOpen: PodiumSnap[] = []
+  const podiumSurfaceOpen: PodiumSnap[] = []
+  const podiumNear: PodiumSnap[] = []
+  const podiumSurfaceWide: PodiumSnap[] = []
+  const jockeyRuns: JockeyRunSnap[] = []
+  const trainerRuns: TrainerRunSnap[] = []
+  const sireRuns: PedigreeRunSnap[] = []
+  const broodmareRuns: PedigreeRunSnap[] = []
+  const courseRpci: number[] = []
+  const startsByHorse: Record<string, HorseStartSnap[]> = {}
+
+  const horseNames = new Set(race.horses.map((h) => h.name.trim()).filter(Boolean))
+  const jockeyCanonSet = new Set(race.horses.map((h) => jockeyCanonicalKey(h.jockey)).filter(Boolean))
+  const sireSet = new Set(race.horses.map((h) => h.sire.trim()).filter((s) => Boolean(s) && s !== "不明"))
+  const trainerSet = new Set(race.horses.map((h) => h.trainer.trim()).filter(Boolean))
+
+  for (const e of entries) {
+    if (e.date >= race.meetingDate || e.finish <= 0) continue
+    const sameSurface = e.surface === race.surface
+    const sameVenue = e.venue === race.venue
+    const sameDist = e.distance === race.distance
+    const inBand = e.distance >= bandMin && e.distance <= bandMax
+    const nearDist = Math.abs(e.distance - race.distance) <= 200
+    const isDebut = String(e.raceClass ?? "").includes("新馬")
+
+    if (e.finish >= 1 && e.finish <= 3 && e.speedIndex !== null && Number.isFinite(e.speedIndex) && e.speedIndex > 1) {
+      const snap: PodiumSnap = { raceKey: statRaceKeyOf(e.id), speed: e.speedIndex }
+      if (sameSurface && sameVenue && sameDist && String(e.raceClass ?? "") === targetClass) podiumExact.push(snap)
+      if (sameSurface && sameVenue && inBand && String(e.raceClass ?? "") === targetClass) podiumBand.push(snap)
+      if (sameSurface && sameVenue && sameDist && !isDebut) podiumVenueOpen.push(snap)
+      if (sameSurface && sameDist && !isDebut) podiumSurfaceOpen.push(snap)
+      if (sameSurface && nearDist && !isDebut) podiumNear.push(snap)
+      if (sameSurface && !isDebut) podiumSurfaceWide.push(snap)
+    }
+
+    if (sameSurface && sameVenue && sameDist && e.rpci !== null && Number.isFinite(e.rpci)) {
+      courseRpci.push(e.rpci)
+    }
+
+    if (sameSurface && sameVenue) {
+      const jKey = jockeyCanonicalKey(e.jockey)
+      if (jKey && jockeyCanonSet.has(jKey)) {
+        jockeyRuns.push({
+          jockeyKey: jKey,
+          distance: e.distance,
+          gate: e.gate,
+          runningStyle: String(e.runningStyle ?? ""),
+          finish: e.finish,
+          winOdds: e.winOdds,
+          placeOdds: e.placeOdds,
+        })
+      }
+      if (e.sire && sireSet.has(e.sire.trim())) {
+        sireRuns.push({
+          name: e.sire.trim(),
+          distance: e.distance,
+          finish: e.finish,
+          winOdds: e.winOdds,
+          placeOdds: e.placeOdds,
+          rpci: e.rpci,
+        })
+      }
+      if (e.trainer && trainerSet.has(e.trainer.trim())) {
+        trainerRuns.push({
+          name: e.trainer.trim(),
+          distance: e.distance,
+          finish: e.finish,
+          winOdds: e.winOdds,
+          placeOdds: e.placeOdds,
+        })
+      }
+    }
+
+    const hName = e.horse.trim()
+    if (hName && horseNames.has(hName)) {
+      const list = startsByHorse[hName] ?? []
+      list.push({
+        date: e.date,
+        surface: e.surface,
+        finish: e.finish,
+        speed: e.speedIndex,
+        pci: e.pci,
+        broodmareSire: String(e.broodmareSire ?? "").trim(),
+      })
+      startsByHorse[hName] = list
+    }
+  }
+
+  for (const list of Object.values(startsByHorse)) {
+    list.sort((a, b) => b.date.localeCompare(a.date))
+  }
+
+  const materials: StatMaterials = {
+    podiumExact,
+    podiumBand,
+    podiumVenueOpen,
+    podiumSurfaceOpen,
+    podiumNear,
+    podiumSurfaceWide,
+    jockeyRuns,
+    trainerRuns,
+    sireRuns,
+    broodmareRuns,
+    courseRpci,
+    startsLoaded: true,
+    startsByHorse,
+  }
+  const initialScored = evaluateRace(race, entries, aiPrediction)
+  const initialDiagnosis = diagnoseField(race, initialScored, entries)
+  const initialForecast = buildForecast(race, initialScored, initialDiagnosis, entries, aiPrediction)
+  return buildStatBoard(race, evalSnapByScored(initialScored), aiPrediction, materials, initialForecast.marks)
 }
 
 function chooseLockedTimestamp(
@@ -637,7 +885,12 @@ function logsFor(
           source: aiPrediction.source,
         }
       : null
-    const cachedStatBoard = cachedStatBoardForRace(existingById, race.id)
+    const cachedStatBoard =
+      cachedStatBoardForRace(existingById, race.id) ?? buildStatBoardFromEntries(race, entries, aiPrediction)
+    if (!isStatBoardBaselineReady(cachedStatBoard) || cachedStatBoard.horses.length === 0) {
+      console.warn(`statBoard 未準備のためロック確定・スナップショット更新をスキップ: ${race.id}`)
+      continue
+    }
     const statBadgesByKey = extractStatBadgesByKey(cachedStatBoard)
     const routeA = computeFreezeRouteAPipeline(
       race,
@@ -853,7 +1106,7 @@ async function main() {
     )
     .digest("hex")
     .slice(0, 12)
-  const entriesCachePath = join(cacheDir, `freeze-entries-v2-csi15-${runDay}-${entriesFingerprint}.json`)
+  const entriesCachePath = join(cacheDir, `freeze-entries-v3-full-${runDay}-${entriesFingerprint}.json`)
   const cachedEntries = readJsonCache<RaceEntry[]>(entriesCachePath)
 
   const [entries, aiByRaceId] = await Promise.all([

@@ -6027,40 +6027,81 @@ async function main() {
   const c38Details: string[] = []
   {
     const freezeSrc38 = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
+    const raceEntriesSrc38 = readFileSync(resolve(root, "src/lib/race-entries.ts"), "utf8")
+    const routeSrc38 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
     const defenseAborts =
       ((globalThis as { __suiteiDefenseLockAborts?: { rule: string; file: string; actual: string; expected: string; risk: string }[] })
         .__suiteiDefenseLockAborts ??= [])
 
-    // (a) 静的検証：freeze-marks.ts が statBadgesByKey / applyStatBadgesToEvaluated / computeFreezeRouteAPipeline を組み込んでいること
+    // (a) 静的検証：freeze-marks.ts が statBadgesByKey / applyStatBadgesToEvaluated / computeFreezeRouteAPipeline / statBoard構築を組み込んでいること
     const freezeStaticOk =
       freezeSrc38.includes("applyStatBadgesToEvaluated") &&
       freezeSrc38.includes("computeFreezeRouteAPipeline") &&
       freezeSrc38.includes("evaluateRace(race, entries, aiPrediction, statBadgesByKey)") &&
-      freezeSrc38.includes("topExpectancy(meeting, entries, aiByRaceId, precomputedForTop10)")
+      freezeSrc38.includes("topExpectancy(meeting, entries, aiByRaceId, precomputedForTop10)") &&
+      freezeSrc38.includes("isStatBoardBaselineReady") &&
+      freezeSrc38.includes("buildStatBoardFromEntries")
     if (!freezeStaticOk) {
-      c38Failures.push("scripts/freeze-marks.ts にルートA（statBadgesByKey ＋ applyStatBadgesToEvaluated ＋ topExpectancy連携）の組み込みが欠落している")
+      c38Failures.push("scripts/freeze-marks.ts にルートA（statBadgesByKey ＋ applyStatBadgesToEvaluated ＋ statBoard欠落防止 ＋ topExpectancy連携）の組み込みが欠落している")
       defenseAborts.push({
         rule: "ロック確定バッチのルートA統一違反",
         file: "scripts/freeze-marks.ts",
-        actual: "applyStatBadgesToEvaluated / statBadgesByKey / computeFreezeRouteAPipeline の一部が未検出",
-        expected: "route.ts と同一のルートA計算パイプラインで評価・印・買い目・注目馬10選を確定",
+        actual: "applyStatBadgesToEvaluated / statBadgesByKey / computeFreezeRouteAPipeline / statBoard欠落防止の一部が未検出",
+        expected: "route.ts と同一のルートA計算パイプラインおよび statBoard 完備状態で評価・印・買い目・注目馬10選を確定",
         risk: "発走10分前ロック前後で印・買い目が別物に変化する",
       })
     }
 
-    // (b) 実計算一致テスト：プラス加点バッジ馬および騎手枠脚質危険馬を含む実データ相当テストケースで
-    //     画面側（route.ts 方式）とロック側（freeze-marks.ts 方式）を実行し、スコア・評価・印・買い目の100%一致を検証
+    // (a2) 静的検証：freeze-marks.ts の loadEntries と race-entries.ts の loadScoreEntriesForRaces の取得条件一致
+    const entriesParityOk =
+      freezeSrc38.includes("addIsoDays(before, -730)") &&
+      freezeSrc38.includes("addIsoDays(before, -480)") &&
+      freezeSrc38.includes("jockeyQueryVariants") &&
+      freezeSrc38.includes("offset=${offset}") &&
+      freezeSrc38.includes("page.length < 1000") &&
+      raceEntriesSrc38.includes("addIsoDays(day, -730)") &&
+      raceEntriesSrc38.includes("addIsoDays(day, -480)") &&
+      raceEntriesSrc38.includes("jockeyQueryVariants")
+    if (!entriesParityOk) {
+      c38Failures.push("scripts/freeze-marks.ts の loadEntries と src/lib/race-entries.ts の loadScoreEntriesForRaces の過去走取得条件が不一致")
+      defenseAborts.push({
+        rule: "画面側とロック確定側の過去走取得条件不一致",
+        file: "scripts/freeze-marks.ts",
+        actual: "コース-730日 / 騎手・種牡馬-480日 / jockeyQueryVariants / 1000行ページネーション・個別フォールバックのいずれかが欠落",
+        expected: "loadEntries と loadScoreEntriesForRaces が同一期間・表記ゆれ展開・欠損ゼロ取得条件で完全一致",
+        risk: "過去走の欠損によりロック前後で modal15・騎手点・印が大幅に食い違う",
+      })
+    }
+
+    // (a3) 静的検証：route.ts での未ロック時 scoreEntries.length === 0 仮印返却禁止
+    const emptyScoreGuardOk =
+      routeSrc38.includes("SCORE_ENTRIES_UNAVAILABLE") &&
+      routeSrc38.includes("if (!hasBundledFrozen)") &&
+      routeSrc38.includes("if (unlockedWithoutHistory)")
+    if (!emptyScoreGuardOk) {
+      c38Failures.push("src/app/api/card/route.ts に未ロック時 scoreEntries.length === 0（過去走0件・modal15全0点）仮印返却遮断ガードが不足している")
+      defenseAborts.push({
+        rule: "未ロック時タイムアウト空過去走仮印の遮断違反",
+        file: "src/app/api/card/route.ts",
+        actual: "SCORE_ENTRIES_UNAVAILABLE / if (!hasBundledFrozen) / if (unlockedWithoutHistory) の一部が未検出",
+        expected: "未ロック時のDBタイムアウト等で過去走0件となった場合は仮印を返さずリトライ可能応答へ倒す",
+        risk: "ロック前の画面に modal15 全0点の仮印が表示され、ロック確定後に印が激変する",
+      })
+    }
+
+    // (b) 実計算一致テスト：実過去走サンプル（騎手・種牡馬・コース実績あり）と統計バッジを含むテストケースで
+    //     画面側（route.ts 方式）とロック側（freeze-marks.ts 方式）を実行し、スコア・modal15・評価・印・買い目の100%一致を検証
     const testHorses38 = [
-      makeHorse({ number: 1, gate: 1, name: "危険人気馬テスト", popularity: 1, winOdds: 2.4, runningStyle: "先行" }),
-      makeHorse({ number: 2, gate: 2, name: "加点バッジ本命候補", popularity: 2, winOdds: 4.8, runningStyle: "先行" }),
-      makeHorse({ number: 3, gate: 3, name: "中穴スピード優位", popularity: 5, winOdds: 12.5, runningStyle: "差し" }),
-      makeHorse({ number: 4, gate: 4, name: "安定先行テスト", popularity: 3, winOdds: 6.2, runningStyle: "先行" }),
-      makeHorse({ number: 5, gate: 5, name: "差し穴馬テスト", popularity: 6, winOdds: 18.0, runningStyle: "差し" }),
-      makeHorse({ number: 6, gate: 6, name: "外枠差しテスト", popularity: 4, winOdds: 9.5, runningStyle: "差し" }),
-      makeHorse({ number: 7, gate: 7, name: "高配当穴テスト", popularity: 8, winOdds: 32.0, runningStyle: "追込" }),
-      makeHorse({ number: 8, gate: 8, name: "大穴テスト", popularity: 9, winOdds: 48.0, runningStyle: "差し" }),
-      makeHorse({ number: 9, gate: 8, name: "伏兵テスト", popularity: 7, winOdds: 24.0, runningStyle: "先行" }),
-      makeHorse({ number: 10, gate: 7, name: "下位人気テスト", popularity: 10, winOdds: 65.0, runningStyle: "追込" }),
+      makeHorse({ number: 1, gate: 1, name: "危険人気馬テスト", jockey: "騎手A", sire: "キズナ", popularity: 1, winOdds: 2.4, runningStyle: "先行" }),
+      makeHorse({ number: 2, gate: 2, name: "加点バッジ本命候補", jockey: "騎手B", sire: "エピファネイア", popularity: 2, winOdds: 4.8, runningStyle: "先行" }),
+      makeHorse({ number: 3, gate: 3, name: "中穴スピード優位", jockey: "騎手C", sire: "ロードカナロア", popularity: 5, winOdds: 12.5, runningStyle: "差し" }),
+      makeHorse({ number: 4, gate: 4, name: "安定先行テスト", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 3, winOdds: 6.2, runningStyle: "先行" }),
+      makeHorse({ number: 5, gate: 5, name: "差し穴馬テスト", jockey: "騎手E", sire: "ハーツクライ", popularity: 6, winOdds: 18.0, runningStyle: "差し" }),
+      makeHorse({ number: 6, gate: 6, name: "外枠差しテスト", jockey: "騎手F", sire: "モーリス", popularity: 4, winOdds: 9.5, runningStyle: "差し" }),
+      makeHorse({ number: 7, gate: 7, name: "高配当穴テスト", jockey: "騎手G", sire: "ハービンジャー", popularity: 8, winOdds: 32.0, runningStyle: "追込" }),
+      makeHorse({ number: 8, gate: 8, name: "大穴テスト", jockey: "騎手H", sire: "スクリーンヒーロー", popularity: 9, winOdds: 48.0, runningStyle: "差し" }),
+      makeHorse({ number: 9, gate: 8, name: "伏兵テスト", jockey: "騎手I", sire: "ディープインパクト", popularity: 7, winOdds: 24.0, runningStyle: "先行" }),
+      makeHorse({ number: 10, gate: 7, name: "下位人気テスト", jockey: "騎手J", sire: "キングカメハメハ", popularity: 10, winOdds: 65.0, runningStyle: "追込" }),
     ]
     const testRace38 = makeRace(testHorses38, {
       id: "2026-12-27|中山|11",
@@ -6072,6 +6113,90 @@ async function main() {
       surface: "芝",
       distance: 2500,
     })
+    const testEntries38: RaceEntry[] = []
+    const pushTestEntry = (idx: number, overrides: Partial<RaceEntry>) => {
+      testEntries38.push({
+        id: `t38-${idx}`,
+        date: "2026-11-15",
+        raceName: "過去実績テスト",
+        horse: `過去馬${idx}`,
+        venue: "中山",
+        surface: "芝",
+        distance: 2500,
+        direction: "右",
+        loop: "内",
+        courseCode: "A",
+        meetingDay: 1,
+        raceClass: "OP",
+        fieldSize: 16,
+        sire: "エピファネイア",
+        sireLine: "サンデー系",
+        broodmareSire: "ディープインパクト",
+        broodmareSireLine: "ミスプロ系",
+        farm: "ノーザンF",
+        sex: "牡",
+        age: 4,
+        bodyWeight: 480,
+        weightDiff: 0,
+        prevFinish: 3,
+        finishTimeSec: 152.5,
+        bestCourseTimeSec: null,
+        bestCourseGoing: null,
+        prevMarginSec: null,
+        prevMarginLabel: null,
+        distanceChange: "同距離",
+        interval: "中2週",
+        speedIndex: 100,
+        jockey: "騎手B",
+        jockeyChange: "なし",
+        rideStreak: "継続2戦目",
+        trainer: "友道康夫",
+        center: "美浦",
+        owner: "クラブ",
+        gate: 2,
+        runningStyle: "先行",
+        popularity: 3,
+        trackCondition: "良",
+        cushion: 9.5,
+        first3f: 35.5,
+        last3f: 35.0,
+        lapType: "ミドルペース",
+        pci: 50,
+        pci3: 50,
+        rpci: 50,
+        finish: 1,
+        winOdds: 5.5,
+        placeOdds: 2.0,
+        winPayout: 550,
+        placePayout: 200,
+        ...overrides,
+      })
+    }
+    // 騎手B・エピファネイア に高回収実績30走（modal15 hot 発火）、騎手A・キズナ に低回収実績30走（modal15 cold 発火）
+    for (let i = 0; i < 30; i += 1) {
+      pushTestEntry(i + 1, {
+        jockey: "騎手B",
+        sire: "エピファネイア",
+        gate: 2,
+        runningStyle: "先行",
+        finish: i < 10 ? 1 : i < 18 ? 2 : 5,
+        winOdds: 6.0,
+        placeOdds: 2.2,
+        winPayout: i < 10 ? 600 : 0,
+        placePayout: i < 18 ? 220 : 0,
+      })
+      pushTestEntry(100 + i + 1, {
+        jockey: "騎手A",
+        sire: "キズナ",
+        gate: 1,
+        runningStyle: "先行",
+        finish: i < 2 ? 3 : 9,
+        winOdds: 3.0,
+        placeOdds: 1.3,
+        winPayout: 0,
+        placePayout: i < 2 ? 130 : 0,
+      })
+    }
     const testAi38 = makeAiBundle(testRace38.id, [
       { number: 1, name: "危険人気馬テスト", prob: 0.21, odds: 2.4 },
       { number: 2, name: "加点バッジ本命候補", prob: 0.19, odds: 4.8 },
@@ -6092,7 +6217,7 @@ async function main() {
     }
 
     // 画面表示側（route.ts 方式）: evaluateRace -> applyStatBadgesToEvaluated -> diagnoseField -> selectMarks -> buildStatBoard
-    const screenBase38 = evaluateRace(testRace38, [], testAi38)
+    const screenBase38 = evaluateRace(testRace38, testEntries38, testAi38)
     const screenEval38 = applyStatBadgesToEvaluated(
       testRace38,
       screenBase38.map((r) => ({ horseNumber: r.horse.number, horseName: r.horse.name, evaluation: r.evaluation })),
@@ -6104,7 +6229,7 @@ async function main() {
       horse: r.horse,
       evaluation: screenEvalByNum38.get(r.horse.number) ?? r.evaluation,
     }))
-    const screenDiag38 = diagnoseField(testRace38, screenScored38, [])
+    const screenDiag38 = diagnoseField(testRace38, screenScored38, testEntries38)
     const screenMarks38 = selectMarks(screenScored38, testAi38, {
       surface: testRace38.surface,
       distance: testRace38.distance,
@@ -6142,23 +6267,28 @@ async function main() {
     const screenSel38 = resolveStatPlanSelection(screenBoard38)
 
     // ロック確定側（freeze-marks.ts 方式）: computeFreezeRouteAPipeline
-    const freezeRes38 = computeFreezeRouteAPipeline(testRace38, [], testAi38, testBadges38)
+    const freezeRes38 = computeFreezeRouteAPipeline(testRace38, testEntries38, testAi38, testBadges38)
 
-    // 1. 全頭のスコア・ランク・lowRoi・jockeyGateDanger 一致検証
+    // 1. 全頭のスコア・modal15・ランク・lowRoi・jockeyGateDanger 一致検証
     const scoreMismatches38: string[] = []
     for (const sr of screenScored38) {
       const fr = freezeRes38.scored.find((x) => x.horse.number === sr.horse.number)
       if (
         !fr ||
         fr.evaluation.score !== sr.evaluation.score ||
+        (fr.evaluation.scoreBreakdown?.modal15Points ?? 0) !== (sr.evaluation.scoreBreakdown?.modal15Points ?? 0) ||
         fr.evaluation.rank !== sr.evaluation.rank ||
         fr.evaluation.lowRoi !== sr.evaluation.lowRoi ||
         fr.evaluation.jockeyGateDanger !== sr.evaluation.jockeyGateDanger
       ) {
         scoreMismatches38.push(
-          `#${sr.horse.number}(画面:${sr.evaluation.score}/${sr.evaluation.rank}/low=${sr.evaluation.lowRoi}/jgd=${sr.evaluation.jockeyGateDanger} vs ロック:${fr?.evaluation.score}/${fr?.evaluation.rank}/low=${fr?.evaluation.lowRoi}/jgd=${fr?.evaluation.jockeyGateDanger})`
+          `#${sr.horse.number}(画面:${sr.evaluation.score}/m15=${sr.evaluation.scoreBreakdown?.modal15Points ?? 0}/${sr.evaluation.rank}/low=${sr.evaluation.lowRoi}/jgd=${sr.evaluation.jockeyGateDanger} vs ロック:${fr?.evaluation.score}/m15=${fr?.evaluation.scoreBreakdown?.modal15Points ?? 0}/${fr?.evaluation.rank}/low=${fr?.evaluation.lowRoi}/jgd=${fr?.evaluation.jockeyGateDanger})`
         )
       }
+    }
+    const modal15Active38 = freezeRes38.scored.some((r) => (r.evaluation.scoreBreakdown?.modal15Points ?? 0) !== 0)
+    if (!modal15Active38) {
+      c38Failures.push("チェック38の実過去走テストで modal15 が全0点のままとなっている")
     }
     if (scoreMismatches38.length > 0) {
       c38Failures.push(`画面側とロック側の評価スコア・危険判定が不一致: ${scoreMismatches38.join(", ")}`)
@@ -6199,12 +6329,13 @@ async function main() {
       })
     }
 
-    // 4. バッジ補正自体がロック側で機能していること（騎手枠脚質危険の1番にjgd=true、加点バッジの2番に+5点反映）
+    // 4. バッジ補正自体がロック側で機能していること（騎手枠脚質危険の1番にjgd=true、加点バッジの2番に基準指数+3超+5点反映、3番に基準指数超え+3点/母父コース得意反映）
     const freezeH1 = freezeRes38.scored.find((x) => x.horse.number === 1)?.evaluation
     const freezeH2 = freezeRes38.scored.find((x) => x.horse.number === 2)?.evaluation
+    const freezeH3 = freezeRes38.scored.find((x) => x.horse.number === 3)?.evaluation
     const h2HasBonus = Boolean(
       freezeH2?.scoreBreakdown?.plusItems?.some((item) => item.label === "基準指数+3超" && item.points === 5) &&
-        freezeH2?.scoreBreakdown?.plusItems?.some((item) => item.label.includes("コース好相性騎手") && item.points === 5)
+        freezeH3?.scoreBreakdown?.plusItems?.some((item) => item.label === "基準指数超え" && item.points === 3)
     )
     if (!freezeH1?.jockeyGateDanger || !h2HasBonus) {
       c38Failures.push("ロック確定側パイプラインで統計バッジ補正（騎手枠脚質危険・プラス加点）が機能していない")

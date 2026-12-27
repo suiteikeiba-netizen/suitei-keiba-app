@@ -188,6 +188,40 @@ if (-not $WarmupOnly -and $code -ne 0) {
   }
 }
 
+function Invoke-CardWarmup {
+  if ($code -ne 0) { return }
+  $edgeScript = Join-Path $root "scripts\warmup_edge_cache.py"
+  if (-not (Test-Path $edgeScript)) {
+    $skip = "出走表の事前完成をスキップしました。事前完成用の台本がありません。"
+    Write-Host $skip
+    Append-JvlinkLog( "$skip`r`n")
+    return
+  }
+  $edgeDateArgs = @()
+  $edgeCursor = $raceFrom
+  while ($edgeCursor -le $raceTo) {
+    $edgeDateArgs += "--date"
+    $edgeDateArgs += $edgeCursor.ToString("yyyy-MM-dd")
+    $edgeCursor = $edgeCursor.AddDays(1)
+  }
+  if ($edgeDateArgs.Count -eq 0) { return }
+  $prevErrEdge = $ErrorActionPreference
+  $ErrorActionPreference = "Continue"
+  try {
+    $argLine = ($edgeDateArgs -join " ")
+    Write-Host "開催日全レースの完成パックを裏側で並列生成し、高速記憶へ流し込みます..."
+    Append-JvlinkLog( "---- Card Warmup parallel ($Mode) ----`r`n")
+    cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --concurrency 12 $argLine >> `"$log`" 2>&1"
+  } catch {
+    $edgeFail = "出走表の事前完成に失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
+    Write-Host $edgeFail
+    Append-JvlinkLog( "$edgeFail`r`n")
+  } finally {
+    $ErrorActionPreference = $prevErrEdge
+  }
+}
+
+$cardWarmupCompleted = $false
 if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode -eq "weights")) {
   $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
   $mlScript = Join-Path $root "ml\predict_upcoming.py"
@@ -219,7 +253,10 @@ if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -li
       Append-JvlinkLog( "AI Inference failed with exit code $aiCode`r`n")
     }
   }
-  # AI推論完了後に、発走10分前までの最新スナップショット保存および10分前以降の完全確定ロックを実行する
+  # 10分前ロック確定（freeze-marks.ts）の前に、必ず最新 statBoard / card ウォームアップを完了させる
+  Invoke-CardWarmup
+  $cardWarmupCompleted = $true
+  # ウォームアップ完了後に、発走10分前までの最新スナップショット保存および10分前以降の完全確定ロックを実行する
   $freezeScript = Join-Path $root "scripts\freeze-marks.ts"
   if (Test-Path $freezeScript) {
     $dateArgs = @()
@@ -324,40 +361,9 @@ function Invoke-WarmupPost([string]$Uri, [int]$TimeoutSec, [string]$Key) {
   return ($text | ConvertFrom-Json)
 }
 
-function Invoke-CardWarmup {
-  if ($code -ne 0) { return }
-  $edgeScript = Join-Path $root "scripts\warmup_edge_cache.py"
-  if (-not (Test-Path $edgeScript)) {
-    $skip = "出走表の事前完成をスキップしました。事前完成用の台本がありません。"
-    Write-Host $skip
-    Append-JvlinkLog( "$skip`r`n")
-    return
-  }
-  $edgeDateArgs = @()
-  $edgeCursor = $raceFrom
-  while ($edgeCursor -le $raceTo) {
-    $edgeDateArgs += "--date"
-    $edgeDateArgs += $edgeCursor.ToString("yyyy-MM-dd")
-    $edgeCursor = $edgeCursor.AddDays(1)
-  }
-  if ($edgeDateArgs.Count -eq 0) { return }
-  $prevErrEdge = $ErrorActionPreference
-  $ErrorActionPreference = "Continue"
-  try {
-    $argLine = ($edgeDateArgs -join " ")
-    Write-Host "開催日全レースの完成パックを裏側で並列生成し、高速記憶へ流し込みます..."
-    Append-JvlinkLog( "---- Card Warmup parallel ($Mode) ----`r`n")
-    cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --concurrency 12 $argLine >> `"$log`" 2>&1"
-  } catch {
-    $edgeFail = "出走表の事前完成に失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
-    Write-Host $edgeFail
-    Append-JvlinkLog( "$edgeFail`r`n")
-  } finally {
-    $ErrorActionPreference = $prevErrEdge
-  }
+if (-not $cardWarmupCompleted) {
+  Invoke-CardWarmup
 }
-
-Invoke-CardWarmup
 
 if ($jvlinkLockHeld -and (Test-Path $lockFile)) {
   try {

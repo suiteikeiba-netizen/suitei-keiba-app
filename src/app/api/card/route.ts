@@ -559,6 +559,10 @@ async function computeSingleRacePayload(
   if (scoreEntries.length === 0 && isOpenMeetingDate(rawRace.meetingDate)) {
     scoreEntries = await withRaceDbTimeout(loadRaceScoreEntries(rawRace), [])
   }
+  if (scoreEntries.length === 0 && isOpenMeetingDate(rawRace.meetingDate)) {
+    // 未ロック時に過去走0件（タイムアウト等）のまま modal15 全0点の仮印を返すことを完全遮断する
+    throw new Error("SCORE_ENTRIES_UNAVAILABLE")
+  }
   const enriched = enrichedList[0] ?? rawRace
   const extraNames = jockeySampleNames([enriched]).filter((name) => {
     const key = jockeyCanonicalKey(name)
@@ -1774,8 +1778,8 @@ function buildFallbackStatPayload(raceId: string, asOf: string): RacePayload | n
   if (!fallbackRace) return null
   const bundledFrozen = readBundledFrozenRaceSnapshot(raceId)
   const hasBundledFrozen = canServeFrozenAnalysis(fallbackRace, bundledFrozen)
-  // 発走10分前ロック通過後または終了済み開催日で確定スナップショットが無い場合、仮の印・買い目は絶対に生成しない。
-  if (!hasBundledFrozen && (!isOpenMeetingDate(fallbackRace.meetingDate) || isRacePastCutoff(fallbackRace))) {
+  // 確定ロック同梱データが無い場合（未ロック時のタイムアウト含む）は scoreEntries=[] での仮印生成を完全遮断する。
+  if (!hasBundledFrozen) {
     return null
   }
   const bundledAi = readBundledAiPredictionForRace(raceId, { includeModels: false })
@@ -2217,7 +2221,17 @@ async function handleCardGet(request: Request) {
             CACHE_NO_STORE
           )
         } else {
-          base = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+          try {
+            base = await buildSingleRacePayloadFromRaw(rawRace, asOf)
+          } catch (error) {
+            if (errorText(error).includes("SCORE_ENTRIES_UNAVAILABLE")) {
+              return json(
+                { raceId, statBoard: null, locked: false, retryable: true, error: LOCKED_RETRY_MESSAGE },
+                CACHE_NO_STORE
+              )
+            }
+            throw error
+          }
         }
       }
       const overlaid = await overlayRacePayload(base, isFullyImmutableSnapshot(base))
@@ -2239,7 +2253,13 @@ async function handleCardGet(request: Request) {
       const safeOverlaid = ensureConsistentStatBoard(overlaid)
       const unlockedWithoutHistory =
         !safeOverlaid.analysis.lockStatus.locked && safeOverlaid.analysis.referenceCount <= 0
-      const cacheHeader = hasStat && !unlockedWithoutHistory ? raceCacheControl(safeOverlaid) : CACHE_NO_STORE
+      if (unlockedWithoutHistory) {
+        return json(
+          { raceId, statBoard: null, locked: false, retryable: true, error: LOCKED_RETRY_MESSAGE },
+          CACHE_NO_STORE
+        )
+      }
+      const cacheHeader = hasStat ? raceCacheControl(safeOverlaid) : CACHE_NO_STORE
       return json(
         {
           raceId,
@@ -2363,7 +2383,7 @@ async function handleCardGet(request: Request) {
     try {
       payload = await buildSingleRacePayloadFromRaw(rawRace, asOf)
     } catch (error) {
-      if (errorText(error).includes("LOCKED_SNAPSHOT_UNAVAILABLE")) {
+      if (errorText(error).includes("LOCKED_SNAPSHOT_UNAVAILABLE") || errorText(error).includes("SCORE_ENTRIES_UNAVAILABLE")) {
         return json(
           { race: null, analysis: null, aiPrediction: null, retryable: true, error: LOCKED_RETRY_MESSAGE },
           CACHE_NO_STORE
