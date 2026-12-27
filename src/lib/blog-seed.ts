@@ -6,7 +6,7 @@ import { BLOG_POSTS_20261227 } from "@/lib/blog-seed-20261227"
 const updated = "2026-12-08T06:00:00.000Z"
 
 /** Supabaseマージ・Nextキャッシュの世代（シード更新時に上げて一覧を再生成させる） */
-export const BLOG_SEED_REVISION = "20261227-1"
+export const BLOG_SEED_REVISION = "20261227-2"
 
 export const BLOG_SEED: BlogPost[] = [
   ...BLOG_POSTS_20261227,
