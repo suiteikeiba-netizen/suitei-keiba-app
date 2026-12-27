@@ -108,7 +108,7 @@ const LOOKAHEAD_DAYS = 14
 const BOARD_INDEX_LOOKAHEAD_DAYS = 3
 const BOARD_WARM_RACE_CHUNK = 35
 /** 空出走表の共有キャッシュ固着を避けるため、タグ変更時は必ず世代を上げる。 */
-export const BOARD_MEETING_INDEX_CACHE_TAG = "card-board-index-v4-csi15-empty-guard"
+export const BOARD_MEETING_INDEX_CACHE_TAG = "card-board-index-v5-csi15-empty-guard"
 const SERVER_CACHE_MS = 60 * 1000
 /** 同梱スナップショットのサーバー側保持。開催一覧はDB再検証が遅れても即時返す。 */
 export const BOARD_INDEX_SNAPSHOT_HOLD_MS = 60 * 60 * 1000
@@ -320,9 +320,11 @@ async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
     if (!nearest.error && nearest.data?.race_id) {
       const meetingDate = meetingDateOf(String(nearest.data.race_id))
       if (meetingDate) {
+        const rawStart = addIsoDays(meetingDate, -3)
+        const windowStart = rawStart < LIVE_CARD_FROM ? LIVE_CARD_FROM : rawStart
         const window: MeetingWindow = {
-          meetingDate,
-          weekEnd: addIsoDays(meetingDate, 7),
+          meetingDate: windowStart,
+          weekEnd: addIsoDays(meetingDate, 4),
           isFallbackPast: false,
         }
         windowCache = { at: Date.now(), window }
@@ -374,16 +376,20 @@ function featuredIdFromLabels(rows: { race_id?: unknown; race_label?: unknown }[
 
 /**
  * デフォルト表示レースIDを選択する。
- * 当日以降の開催があれば従来通り重賞優先・先頭レースを返し、
+ * 当日開催があれば当日、未開催の未来開催があれば直近未来開催、
  * 過去開催へのフォールバック時は最新確定開催日（例：日曜）をデフォルト選択する。
  */
 export function defaultFeaturedRaceId(summaries: UpcomingRace[], asOf = todayInTokyo()): string {
   if (summaries.length === 0) return ""
-  const latestDate = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
-  const pool =
-    latestDate && latestDate < asOf
-      ? summaries.filter((race) => race.meetingDate === latestDate)
-      : summaries
+  const upcoming = summaries.filter((race) => race.meetingDate >= asOf)
+  let pool: UpcomingRace[]
+  if (upcoming.length > 0) {
+    const todayPool = upcoming.filter((race) => race.meetingDate === asOf)
+    pool = todayPool.length > 0 ? todayPool : upcoming
+  } else {
+    const latestDate = summaries.reduce((max, race) => (race.meetingDate > max ? race.meetingDate : max), "")
+    pool = latestDate ? summaries.filter((race) => race.meetingDate === latestDate) : summaries
+  }
   const graded = pool.find((race) => isGradedRace(race.raceName))
   return graded?.id ?? pool[0]?.id ?? ""
 }
