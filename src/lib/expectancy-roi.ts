@@ -8,11 +8,11 @@ import type { RaceEntry } from "@/lib/types"
 export const SERVICE_START = "2026-12-12"
 /**
  * 回収率統計の集計開始日。
- * 2026年12月27日以前の旧ロジック・プレ稼働データは削除せず残し、統計の分母・分子には入れない。
+ * 12月12日〜13日の確定ロック・12月19日〜25日の移行期間は削除せず残し、統計の分母・分子には入れない。
  */
-export const ROI_STATS_START = "2027-01-04"
+export const ROI_STATS_START = "2026-12-26"
 /** 画面の案内・グラフ説明で使う本番統計開始の表記（コードと必ず一致させる）。 */
-export const ROI_STATS_PUBLIC_LABEL = "2027年1月4日（月）新ロジック本番統計公式スタート"
+export const ROI_STATS_PUBLIC_LABEL = "2026年12月26日（土）本番統計公式スタート"
 const ROI_FIRST_YEAR = 2026
 const ROI_KEEP_YEARS = 5
 

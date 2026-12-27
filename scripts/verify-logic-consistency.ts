@@ -1098,14 +1098,14 @@ async function main() {
     failures: c2Failures,
   })
 
-  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04 ---
+  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26 ---
   const c3Failures: string[] = []
   const c3Details: string[] = []
-  const statsStart = "2027-01-04"
+  const statsStart = "2026-12-26"
   if (ROI_STATS_START !== statsStart) {
     c3Failures.push(`ROI_STATS_START が ${statsStart} ではない (${ROI_STATS_START})`)
   }
-  for (const probeDate of ["2026-12-12", "2026-12-19", "2026-12-26", "2026-12-27", "2027-01-04"]) {
+  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-25", "2027-01-01"]) {
     const from = retainedRoiFrom(probeDate)
     if (from !== statsStart) {
       c3Failures.push(`retainedRoiFrom(${probeDate}) が ${statsStart} ではない (${from})`)
@@ -1116,16 +1116,16 @@ async function main() {
   if (!statRoiSrc.includes("ROI_STATS_START")) {
     c3Failures.push("src/lib/stat-roi.ts が ROI_STATS_START を参照していない")
   }
-  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2027-01-04"')) {
-    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2027-01-04" 定義がない')
+  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-26"')) {
+    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-26" 定義がない')
   }
-  if (!expectancyRoiSrc.includes("2027年1月4日（月）新ロジック本番統計公式スタート")) {
-    c3Failures.push("src/lib/expectancy-roi.ts に 2027年1月4日（月）新ロジック本番統計公式スタート 表記がない")
+  if (!expectancyRoiSrc.includes("2026年12月26日（土）本番統計公式スタート")) {
+    c3Failures.push("src/lib/expectancy-roi.ts に 2026年12月26日（土）本番統計公式スタート 表記がない")
   }
   c3Details.push(`ROI_STATS_START=${ROI_STATS_START} ／ 3区分(stat-roi.ts)・注目馬10選(expectancy-roi.ts)ともに一致`)
   results.push({
     id: "3",
-    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04",
+    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26",
     passed: c3Failures.length === 0,
     details: c3Details,
     failures: c3Failures,
@@ -1695,7 +1695,7 @@ async function main() {
   c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=60 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
   results.push({
     id: "9",
-    title: "統計開始日(2027-01-04)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
+    title: "統計開始日(2026-12-26)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
     passed: c9Failures.length === 0,
     details: c9Details,
     failures: c9Failures,
