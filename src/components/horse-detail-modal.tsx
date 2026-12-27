@@ -222,6 +222,115 @@ function buildConditionRowsWithTraining(
   return [...rows, trainingRow]
 }
 
+function describePciType(pci: number): string {
+  if (pci < 45) return "ハイペース持続型"
+  if (pci < 50) return "やや前傾・持続型"
+  if (pci < 53) return "標準・バランス型"
+  if (pci < 55) return "やや後傾・瞬発寄り"
+  return "瞬発力勝負型"
+}
+
+function buildHorsePciDisplayRow(
+  originalText: string,
+  race: UpcomingRace,
+  horse: UpcomingHorse,
+  evaluation: HorseEvaluation
+): FactorNoteRow {
+  const prevPci =
+    typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
+      ? horse.prevPci
+      : null
+  const recentAvg3 =
+    typeof evaluation.heavyTurfPci?.recentPciAvg3 === "number" &&
+    Number.isFinite(evaluation.heavyTurfPci.recentPciAvg3)
+      ? evaluation.heavyTurfPci.recentPciAvg3
+      : null
+  const primaryPci = prevPci ?? recentAvg3
+
+  // 元のコース共通メモからコース好走PCI帯のみ抽出（例：45.0〜49.9(やや前傾)）
+  const courseBandMatch = /同コース(?:好走は|の好走PCIは)([^\s、。]+?)(?:が多く|に寄っています)/.exec(originalText)
+  const courseBand = courseBandMatch ? courseBandMatch[1] : null
+
+  if (primaryPci === null) {
+    const suffix = courseBand ? `／コース傾向：${courseBand}` : ""
+    return {
+      text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
+      delta: null,
+    }
+  }
+
+  const pciType = describePciType(primaryPci)
+  const pciHead =
+    prevPci !== null && recentAvg3 !== null
+      ? `前走${prevPci.toFixed(1)}（近3走平均${recentAvg3.toFixed(1)}・${pciType}）`
+      : prevPci !== null
+        ? `前走${prevPci.toFixed(1)}（${pciType}）`
+        : `近3走平均${recentAvg3!.toFixed(1)}（${pciType}）`
+
+  const style = formatRunningStyleLabel(horse)
+  const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+  const isWet = going === "稍重" || going === "重" || going === "不良"
+
+  const fieldPcis = race.horses
+    .filter((peer) => !peer.scratched)
+    .map((peer) => peer.prevPci)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 15 && v < 95)
+  const fieldMeanPci =
+    fieldPcis.length >= 3 ? fieldPcis.reduce((sum, v) => sum + v, 0) / fieldPcis.length : null
+  const expectedPace: "fast" | "middle" | "slow" | null =
+    fieldMeanPci === null
+      ? null
+      : fieldMeanPci < 48.5
+        ? "fast"
+        : fieldMeanPci >= 52.0
+          ? "slow"
+          : "middle"
+
+  const notes: string[] = []
+  if (evaluation.heavyTurfPci?.isMatch) {
+    notes.push("道悪消耗戦の適性に合致")
+  } else if (race.surface === "芝" && isWet && primaryPci < 50) {
+    notes.push(`${going}馬場の芝で持続力が活きやすい`)
+  } else if (race.surface === "芝" && going === "良" && primaryPci >= 53 && (style === "差し" || style === "追込")) {
+    notes.push("良馬場の芝で瞬発力が活きやすい")
+  }
+
+  if (expectedPace === "fast") {
+    if (primaryPci < 50 || style === "差し" || style === "追込") {
+      notes.push("ハイペース想定と噛み合う")
+    } else if (primaryPci >= 54 && (style === "逃げ" || style === "先行")) {
+      notes.push("ハイペース想定ではやや消耗注意")
+    }
+  } else if (expectedPace === "slow") {
+    if (primaryPci >= 53 || style === "逃げ" || style === "先行") {
+      notes.push("スロー想定と噛み合う")
+    } else if (primaryPci < 47 && (style === "差し" || style === "追込")) {
+      notes.push("スロー想定ではやや展開ズレ注意")
+    }
+  } else if (expectedPace === "middle" && primaryPci >= 48 && primaryPci <= 54) {
+    notes.push("標準ペース想定と噛み合う")
+  }
+
+  const foughtOn =
+    isCloseLoss(horse.prevFinish, horse.prevMarginSec) ||
+    (horse.prevFinish !== null && horse.prevFinish <= 3)
+  if (prevPci !== null && prevPci < 50 && foughtOn) {
+    notes.push("前走ハイペース善戦")
+  }
+
+  if (courseBand) {
+    notes.push(`コース傾向：${courseBand}`)
+  }
+
+  const stylePrefix = style !== "－" ? `${style}・` : ""
+  const detail = notes.length > 0 ? `／${stylePrefix}${notes.join("・")}` : style !== "－" ? `／脚質：${style}` : ""
+
+  return {
+    text: `PCI ${pciHead}${detail}`,
+    delta: null,
+  }
+}
+
 function stripSampleRunCounts(raw: string): string {
   return raw
     .replace(/\s*\d[\d,]*\s*走(?:\s*[・／/])?\s*/g, " ")
@@ -1206,7 +1315,13 @@ export function HorseDetailModal({
               parseFactorNoteItems(evaluation.rotation.note),
               aiPrediction,
               horse
-            ).filter((row) => !isExcludedFactorNoteRow(row.text))
+            )
+              .filter((row) => !isExcludedFactorNoteRow(row.text))
+              .map((row) =>
+                row.text.startsWith("PCI")
+                  ? buildHorsePciDisplayRow(row.text, race, horse, evaluation)
+                  : row
+              )
 
             const factorCards: Array<{
               key: string
