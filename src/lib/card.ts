@@ -263,6 +263,8 @@ export type HorseEvaluation = {
   hasPastRerideTop2?: boolean
   /** 同コース最速持ちタイムを記録したときのレースクラス（厳密PIT） */
   bestCourseClass?: string | null
+  /** PCI・RPCI・PCI3・馬場・脚質・想定ペースによる加減点サマリー */
+  pciPace?: PciPaceSummary
   /** 前走前半3Fタイム（厳密PIT） */
   prevFirst3f?: number | null
   /** 前走騎手名（厳密PIT） */
@@ -279,6 +281,128 @@ export type HorseEvaluation = {
   course: FactorDetail
   rotation: FactorDetail
   speedTrain?: FactorDetail
+}
+
+export type PciPaceItem = {
+  key: "rpciGap" | "turfGoodFastCloser" | "turfWetFront" | "slowFastTreasure"
+  label: string
+  points: number
+  kind: "plus" | "minus"
+}
+
+export type PciPaceSummary = {
+  horsePci: number | null
+  courseRpci: number | null
+  coursePci3: number | null
+  rpciGap: number | null
+  isSlowPaceExpected: boolean
+  going: string
+  items: PciPaceItem[]
+  netPoints: number
+}
+
+export function resolvePciPaceBonus(args: {
+  race: Pick<UpcomingRace, "surface" | "goingTurf" | "goingDirt" | "trackCondition">
+  horse: Pick<UpcomingHorse, "runningStyle" | "prevPci">
+  horsePci: number | null
+  courseRpci: number | null
+  coursePci3: number | null
+  isSlowPaceExpected: boolean
+  ev: number | null
+  hasTreasureHit: boolean
+}): PciPaceSummary {
+  const { race, horse, horsePci, courseRpci, coursePci3, isSlowPaceExpected, ev, hasTreasureHit } = args
+  const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+  const isTurf = race.surface === "芝"
+  const isWet = going === "稍重" || going === "重" || going === "不良"
+  const isCloser = horse.runningStyle === "差し" || horse.runningStyle === "追込"
+  const isFront = horse.runningStyle === "逃げ" || horse.runningStyle === "先行"
+  const rpciGap =
+    horsePci !== null && courseRpci !== null ? Math.round(Math.abs(horsePci - courseRpci) * 10) / 10 : null
+
+  const items: PciPaceItem[] = []
+  if (isCloser && rpciGap !== null && rpciGap > 5.0) {
+    items.push({
+      key: "rpciGap",
+      label: "PCI・コースRPCIズレ（5.0超）",
+      points: -4,
+      kind: "minus",
+    })
+  }
+  if (isTurf && going === "良" && horsePci !== null && horsePci > 53 && isCloser) {
+    items.push({
+      key: "turfGoodFastCloser",
+      label: "芝良×瞬発PCI(53超)×差し追込",
+      points: 3,
+      kind: "plus",
+    })
+  }
+  if (isTurf && isWet && isFront) {
+    items.push({
+      key: "turfWetFront",
+      label: "芝道悪(稍重〜不良)×逃げ先行",
+      points: 3,
+      kind: "plus",
+    })
+  }
+  if (isSlowPaceExpected && horsePci !== null && horsePci > 53 && ((ev !== null && ev >= 100) || hasTreasureHit)) {
+    items.push({
+      key: "slowFastTreasure",
+      label: "スロー想定×瞬発PCI(53超)×高期待値/お宝",
+      points: 4,
+      kind: "plus",
+    })
+  }
+
+  const netPoints = items.reduce((sum, item) => sum + item.points, 0)
+  return {
+    horsePci: horsePci !== null ? Math.round(horsePci * 10) / 10 : null,
+    courseRpci: courseRpci !== null ? Math.round(courseRpci * 10) / 10 : null,
+    coursePci3: coursePci3 !== null ? Math.round(coursePci3 * 10) / 10 : null,
+    rpciGap,
+    isSlowPaceExpected,
+    going,
+    items,
+    netPoints,
+  }
+}
+
+function computeRacePciContext(race: UpcomingRace, entries: readonly RaceEntry[]) {
+  const exact = entries.filter(
+    (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance && entry.finish === 1
+  )
+  const pool =
+    exact.length >= 3
+      ? exact
+      : entries.filter((entry) => entry.venue === race.venue && entry.surface === race.surface && entry.finish === 1)
+  const pci3s = pool
+    .map((e) => e.pci3)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+  const rpcis = pool
+    .map((e) => e.rpci)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+  const coursePci3 = pci3s.length > 0 ? pci3s.reduce((a, b) => a + b, 0) / pci3s.length : null
+  const courseRpci = rpcis.length > 0 ? rpcis.reduce((a, b) => a + b, 0) / rpcis.length : null
+
+  const active = race.horses.filter((h) => !h.scratched)
+  const nigeCount = active.filter((h) => h.runningStyle === "逃げ").length
+  const frontCount = active.filter((h) => h.runningStyle === "逃げ" || h.runningStyle === "先行").length
+  const frontRatio = active.length > 0 ? frontCount / active.length : 0
+  const isSlowPaceExpected = active.length > 0 && (nigeCount === 0 || frontRatio <= 0.25)
+
+  const goodPciAgg = new Map<string, { sum: number; count: number }>()
+  for (const entry of entries) {
+    if (entry.date >= race.meetingDate || entry.finish <= 0 || entry.finish > 3) continue
+    if (typeof entry.pci !== "number" || !Number.isFinite(entry.pci) || entry.pci <= 15 || entry.pci >= 95) continue
+    const hName = entry.horse.trim()
+    if (!hName) continue
+    const cur = goodPciAgg.get(hName) ?? { sum: 0, count: 0 }
+    cur.sum += entry.pci
+    cur.count += 1
+    goodPciAgg.set(hName, cur)
+  }
+
+  return { coursePci3, courseRpci, isSlowPaceExpected, goodPciAgg }
 }
 
 const MAX_ODDS_FOR_VALUE = 30.0
@@ -2327,11 +2451,18 @@ function buildTransparentScore(args: {
   broodmareSire?: string | null
   broodmareSireLine?: string | null
   trainingInfo?: TrainingMeta | null
+  pciContext?: {
+    horsePci: number | null
+    courseRpci: number | null
+    coursePci3: number | null
+    isSlowPaceExpected: boolean
+  } | null
 }): {
   score: number
   jockeyGateDanger: boolean
   scoreBreakdown: ScoreBreakdown
   target5: Target5IndicatorsResult
+  pciPace: PciPaceSummary
 } {
   const { race, legacy, horse, ai, aiRank, isTopEv, statBadges, modal15 } = args
   const profile = resolveCourseProfile(race)
@@ -2548,6 +2679,50 @@ function buildTransparentScore(args: {
     plusItems.push({ label: tItem.label, points: tItem.points, kind: "plus" })
   }
 
+  const hasTreasureForPci =
+    hasAnyTreasureHit({
+      pedigreeTurf: args.pedigreeTurf,
+      cushionPedigree: args.cushionPedigree,
+      firstTimeTreasure: args.firstTimeTreasure,
+      speedIndexTreasure: args.speedIndexTreasure,
+      heavyTurfPci: args.heavyTurfPci,
+      paceTreasure: args.paceTreasure,
+      reboundFrontRunner: args.reboundFrontRunner,
+      gradedPaceTreasure: args.gradedPaceTreasure,
+      dirtOuterDebut: args.dirtOuterDebut,
+    }) || target5.hasTreasureHit
+  const activeForSlow = race.horses.filter((h) => !h.scratched)
+  const fallbackSlowExpected =
+    activeForSlow.length > 0 &&
+    (activeForSlow.filter((h) => h.runningStyle === "逃げ").length === 0 ||
+      activeForSlow.filter((h) => h.runningStyle === "逃げ" || h.runningStyle === "先行").length /
+        activeForSlow.length <=
+        0.25)
+  const resolvedHorsePci =
+    args.pciContext?.horsePci ??
+    (typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
+      ? horse.prevPci
+      : typeof args.heavyTurfPci?.recentPciAvg3 === "number" && Number.isFinite(args.heavyTurfPci.recentPciAvg3)
+        ? args.heavyTurfPci.recentPciAvg3
+        : null)
+  const pciPace = resolvePciPaceBonus({
+    race,
+    horse,
+    horsePci: resolvedHorsePci,
+    courseRpci: args.pciContext?.courseRpci ?? null,
+    coursePci3: args.pciContext?.coursePci3 ?? null,
+    isSlowPaceExpected: args.pciContext?.isSlowPaceExpected ?? fallbackSlowExpected,
+    ev,
+    hasTreasureHit: hasTreasureForPci,
+  })
+  for (const pItem of pciPace.items) {
+    if (pItem.kind === "plus") {
+      plusItems.push({ label: pItem.label, points: pItem.points, kind: "plus" })
+    } else {
+      minusItems.push({ label: pItem.label, points: pItem.points, kind: "minus" })
+    }
+  }
+
   const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
     horse,
     { ...args, prevJockey: args.prevJockey },
@@ -2575,6 +2750,7 @@ function buildTransparentScore(args: {
     score,
     jockeyGateDanger,
     target5,
+    pciPace,
     scoreBreakdown: {
       courseProfileId: profile.id,
       courseProfileLabel: profile.label,
@@ -2648,6 +2824,14 @@ export function applyStatBadgesToEvaluated(
       broodmareSire: entry.evaluation.broodmareSire ?? horse.broodmareSire ?? null,
       broodmareSireLine: entry.evaluation.broodmareSireLine ?? horse.broodmareSireLine ?? null,
       trainingInfo,
+      pciContext: entry.evaluation.pciPace
+        ? {
+            horsePci: entry.evaluation.pciPace.horsePci,
+            courseRpci: entry.evaluation.pciPace.courseRpci,
+            coursePci3: entry.evaluation.pciPace.coursePci3,
+            isSlowPaceExpected: entry.evaluation.pciPace.isSlowPaceExpected,
+          }
+        : null,
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
       horse,
@@ -2713,6 +2897,7 @@ export function applyStatBadgesToEvaluated(
         jockeyGateDanger: next.jockeyGateDanger,
         scoreBreakdown: next.scoreBreakdown,
         target5: next.target5,
+        pciPace: next.pciPace,
         modal15: m15,
         pedigreeTurf: entry.evaluation.pedigreeTurf,
         cushionPedigree: entry.evaluation.cushionPedigree,
@@ -2783,6 +2968,7 @@ export function evaluateRace(
   const speedIndexByKey = evaluateRaceSpeedIndexFilter(entries, race, modal15ByKey, precomputedPitCsi)
   const paceTreasureByKey = evaluateRacePaceTreasureFilter(entries, race, modal15ByKey)
   const gradedPaceByKey = evaluateRaceGradedPaceTreasureFilter(entries, race, gradedPaceModal15ByKey)
+  const racePciCtx = computeRacePciContext(race, entries)
 
   const resolvedPrevSpeedByKey = new Map<string, number | null>()
   const effectivePeers = race.horses.map((horse) => {
@@ -2820,7 +3006,16 @@ export function evaluateRace(
     const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
     const bestCourseClass = resolveBestCourseClassFromEntries(horse, race, entries)
     const pitMeta = previousRacePitMeta(entries, horse, race.meetingDate)
-    const { score, jockeyGateDanger, scoreBreakdown, target5 } = buildTransparentScore({
+    const goodPciRec = racePciCtx.goodPciAgg.get(horse.name.trim())
+    const horsePciForBonus =
+      typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
+        ? horse.prevPci
+        : goodPciRec && goodPciRec.count > 0
+          ? goodPciRec.sum / goodPciRec.count
+          : typeof heavyTurfPci?.recentPciAvg3 === "number" && Number.isFinite(heavyTurfPci.recentPciAvg3)
+            ? heavyTurfPci.recentPciAvg3
+            : null
+    const { score, jockeyGateDanger, scoreBreakdown, target5, pciPace } = buildTransparentScore({
       race,
       legacy,
       horse,
@@ -2845,6 +3040,12 @@ export function evaluateRace(
       broodmareSire: pitMeta.broodmareSire,
       broodmareSireLine: pitMeta.broodmareSireLine,
       trainingInfo,
+      pciContext: {
+        horsePci: horsePciForBonus,
+        courseRpci: racePciCtx.courseRpci,
+        coursePci3: racePciCtx.coursePci3,
+        isSlowPaceExpected: racePciCtx.isSlowPaceExpected,
+      },
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
       horse,
@@ -2909,6 +3110,7 @@ export function evaluateRace(
         jockeyGateDanger,
         scoreBreakdown,
         target5,
+        pciPace,
         modal15,
         pedigreeTurf,
         cushionPedigree,

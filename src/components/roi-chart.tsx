@@ -109,7 +109,7 @@ export function RoiChart({
           <div className="space-y-1.5 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
             <p>
               <span className="font-bold text-[#1B4332]">集計開始時期：</span>
-              {ROI_STATS_PUBLIC_LABEL}（プレ稼働の12月12日〜13日・移行期間の12月19日〜25日は集計対象外）。
+              {ROI_STATS_PUBLIC_LABEL}より集計（2026年12月27日以前の旧ロジック・プレ稼働データは集計対象外）。
             </p>
             <p>
               <span className="font-bold text-[#1B4332]">集計方法：</span>

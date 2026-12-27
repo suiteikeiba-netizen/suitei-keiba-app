@@ -236,6 +236,7 @@ function buildHorsePciDisplayRow(
   horse: UpcomingHorse,
   evaluation: HorseEvaluation
 ): FactorNoteRow {
+  const pciPace = evaluation.pciPace
   const prevPci =
     typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
       ? horse.prevPci
@@ -245,17 +246,28 @@ function buildHorsePciDisplayRow(
     Number.isFinite(evaluation.heavyTurfPci.recentPciAvg3)
       ? evaluation.heavyTurfPci.recentPciAvg3
       : null
-  const primaryPci = prevPci ?? recentAvg3
+  const primaryPci = pciPace?.horsePci ?? prevPci ?? recentAvg3
 
   // 元のコース共通メモからコース好走PCI帯のみ抽出（例：45.0〜49.9(やや前傾)）
   const courseBandMatch = /同コース(?:好走は|の好走PCIは)([^\s、。]+?)(?:が多く|に寄っています)/.exec(originalText)
   const courseBand = courseBandMatch ? courseBandMatch[1] : null
+  const courseRpciText =
+    typeof pciPace?.courseRpci === "number" && Number.isFinite(pciPace.courseRpci)
+      ? `コースRPCI ${pciPace.courseRpci.toFixed(1)}`
+      : null
+  const coursePci3Text =
+    typeof pciPace?.coursePci3 === "number" && Number.isFinite(pciPace.coursePci3)
+      ? `コースPCI3 ${pciPace.coursePci3.toFixed(1)}`
+      : null
+  const courseRefLabel = [courseRpciText, coursePci3Text].filter(Boolean).join("・") || (courseBand ? `コース傾向：${courseBand}` : null)
 
   if (primaryPci === null) {
-    const suffix = courseBand ? `／コース傾向：${courseBand}` : ""
+    const suffix = courseRefLabel ? `／${courseRefLabel}` : ""
+    const netDelta = pciPace && pciPace.netPoints !== 0 ? pciPace.netPoints : null
+    const extra = pciPace && pciPace.items.length > 0 ? `／${pciPace.items.map((it) => it.label).join("・")}` : ""
     return {
-      text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
-      delta: null,
+      text: `PCI 個別データなし（初出走・過去走不足${suffix}）${extra}`,
+      delta: netDelta,
     }
   }
 
@@ -265,50 +277,27 @@ function buildHorsePciDisplayRow(
       ? `前走${prevPci.toFixed(1)}（近3走平均${recentAvg3.toFixed(1)}・${pciType}）`
       : prevPci !== null
         ? `前走${prevPci.toFixed(1)}（${pciType}）`
-        : `近3走平均${recentAvg3!.toFixed(1)}（${pciType}）`
+        : recentAvg3 !== null
+          ? `近3走平均${recentAvg3.toFixed(1)}（${pciType}）`
+          : `好走平均${primaryPci.toFixed(1)}（${pciType}）`
 
   const style = formatRunningStyleLabel(horse)
   const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
   const isWet = going === "稍重" || going === "重" || going === "不良"
 
-  const fieldPcis = race.horses
-    .filter((peer) => !peer.scratched)
-    .map((peer) => peer.prevPci)
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 15 && v < 95)
-  const fieldMeanPci =
-    fieldPcis.length >= 3 ? fieldPcis.reduce((sum, v) => sum + v, 0) / fieldPcis.length : null
-  const expectedPace: "fast" | "middle" | "slow" | null =
-    fieldMeanPci === null
-      ? null
-      : fieldMeanPci < 48.5
-        ? "fast"
-        : fieldMeanPci >= 52.0
-          ? "slow"
-          : "middle"
-
   const notes: string[] = []
-  if (evaluation.heavyTurfPci?.isMatch) {
-    notes.push("道悪消耗戦の適性に合致")
-  } else if (race.surface === "芝" && isWet && primaryPci < 50) {
-    notes.push(`${going}馬場の芝で持続力が活きやすい`)
-  } else if (race.surface === "芝" && going === "良" && primaryPci >= 53 && (style === "差し" || style === "追込")) {
-    notes.push("良馬場の芝で瞬発力が活きやすい")
-  }
-
-  if (expectedPace === "fast") {
-    if (primaryPci < 50 || style === "差し" || style === "追込") {
-      notes.push("ハイペース想定と噛み合う")
-    } else if (primaryPci >= 54 && (style === "逃げ" || style === "先行")) {
-      notes.push("ハイペース想定ではやや消耗注意")
+  if (pciPace && pciPace.items.length > 0) {
+    for (const item of pciPace.items) {
+      notes.push(item.label)
     }
-  } else if (expectedPace === "slow") {
-    if (primaryPci >= 53 || style === "逃げ" || style === "先行") {
-      notes.push("スロー想定と噛み合う")
-    } else if (primaryPci < 47 && (style === "差し" || style === "追込")) {
-      notes.push("スロー想定ではやや展開ズレ注意")
+  } else {
+    if (evaluation.heavyTurfPci?.isMatch) {
+      notes.push("道悪消耗戦の適性に合致")
+    } else if (race.surface === "芝" && isWet && primaryPci < 50) {
+      notes.push(`${going}馬場の芝で持続力が活きやすい`)
+    } else if (race.surface === "芝" && going === "良" && primaryPci > 53 && (style === "差し" || style === "追込")) {
+      notes.push("良馬場の芝で瞬発力が活きやすい")
     }
-  } else if (expectedPace === "middle" && primaryPci >= 48 && primaryPci <= 54) {
-    notes.push("標準ペース想定と噛み合う")
   }
 
   const foughtOn =
@@ -318,16 +307,17 @@ function buildHorsePciDisplayRow(
     notes.push("前走ハイペース善戦")
   }
 
-  if (courseBand) {
-    notes.push(`コース傾向：${courseBand}`)
+  if (courseRefLabel) {
+    notes.push(courseRefLabel)
   }
 
   const stylePrefix = style !== "－" ? `${style}・` : ""
   const detail = notes.length > 0 ? `／${stylePrefix}${notes.join("・")}` : style !== "－" ? `／脚質：${style}` : ""
+  const netDelta = pciPace && pciPace.netPoints !== 0 ? pciPace.netPoints : null
 
   return {
     text: `PCI ${pciHead}${detail}`,
-    delta: null,
+    delta: netDelta,
   }
 }
 

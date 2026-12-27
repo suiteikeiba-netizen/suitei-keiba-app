@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty, resolveTarget5IndicatorsBonus } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePciPaceBonus, resolvePrevDoubleDigitLongshotPenalty, resolveTarget5IndicatorsBonus } from "../src/lib/card"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
@@ -1098,14 +1098,14 @@ async function main() {
     failures: c2Failures,
   })
 
-  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26 ---
+  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04 ---
   const c3Failures: string[] = []
   const c3Details: string[] = []
-  const statsStart = "2026-12-26"
+  const statsStart = "2027-01-04"
   if (ROI_STATS_START !== statsStart) {
     c3Failures.push(`ROI_STATS_START が ${statsStart} ではない (${ROI_STATS_START})`)
   }
-  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-25", "2027-01-01"]) {
+  for (const probeDate of ["2026-12-12", "2026-12-19", "2026-12-26", "2026-12-27", "2027-01-04"]) {
     const from = retainedRoiFrom(probeDate)
     if (from !== statsStart) {
       c3Failures.push(`retainedRoiFrom(${probeDate}) が ${statsStart} ではない (${from})`)
@@ -1116,16 +1116,16 @@ async function main() {
   if (!statRoiSrc.includes("ROI_STATS_START")) {
     c3Failures.push("src/lib/stat-roi.ts が ROI_STATS_START を参照していない")
   }
-  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-26"')) {
-    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-26" 定義がない')
+  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2027-01-04"')) {
+    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2027-01-04" 定義がない')
   }
-  if (!expectancyRoiSrc.includes("本番統計公式スタート")) {
-    c3Failures.push("src/lib/expectancy-roi.ts に本番統計公式スタート表記がない")
+  if (!expectancyRoiSrc.includes("2027年1月4日（月）新ロジック本番統計公式スタート")) {
+    c3Failures.push("src/lib/expectancy-roi.ts に 2027年1月4日（月）新ロジック本番統計公式スタート 表記がない")
   }
   c3Details.push(`ROI_STATS_START=${ROI_STATS_START} ／ 3区分(stat-roi.ts)・注目馬10選(expectancy-roi.ts)ともに一致`)
   results.push({
     id: "3",
-    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26",
+    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04",
     passed: c3Failures.length === 0,
     details: c3Details,
     failures: c3Failures,
@@ -1695,7 +1695,7 @@ async function main() {
   c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=60 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
   results.push({
     id: "9",
-    title: "統計開始日(2026-12-26)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
+    title: "統計開始日(2027-01-04)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
     passed: c9Failures.length === 0,
     details: c9Details,
     failures: c9Failures,
@@ -7336,6 +7336,183 @@ async function main() {
     passed: c41Failures.length === 0,
     details: c41Details,
     failures: c41Failures,
+  })
+
+  // --- 42. PCI系4項目加減点（-4/+3/+3/+4）＋全経路（画面・注目馬10選・10分前ロック）ルートA完全連動防衛ロック ---
+  const c42Details: string[] = []
+  const c42Failures: string[] = []
+  {
+    const pGap = resolvePciPaceBonus({
+      race: { surface: "芝", goingTurf: "良", goingDirt: null, trackCondition: "良" },
+      horse: { runningStyle: "差し", prevPci: 44.0 },
+      horsePci: 44.0,
+      courseRpci: 50.0,
+      coursePci3: 51.0,
+      isSlowPaceExpected: false,
+      ev: 80,
+      hasTreasureHit: false,
+    })
+    if (pGap.netPoints !== -4 || !pGap.items.some((it) => it.key === "rpciGap" && it.points === -4)) {
+      c42Failures.push(`差し追込×コースRPCI差5.0超ズレが-4点になっていない (net=${pGap.netPoints})`)
+    }
+    const pTurfGood = resolvePciPaceBonus({
+      race: { surface: "芝", goingTurf: "良", goingDirt: null, trackCondition: "良" },
+      horse: { runningStyle: "差し", prevPci: 55.0 },
+      horsePci: 55.0,
+      courseRpci: 52.0,
+      coursePci3: 53.0,
+      isSlowPaceExpected: false,
+      ev: 85,
+      hasTreasureHit: false,
+    })
+    if (pTurfGood.netPoints !== 3 || !pTurfGood.items.some((it) => it.key === "turfGoodFastCloser" && it.points === 3)) {
+      c42Failures.push(`芝良×瞬発PCI(53超)×差し追込が+3点になっていない (net=${pTurfGood.netPoints})`)
+    }
+    const pTurfWet = resolvePciPaceBonus({
+      race: { surface: "芝", goingTurf: "稍重", goingDirt: null, trackCondition: "稍重" },
+      horse: { runningStyle: "先行", prevPci: 48.0 },
+      horsePci: 48.0,
+      courseRpci: 48.5,
+      coursePci3: 49.0,
+      isSlowPaceExpected: false,
+      ev: 85,
+      hasTreasureHit: false,
+    })
+    if (pTurfWet.netPoints !== 3 || !pTurfWet.items.some((it) => it.key === "turfWetFront" && it.points === 3)) {
+      c42Failures.push(`芝道悪(稍重〜不良)×逃げ先行が+3点になっていない (net=${pTurfWet.netPoints})`)
+    }
+    const pSlowTreasure = resolvePciPaceBonus({
+      race: { surface: "ダート", goingTurf: null, goingDirt: "良", trackCondition: "良" },
+      horse: { runningStyle: "先行", prevPci: 54.5 },
+      horsePci: 54.5,
+      courseRpci: 52.0,
+      coursePci3: 53.0,
+      isSlowPaceExpected: true,
+      ev: 112,
+      hasTreasureHit: false,
+    })
+    if (pSlowTreasure.netPoints !== 4 || !pSlowTreasure.items.some((it) => it.key === "slowFastTreasure" && it.points === 4)) {
+      c42Failures.push(`スロー想定×瞬発PCI(53超)×高期待値が+4点になっていない (net=${pSlowTreasure.netPoints})`)
+    }
+
+    // ルートA全経路（evaluateRace + applyStatBadgesToEvaluated vs computeFreezeRouteAPipeline）完全一致実測
+    const horses42 = [
+      makeHorse({ number: 1, name: "PCI連動テスト1", popularity: 1, winOdds: 3.5, runningStyle: "差し", prevPci: 55.0, prevSpeedIndex: 68 }),
+      makeHorse({ number: 2, name: "PCI連動テスト2", popularity: 2, winOdds: 4.5, runningStyle: "差し", prevPci: 43.0, prevSpeedIndex: 68 }),
+      makeHorse({ number: 3, name: "PCI連動テスト3", popularity: 3, winOdds: 6.5, runningStyle: "追込", prevPci: 54.0, prevSpeedIndex: 64 }),
+      makeHorse({ number: 4, name: "PCI連動テスト4", popularity: 4, winOdds: 9.0, runningStyle: "先行", prevPci: 51.0, prevSpeedIndex: 62 }),
+      makeHorse({ number: 5, name: "PCI連動テスト5", popularity: 5, winOdds: 14.0, runningStyle: "差し", prevPci: 50.5, prevSpeedIndex: 60 }),
+      makeHorse({ number: 6, name: "PCI連動テスト6", popularity: 6, winOdds: 20.0, runningStyle: "追込", prevPci: 50.0, prevSpeedIndex: 58 }),
+    ]
+    const race42 = makeRace(horses42, {
+      id: "2027-01-04|中山|11",
+      meetingDate: "2027-01-04",
+      venue: "中山",
+      surface: "芝",
+      distance: 2000,
+      trackCondition: "良",
+      goingTurf: "良",
+    })
+    const entries42 = [1, 2, 3].map((idx) => ({
+      id: `2026-12-0${idx}-中山-11-1`,
+      date: `2026-12-0${idx}`,
+      venue: "中山",
+      surface: "芝" as const,
+      distance: 2000,
+      trackCondition: "良" as const,
+      raceName: "過去基準レース",
+      raceClass: "3勝クラス",
+      horse: `過去勝馬${idx}`,
+      jockey: "騎手A",
+      trainer: "調教師A",
+      sire: "父A",
+      broodmareSire: "母父A",
+      gate: 3,
+      number: 5,
+      popularity: 2,
+      winOdds: 4.0,
+      placeOdds: 1.5,
+      winReturn: 400,
+      placeReturn: 150,
+      finish: 1,
+      finishTimeSec: 120.0,
+      last3f: 34.5,
+      pci: 52.0,
+      pci3: 52.5,
+      rpci: 52.0,
+      runningStyle: "差し" as const,
+      prevFinish: 2,
+      prevMarginSec: 0.1,
+      prevDistance: 2000,
+      interval: "中2週" as const,
+      distanceChange: "同距離" as const,
+      rideStreak: "継続" as const,
+      lapType: "標準" as const,
+      age: 4,
+      sex: "牡",
+      impost: 57,
+      bodyWeight: 480,
+      bodyWeightDiff: 0,
+      fieldSize: 12,
+    })) as unknown as Parameters<typeof evaluateRace>[1]
+    const ai42 = makeAiBundle("2027-01-04|中山|11", [
+      { number: 1, name: "PCI連動テスト1", prob: 0.30, odds: 3.5, expectedRoi: 105, evComputable: true },
+      { number: 2, name: "PCI連動テスト2", prob: 0.25, odds: 4.5, expectedRoi: 112, evComputable: true },
+      { number: 3, name: "PCI連動テスト3", prob: 0.15, odds: 6.5, expectedRoi: 98, evComputable: true },
+      { number: 4, name: "PCI連動テスト4", prob: 0.12, odds: 9.0, expectedRoi: 108, evComputable: true },
+      { number: 5, name: "PCI連動テスト5", prob: 0.10, odds: 14.0, expectedRoi: 140, evComputable: true },
+      { number: 6, name: "PCI連動テスト6", prob: 0.08, odds: 20.0, expectedRoi: 160, evComputable: true },
+    ])
+    const routeAScored = evaluateRace(race42, entries42, ai42, {})
+    const routeABadged = applyStatBadgesToEvaluated(
+      race42,
+      routeAScored.map((r) => ({ horseNumber: r.horse.number, horseName: r.horse.name, evaluation: r.evaluation })),
+      ai42,
+      {}
+    )
+    const freezeRes42 = computeFreezeRouteAPipeline(race42, entries42, ai42, {})
+    const h1RouteA = routeABadged.find((x) => x.horseNumber === 1)?.evaluation
+    const h2RouteA = routeABadged.find((x) => x.horseNumber === 2)?.evaluation
+    if (!h1RouteA?.pciPace || h1RouteA.pciPace.netPoints !== 7) {
+      c42Failures.push(`1番(芝良瞬発+3 & スロー瞬発EV100%+4)のPCI合計が+7点ではない (実際=${h1RouteA?.pciPace?.netPoints ?? "なし"})`)
+    }
+    if (!h2RouteA?.pciPace || h2RouteA.pciPace.netPoints !== -4) {
+      c42Failures.push(`2番(差し×RPCIズレ5.0超)のPCI合計が-4点ではない (実際=${h2RouteA?.pciPace?.netPoints ?? "なし"})`)
+    }
+    for (const item of routeABadged) {
+      const fItem = freezeRes42.evaluated.find((x) => x.horseNumber === item.horseNumber)
+      if (!fItem || fItem.evaluation.score !== item.evaluation.score) {
+        c42Failures.push(`馬番${item.horseNumber}で画面ルートAと10分前ロックのスコアが不一致 (${item.evaluation.score} vs ${fItem?.evaluation.score ?? "なし"})`)
+      }
+      if ((fItem?.evaluation.pciPace?.netPoints ?? 0) !== (item.evaluation.pciPace?.netPoints ?? 0)) {
+        c42Failures.push(`馬番${item.horseNumber}で画面ルートAと10分前ロックのPCI加減点が不一致`)
+      }
+    }
+    const routeASrc = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const raceAnalysisSrc = readFileSync(resolve(root, "src/lib/race-analysis.ts"), "utf8")
+    const expectancySrc42 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    const freezeSrc42 = readFileSync(resolve(root, "scripts/freeze-marks.ts"), "utf8")
+    if (
+      !routeASrc.includes("applyStatBadgesToEvaluated") ||
+      !raceAnalysisSrc.includes("evaluateRace(") ||
+      !expectancySrc42.includes("evaluateRace(") ||
+      !freezeSrc42.includes("evaluateRace(") ||
+      !freezeSrc42.includes("applyStatBadgesToEvaluated(")
+    ) {
+      c42Failures.push("画面・注目馬10選・10分前ロックのいずれかで共通評価関数(evaluateRace / applyStatBadgesToEvaluated)が統一されていない")
+    }
+    if (c42Failures.length === 0) {
+      c42Details.push(
+        `PCI4項目(-4/+3/+3/+4)実測OK ／ 1番(+7点)・2番(-4点)のスコア反映＆画面・注目馬10選・10分前ロックのルートA全経路100%一致を確認`
+      )
+    }
+  }
+  results.push({
+    id: "42",
+    title: "PCI系4項目加減点（-4/+3/+3/+4）＋全経路（画面・注目馬10選・10分前ロック）ルートA完全連動防衛ロック",
+    passed: c42Failures.length === 0,
+    details: c42Details,
+    failures: c42Failures,
   })
 
   // --- 結果出力 ---
