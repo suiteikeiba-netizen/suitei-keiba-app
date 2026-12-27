@@ -1,6 +1,13 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { evaluateRace, MAX_HONMEI_ODDS, rideFamiliarity, type CardRank } from "@/lib/card"
+import {
+  evaluateRace,
+  MAX_HONMEI_ODDS,
+  resolveCourseBaselineBonus,
+  resolvePrevDoubleDigitLongshotPenalty,
+  rideFamiliarity,
+  type CardRank,
+} from "@/lib/card"
 import { buildStatBoard, emptyMaterials, isCompletePassSelection, isMaidenOrJumpRace, resolveStatPlanSelection, type StatBoard } from "@/lib/stat-plan"
 import { selectMarks } from "@/lib/forecast"
 import {
@@ -109,10 +116,14 @@ export function topExpectancyByRace(
     chuanGoldenTier: number
     treasureBoost: number
     hasNewTreasure: boolean
+    hasEmpiricalTreasure: boolean
+    empiricalTreasureLabels: string[]
     hasBaselinePlus3: boolean
     safeRank: number
+    coldCount: number
     isDanger: boolean
     isCompleteMinefield: boolean
+    isPrevDoubleDigitExcluded: boolean
   }
 
   const allCandidates: Candidate[] = []
@@ -184,8 +195,10 @@ export function topExpectancyByRace(
         ev: ev > 0 ? ev : null,
         ctx: rescueCtx,
       })
+      const minefield = isModalMinefield(coldCnt, rescueCtx)
       const isDanger =
         completeMinefield ||
+        minefield ||
         isRecoveryOrMeasuredDanger(coldCnt, Boolean(row.evaluation.jockeyGateDanger), row.horse.winOdds, rescueCtx)
       rowDangerState.set(row.horse.name.trim(), { isDanger, isCompleteMinefield: completeMinefield, rescueCtx, trainBonus, aiWinRank })
     }
@@ -203,7 +216,7 @@ export function topExpectancyByRace(
         return probB - probA || a.horse.number - b.horse.number
       })
     // stat-plan.ts（resolveStatPlanSelection）を唯一の正とし、完全見送り（data-pass）および重賞統計見送り（graded-pass）は注目馬10選から完全除外
-    if (activeNonDanger.length > 0) {
+    {
       const evalByKey: Record<string, {
         lowRoiCount: number
         highRoiCount: number
@@ -247,7 +260,7 @@ export function topExpectancyByRace(
       // 注目馬10選の[鉄板軸]優先順位を、プラス案2反映後の最終◎・○と完全一致させる
       const honmeiMarkName = raceMarks.find((m) => m.mark === "◎")?.name.trim()
       const taikouMarkName = raceMarks.find((m) => m.mark === "○")?.name.trim()
-      if (honmeiMarkName || taikouMarkName) {
+      if (activeNonDanger.length > 0 && (honmeiMarkName || taikouMarkName)) {
         activeNonDanger.sort((a, b) => {
           const rankMark = (name: string) =>
             name === honmeiMarkName ? 0 : name === taikouMarkName ? 1 : 2
@@ -258,6 +271,7 @@ export function topExpectancyByRace(
         })
       }
     }
+    if (activeNonDanger.length === 0) continue
     const safeRankByName = new Map<string, number>()
     activeNonDanger.forEach((row, idx) => safeRankByName.set(row.horse.name, idx + 1))
 
@@ -287,6 +301,25 @@ export function topExpectancyByRace(
         condText.includes("G2") ||
         condText.includes("G3") ||
         condText.includes("重賞"))
+
+    const activeHorsesForPace = race.horses.filter((h) => !h.scratched)
+    const nigeCount = activeHorsesForPace.filter((h) => h.runningStyle === "逃げ").length
+    const frontCount = activeHorsesForPace.filter((h) => h.runningStyle === "逃げ" || h.runningStyle === "先行").length
+    const frontRatio = activeHorsesForPace.length > 0 ? frontCount / activeHorsesForPace.length : 0
+    const isSlowPaceExpected = nigeCount === 0 || frontRatio <= 0.25
+
+    // 各馬の過去好走時（3着以内）平均PCIを過去走から算出（スロー想定×瞬発PCI>53・芝重不良×持続PCI<=48判定用）
+    const goodPciAggByHorse = new Map<string, { sum: number; count: number }>()
+    for (const entry of entries) {
+      if (entry.date >= race.meetingDate || entry.finish <= 0 || entry.finish > 3) continue
+      if (typeof entry.pci !== "number" || !Number.isFinite(entry.pci)) continue
+      const hName = entry.horse.trim()
+      if (!hName) continue
+      const cur = goodPciAggByHorse.get(hName) ?? { sum: 0, count: 0 }
+      cur.sum += entry.pci
+      cur.count += 1
+      goodPciAggByHorse.set(hName, cur)
+    }
 
     for (const row of evaluated) {
       if (row.horse.scratched) continue
@@ -337,6 +370,30 @@ export function topExpectancyByRace(
       const hasNewTreasure = hitGradedPace || hitDirtOuterDebut
       const treasureBoost = (hitGradedPace ? 6 : 0) + (hitDirtOuterDebut ? 6 : 0)
 
+      // 前走二桁着順（10着以下）×4番人気以下×お宝非該当の除外判定
+      const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(row.horse, row.evaluation, aiHorse)
+      const isPrevDoubleDigitExcluded = prevDoubleDigit.excluded
+
+      // 基準タイム超え・コース好相性（騎手・調教師・種牡馬）の鉄板軸強化判定
+      const courseBaseline = resolveCourseBaselineBonus(
+        row.horse,
+        race,
+        coldCnt,
+        row.evaluation.bestCourseClass ?? row.horse.bestCourseClass ?? null
+      )
+      const plusItems = row.evaluation.scoreBreakdown?.plusItems ?? []
+      const hasCourseAffinityJockey = plusItems.some(
+        (item) => item.label.includes("コース好相性騎手") || item.label.startsWith("騎手×コース")
+      )
+      const hasCourseAffinityTrainer = plusItems.some(
+        (item) => item.label.includes("コース好相性調教師") || item.label.startsWith("調教師×コース")
+      )
+      const hasCourseAffinitySire = plusItems.some(
+        (item) => item.label.includes("種牡馬コース得意") || item.label.startsWith("種牡馬×コース")
+      )
+      const courseAffinityHits =
+        (hasCourseAffinityJockey ? 1 : 0) + (hasCourseAffinityTrainer ? 1 : 0) + (hasCourseAffinitySire ? 1 : 0)
+
       // 5年PIT実測に基づく鉄板軸優先スコア加算
       const iv = (row.horse.interval ?? "").trim()
       const isMid3to8 =
@@ -348,7 +405,58 @@ export function topExpectancyByRace(
       if (isWinter && isMid3to8 && trainBonus >= 2) teppanGoldenBonus += 0.07
       if (aiWinRank === 1 && (trainBonus >= 4 || coldCnt <= 1)) teppanGoldenBonus += 0.05
       if (hasBaselinePlus3) teppanGoldenBonus += 0.02
+      if (courseBaseline.beatsBaseline && coldCnt === 0) teppanGoldenBonus += 0.06
+      else if (courseBaseline.beatsBaseline && coldCnt === 1) teppanGoldenBonus += 0.02
+      if (courseAffinityHits >= 2) teppanGoldenBonus += 0.07
+      else if (courseAffinityHits === 1) teppanGoldenBonus += 0.04
+      if (row.evaluation.rank === "S" && coldCnt <= 1) teppanGoldenBonus += 0.04
+      else if (row.evaluation.rank === "A" && coldCnt <= 1) teppanGoldenBonus += 0.02
       const teppanPriorityScore = winProb + teppanGoldenBonus
+
+      // 直近5年（21.9万走）実測回収率93〜128%のお宝7系統＋スロー想定×瞬発PCI>53の判定（4番人気以下×EV100%以上）
+      const isPop4OrLower =
+        (Number.isFinite(row.horse.popularity) && row.horse.popularity >= 4) ||
+        ((!Number.isFinite(row.horse.popularity) || row.horse.popularity === 0) && winOdds >= 6.0)
+      const pciAgg = goodPciAggByHorse.get(row.horse.name.trim())
+      const horseBestPci =
+        pciAgg && pciAgg.count > 0
+          ? pciAgg.sum / pciAgg.count
+          : typeof row.horse.prevPci === "number" && Number.isFinite(row.horse.prevPci)
+            ? row.horse.prevPci
+            : null
+      const prevDist =
+        typeof row.horse.prevDistance === "number" && Number.isFinite(row.horse.prevDistance) && row.horse.prevDistance > 0
+          ? row.horse.prevDistance
+          : null
+      const empiricalTreasureLabels: string[] = []
+      if (isPop4OrLower && ev >= 100) {
+        if (isTurfHeavy && ((horseBestPci !== null && horseBestPci <= 48) || row.evaluation.heavyTurfPci?.isMatch)) {
+          empiricalTreasureLabels.push("芝重不良×持続PCI特注")
+        }
+        if (race.venue === "東京" && race.surface === "芝" && race.distance <= 1400) {
+          empiricalTreasureLabels.push("東京芝短距離×EV100%+")
+        }
+        if (prevDist !== null && race.distance - prevDist <= -400 && row.horse.runningStyle === "先行") {
+          empiricalTreasureLabels.push("距離短縮400m+×先行×EV100%+")
+        }
+        if (race.venue === "京都" && race.surface === "ダート" && race.distance >= 1600 && race.distance <= 1800) {
+          empiricalTreasureLabels.push("京都ダマイル×EV100%+")
+        }
+        if (race.venue === "中山" && race.surface === "芝" && race.distance >= 2000) {
+          empiricalTreasureLabels.push("中山芝2000m+×EV100%+")
+        }
+        if (race.surface === "ダート" && (row.horse.gate === 7 || row.horse.gate === 8) && row.horse.runningStyle === "先行") {
+          empiricalTreasureLabels.push("ダ外枠先行×EV100%+")
+        }
+        if (race.venue === "阪神" && race.surface === "ダート" && race.distance >= 2000) {
+          empiricalTreasureLabels.push("阪神ダ2000m+×EV100%+")
+        }
+        if (isSlowPaceExpected && horseBestPci !== null && horseBestPci > 53) {
+          empiricalTreasureLabels.push("スロー想定×瞬発PCI>53")
+        }
+      }
+      const hasEmpiricalTreasure = empiricalTreasureLabels.length > 0
+      const effectiveTreasureBoost = treasureBoost + (hasEmpiricalTreasure ? 8 : 0)
 
       // 5年PIT実測に基づく妙味穴優先ティア（0が最優先、裏付けなしEV150%以上単独は非優先）
       const inEv100to149 = ev >= 100 && ev < 150
@@ -371,7 +479,8 @@ export function topExpectancyByRace(
           row.evaluation.heavyTurfPci?.isMatch
       )
       let chuanGoldenTier = 9
-      if (hotCnt >= 2 && trainBonus >= 2 && inEv100to149) chuanGoldenTier = 0
+      if (hasEmpiricalTreasure) chuanGoldenTier = 0
+      else if (hotCnt >= 2 && trainBonus >= 2 && inEv100to149) chuanGoldenTier = 0
       else if (isHotCluster && inEv100to149) chuanGoldenTier = 1
       else if (pureModalScore >= 6 && (isUpgradeTennori || isPrevHighPace) && evUnder150) chuanGoldenTier = 2
       else if (isTurfHeavy && hasMudAptitude && inEv100to149) chuanGoldenTier = 2
@@ -380,6 +489,7 @@ export function topExpectancyByRace(
       else if ((pureModalScore >= 6 || hasNewTreasure) && evUnder150) chuanGoldenTier = 5
 
       const extraTags = [
+        ...empiricalTreasureLabels,
         hitGradedPace ? GRADED_PACE_TREASURE_BADGE_LABEL : "",
         hitDirtOuterDebut ? DIRT_OUTER_DEBUT_BADGE_LABEL : "",
         ...row.evaluation.tags,
@@ -401,12 +511,16 @@ export function topExpectancyByRace(
         popularity: Number.isFinite(row.horse.popularity) ? row.horse.popularity : 0,
         pureModalScore,
         chuanGoldenTier,
-        treasureBoost,
-        hasNewTreasure,
+        treasureBoost: effectiveTreasureBoost,
+        hasNewTreasure: hasNewTreasure || hasEmpiricalTreasure,
+        hasEmpiricalTreasure,
+        empiricalTreasureLabels,
         hasBaselinePlus3,
         safeRank,
+        coldCount: coldCnt,
         isDanger,
         isCompleteMinefield: completeMinefield,
+        isPrevDoubleDigitExcluded,
       })
     }
   }
@@ -436,7 +550,7 @@ export function topExpectancyByRace(
   if (!hasAnyAi) {
     const seen = new Map<string, Candidate>()
     for (const cand of allCandidates) {
-      if (cand.isDanger) continue
+      if (cand.isDanger || cand.isPrevDoubleDigitExcluded) continue
       const prev = seen.get(cand.name)
       if (!prev || cand.score > prev.score) seen.set(cand.name, cand)
     }
@@ -457,10 +571,10 @@ export function topExpectancyByRace(
     return picked.map((cand, idx) => toPick(cand, idx < 5 ? "teppan" : "chuan", idx + 1))
   }
 
-  // 前半5頭 [鉄板軸]：完全地雷・未救済危険人気馬を除外（救済済み危険人気馬は復帰）× エンジンA上位（◎○優先・最大3位）× AI勝率15%以上 × 5年PIT黄金優先スコア順（1レース最大1頭厳守）
+  // 前半5頭 [鉄板軸]：完全地雷・注意3軸以上（未免除）・前走二桁着順×人気薄を除外 × エンジンA上位（◎○優先・最大3位）× AI勝率15%以上 × 5年実測優先スコア順（1レース最大1頭厳守）
   const teppanMap = new Map<string, Candidate>()
   for (const cand of allCandidates) {
-    if (cand.isDanger || cand.isCompleteMinefield || cand.safeRank > 3 || cand.winProb < 0.15) continue
+    if (cand.isDanger || cand.isCompleteMinefield || cand.isPrevDoubleDigitExcluded || cand.safeRank > 3 || cand.winProb < 0.15) continue
     const prev = teppanMap.get(cand.name)
     if (
       !prev ||
@@ -473,6 +587,7 @@ export function topExpectancyByRace(
   const teppanSorted = [...teppanMap.values()].sort(
     (a, b) =>
       Number(a.safeRank <= 2 ? 0 : 1) - Number(b.safeRank <= 2 ? 0 : 1) ||
+      Number(a.coldCount <= 1 ? 0 : 1) - Number(b.coldCount <= 1 ? 0 : 1) ||
       b.teppanPriorityScore - a.teppanPriorityScore ||
       b.winProb - a.winProb ||
       b.score - a.score ||
@@ -501,14 +616,17 @@ export function topExpectancyByRace(
   const legacyChuanMap = new Map<string, Candidate>()
 
   for (const cand of allCandidates) {
-    if (usedNames.has(cand.name) || cand.isDanger || cand.isCompleteMinefield) continue
+    if (usedNames.has(cand.name) || cand.isDanger || cand.isCompleteMinefield || cand.isPrevDoubleDigitExcluded) continue
     const boostedScore = cand.pureModalScore + cand.treasureBoost
-    if (cand.chuanGoldenTier <= 4 && cand.winOdds >= 8.0 && cand.winOdds <= 50.0) {
+    const empiricalOddsOk = cand.hasEmpiricalTreasure && cand.winOdds >= 6.0 && cand.winOdds < MAX_HONMEI_ODDS
+    if (empiricalOddsOk || (cand.chuanGoldenTier <= 4 && cand.winOdds >= 8.0 && cand.winOdds <= 50.0)) {
       const prev = primaryPureMap.get(cand.name)
       if (
         !prev ||
-        cand.chuanGoldenTier < prev.chuanGoldenTier ||
-        (cand.chuanGoldenTier === prev.chuanGoldenTier && boostedScore > prev.pureModalScore + prev.treasureBoost)
+        Number(cand.hasEmpiricalTreasure) > Number(prev.hasEmpiricalTreasure) ||
+        (cand.hasEmpiricalTreasure === prev.hasEmpiricalTreasure &&
+          (cand.chuanGoldenTier < prev.chuanGoldenTier ||
+            (cand.chuanGoldenTier === prev.chuanGoldenTier && boostedScore > prev.pureModalScore + prev.treasureBoost)))
       ) {
         primaryPureMap.set(cand.name, cand)
       }
@@ -532,8 +650,9 @@ export function topExpectancyByRace(
     }
   }
 
-  const effectiveChuanEv = (c: Candidate) => (c.ev < 150 ? c.ev : 0)
+  const effectiveChuanEv = (c: Candidate) => (c.hasEmpiricalTreasure || c.ev < 150 ? c.ev : 0)
   const sortByPure = (a: Candidate, b: Candidate) =>
+    Number(b.hasEmpiricalTreasure) - Number(a.hasEmpiricalTreasure) ||
     a.chuanGoldenTier - b.chuanGoldenTier ||
     (b.pureModalScore + b.treasureBoost) - (a.pureModalScore + a.treasureBoost) ||
     Number(b.hasNewTreasure) - Number(a.hasNewTreasure) ||
@@ -569,7 +688,7 @@ export function topExpectancyByRace(
   addChuan(fallbackPureSorted)
   addChuan(legacyChuanSorted)
   const chuanRescueEligible = (c: Candidate) =>
-    !c.isDanger && !c.isCompleteMinefield && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
+    !c.isDanger && !c.isCompleteMinefield && !c.isPrevDoubleDigitExcluded && c.winOdds >= 6.0 && c.winOdds < MAX_HONMEI_ODDS && c.winProb >= 0.05
   if (chuan5.length < 5) {
     addChuan(
       allCandidates
