@@ -251,6 +251,9 @@ export function topExpectancyByRace(
         venue: race.venue,
         trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
         meetingDate: race.meetingDate,
+        raceName: race.raceName,
+        raceCondition: race.raceCondition,
+        raceLabel: race.label,
       })
       const statBoard = precomputed?.statBoard ?? buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
       const sel = resolveStatPlanSelection(statBoard)

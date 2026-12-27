@@ -248,6 +248,11 @@ export type Top2SurfaceDistKey = "芝_短距離" | "芝_中長距離" | "ダー�
 /** 5年PIT実測（16,617R）で1番人気敗退率・10万馬券率が急上昇する4番人気以下（単勝8.0倍以上）の基準スピード指数超え頭数しきい値。 */
 export const UPSET_MID_HOLE_SPEED_OVER_THRESHOLD = 3
 
+export const HIGH_UPSET_SUPPRESS_MAX_SCORE = 70
+export const HIGH_UPSET_SUPPRESS_MIN_STABILITY_POINTS = 4
+export const SEASONAL_TAIKOU_MAX_SCORE_RANK = 4
+export const SEASONAL_TAIKOU_MAX_SCORE_GAP = 6
+
 export type SelectMarksContext = {
   surface?: string | null
   distance?: number | null
@@ -257,6 +262,132 @@ export type SelectMarksContext = {
   meetingDate?: string | null
   /** 4番人気以下（単勝8.0倍以上）の基準スピード指数超え頭数 */
   midHoleSpeedOverCount?: number | null
+  /** 画面表示用の展開診断レベル（本命戦／中波乱／波乱含み／大警戒） */
+  diagnosisLevel?: ChaosLevel | null
+  /** コース基準PCI3（過去同条件の平均PCI3） */
+  coursePci3?: number | null
+  /** コース基準RPCI（過去同条件の平均RPCI） */
+  courseRpci?: number | null
+  /** レース名・条件（定量・別定 vs ハンデ・未勝利判定用） */
+  raceName?: string | null
+  raceCondition?: string | null
+  raceLabel?: string | null
+}
+
+function computeCoursePciBaseline(
+  race: UpcomingRace,
+  entries: RaceEntry[]
+): { coursePci3: number | null; courseRpci: number | null } {
+  const exact = entries.filter(
+    (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance && entry.finish === 1
+  )
+  const pool =
+    exact.length >= 5
+      ? exact
+      : entries.filter((entry) => entry.venue === race.venue && entry.surface === race.surface && entry.finish === 1)
+  const pci3s = pool.map((e) => e.pci3).filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+  const rpcis = pool.map((e) => e.rpci).filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+  return {
+    coursePci3: pci3s.length > 0 ? pci3s.reduce((a, b) => a + b, 0) / pci3s.length : null,
+    courseRpci: rpcis.length > 0 ? rpcis.reduce((a, b) => a + b, 0) / rpcis.length : null,
+  }
+}
+
+function shouldSuppressHighUpsetToMid(
+  active: ScoredHorse[],
+  aiFor: (horse: UpcomingHorse) => AiHorsePredictionRecord | null | undefined,
+  aiPrediction: RaceAiPredictionBundle | null | undefined,
+  context: SelectMarksContext | null | undefined
+): boolean {
+  const racePred = aiPrediction?.racePrediction
+  if (!racePred || racePred.upsetTier !== "高波乱") return false
+  const upsetScore = racePred.upsetScore
+  if (!Number.isFinite(upsetScore) || upsetScore >= HIGH_UPSET_SUPPRESS_MAX_SCORE) return false
+  if (active.length === 0) return false
+
+  let stabilityPoints = 0
+
+  // [1] diagnosis.level が「本命戦」または「中波乱」
+  if (context?.diagnosisLevel === "本命戦" || context?.diagnosisLevel === "中波乱") {
+    stabilityPoints += 1
+  }
+
+  // 上位人気1〜3頭（未確定時はAI勝率1〜3位）
+  const popRows = active
+    .filter((row) => row.horse.popularity >= 1 && row.horse.popularity <= 3)
+    .sort((a, b) => a.horse.popularity - b.horse.popularity)
+  const top3Contenders =
+    popRows.length > 0
+      ? popRows
+      : [...active]
+          .sort((a, b) => (aiFor(b.horse)?.aiWinProb ?? 0) - (aiFor(a.horse)?.aiWinProb ?? 0))
+          .slice(0, 3)
+
+  // [2] 上位人気1〜3頭（またはAI勝率1〜3位）の過去好走PCIとコース基準PCI3（および想定RPCI）の乖離 <= 4.5
+  const refPci =
+    typeof context?.coursePci3 === "number" && Number.isFinite(context.coursePci3)
+      ? context.coursePci3
+      : typeof context?.courseRpci === "number" && Number.isFinite(context.courseRpci)
+        ? context.courseRpci
+        : null
+  if (refPci !== null) {
+    const pcis = top3Contenders
+      .map((row) => row.horse.prevPci)
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+    if (pcis.length > 0) {
+      const avgGap = pcis.reduce((sum, p) => sum + Math.abs(p - refPci), 0) / pcis.length
+      if (avgGap <= 4.5) stabilityPoints += 1
+    }
+  }
+
+  // [3] 上位3頭支持率 >= 45% または 1番人気オッズ <= 3.5倍
+  const validOdds = active.map((row) => row.horse.winOdds).filter((o) => Number.isFinite(o) && o > 0)
+  const invSum = validOdds.reduce((sum, o) => sum + 1 / o, 0)
+  const top3Share =
+    invSum > 0
+      ? top3Contenders.reduce((sum, row) => sum + (row.horse.winOdds > 0 ? 1 / row.horse.winOdds / invSum : 0), 0)
+      : 0
+  const fav1Odds = popRows[0]?.horse.winOdds ?? Number.POSITIVE_INFINITY
+  if (top3Share >= 0.45 || (Number.isFinite(fav1Odds) && fav1Odds > 0 && fav1Odds <= 3.5)) {
+    stabilityPoints += 1
+  }
+
+  // [4] 逃げ馬 <= 2頭 かつ 逃げ先行比率 <= 45%
+  const nigeCount = active.filter((row) => row.horse.runningStyle === "逃げ").length
+  const frontCount = active.filter(
+    (row) => row.horse.runningStyle === "逃げ" || row.horse.runningStyle === "先行"
+  ).length
+  const frontRatio = frontCount / active.length
+  if (nigeCount <= 2 && frontRatio <= 0.45) {
+    stabilityPoints += 1
+  }
+
+  // [5] 上位人気1〜3番人気のうち「基準タイム超え／持ちタイム最速・上位」保有馬が2頭以上
+  const backedCount = top3Contenders.filter((row) => {
+    const plus = row.evaluation.scoreBreakdown?.plusItems ?? []
+    const hasBaseTimeOrIndex = plus.some(
+      (item) => item.label.includes("基準タイム超え") || item.label.includes("基準指数+3超")
+    )
+    const hasCourseTimeTag = row.evaluation.tags.some(
+      (tag) => tag.includes("持ちタイム最速") || tag.includes("持ちタイム上位")
+    )
+    return hasBaseTimeOrIndex || hasCourseTimeTag
+  }).length
+  if (backedCount >= 2) {
+    stabilityPoints += 1
+  }
+
+  // [6] 定量・別定戦（重賞・特別を含む）かつ 非ハンデ・非未勝利
+  const condText = `${context?.raceName ?? ""} ${context?.raceCondition ?? ""} ${context?.raceLabel ?? ""}`.trim()
+  if (condText.length > 0) {
+    const isHandicapOrMaiden = /ハンデ|未勝利|新馬/.test(condText)
+    const isSetWeightOrSpecial = /定量|別定|G1|G2|G3|Ｇ１|Ｇ２|Ｇ３|重賞|ステークス|カップ|記念|特別/.test(condText)
+    if (isSetWeightOrSpecial && !isHandicapOrMaiden) {
+      stabilityPoints += 1
+    }
+  }
+
+  return stabilityPoints >= HIGH_UPSET_SUPPRESS_MIN_STABILITY_POINTS
 }
 
 export function countMidHoleSpeedOverBaseline(
@@ -465,15 +596,18 @@ export function selectMarks(
   context?: SelectMarksContext | null
 ): MarkPick[] {
   const aiFor = buildAiLookup(aiPrediction)
+  const active = rows.filter((row) => !row.horse.scratched)
   const rawChaosTier = resolveTop2ChaosTier(context?.chaosLevel, aiPrediction)
-  const chaosTier: Top2ChaosTier =
-    rawChaosTier === "堅め" &&
-    typeof context?.midHoleSpeedOverCount === "number" &&
-    context.midHoleSpeedOverCount >= UPSET_MID_HOLE_SPEED_OVER_THRESHOLD
+  const suppressedHighUpset =
+    rawChaosTier === "大波乱" && shouldSuppressHighUpsetToMid(active, aiFor, aiPrediction, context)
+  const chaosTier: Top2ChaosTier = suppressedHighUpset
+    ? "中波乱"
+    : rawChaosTier === "堅め" &&
+        typeof context?.midHoleSpeedOverCount === "number" &&
+        context.midHoleSpeedOverCount >= UPSET_MID_HOLE_SPEED_OVER_THRESHOLD
       ? "中波乱"
       : rawChaosTier
   const surfaceDist = resolveTop2SurfaceDist(context?.surface, context?.distance)
-  const active = rows.filter((row) => !row.horse.scratched)
   const hasAi = active.some((row) => {
     const ai = aiFor(row.horse)
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
@@ -1048,16 +1182,26 @@ export function selectMarks(
 
     // ○（対抗軸）：夏主要4場・秋ローカル6場は「狙い目集約／エンジンB(+6+)」を優先昇格、
     // 冬（12〜2月）は「中3〜8週×調教加点(+2/+4)」「救済された危険人気馬」を優先評価
+    // ※スコア下位馬の飛び級逆転を防ぐため、季節別○優先は「スコア上位4頭以内 または ◎とのスコア差6点以内」に限定
     const taikouCandidates = headSource.filter((row) => !chosen.includes(row))
     const taikouEligiblePool = taikouCandidates.filter(top2Eligible)
+    const honmeiScore = honmeiPick?.evaluation.score ?? ranked[0]?.evaluation.score ?? 0
+    const isSeasonalTaikouBand = (row: ScoredHorse): boolean => {
+      const rank = scoreRankByRow.get(row) ?? 99
+      return rank <= SEASONAL_TAIKOU_MAX_SCORE_RANK || honmeiScore - row.evaluation.score <= SEASONAL_TAIKOU_MAX_SCORE_GAP
+    }
     let taikouPick: ScoredHorse | undefined
     if (taikouEligiblePool.length > 0) {
       if ((isSummer && isMajor4) || (isAutumn && isLocal6)) {
-        taikouPick = taikouEligiblePool.find((row) => isChaosOrSeasonalPromote(row)) ?? taikouEligiblePool[0]
+        taikouPick =
+          taikouEligiblePool.find((row) => isSeasonalTaikouBand(row) && isChaosOrSeasonalPromote(row)) ??
+          taikouEligiblePool[0]
       } else if (isWinter) {
         taikouPick =
           taikouEligiblePool.find(
-            (row) => (isMid3to8Interval(row) && hasTrainPlus(row)) || isRescuedDangerPopular(row)
+            (row) =>
+              isSeasonalTaikouBand(row) &&
+              ((isMid3to8Interval(row) && hasTrainPlus(row)) || isRescuedDangerPopular(row))
           ) ?? taikouEligiblePool[0]
       } else {
         taikouPick = taikouEligiblePool[0]
@@ -1551,6 +1695,7 @@ export function buildForecast(
   aiPrediction?: RaceAiPredictionBundle | null
 ): RaceForecast {
   const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
+  const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
   const marks = selectMarks(rows, aiPrediction, {
     surface: race.surface,
     distance: race.distance,
@@ -1558,6 +1703,12 @@ export function buildForecast(
     venue: race.venue,
     trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
     meetingDate: race.meetingDate,
+    diagnosisLevel: diagnosis.level,
+    coursePci3,
+    courseRpci,
+    raceName: race.raceName,
+    raceCondition: race.raceCondition,
+    raceLabel: race.label,
   })
   const priced = ticketRois(race, diagnosis.level, entries, upsetTier)
   return {

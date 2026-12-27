@@ -395,10 +395,14 @@ function withLiveMarks(payload: RacePayload): RacePayload {
   const marks = selectMarks(rows, ai, {
     surface: race.surface,
     distance: race.distance,
-    chaosLevel: payload.analysis.diagnosis?.level ?? null,
+    chaosLevel: ai?.racePrediction?.upsetTier ?? payload.analysis.diagnosis?.level ?? null,
     venue: race.venue,
     trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
     meetingDate: race.meetingDate,
+    diagnosisLevel: payload.analysis.diagnosis?.level ?? null,
+    raceName: race.raceName,
+    raceCondition: race.raceCondition,
+    raceLabel: race.label,
   })
   return {
     ...payload,
