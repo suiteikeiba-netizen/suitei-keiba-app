@@ -18,7 +18,12 @@ import {
   isDirtOuterDebutTreasureHit,
   type DirtOuterDebutSummary,
 } from "@/lib/dirt-outer-debut-filter"
-import type { ForecastMark, MarkPick } from "@/lib/forecast"
+import {
+  HIGH_UPSET_SUPPRESS_MAX_SCORE,
+  HIGH_UPSET_SUPPRESS_MIN_STABILITY_POINTS,
+  type ForecastMark,
+  type MarkPick,
+} from "@/lib/forecast"
 import {
   isCompleteMinefield,
   isDangerPopularHorse,
@@ -42,6 +47,109 @@ import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type Upcomi
  */
 
 const BASELINE_MIN_RACES = 8
+
+/**
+ * 買い目側（stat-plan.ts）でも forecast.ts と同一の「PCI系＋5指標ガード」を適用し、
+ * 高波乱（upsetScore < 70）かつ安定スコア4項目以上のレースでは有効波乱度を「中波乱」へ統一抑制する。
+ */
+export function resolveEffectiveUpsetTierForStatPlan(
+  race: UpcomingRace,
+  evalByKey: Record<string, EvalSnap>,
+  ai: RaceAiPredictionBundle | null,
+  materials: StatMaterials
+): "低波乱" | "中波乱" | "高波乱" | null {
+  const raw = ai?.racePrediction?.upsetTier ?? null
+  if (raw !== "高波乱") return raw
+  const upsetScore = ai?.racePrediction?.upsetScore
+  if (typeof upsetScore !== "number" || !Number.isFinite(upsetScore) || upsetScore >= HIGH_UPSET_SUPPRESS_MAX_SCORE) {
+    return raw
+  }
+  const active = race.horses.filter((h) => !h.scratched)
+  if (active.length === 0) return raw
+
+  const aiProbByNum = new Map<number, number>()
+  for (const h of ai?.horses ?? []) {
+    if (h.horseNumber > 0 && Number.isFinite(h.aiWinProb)) aiProbByNum.set(h.horseNumber, h.aiWinProb)
+  }
+  const snapOf = (h: UpcomingHorse) => evalByKey[String(h.number)] ?? evalByKey[`name:${h.name.trim()}`]
+
+  let stabilityPoints = 0
+
+  // [1] スコア構造・低回収人気馬ベースで「本命戦／中波乱」相当の安定度か
+  const scores = active
+    .map((h) => snapOf(h)?.score ?? 0)
+    .filter((v) => Number.isFinite(v))
+    .sort((a, b) => b - a)
+  const topScore = scores[0] ?? 0
+  const nearCount = scores.filter((s) => topScore - s <= 4).length
+  const popRows = active
+    .filter((h) => h.popularity >= 1 && h.popularity <= 3)
+    .sort((a, b) => a.popularity - b.popularity)
+  const riskyFavCount = popRows.filter((h) => (snapOf(h)?.lowRoiCount ?? 0) >= 3).length
+  if (nearCount <= 4 && riskyFavCount === 0) {
+    stabilityPoints += 1
+  }
+
+  const top3Contenders =
+    popRows.length > 0
+      ? popRows
+      : [...active].sort((a, b) => (aiProbByNum.get(b.number) ?? 0) - (aiProbByNum.get(a.number) ?? 0)).slice(0, 3)
+
+  // [2] 上位人気1〜3頭（またはAI勝率1〜3位）の過去PCIとコース基準RPCIの乖離 <= 4.5
+  const validRpci = (materials.courseRpci ?? []).filter((v) => Number.isFinite(v) && v > 20 && v < 85)
+  const refPci = validRpci.length > 0 ? validRpci.reduce((a, b) => a + b, 0) / validRpci.length : null
+  if (refPci !== null) {
+    const pcis = top3Contenders
+      .map((h) => h.prevPci)
+      .filter((v): v is number => typeof v === "number" && Number.isFinite(v))
+    if (pcis.length > 0) {
+      const avgGap = pcis.reduce((sum, p) => sum + Math.abs(p - refPci), 0) / pcis.length
+      if (avgGap <= 4.5) stabilityPoints += 1
+    }
+  }
+
+  // [3] 上位3頭支持率 >= 45% または 1番人気オッズ <= 3.5倍
+  const validOdds = active.map((h) => h.winOdds).filter((o) => Number.isFinite(o) && o > 0)
+  const invSum = validOdds.reduce((sum, o) => sum + 1 / o, 0)
+  const top3Share =
+    invSum > 0
+      ? top3Contenders.reduce((sum, h) => sum + (h.winOdds > 0 ? 1 / h.winOdds / invSum : 0), 0)
+      : 0
+  const fav1Odds = popRows[0]?.winOdds ?? Number.POSITIVE_INFINITY
+  if (top3Share >= 0.45 || (Number.isFinite(fav1Odds) && fav1Odds > 0 && fav1Odds <= 3.5)) {
+    stabilityPoints += 1
+  }
+
+  // [4] 逃げ馬 <= 2頭 かつ 逃げ先行比率 <= 45%
+  const nigeCount = active.filter((h) => h.runningStyle === "逃げ").length
+  const frontCount = active.filter((h) => h.runningStyle === "逃げ" || h.runningStyle === "先行").length
+  if (nigeCount <= 2 && frontCount / active.length <= 0.45) {
+    stabilityPoints += 1
+  }
+
+  // [5] 上位人気1〜3番人気のうち持ちタイム／基準指数裏付け保有馬が2頭以上
+  const backedCount = top3Contenders.filter((h) => {
+    const snap = snapOf(h)
+    const hasCourseTime = typeof h.bestCourseTimeSec === "number" && Number.isFinite(h.bestCourseTimeSec) && h.bestCourseTimeSec > 0
+    const hasSpeedTreasure = Boolean(snap?.speedIndexTreasure?.baseQualified)
+    return hasCourseTime || hasSpeedTreasure
+  }).length
+  if (backedCount >= 2) {
+    stabilityPoints += 1
+  }
+
+  // [6] 定量・別定戦（重賞・特別を含む）かつ 非ハンデ・非未勝利
+  const condText = `${race.raceName ?? ""} ${race.raceCondition ?? ""} ${race.label ?? ""}`.trim()
+  if (condText.length > 0) {
+    const isHandicapOrMaiden = /ハンデ|未勝利|新馬/.test(condText)
+    const isSetWeightOrSpecial = /定量|別定|G1|G2|G3|Ｇ１|Ｇ２|Ｇ３|重賞|ステークス|カップ|記念|特別/.test(condText)
+    if (isSetWeightOrSpecial && !isHandicapOrMaiden) {
+      stabilityPoints += 1
+    }
+  }
+
+  return stabilityPoints >= HIGH_UPSET_SUPPRESS_MIN_STABILITY_POINTS ? "中波乱" : raw
+}
 const BASELINE_FALLBACK_MIN_RACES = 3
 const BASELINE_LAST_RESORT_MIN_RACES = 1
 /** DBが全滅した極端ケースのみ。通常は podiumSurfaceWide で必ず上書きされる。 */
@@ -1907,7 +2015,7 @@ export function buildStatBoard(
   const head = selectAiAxis(signals)
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
-  const upsetTier = ai?.racePrediction?.upsetTier ?? null
+  const upsetTier = resolveEffectiveUpsetTierForStatPlan(race, evalByKey, ai, materials)
   const trioDecision = resolveTrioTrifectaDecision(race, upsetTier, field)
 
   // 5年PIT黄金パターンに基づく勝負レース（S/A/B評価）判定

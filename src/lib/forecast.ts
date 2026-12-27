@@ -475,6 +475,7 @@ export const HIMO_SECONDARY_MIN_EV = 100
 export const HIMO_MAX_COLD_AXES = 3
 export const HIMO_LOW_EV_THRESHOLD = 80
 export const BATSU_FORCE_COLD_AXES = 4
+export const BATSU_HARD_EXCLUDE_COLD_AXES = 5
 export const HIMO_UPGRADE_JOCKEY_MIN_DIFF = 8
 export const HIMO_DEAD_LAST3F_MIN_RANK = 6
 export const HIMO_DELTA_SCORE_RANK_MIN = 3
@@ -1130,8 +1131,12 @@ export function selectMarks(
         take(chosen, row)
       }
     }
-    // ×（完全地雷・死に目枠）：完全地雷があれば最優先で×へ割り当て
-    for (const row of [...completeMinefieldPool, ...forcedBatsuPool, ...deltaSorted]) {
+    // ×（純粋6番手評価枠）：注意5軸以上（5〜6軸の地雷帯）は×枠からも完全排除（無印）。
+    // 注意3〜4軸の既存条件付き許容ルールは維持しつつ、非地雷の6番手評価馬（deltaSorted）を優先して×へ選出する。
+    const batsuNotHardExcluded = (row: ScoredHorse) => effectiveColdCountOf(row) < BATSU_HARD_EXCLUDE_COLD_AXES
+    const batsuPrimary = deltaSorted.filter(batsuNotHardExcluded)
+    const batsuSecondary = active.filter((row) => !chosen.includes(row) && batsuNotHardExcluded(row))
+    for (const row of [...batsuPrimary, ...batsuSecondary]) {
       if (chosen.length >= MARKS.length) break
       take(chosen, row)
     }

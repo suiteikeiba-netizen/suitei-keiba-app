@@ -12,6 +12,7 @@ import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
 import {
   BATSU_FORCE_COLD_AXES,
+  BATSU_HARD_EXCLUDE_COLD_AXES,
   countMidHoleSpeedOverBaseline,
   HIMO_DEAD_LAST3F_MIN_RANK,
   HIMO_DELTA_LAST3F_MAX_RANK,
@@ -119,6 +120,7 @@ import {
   isMaidenOrJumpRace,
   isStatBoardBaselineReady,
   resolveTrioTrifectaDecision,
+  resolveEffectiveUpsetTierForStatPlan,
   ROLE_TRIFECTA_T1_POINTS,
   ROLE_TRIFECTA_T2_POINTS,
   ROLE_TRIO_F2_POINTS,
@@ -7025,6 +7027,215 @@ async function main() {
     passed: c39Failures.length === 0,
     details: c39Details,
     failures: c39Failures,
+  })
+
+  // --- 40. ×枠の純粋6番手評価化（注意5〜6軸完全排除）・買い目側波乱度統一・払戻マージガード防衛ロック ---
+  const c40Failures: string[] = []
+  const c40Details: string[] = []
+  {
+    // 40-1. 注意5〜6軸の×枠完全排除と非地雷6番手評価馬の×選出を実計算で検証
+    if (BATSU_HARD_EXCLUDE_COLD_AXES !== 5) {
+      c40Failures.push(`BATSU_HARD_EXCLUDE_COLD_AXES が 5 ではない (${BATSU_HARD_EXCLUDE_COLD_AXES})`)
+    }
+    const mkRow40 = (num: number, name: string, score: number, coldCount: number, odds: number, pop: number) => ({
+      horse: {
+        number: num,
+        gate: Math.min(8, Math.ceil(num / 2)),
+        name,
+        sex: "牡" as const,
+        age: 4,
+        jockey: "騎手A",
+        trainer: "調教師A",
+        sire: "キタサンブラック",
+        broodmareSire: "ディープインパクト",
+        farm: "ノーザンファーム",
+        owner: "オーナー",
+        center: "美浦" as const,
+        runningStyle: "差し" as const,
+        winOdds: odds,
+        popularity: pop,
+        scratched: false,
+        bodyWeight: 490,
+        bodyWeightDiff: 0,
+        prevFinish: 3,
+        prevSpeedIndex: 92,
+        bestCourseTimeSec: 150,
+        bestCourseGoing: "良",
+        prevMarginSec: 0.2,
+        prevMarginLabel: "0.2秒差",
+        prevPci: 52,
+        interval: "中4週",
+        rideStreak: "3〜4戦目",
+        jockeyChange: "なし",
+        recentForm: [],
+      } as unknown as UpcomingHorse,
+      evaluation: {
+        score,
+        baseScore: score,
+        rank: score >= 75 ? "S" : score >= 68 ? "A" : "B",
+        badge: "様子見",
+        lowRoi: coldCount >= 3,
+        lowRoiCount: coldCount,
+        highRoiCount: 1,
+        goodFactorCount: 1,
+        jockeyGateDanger: false,
+        tags: [],
+        course: { score: 55, note: "" },
+        jockey: { score: 55, note: "" },
+        modal15: {
+          items: Array.from({ length: coldCount }, (_, i) => ({
+            axis: `ダミー軸${i + 1}`,
+            kind: "cold" as const,
+            label: `注意${i + 1}`,
+            bucket: "x",
+            points: -4,
+            starts: 20,
+            winRoi: 10,
+            placeRoi: 20,
+          })),
+          hotCount: 0,
+          coldCount,
+          pureScore: coldCount * -4,
+          avgRoi: 50,
+          validAxesCount: 10,
+        },
+      } as unknown as Parameters<typeof selectMarks>[0][number]["evaluation"],
+    })
+    const rows40 = [
+      mkRow40(1, "本命馬", 78, 0, 2.5, 1),
+      mkRow40(2, "対抗馬", 74, 0, 4.2, 2),
+      mkRow40(3, "単穴馬", 71, 0, 6.5, 3),
+      mkRow40(4, "穴馬A", 70, 0, 12.0, 4),
+      mkRow40(5, "連下馬", 69, 0, 9.0, 5),
+      mkRow40(6, "非地雷6番手", 68, 0, 5.0, 6),
+      mkRow40(7, "注意6軸地雷馬", 25, 6, 90.0, 14),
+      mkRow40(8, "注意5軸地雷馬", 30, 5, 85.0, 13),
+    ]
+    const ai40: RaceAiPredictionBundle = {
+      racePrediction: {
+        raceId: "2026-12-27|中山|11",
+        raceKey: "20261227-06-11",
+        raceDate: "2026-12-27",
+        venue: "中山",
+        raceNo: 11,
+        modelVersion: "test",
+        upsetModelVersion: "upset_v1",
+        probFav1Loses: 0.78,
+        probUpsetTop3: 0.50,
+        upsetScore: 64.0,
+        upsetTier: "高波乱",
+        raceUncertainty: 0.85,
+        hasMarketOdds: true,
+        topWinGap: 0.02,
+        horseCount: 8,
+        metadata: {},
+        predictedAt: "2026-12-27T00:00:00Z",
+      },
+      horses: rows40.map((r, idx) => ({
+        id: `40-${r.horse.number}`,
+        raceId: "2026-12-27|中山|11",
+        raceKey: "20261227-06-11",
+        raceDate: "2026-12-27",
+        horseNumber: r.horse.number,
+        horse: r.horse.name,
+        isScratched: false,
+        modelVersion: "test",
+        calibrationVersion: "test",
+        aiWinProb: Math.max(0.02, 0.22 - idx * 0.025),
+        aiWinProbRaw: Math.max(0.02, 0.22 - idx * 0.025),
+        aiWinRank: idx + 1,
+        aiTop2ProbGap: 0.02,
+        aiProbDiffFromTop: idx * 0.025,
+        aiPredictionConfidence: 0.5,
+        suiteiBaseScore: r.evaluation.score,
+        winOdds: r.horse.winOdds,
+        marketImpliedProb: 1 / r.horse.winOdds,
+        marketImpliedProbNorm: 1 / r.horse.winOdds,
+        expectedRoi: Math.max(0.02, 0.22 - idx * 0.025) * r.horse.winOdds,
+        expectedEdge: 0,
+        probEdge: 0,
+        aiEvRank: idx + 1,
+        evComputable: true,
+        predictedAt: "2026-12-27T00:00:00Z",
+      })),
+      models: [],
+      source: "database",
+    }
+    const marks40 = selectMarks(rows40, ai40, {
+      surface: "芝",
+      distance: 2500,
+      chaosLevel: "高波乱",
+      venue: "中山",
+      trackCondition: "良",
+      meetingDate: "2026-12-27",
+      diagnosisLevel: "本命戦",
+      coursePci3: 52.0,
+      courseRpci: 52.0,
+      raceName: "有馬記念",
+      raceCondition: "定量",
+    })
+    const batsu40 = marks40.find((m) => m.mark === "×")
+    const markedNums40 = new Set(marks40.map((m) => m.number))
+    if (markedNums40.has(7) || markedNums40.has(8)) {
+      c40Failures.push(`注意5〜6軸地雷馬が印に混入 (marks=${marks40.map((m) => `${m.mark}${m.number}`).join(",")})`)
+    }
+    if (!batsu40 || batsu40.number !== 6) {
+      c40Failures.push(`非地雷6番手(6番)が×に選出されていない (実際=${batsu40 ? `${batsu40.number}番` : "なし"})`)
+    }
+
+    // 40-2. stat-plan.ts 側の波乱度抑制統一（高波乱・upsetScore<70・安定4点以上 → 中波乱）
+    const statRace40 = {
+      id: "2026-12-27|中山|11",
+      label: "有馬記念",
+      meetingDate: "2026-12-27",
+      venue: "中山",
+      raceNo: 11,
+      raceName: "有馬記念",
+      raceCondition: "定量",
+      surface: "芝",
+      distance: 2500,
+      direction: "右",
+      trackCondition: "良",
+      horses: rows40.map((r) => r.horse),
+    } as unknown as UpcomingRace
+    const evalSnap40: Record<string, { score: number; rank: "S" | "A" | "B" | "C"; lowRoiCount: number; highRoiCount: number; goodFactorCount: number }> = {}
+    for (const r of rows40) {
+      evalSnap40[String(r.horse.number)] = {
+        score: r.evaluation.score,
+        rank: r.evaluation.rank as "S" | "A" | "B" | "C",
+        lowRoiCount: r.evaluation.lowRoiCount ?? 0,
+        highRoiCount: 1,
+        goodFactorCount: 1,
+      }
+    }
+    const effTier40 = resolveEffectiveUpsetTierForStatPlan(statRace40, evalSnap40, ai40, {
+      ...emptyMaterials(),
+      courseRpci: [52.0, 52.5, 51.8],
+    })
+    if (effTier40 !== "中波乱") {
+      c40Failures.push(`stat-plan.ts 波乱度抑制統一が機能していない (実際=${effTier40}, 期待=中波乱)`)
+    }
+
+    // 40-3. route.ts の確定払戻マージガード＆coursePci3/courseRpci引き渡し維持を静的確認
+    if (
+      !cardRouteSrc.includes("hasConfirmedRaceResult(rawRace) && !hasConfirmedRaceResult(sealedPack.race)") ||
+      !cardRouteSrc.includes("coursePci3: payload.analysis.forecast?.coursePci3")
+    ) {
+      c40Failures.push("route.ts の確定払戻マージガードまたは coursePci3/courseRpci 引き渡しが欠落")
+    }
+
+    if (c40Failures.length === 0) {
+      c40Details.push(
+        `注意5〜6軸(7番/8番)の×枠完全排除＆非地雷6番手(6番)の×選出OK ／ stat-plan波乱度統一(${effTier40})OK ／ route.ts確定払戻マージ＆PCIルートA一致OK`
+      )
+    }
+  }
+  results.push({
+    id: "40",
+    title: "×枠の純粋6番手評価化（注意5〜6軸完全排除）・買い目側波乱度統一・払戻マージガード防衛ロック",
+    passed: c40Failures.length === 0,
+    details: c40Details,
+    failures: c40Failures,
   })
 
   // --- 結果出力 ---
