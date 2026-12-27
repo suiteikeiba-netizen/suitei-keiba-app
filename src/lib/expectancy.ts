@@ -411,6 +411,7 @@ export function topExpectancyByRace(
       else if (courseAffinityHits === 1) teppanGoldenBonus += 0.04
       if (row.evaluation.rank === "S" && coldCnt <= 1) teppanGoldenBonus += 0.04
       else if (row.evaluation.rank === "A" && coldCnt <= 1) teppanGoldenBonus += 0.02
+      if (row.evaluation.target5?.isTopJockeyAxisBoost) teppanGoldenBonus += 0.05
       const teppanPriorityScore = winProb + teppanGoldenBonus
 
       // 直近5年（21.9万走）実測回収率93〜128%のお宝7系統＋スロー想定×瞬発PCI>53の判定（4番人気以下×EV100%以上）
@@ -453,6 +454,11 @@ export function topExpectancyByRace(
         }
         if (isSlowPaceExpected && horseBestPci !== null && horseBestPci > 53) {
           empiricalTreasureLabels.push("スロー想定×瞬発PCI>53")
+        }
+      }
+      for (const tItem of row.evaluation.target5?.items ?? []) {
+        if (tItem.isTreasure && !empiricalTreasureLabels.includes(tItem.label)) {
+          empiricalTreasureLabels.push(tItem.label)
         }
       }
       const hasEmpiricalTreasure = empiricalTreasureLabels.length > 0

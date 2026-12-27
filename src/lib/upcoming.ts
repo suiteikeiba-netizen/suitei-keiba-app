@@ -95,6 +95,14 @@ export type UpcomingHorse = {
   prevDistance?: number | null
   /** 前走トラック種別（芝・ダート・障害）。未取得は null/undefined。 */
   prevSurface?: Surface | null
+  /** 前走前半3Fタイム（秒）。未取得は null/undefined。 */
+  prevFirst3f?: number | null
+  /** 前走騎手名。未取得は null/undefined。 */
+  prevJockey?: string | null
+  /** 母父（BMS）名。未取得は null/undefined。 */
+  broodmareSire?: string | null
+  /** 母父系統名。未取得は null/undefined。 */
+  broodmareSireLine?: string | null
   /** 同一騎手の連続騎乗回数（今走含む）。未取得は null/undefined。 */
   rideStreakCount?: number | null
   /** 海外帰り初戦フラグ。未取得は undefined。 */

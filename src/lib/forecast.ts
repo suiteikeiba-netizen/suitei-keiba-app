@@ -376,7 +376,8 @@ function hasNeraiMe(row: ScoredHorse): boolean {
       row.evaluation.paceTreasure?.isFastCloserBase ||
       row.evaluation.reboundFrontRunner?.isMatch ||
       row.evaluation.gradedPaceTreasure?.passesStructure ||
-      row.evaluation.dirtOuterDebut?.passesBaseConditions
+      row.evaluation.dirtOuterDebut?.passesBaseConditions ||
+      row.evaluation.target5?.hasTreasureHit
   )
 }
 
@@ -673,6 +674,9 @@ export function selectMarks(
       const hcDiff = (isChaosOrSeasonalPromote(a) ? 0 : 1) - (isChaosOrSeasonalPromote(b) ? 0 : 1)
       if (hcDiff !== 0) return hcDiff
     }
+    // 指標4：トップ騎手乗り替わり強化（1〜3人気）の連対軸優先
+    const tjDiff = (a.evaluation.target5?.isTopJockeyAxisBoost ? 0 : 1) - (b.evaluation.target5?.isTopJockeyAxisBoost ? 0 : 1)
+    if (tjDiff !== 0) return tjDiff
     const tierDiff = top2PriorityTier(a) - top2PriorityTier(b)
     if (tierDiff !== 0) return tierDiff
     const probA = aiFor(a.horse)?.aiWinProb ?? 0
@@ -868,7 +872,7 @@ export function selectMarks(
       return hotCountOf(row) >= 2 && hasTrainPlus(row) && ev !== null && ev >= 100 && ev < 150
     }
     const isSankakuSecondary = (row: ScoredHorse): boolean =>
-      isUpgradeTennori(row) || isPrevHighPaceComeback(row)
+      isUpgradeTennori(row) || isPrevHighPaceComeback(row) || Boolean(row.evaluation.target5?.isTopJockeyAxisBoost)
 
     if (remaining.length > 0) {
       const sortedSankaku = [...remaining].sort((a, b) => {

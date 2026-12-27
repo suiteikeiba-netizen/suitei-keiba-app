@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty, resolveTarget5IndicatorsBonus } from "../src/lib/card"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
@@ -6504,7 +6504,7 @@ async function main() {
 
     // 5. 前走二桁着順×人気薄（4人気以下×お宝非該当）の減点(-6/-8)＆◎除外、および今走1〜3人気維持の実計算一致検証
     const ddRaceHorses = [
-      makeHorse({ number: 1, gate: 1, name: "前走13着人気薄", jockey: "騎手B", sire: "エピファネイア", popularity: 8, winOdds: 18.0, prevFinish: 13, runningStyle: "先行" }),
+      makeHorse({ number: 1, gate: 1, name: "前走13着人気薄", jockey: "騎手B", sire: "エピファネイア", popularity: 8, winOdds: 18.0, prevFinish: 13, prevMarginSec: 1.4, runningStyle: "先行" }),
       makeHorse({ number: 2, gate: 2, name: "堅実次点馬", jockey: "騎手C", sire: "ロードカナロア", popularity: 2, winOdds: 4.5, prevFinish: 2, runningStyle: "先行" }),
       makeHorse({ number: 3, gate: 3, name: "中穴候補", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 5, winOdds: 12.0, prevFinish: 5, runningStyle: "差し" }),
       makeHorse({ number: 4, gate: 4, name: "人気馬テスト", jockey: "騎手E", sire: "ハーツクライ", popularity: 1, winOdds: 2.8, prevFinish: 3, runningStyle: "先行" }),
@@ -6684,9 +6684,121 @@ async function main() {
       })
     }
 
+    // 10. TARGET残り5大指標（前3F激流・0.3秒内惜敗＋二桁着順0.5秒内免除・トップ騎手乗替強化＋二桁着順免除・母父BMS特注）防衛ロック
+    const t5Ind1 = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "横山和生",
+        prevFinish: 7,
+        prevMarginSec: 0.7,
+        prevFirst3f: 34.2,
+        prevSurface: "ダート",
+        prevDistance: 1200,
+        runningStyle: "先行",
+        popularity: 6,
+        winOdds: 15.0,
+      },
+      race: { surface: "ダート", distance: 1200, trackCondition: "良", goingTurf: null, goingDirt: "良" },
+      ai: { aiWinProb: 0.08 },
+    })
+    const t5Ind3 = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "横山和生",
+        prevFinish: 8,
+        prevMarginSec: 0.2,
+        runningStyle: "差し",
+        popularity: 7,
+        winOdds: 18.0,
+      },
+      race: { surface: "芝", distance: 1600, trackCondition: "良", goingTurf: "良", goingDirt: null },
+      ai: { aiWinProb: 0.07 },
+    })
+    const t5ExemptClose = resolvePrevDoubleDigitLongshotPenalty(
+      { prevFinish: 12, popularity: 8, prevMarginSec: 0.4, jockey: "横山和生" },
+      null,
+      { aiWinProb: 0.03 }
+    )
+    const t5Ind4Axis = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "ルメール",
+        prevJockey: "武士沢友",
+        prevFinish: 3,
+        prevMarginSec: 0.2,
+        runningStyle: "先行",
+        popularity: 2,
+        winOdds: 4.0,
+      },
+      race: { surface: "芝", distance: 2000, trackCondition: "良", goingTurf: "良", goingDirt: null },
+      ai: { aiWinProb: 0.22 },
+    })
+    const t5ExemptJockey = resolvePrevDoubleDigitLongshotPenalty(
+      { prevFinish: 14, popularity: 7, prevMarginSec: 1.5, jockey: "川田将雅", prevJockey: "武士沢友" },
+      null,
+      { aiWinProb: 0.04 }
+    )
+    const t5Ind4Rebound = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "川田将雅",
+        prevJockey: "武士沢友",
+        prevFinish: 14,
+        prevMarginSec: 1.5,
+        runningStyle: "差し",
+        popularity: 7,
+        winOdds: 15.0,
+      },
+      race: { surface: "芝", distance: 1800, trackCondition: "良", goingTurf: "良", goingDirt: null },
+      ai: { aiWinProb: 0.04 },
+    })
+    const t5Ind5BmsWet = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "横山和生",
+        prevFinish: 4,
+        prevMarginSec: 0.5,
+        runningStyle: "差し",
+        popularity: 6,
+        winOdds: 12.0,
+        broodmareSire: "エンパイアメーカー",
+      },
+      race: { surface: "ダート", distance: 1800, trackCondition: "重", goingTurf: null, goingDirt: "重" },
+      ai: { aiWinProb: 0.09 },
+    })
+    const t5Ind5LineHeavy = resolveTarget5IndicatorsBonus({
+      horse: {
+        jockey: "横山和生",
+        prevFinish: 4,
+        prevMarginSec: 0.5,
+        runningStyle: "差し",
+        popularity: 6,
+        winOdds: 12.0,
+        broodmareSire: "その他馬",
+        broodmareSireLine: "キングカメハメハ系",
+      },
+      race: { surface: "芝", distance: 2000, trackCondition: "重", goingTurf: "重", goingDirt: null },
+      ai: { aiWinProb: 0.09 },
+    })
+    const t5Ok =
+      t5Ind1.items.some((x) => x.key === "first3f" && x.points === 5 && x.isTreasure) &&
+      t5Ind3.items.some((x) => x.key === "closeLoss" && x.points === 5 && x.isTreasure) &&
+      !t5ExemptClose.excluded &&
+      t5Ind4Axis.isTopJockeyAxisBoost &&
+      t5Ind4Axis.items.some((x) => x.key === "topJockeyAxis" && x.points === 4) &&
+      !t5ExemptJockey.excluded &&
+      t5Ind4Rebound.items.some((x) => x.key === "topJockeyRebound" && x.points === 3) &&
+      t5Ind5BmsWet.items.some((x) => x.key === "bms" && x.points === 5 && x.isTreasure) &&
+      t5Ind5LineHeavy.items.some((x) => x.key === "bms" && x.points === 4 && x.isTreasure)
+    if (!t5Ok) {
+      c38Failures.push("TARGET残り5大指標（前3F激流・0.3秒内惜敗・トップ騎手乗替・母父BMS特注）の加点または免除検証に失敗")
+      defenseAborts.push({
+        rule: "TARGET残り5大指標の実測黄金ルール破損",
+        file: "src/lib/card.ts",
+        actual: JSON.stringify({ t5Ind1: t5Ind1.totalPoints, t5Ind3: t5Ind3.totalPoints, t5ExemptClose: t5ExemptClose.excluded, t5Ind4Axis: t5Ind4Axis.isTopJockeyAxisBoost, t5ExemptJockey: t5ExemptJockey.excluded, t5Ind5BmsWet: t5Ind5BmsWet.totalPoints }),
+        expected: "指標1(+5)・指標3(+5)・0.5秒内免除・指標4(+4/+3＆免除)・指標5(+5/+4)がすべて成立",
+        risk: "5年実測回収率100%超えのTARGET残り5大指標ルールが欠落・劣化する",
+      })
+    }
+
     if (c38Failures.length === 0) {
       c38Details.push(
-        `画面側・ロック側の全10頭スコア/危険判定/印(${freezeMarkSig38})/買い目100%一致OK ／ 騎手枠脚質危険・プラス加点バッジ反映OK`
+        `画面側・ロック側の全10頭スコア/危険判定/印(${freezeMarkSig38})/買い目100%一致OK ／ TARGET残り5大指標・騎手枠脚質危険・プラス加点バッジ反映OK`
       )
     }
   }

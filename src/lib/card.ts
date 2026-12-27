@@ -263,6 +263,16 @@ export type HorseEvaluation = {
   hasPastRerideTop2?: boolean
   /** 同コース最速持ちタイムを記録したときのレースクラス（厳密PIT） */
   bestCourseClass?: string | null
+  /** 前走前半3Fタイム（厳密PIT） */
+  prevFirst3f?: number | null
+  /** 前走騎手名（厳密PIT） */
+  prevJockey?: string | null
+  /** 母父名（厳密PIT） */
+  broodmareSire?: string | null
+  /** 母父系統名（厳密PIT） */
+  broodmareSireLine?: string | null
+  /** TARGET残り5大指標（前3F激流・0.3秒内惜敗・トップ騎手乗替・母父BMS特注）の判定結果 */
+  target5?: Target5IndicatorsResult
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -894,10 +904,40 @@ function previousRacePitMeta(
   entries: RaceEntry[],
   horse: UpcomingHorse,
   raceDate: string
-): { prevLast3fRank: number | null; prevLapType: string | null; prevRunningStyle: string | null; hasPastRerideTop2: boolean } {
+): {
+  prevLast3fRank: number | null
+  prevLapType: string | null
+  prevRunningStyle: string | null
+  hasPastRerideTop2: boolean
+  prevFirst3f: number | null
+  prevJockey: string | null
+  broodmareSire: string | null
+  broodmareSireLine: string | null
+} {
   const name = horseKey(horse.name)
+  const fallbackPrevJockey =
+    (typeof horse.prevJockey === "string" && horse.prevJockey.trim()) ||
+    (horse.priorJockeys && horse.priorJockeys[0] ? String(horse.priorJockeys[0]).trim() : "") ||
+    (horse.careerHistory?.prev?.jockey ? String(horse.careerHistory.prev.jockey).trim() : "") ||
+    null
+  const fallbackFirst3f =
+    typeof horse.prevFirst3f === "number" && Number.isFinite(horse.prevFirst3f) && horse.prevFirst3f > 20 && horse.prevFirst3f < 60
+      ? horse.prevFirst3f
+      : null
+  const fallbackBms = typeof horse.broodmareSire === "string" && horse.broodmareSire.trim() ? horse.broodmareSire.trim() : null
+  const fallbackBmsLine =
+    typeof horse.broodmareSireLine === "string" && horse.broodmareSireLine.trim() ? horse.broodmareSireLine.trim() : null
   if (!name || raceDate.length !== 10) {
-    return { prevLast3fRank: null, prevLapType: null, prevRunningStyle: null, hasPastRerideTop2: false }
+    return {
+      prevLast3fRank: null,
+      prevLapType: null,
+      prevRunningStyle: null,
+      hasPastRerideTop2: false,
+      prevFirst3f: fallbackFirst3f,
+      prevJockey: fallbackPrevJockey,
+      broodmareSire: fallbackBms,
+      broodmareSireLine: fallbackBmsLine,
+    }
   }
   const curJockey = jockeyCanonicalKey(horse.jockey)
   let latest: RaceEntry | null = null
@@ -909,6 +949,12 @@ function previousRacePitMeta(
   }
   const prevLapType = latest?.lapType ? String(latest.lapType).trim() || null : null
   const prevRunningStyle = latest?.runningStyle ? String(latest.runningStyle).trim() || null : null
+  const prevFirst3f =
+    latest && latest.first3f > 20 && latest.first3f < 60 ? latest.first3f : fallbackFirst3f
+  const prevJockey = (latest?.jockey ? String(latest.jockey).trim() || null : null) ?? fallbackPrevJockey
+  const broodmareSire = (latest?.broodmareSire ? String(latest.broodmareSire).trim() || null : null) ?? fallbackBms
+  const broodmareSireLine =
+    (latest?.broodmareSireLine ? String(latest.broodmareSireLine).trim() || null : null) ?? fallbackBmsLine
   let hasPastRerideTop2 = false
   if (curJockey && latest && jockeyCanonicalKey(latest.jockey) !== curJockey) {
     for (const past of pastStarts) {
@@ -933,7 +979,16 @@ function previousRacePitMeta(
       if (validPeers >= 4) prevLast3fRank = faster + 1
     }
   }
-  return { prevLast3fRank, prevLapType, prevRunningStyle, hasPastRerideTop2 }
+  return {
+    prevLast3fRank,
+    prevLapType,
+    prevRunningStyle,
+    hasPastRerideTop2,
+    prevFirst3f,
+    prevJockey,
+    broodmareSire,
+    broodmareSireLine,
+  }
 }
 
 function previousAgariTopTwo(entries: RaceEntry[], horse: UpcomingHorse, raceDate: string) {
@@ -1787,18 +1842,280 @@ export function hasAnyTreasureHit(bundle: TreasureFilterBundle | null | undefine
   )
 }
 
+export const TARGET5_TOP_JOCKEY_CANONICAL_KEYS = new Set(
+  [
+    "ルメール",
+    "川田将雅",
+    "戸崎圭太",
+    "武豊",
+    "松山弘平",
+    "坂井瑠星",
+    "横山武史",
+    "C.デムーロ",
+    "Ｃ．デム",
+    "C.デム",
+    "レーン",
+    "ムーア",
+    "マーカン",
+    "鮫島克駿",
+    "西村淳也",
+    "岩田望来",
+  ].map((name) => jockeyCanonicalKey(name))
+)
+
+const TARGET5_BMS_WET_SPECIAL = new Set([
+  "アフリート",
+  "エンパイアメーカー",
+  "タイキシャトル",
+  "アグネスデジタル",
+  "ブライアンズタイム",
+])
+const TARGET5_BMS_SHORTEN_SPECIAL = new Set([
+  "ホワイトマズル",
+  "タイキシャトル",
+  "ルーラーシップ",
+  "ロージズインメイ",
+  "ダイワメジャー",
+])
+const TARGET5_BMS_EXTEND_SPECIAL = new Set([
+  "アグネスデジタル",
+  "Giant's Causeway",
+  "ジャイアンツコーズウェイ",
+  "オルフェーヴル",
+])
+
+export type Target5IndicatorItem = {
+  key: "first3f" | "closeLoss" | "topJockeyAxis" | "topJockeyRebound" | "bms"
+  label: string
+  points: number
+  isTreasure: boolean
+}
+
+export type Target5IndicatorsResult = {
+  items: Target5IndicatorItem[]
+  totalPoints: number
+  hasTreasureHit: boolean
+  isTopJockeyUpgrade: boolean
+  isTopJockeyAxisBoost: boolean
+  isTopJockeyDoubleDigitExempt: boolean
+  isCloseMarginDoubleDigitExempt: boolean
+  hasBmsTreasure: boolean
+}
+
+export function isTarget5TopJockeyUpgrade(
+  currentJockey: string | null | undefined,
+  prevJockey: string | null | undefined
+): boolean {
+  const cur = jockeyCanonicalKey(String(currentJockey ?? ""))
+  const prev = jockeyCanonicalKey(String(prevJockey ?? ""))
+  if (!cur || !prev || cur === prev) return false
+  return TARGET5_TOP_JOCKEY_CANONICAL_KEYS.has(cur) && !TARGET5_TOP_JOCKEY_CANONICAL_KEYS.has(prev)
+}
+
+export function resolveTarget5IndicatorsBonus(args: {
+  horse: Pick<
+    UpcomingHorse,
+    | "jockey"
+    | "prevJockey"
+    | "priorJockeys"
+    | "careerHistory"
+    | "prevFinish"
+    | "prevMarginSec"
+    | "prevFirst3f"
+    | "prevSurface"
+    | "prevDistance"
+    | "runningStyle"
+    | "popularity"
+    | "winOdds"
+    | "broodmareSire"
+    | "broodmareSireLine"
+  >
+  race: Pick<UpcomingRace, "surface" | "distance" | "trackCondition" | "goingTurf" | "goingDirt">
+  meta?: {
+    prevFirst3f?: number | null
+    prevRunningStyle?: string | null
+    prevJockey?: string | null
+    broodmareSire?: string | null
+    broodmareSireLine?: string | null
+  } | null
+  ai?: Pick<AiHorsePredictionRecord, "aiWinProb"> | null
+}): Target5IndicatorsResult {
+  const { horse, race, meta, ai } = args
+  const items: Target5IndicatorItem[] = []
+  const pf = horse.prevFinish
+  const winOdds = Number.isFinite(horse.winOdds) && horse.winOdds > 0 ? horse.winOdds : 0
+  const ev = ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 && winOdds > 0 ? ai.aiWinProb * winOdds * 100 : null
+  const isPop4Plus =
+    (Number.isFinite(horse.popularity) && horse.popularity >= 4) ||
+    ((!Number.isFinite(horse.popularity) || horse.popularity === 0) && winOdds >= 6.0)
+  const isPop1to3 = Number.isFinite(horse.popularity) && horse.popularity >= 1 && horse.popularity <= 3
+
+  const prevFirst3f =
+    typeof meta?.prevFirst3f === "number" && Number.isFinite(meta.prevFirst3f)
+      ? meta.prevFirst3f
+      : typeof horse.prevFirst3f === "number" && Number.isFinite(horse.prevFirst3f)
+        ? horse.prevFirst3f
+        : null
+  const prevStyle = (meta?.prevRunningStyle ?? "").trim()
+  const isFrontStyle =
+    prevStyle === "逃げ" || prevStyle === "先行" || horse.runningStyle === "逃げ" || horse.runningStyle === "先行"
+  const prevSurface = horse.prevSurface ?? horse.careerHistory?.prev?.surface ?? null
+  const prevDist =
+    typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) && horse.prevDistance > 0
+      ? horse.prevDistance
+      : horse.careerHistory?.prev?.distance && horse.careerHistory.prev.distance > 0
+        ? horse.careerHistory.prev.distance
+        : null
+
+  // 指標1：前走ダート短距離（<=1400m）× 前半3F <= 34.5秒 × 先行脚質 × 前走5〜9着
+  if (
+    prevSurface === "ダート" &&
+    prevDist !== null &&
+    prevDist <= 1400 &&
+    prevFirst3f !== null &&
+    prevFirst3f > 20 &&
+    prevFirst3f <= 34.5 &&
+    isFrontStyle &&
+    pf !== null &&
+    Number.isFinite(pf) &&
+    pf >= 5 &&
+    pf <= 9
+  ) {
+    const isHoleTreasure = isPop4Plus && ev !== null && ev >= 100
+    items.push({
+      key: "first3f",
+      label: "前走ダ短距離激流(前3F<=34.5s)先行巻き返し",
+      points: isHoleTreasure ? 5 : 4,
+      isTreasure: isHoleTreasure,
+    })
+  }
+
+  // 指標3：前走6〜9着 × 勝ち馬とのタイム差0.3秒以内
+  const pm = horse.prevMarginSec
+  if (
+    pf !== null &&
+    Number.isFinite(pf) &&
+    pf >= 6 &&
+    pf <= 9 &&
+    pm !== null &&
+    Number.isFinite(pm) &&
+    pm > 0 &&
+    pm <= 0.3
+  ) {
+    const isTreasure = race.surface === "芝" || (isPop4Plus && ev !== null && ev >= 100)
+    items.push({
+      key: "closeLoss",
+      label: "前走惜敗(着差0.3s以内)",
+      points: isTreasure ? 5 : 4,
+      isTreasure,
+    })
+  }
+  const isCloseMarginDoubleDigitExempt =
+    pf !== null && Number.isFinite(pf) && pf >= 10 && pm !== null && Number.isFinite(pm) && pm > 0 && pm <= 0.5
+
+  // 指標4：非トップ騎手→トップ騎手乗り替わり強化
+  const resolvedPrevJockey =
+    (meta?.prevJockey && meta.prevJockey.trim()) ||
+    (horse.prevJockey && horse.prevJockey.trim()) ||
+    (horse.priorJockeys && horse.priorJockeys[0] ? String(horse.priorJockeys[0]).trim() : "") ||
+    (horse.careerHistory?.prev?.jockey ? String(horse.careerHistory.prev.jockey).trim() : "") ||
+    null
+  const isTopJockeyUpgrade = isTarget5TopJockeyUpgrade(horse.jockey, resolvedPrevJockey)
+  const isTopJockeyAxisBoost = isTopJockeyUpgrade && isPop1to3
+  const isTopJockeyDoubleDigitExempt = isTopJockeyUpgrade && pf !== null && Number.isFinite(pf) && pf >= 10
+  if (isTopJockeyAxisBoost) {
+    items.push({
+      key: "topJockeyAxis",
+      label: "トップ騎手乗り替わり強化(1〜3人気)",
+      points: 4,
+      isTreasure: false,
+    })
+  }
+  if (isTopJockeyDoubleDigitExempt) {
+    items.push({
+      key: "topJockeyRebound",
+      label: "トップ騎手乗り替わり巻き返し(前走二桁着順免除)",
+      points: 3,
+      isTreasure: true,
+    })
+  }
+
+  // 指標5：母父（BMS）実測特注適性
+  const bms = (meta?.broodmareSire ?? horse.broodmareSire ?? "").trim()
+  const bmsLine = (meta?.broodmareSireLine ?? horse.broodmareSireLine ?? "").trim()
+  const going = ((race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition ?? "").trim()
+  const isWet = going === "稍重" || going === "重" || going === "不良"
+  const isHeavy = going === "重" || going === "不良"
+  const distDiff = prevDist !== null ? race.distance - prevDist : null
+  let bmsHit: { label: string; points: number } | null = null
+  if (bms) {
+    if (isWet && TARGET5_BMS_WET_SPECIAL.has(bms)) {
+      bmsHit = { label: `母父特注(${bms}×道悪)`, points: 5 }
+    } else if (prevSurface === "芝" && race.surface === "ダート" && bms === "ブライアンズタイム") {
+      bmsHit = { label: "母父特注(ブライアンズタイム×芝→ダ)", points: 5 }
+    } else if (prevSurface === "ダート" && race.surface === "芝" && bms === "ディープインパクト") {
+      bmsHit = { label: "母父特注(ディープインパクト×ダ→芝)", points: 4 }
+    } else if (distDiff !== null && distDiff <= -200 && TARGET5_BMS_SHORTEN_SPECIAL.has(bms)) {
+      bmsHit = { label: `母父特注(${bms}×距離短縮)`, points: 4 }
+    } else if (distDiff !== null && distDiff >= 200 && TARGET5_BMS_EXTEND_SPECIAL.has(bms)) {
+      bmsHit = { label: `母父特注(${bms}×距離延長)`, points: 4 }
+    }
+  }
+  if (!bmsHit && isHeavy && bmsLine === "キングカメハメハ系") {
+    bmsHit = { label: "母父系統特注(キングカメハメハ系×重不良)", points: 4 }
+  }
+  if (bmsHit) {
+    items.push({
+      key: "bms",
+      label: bmsHit.label,
+      points: bmsHit.points,
+      isTreasure: true,
+    })
+  }
+
+  const totalPoints = items.reduce((sum, it) => sum + it.points, 0)
+  const hasTreasureHit = items.some((it) => it.isTreasure)
+  return {
+    items,
+    totalPoints,
+    hasTreasureHit,
+    isTopJockeyUpgrade,
+    isTopJockeyAxisBoost,
+    isTopJockeyDoubleDigitExempt,
+    isCloseMarginDoubleDigitExempt,
+    hasBmsTreasure: Boolean(bmsHit),
+  }
+}
+
 /**
  * 過去42万走実測統計に基づく「前走二桁着順（10着以下）×今走4番人気以下×お宝非該当」の減点補正および◎除外判定。
  * ・前走14着以下: -8点 / 前走10〜13着: -6点
  * ・今走1〜3番人気、人気未確定かつAI勝率5.0%以上、お宝9系統のいずれかに該当、前走着順欠損時は対象外。
+ * ・免除追加（5年実測統計）：前走10着以下でも着差0.5秒以内（複勝回収89.5〜90.6%）、または非トップ→トップ騎手乗り替わり（単勝回収106.7%・複勝回収90.0%）は免除。
  */
 export function resolvePrevDoubleDigitLongshotPenalty(
-  horse: Pick<UpcomingHorse, "prevFinish" | "popularity">,
-  treasures: TreasureFilterBundle | null | undefined,
+  horse: Pick<UpcomingHorse, "prevFinish" | "popularity"> &
+    Partial<Pick<UpcomingHorse, "prevMarginSec" | "jockey" | "prevJockey" | "priorJockeys" | "careerHistory">>,
+  treasures: (TreasureFilterBundle & { prevJockey?: string | null }) | null | undefined,
   ai?: Pick<AiHorsePredictionRecord, "aiWinProb"> | null
 ): { excluded: boolean; points: number; label: string } {
   const pf = horse.prevFinish
   if (pf === null || !Number.isFinite(pf) || pf < 10) {
+    return { excluded: false, points: 0, label: "" }
+  }
+  // 免除1：前走10着以下でも勝ち馬とのタイム差0.5秒以内
+  const pm = horse.prevMarginSec
+  if (typeof pm === "number" && Number.isFinite(pm) && pm > 0 && pm <= 0.5) {
+    return { excluded: false, points: 0, label: "" }
+  }
+  // 免除2：前走10着以下でも非トップ騎手→トップ騎手への乗り替わり
+  const resolvedPrevJockey =
+    (treasures?.prevJockey && treasures.prevJockey.trim()) ||
+    (horse.prevJockey && horse.prevJockey.trim()) ||
+    (horse.priorJockeys && horse.priorJockeys[0] ? String(horse.priorJockeys[0]).trim() : "") ||
+    (horse.careerHistory?.prev?.jockey ? String(horse.careerHistory.prev.jockey).trim() : "") ||
+    null
+  if (isTarget5TopJockeyUpgrade(horse.jockey, resolvedPrevJockey)) {
     return { excluded: false, points: 0, label: "" }
   }
   const hasPop = Number.isFinite(horse.popularity) && horse.popularity >= 1
@@ -2004,11 +2321,17 @@ function buildTransparentScore(args: {
   gradedPaceTreasure?: GradedPaceTreasureSummary
   dirtOuterDebut?: DirtOuterDebutSummary
   bestCourseClass?: string | null
+  prevFirst3f?: number | null
+  prevRunningStyle?: string | null
+  prevJockey?: string | null
+  broodmareSire?: string | null
+  broodmareSireLine?: string | null
   trainingInfo?: TrainingMeta | null
 }): {
   score: number
   jockeyGateDanger: boolean
   scoreBreakdown: ScoreBreakdown
+  target5: Target5IndicatorsResult
 } {
   const { race, legacy, horse, ai, aiRank, isTopEv, statBadges, modal15 } = args
   const profile = resolveCourseProfile(race)
@@ -2209,7 +2532,27 @@ function buildTransparentScore(args: {
   if (winOdds >= MAX_TOP3_ODDS) {
     minusItems.push({ label: "単勝100倍以上（◎〜▲除外）", points: -5, kind: "minus" })
   }
-  const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(horse, args, ai)
+  const target5 = resolveTarget5IndicatorsBonus({
+    horse,
+    race,
+    meta: {
+      prevFirst3f: args.prevFirst3f,
+      prevRunningStyle: args.prevRunningStyle,
+      prevJockey: args.prevJockey,
+      broodmareSire: args.broodmareSire,
+      broodmareSireLine: args.broodmareSireLine,
+    },
+    ai,
+  })
+  for (const tItem of target5.items) {
+    plusItems.push({ label: tItem.label, points: tItem.points, kind: "plus" })
+  }
+
+  const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
+    horse,
+    { ...args, prevJockey: args.prevJockey },
+    ai
+  )
   if (prevDoubleDigit.excluded) {
     minusItems.push({
       label: prevDoubleDigit.label,
@@ -2231,6 +2574,7 @@ function buildTransparentScore(args: {
   return {
     score,
     jockeyGateDanger,
+    target5,
     scoreBreakdown: {
       courseProfileId: profile.id,
       courseProfileLabel: profile.label,
@@ -2298,9 +2642,18 @@ export function applyStatBadgesToEvaluated(
       gradedPaceTreasure: entry.evaluation.gradedPaceTreasure,
       dirtOuterDebut: entry.evaluation.dirtOuterDebut,
       bestCourseClass: entry.evaluation.bestCourseClass ?? horse.bestCourseClass ?? null,
+      prevFirst3f: entry.evaluation.prevFirst3f ?? horse.prevFirst3f ?? null,
+      prevRunningStyle: entry.evaluation.prevRunningStyle ?? null,
+      prevJockey: entry.evaluation.prevJockey ?? horse.prevJockey ?? null,
+      broodmareSire: entry.evaluation.broodmareSire ?? horse.broodmareSire ?? null,
+      broodmareSireLine: entry.evaluation.broodmareSireLine ?? horse.broodmareSireLine ?? null,
       trainingInfo,
     })
-    const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(horse, entry.evaluation, validAi)
+    const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
+      horse,
+      { ...entry.evaluation, prevJockey: entry.evaluation.prevJockey ?? horse.prevJockey ?? null },
+      validAi
+    )
     const m15ForCb = entry.evaluation.modal15
     const cbCold = m15ForCb ? m15ForCb.coldCount : (entry.evaluation.lowRoiCount ?? 0)
     const courseBaseline = resolveCourseBaselineBonus(
@@ -2359,6 +2712,7 @@ export function applyStatBadgesToEvaluated(
         highRoiCount: m15 ? m15.hotCount : entry.evaluation.highRoiCount,
         jockeyGateDanger: next.jockeyGateDanger,
         scoreBreakdown: next.scoreBreakdown,
+        target5: next.target5,
         modal15: m15,
         pedigreeTurf: entry.evaluation.pedigreeTurf,
         cushionPedigree: entry.evaluation.cushionPedigree,
@@ -2465,7 +2819,8 @@ export function evaluateRace(
 
     const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
     const bestCourseClass = resolveBestCourseClassFromEntries(horse, race, entries)
-    const { score, jockeyGateDanger, scoreBreakdown } = buildTransparentScore({
+    const pitMeta = previousRacePitMeta(entries, horse, race.meetingDate)
+    const { score, jockeyGateDanger, scoreBreakdown, target5 } = buildTransparentScore({
       race,
       legacy,
       horse,
@@ -2484,6 +2839,11 @@ export function evaluateRace(
       gradedPaceTreasure,
       dirtOuterDebut,
       bestCourseClass,
+      prevFirst3f: pitMeta.prevFirst3f,
+      prevRunningStyle: pitMeta.prevRunningStyle,
+      prevJockey: pitMeta.prevJockey,
+      broodmareSire: pitMeta.broodmareSire,
+      broodmareSireLine: pitMeta.broodmareSireLine,
       trainingInfo,
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
@@ -2498,6 +2858,7 @@ export function evaluateRace(
         reboundFrontRunner,
         gradedPaceTreasure,
         dirtOuterDebut,
+        prevJockey: pitMeta.prevJockey,
       },
       validAi
     )
@@ -2547,6 +2908,7 @@ export function evaluateRace(
         highRoiCount: modal15.hotCount,
         jockeyGateDanger,
         scoreBreakdown,
+        target5,
         modal15,
         pedigreeTurf,
         cushionPedigree,
@@ -2558,7 +2920,7 @@ export function evaluateRace(
         gradedPaceTreasure,
         dirtOuterDebut,
         prevSpeedIndex: resolvedPrevSpeedByKey.get(key) ?? null,
-        ...previousRacePitMeta(entries, horse, race.meetingDate),
+        ...pitMeta,
         bestCourseClass,
         jockey: nextJockey,
       },
