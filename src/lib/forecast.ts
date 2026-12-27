@@ -731,6 +731,9 @@ export function selectMarks(
   const prevSpeedTop2Set = new Set<ScoredHorse>(
     hasMeaningfulSpeedSpread ? speedValid.slice(0, 2).map((entry) => entry.row) : []
   )
+  const prevSpeedTop3Set = new Set<ScoredHorse>(
+    hasMeaningfulSpeedSpread ? speedValid.slice(0, 3).map((entry) => entry.row) : []
+  )
 
   const courseTimeEntries = active
     .map((row) => ({ row, sec: row.horse.bestCourseTimeSec }))
@@ -1093,17 +1096,56 @@ export function selectMarks(
       take(chosen, hoshiSorted[0])
     }
 
-    // △（連下）：完全地雷を除外し、AI勝率2〜5位・AIスコア2〜5位・注目2軸+(注意1軸以下)から選出
+    // △（連下）：完全地雷を除外し、AI勝率2〜5位・AIスコア2〜5位・案C4（注意4軸以下の狙い目2〜3個×実力相乗／過剰4個以上単独減衰）で選出
     const deltaRemaining = active.filter(
       (row) => !chosen.includes(row) && !isRowCompleteMinefield(row) && !isDeadThirdCandidate(row)
     )
+    const deltaStrengthCountOf = (row: ScoredHorse): { strCount: number; hasWin10: boolean } => {
+      let strCount = 0
+      const plusItems = row.evaluation.scoreBreakdown?.plusItems ?? []
+      const hasSpeedBacking =
+        prevSpeedTop3Set.has(row) ||
+        plusItems.some((item) => item.label.includes("基準指数+3超"))
+      if (hasSpeedBacking) strCount += 1
+      const hasScoreA =
+        (Number.isFinite(row.evaluation.score) && row.evaluation.score >= 68) ||
+        row.evaluation.rank === "S" ||
+        row.evaluation.rank === "A"
+      if (hasScoreA) strCount += 1
+      const aiProb = aiFor(row.horse)?.aiWinProb
+      const hasWin10 = typeof aiProb === "number" && Number.isFinite(aiProb) && aiProb >= 0.1
+      if (hasWin10) strCount += 1
+      const ctRank = courseTimeRankByRow.get(row)
+      const hasTimeBacking =
+        (typeof ctRank === "number" && ctRank <= 2) ||
+        plusItems.some((item) => item.label.includes("基準タイム超え")) ||
+        row.evaluation.tags.some((tag) => tag.includes("持ちタイム最速") || tag.includes("持ちタイム上位"))
+      if (hasTimeBacking) strCount += 1
+      return { strCount, hasWin10 }
+    }
     const deltaCoreScore = (row: ScoredHorse): number => {
       let c = 0
       const awr = aiWinRankByRow.get(row) ?? 99
       if (awr >= 2 && awr <= 5) c += 2
       const sr = scoreRankByRow.get(row) ?? 99
       if (sr >= 2 && sr <= 5) c += 2
-      if (hotCountOf(row) >= 2 && coldCountOf(row) <= 1) c += 2
+      // 案C4（直近5年間16,529R・22.9万走厳密PIT最適）：
+      // 注意4軸以下を対象に、「狙い目2〜3個×実力指標あり」+3点、「AI勝率10%以上 または 実力2指標以上」+2点、
+      // 「注意1軸以下かつ狙い目2〜3個単独」+1点、実力裏付けのない「狙い目4個以上の過剰単独」を-1点減衰
+      const hot = hotCountOf(row)
+      const cold = effectiveColdCountOf(row)
+      if (cold <= BATSU_FORCE_COLD_AXES) {
+        const { strCount, hasWin10 } = deltaStrengthCountOf(row)
+        if (hot >= 2 && hot <= 3 && strCount >= 1) {
+          c += 3
+        } else if (hasWin10 || strCount >= 2) {
+          c += 2
+        } else if (cold <= 1 && hot >= 2 && hot <= 3) {
+          c += 1
+        } else if (hot >= 4 && strCount === 0) {
+          c -= 1
+        }
+      }
       if (isMid4to8Interval(row)) c += 1
       const ag = prevAgariRankOf(row)
       if (ag !== null && ag >= 1 && ag <= HIMO_DELTA_LAST3F_MAX_RANK) c += 1

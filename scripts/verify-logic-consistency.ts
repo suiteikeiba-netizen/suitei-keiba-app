@@ -7238,6 +7238,106 @@ async function main() {
     failures: c40Failures,
   })
 
+  // --- 41. 案C4（deltaCoreScore：注意4軸以下対象・狙い目2〜3個×実力相乗+3／勝率10%or実力2指標+2／過剰4+無裏付け-1）防衛ロック ---
+  const c41Details: string[] = []
+  const c41Failures: string[] = []
+  {
+    type Row41 = Parameters<typeof selectMarks>[0][number]
+    const mkHorse41 = (
+      num: number,
+      score: number,
+      prob: number,
+      winOdds: number,
+      hot: number,
+      cold: number,
+      prevSpeedIndex: number,
+      bestCourseTimeSec: number | null,
+      pureScoreOverride?: number
+    ): Row41 => {
+      const horse = makeHorse({
+        number: num,
+        name: `テストC4_${num}`,
+        popularity: num,
+        winOdds,
+        prevSpeedIndex,
+        bestCourseTimeSec,
+        interval: "中2週",
+      })
+      const rank: "S" | "A" | "B" | "C" = score >= 76 ? "S" : score >= 68 ? "A" : score >= 58 ? "B" : "C"
+      return {
+        horse,
+        evaluation: {
+          score,
+          baseScore: score,
+          rank,
+          badge: null,
+          lowRoi: cold >= 3,
+          lowRoiCount: cold,
+          highRoiCount: hot,
+          goodFactorCount: hot,
+          tags: [],
+          jockey: { score: 58, reason: "標準" },
+          course: { score: 58, reason: "標準" },
+          form: { score: 58, reason: "標準" },
+          prevSpeedIndex,
+          modal15: {
+            pureScore: pureScoreOverride ?? hot - cold,
+            hotCount: hot,
+            coldCount: cold,
+            items: [],
+          },
+        } as unknown as Row41["evaluation"],
+      }
+    }
+    // 1〜4番が上位4印(◎○▲☆)に収まるよう調整（3番=純粋15軸4で▲、4番=EV112%で☆）。
+    // 残る5番（狙い目5個・実力裏付けなし・注意0 → -1減衰）と6番（注意2軸・狙い目2個・指数3位内 → +3相乗）がdeltaSortedで直接対決し、
+    // 案C4により6番が△に選出されること
+    const rows41: Row41[] = [
+      mkHorse41(1, 78, 0.28, 3.0, 2, 0, 72, 95.0),
+      mkHorse41(2, 74, 0.20, 4.2, 2, 0, 70, 95.2),
+      mkHorse41(3, 71, 0.14, 6.2, 4, 0, 66, 95.8, 4),
+      mkHorse41(4, 69, 0.12, 9.3, 1, 0, 65, 96.0, 1),
+      mkHorse41(5, 62, 0.05, 17.0, 5, 0, 52, null, 6), // 過剰狙い目5個・実力裏付けなし -> -1減衰
+      mkHorse41(6, 61, 0.06, 14.5, 2, 2, 69, null, 0), // 注意2軸・狙い目2個・指数3位内(実力あり) -> +3相乗
+      mkHorse41(7, 55, 0.03, 28.0, 0, 1, 50, null, -1),
+    ]
+    const ai41 = makeAiBundle("2026-12-27|中山|10", [
+      { number: 1, name: "テストC4_1", prob: 0.28, odds: 3.0, expectedRoi: 84, evComputable: true },
+      { number: 2, name: "テストC4_2", prob: 0.20, odds: 4.2, expectedRoi: 84, evComputable: true },
+      { number: 3, name: "テストC4_3", prob: 0.14, odds: 6.2, expectedRoi: 87, evComputable: true },
+      { number: 4, name: "テストC4_4", prob: 0.12, odds: 9.3, expectedRoi: 112, evComputable: true },
+      { number: 5, name: "テストC4_5", prob: 0.05, odds: 17.0, expectedRoi: 85, evComputable: true },
+      { number: 6, name: "テストC4_6", prob: 0.06, odds: 14.5, expectedRoi: 87, evComputable: true },
+      { number: 7, name: "テストC4_7", prob: 0.03, odds: 28.0, expectedRoi: 84, evComputable: true },
+    ])
+    const marks41 = selectMarks(rows41, ai41, {
+      surface: "芝",
+      distance: 1600,
+      venue: "中山",
+      trackCondition: "良",
+      meetingDate: "2026-12-27",
+      diagnosisLevel: "本命戦",
+    })
+    const delta41 = marks41.find((m) => m.mark === "△")
+    if (!delta41 || delta41.number !== 6) {
+      c41Failures.push(
+        `案C4(狙い目2〜3個×実力相乗+3 vs 過剰狙い目5個無裏付け-1)で6番が△に選出されていない (実際=${delta41 ? `${delta41.number}番` : "なし"}, marks=${marks41.map((m) => `${m.mark}${m.number}`).join(",")})`
+      )
+    }
+    if (c41Failures.length === 0) {
+      c41Details.push(
+        `案C4（注意4軸以下対象・狙い目2〜3個×実力相乗+3／過剰4+無裏付け-1）で6番(△)が5番(過剰単独)を上回る動作を確認`
+      )
+    }
+  }
+  results.push({
+    id: "41",
+    title: "案C4（deltaCoreScore：注意4軸以下対象・狙い目2〜3個×実力相乗+3・過剰単独-1）防衛ロック",
+    passed: c41Failures.length === 0,
+    details: c41Details,
+    failures: c41Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")
