@@ -91,6 +91,18 @@ const ExpectancySpotlight = dynamic(() => import("@/components/expectancy-ten").
   loading: () => null,
 })
 
+const SILENT_RESULT_REFRESH_MS = 60_000
+
+function isWithinRacingHoursJst(now = new Date()): boolean {
+  const jst = new Date(now.getTime() + 9 * 60 * 60 * 1000)
+  const mins = jst.getUTCHours() * 60 + jst.getUTCMinutes()
+  return mins >= 9 * 60 + 30 && mins <= 16 * 60 + 40
+}
+
+function todayIsoJst(now = new Date()): string {
+  return new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10)
+}
+
 function spotlightShowsCompleteTen(data: { days?: SpotlightDayResult[] } | null | undefined): boolean {
   if (!data?.days?.length) return false
   return data.days.some((day) => isHybridTop10Complete(day.picks))
@@ -751,6 +763,20 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     void import("@/components/card-board")
   }, [])
 
+  const hasUnconfirmedSpotlightRef = useRef(false)
+  const hasUnconfirmedRoiRef = useRef(false)
+
+  useEffect(() => {
+    const today = todayIsoJst()
+    const days = spotlight?.days ?? []
+    const todayDay = days.find((d) => d.date === today)
+    hasUnconfirmedSpotlightRef.current = Boolean(
+      todayDay &&
+        (todayDay.picks.length === 0 ||
+          todayDay.picks.some((p) => !p.scratched && (p.finish === null || p.finish === undefined)))
+    )
+  }, [spotlight])
+
   useEffect(() => {
     if (holdHeavy || !isTop10Open) return
     let cancel = false
@@ -763,20 +789,20 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     }>(spotlightUrl)
     if (peekedSpotlight) setSpotlight(peekedSpotlight)
     let retryTimer: ReturnType<typeof setTimeout> | null = null
-    const fetchSpotlight = (attempt: number) => {
+    const fetchSpotlight = (attempt: number, silent = false) => {
       cachedJson<{
         days?: SpotlightDayResult[]
         entries?: RaceEntry[]
         races?: UpcomingRace[]
         oddsPending?: boolean
-      }>(spotlightUrl)
+      }>(spotlightUrl, "high", silent ? 0 : undefined)
         .then((data) => {
           if (cancel) return
           setSpotlight(data)
           if (isTop10Open) setPageError(null)
         })
         .catch((error: unknown) => {
-          if (cancel) return
+          if (cancel || silent) return
           if (peekedSpotlight && (peekedSpotlight.days?.length ?? 0) > 0) return
           if (attempt < 1) {
             retryTimer = setTimeout(() => {
@@ -793,12 +819,19 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
     const onSpotlightVisibility = () => {
       if (document.visibilityState !== "visible") return
       dropCachedJson(spotlightUrl)
-      fetchSpotlight(0)
+      fetchSpotlight(0, true)
     }
+    const silentTimer = setInterval(() => {
+      if (cancel || document.visibilityState !== "visible") return
+      if (!isWithinRacingHoursJst() || !hasUnconfirmedSpotlightRef.current) return
+      dropCachedJson(spotlightUrl)
+      fetchSpotlight(0, true)
+    }, SILENT_RESULT_REFRESH_MS)
     document.addEventListener("visibilitychange", onSpotlightVisibility)
     return () => {
       cancel = true
       if (retryTimer !== null) clearTimeout(retryTimer)
+      clearInterval(silentTimer)
       document.removeEventListener("visibilitychange", onSpotlightVisibility)
     }
   }, [holdHeavy, isTop10Open])
@@ -806,6 +839,23 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
   const boardRaces = useMemo(() => cardBundle?.races ?? [], [cardBundle])
   const cardReady = Boolean(cardBundle)
   const cardStatus = "出走表を読み込み中…"
+
+  useEffect(() => {
+    const today = todayIsoJst()
+    const todayBoardRaces = boardRaces.filter((r) => r.meetingDate === today)
+    if (todayBoardRaces.length > 0) {
+      hasUnconfirmedRoiRef.current = todayBoardRaces.some((r) => !r.payouts || r.payouts.length === 0)
+      return
+    }
+    if (hasUnconfirmedSpotlightRef.current) {
+      hasUnconfirmedRoiRef.current = true
+      return
+    }
+    const jstDow = new Date(Date.now() + 9 * 60 * 60 * 1000).getUTCDay()
+    const isWeekend = jstDow === 0 || jstDow === 6
+    const todayPlanCount = (roiRecords?.planRaces ?? []).filter((r) => r.date === today).length
+    hasUnconfirmedRoiRef.current = isWeekend && todayPlanCount < 36
+  }, [boardRaces, roiRecords, spotlight])
 
   const hasLabResult =
     (view === "jockey" && Boolean(jockeyName)) ||
@@ -852,9 +902,16 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
       dropCachedJson(roiUrl)
       fetchRoi(true)
     }
+    const silentRoiTimer = setInterval(() => {
+      if (cancel || document.visibilityState !== "visible") return
+      if (!isWithinRacingHoursJst() || !hasUnconfirmedRoiRef.current) return
+      dropCachedJson(roiUrl)
+      fetchRoi(true)
+    }, SILENT_RESULT_REFRESH_MS)
     document.addEventListener("visibilitychange", onRoiVisibility)
     return () => {
       cancel = true
+      clearInterval(silentRoiTimer)
       document.removeEventListener("visibilitychange", onRoiVisibility)
     }
   }, [holdHeavy, isHomeView])

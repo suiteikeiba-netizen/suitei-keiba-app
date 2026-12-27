@@ -103,10 +103,10 @@ const RESPONSE_CACHE_MS = 60 * 1000
  * 他開催場の出走表・全頭評価。過去成績集計と未閲覧レースの計算結果で、
  * 120秒で捨てると次の人が再び数秒待つ。オッズもこの計算スナップショットに含まれる。
  */
-// 未ロック（発走10分前まで）のサーバー計算結果は10分保持。発走10分前ロック後は EDGE_CACHE_LOCKED 等で即確定データを返す。
-const CARD_REVALIDATE_SECONDS = 600
-if (CARD_REVALIDATE_SECONDS > 600) {
-  throw new Error("CARD_REVALIDATE_SECONDS は600秒を超えられません。")
+// 確定結果の即時自動反映のため未ロック・当日データのサーバーキャッシュ有効期限は60秒。DB無応答時フォールバック保護・ロック済データ保護は維持。
+const CARD_REVALIDATE_SECONDS = 60
+if (CARD_REVALIDATE_SECONDS > 60) {
+  throw new Error("CARD_REVALIDATE_SECONDS は60秒を超えられません。")
 }
 /** 1レース payload 計算時の各 Supabase スライス。超過時は空で続行し part=race 全体のハングを防ぐ。 */
 const RACE_DB_STEP_TIMEOUT_MS = 10_000
@@ -1163,6 +1163,9 @@ function buildEvalSnapByKey(evaluated: RacePayload["analysis"]["evaluated"]): Pa
   const evalByKey: Parameters<typeof buildStatBoard>[1] = {}
   for (const row of evaluated) {
     const snap = {
+      score: row.evaluation.score,
+      rank: row.evaluation.rank,
+      isTopJockeyAxisBoost: Boolean(row.evaluation.target5?.isTopJockeyAxisBoost),
       lowRoiCount: row.evaluation.lowRoiCount ?? 0,
       highRoiCount: row.evaluation.highRoiCount ?? 0,
       goodFactorCount: row.evaluation.goodFactorCount ?? 0,

@@ -54,6 +54,9 @@ function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiR
         const evalByKey: Parameters<typeof buildStatBoard>[1] = {}
         for (const row of analysis.evaluated) {
           const snap = {
+            score: row.evaluation.score,
+            rank: row.evaluation.rank,
+            isTopJockeyAxisBoost: Boolean(row.evaluation.target5?.isTopJockeyAxisBoost),
             lowRoiCount: row.evaluation.lowRoiCount ?? 0,
             highRoiCount: row.evaluation.highRoiCount ?? 0,
             goodFactorCount: row.evaluation.goodFactorCount ?? 0,

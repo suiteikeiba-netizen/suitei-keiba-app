@@ -539,6 +539,9 @@ function evalSnapByScored(scored: ReturnType<typeof evaluateRace>) {
   const map: Record<string, Parameters<typeof buildStatBoard>[1][string]> = {}
   for (const row of scored) {
     const snap = {
+      score: row.evaluation.score,
+      rank: row.evaluation.rank,
+      isTopJockeyAxisBoost: Boolean(row.evaluation.target5?.isTopJockeyAxisBoost),
       lowRoiCount: row.evaluation.lowRoiCount ?? 0,
       highRoiCount: row.evaluation.highRoiCount ?? 0,
       goodFactorCount: row.evaluation.goodFactorCount ?? 0,

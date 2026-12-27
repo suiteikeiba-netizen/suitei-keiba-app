@@ -711,6 +711,9 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
   const map: Record<
     string,
     {
+      score?: number
+      rank?: "S" | "A" | "B" | "C"
+      isTopJockeyAxisBoost?: boolean
       lowRoiCount: number
       highRoiCount: number
       goodFactorCount: number
@@ -732,6 +735,9 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
   > = {}
   for (const row of rows) {
     const snap = {
+      score: row.evaluation.score,
+      rank: row.evaluation.rank,
+      isTopJockeyAxisBoost: Boolean(row.evaluation.target5?.isTopJockeyAxisBoost),
       lowRoiCount: row.evaluation.lowRoiCount ?? 0,
       highRoiCount: row.evaluation.highRoiCount ?? 0,
       goodFactorCount: row.evaluation.goodFactorCount ?? 0,

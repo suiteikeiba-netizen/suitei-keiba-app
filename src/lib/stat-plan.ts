@@ -81,9 +81,17 @@ const HOLE_ODDS_MIN = 10
 const HOLE_ODDS_MAX = 100
 export const ROLE_TRIO_F2_POINTS = 3
 export const ROLE_TRIO_F3_POINTS = 7
-export const ROLE_TRIFECTA_T1_POINTS = 9
-export const ROLE_TRIFECTA_T2_POINTS = 15
-/** 2連系（馬連：冬以外 ／ 馬単：全季節）の1強・拮抗分岐スコア差（8pt未満で2頭軸フォーメーション）。 */
+/** 3連単（案T1+T2圧縮）：S評価鉄板軸の1着固定（◎ → ○▲ → ○▲☆△）最大6点 */
+export const ROLE_TRIFECTA_T1_POINTS = 6
+/** 3連単（案T1+T2圧縮）：見送り条件通過後の波乱スイッチ発動時・厳選6点（15点膨張を廃止） */
+export const ROLE_TRIFECTA_T2_POINTS = 6
+/** 馬単（案U1+U2圧縮）：S評価またはトップ騎手連対軸強化かつ差大時の◎1着固定3点 */
+export const EXACTA_FIXED_AXIS_POINTS = 3
+/** 馬単（案U1+U2圧縮）：接戦または中波乱以上時の◎○折り返し計4点（◎1着2点＋○1着2点） */
+export const EXACTA_REVERSAL_POINTS = 4
+/** 3連系（3連複・3連単）の最小出走頭数（7頭以下の少頭数は見送り厳守） */
+export const TRIO_MIN_FIELD_SIZE = 8
+/** 2連系（馬連：冬以外 ／ 馬単：全季節）の1強・拮抗分岐スコア差（8pt未満で接戦扱い）。 */
 export const PAIR_CLOSE_SCORE_DIFF_THRESHOLD = 8
 /** 5年PIT実測（16,617R）で1番人気敗退率・10万馬券率が跳ね上がる4番人気以下（単勝8.0倍以上）の基準スピード指数超え頭数しきい値。 */
 export const UPSET_MID_HOLE_SPEED_OVER_THRESHOLD = 3
@@ -216,6 +224,8 @@ export type StatMaterials = {
 
 type EvalSnap = {
   score?: number
+  rank?: "S" | "A" | "B" | "C"
+  isTopJockeyAxisBoost?: boolean
   lowRoiCount: number
   highRoiCount: number
   goodFactorCount: number
@@ -265,6 +275,8 @@ type Signal = {
   hotBadgeCount: number
   aiProb: number
   markScore: number | null
+  rank: "S" | "A" | "B" | "C"
+  isTopJockeyAxisBoost: boolean
   pureModalScore: number
   modalHotCount: number
   modalColdCount: number
@@ -676,14 +688,22 @@ export type TrioTrifectaDecision = {
 }
 
 /**
- * 3連系（3連複F2 3点・3連単T1 9点）の積極提示／見送り判定：
- * ・見送り（2連系・単複優先）：ダート1400m以下、堅め（低波乱）、大波乱（高波乱：単複・ワイド優先）
+ * 3連系（3連複F2/F3・厳選3連単6点）の積極提示／見送り判定：
+ * ・見送り厳守（2連系・単複優先）：少頭数（7頭以下）、ダート1400m以下、堅め（低波乱）、大波乱（高波乱）
  * ・積極提示：中波乱、または（波乱度未確定時の）芝1400m以下・ダート1600m以上
+ * ※波乱スイッチ発動時であっても、ここでの見送り判定はバイパスせず厳守する。
  */
 export function resolveTrioTrifectaDecision(
   race: Pick<UpcomingRace, "surface" | "distance">,
-  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null,
+  fieldCount?: number
 ): TrioTrifectaDecision {
+  if (typeof fieldCount === "number" && fieldCount > 0 && fieldCount < TRIO_MIN_FIELD_SIZE) {
+    return {
+      enabled: false,
+      reason: "少頭数（7頭以下）のため3連系見送り（2連系・単複優先）",
+    }
+  }
   if (race.surface === "ダート" && race.distance <= 1400) {
     return {
       enabled: false,
@@ -709,7 +729,7 @@ export function resolveTrioTrifectaDecision(
   ) {
     return {
       enabled: true,
-      reason: "3連複F2(3点)＋3連単T1(9点)対象条件",
+      reason: "3連複F2(3点)＋厳選3連単(6点)対象条件",
     }
   }
   return {
@@ -755,18 +775,20 @@ function buildRoleTrioTickets(head: Signal, signals: Signal[], expanded = false)
 }
 
 /**
- * 3連単フォーメーション生成：
- * ・通常（T1）：◎ → ○▲☆ → ○▲☆△（最大9点）
- * ・勝負レース（S/A評価・T2）：T1(9点) ＋ ○ → ◎▲ → ◎▲☆△(6点)（最大15点・完全地雷排除）
+ * 3連単フォーメーション生成（案T1+T2圧縮・見送り厳守）：
+ * ・S評価鉄板軸の1着固定（T1）：◎ → ○▲ → ○▲☆△（最大6点）
+ * ・S評価不在時は3連単を見送り（0点）。15点買いの膨張は廃止。
  */
-function buildRoleTrifectaTickets(head: Signal, signals: Signal[], expanded = false): StatTicket[] {
+function buildRoleTrifectaTickets(head: Signal, signals: Signal[]): StatTicket[] {
   if (head.horse.number <= 0) return []
+  if (head.rank !== "S") return []
   const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
-  const secondRow = [taikou, sankaku, hoshi].filter((s): s is Signal => s !== null && s.horse.number > 0)
+  const secondRow = [taikou, sankaku].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const thirdRow = [taikou, sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
   const tickets: StatTicket[] = []
   const seen = new Set<string>()
   const pushTrifecta = (f: Signal, s: Signal, t: Signal) => {
+    if (tickets.length >= ROLE_TRIFECTA_T1_POINTS) return
     if (f.horse.number === s.horse.number || f.horse.number === t.horse.number || s.horse.number === t.horse.number) return
     const key = `${f.horse.number}>${s.horse.number}>${t.horse.number}`
     if (seen.has(key)) return
@@ -780,17 +802,6 @@ function buildRoleTrifectaTickets(head: Signal, signals: Signal[], expanded = fa
   for (const s of secondRow) {
     for (const t of thirdRow) {
       pushTrifecta(honmei, s, t)
-    }
-  }
-  if (expanded && taikou) {
-    const revSecond = [honmei, sankaku].filter((s): s is Signal => s !== null && s.horse.number > 0)
-    const revThird = [honmei, sankaku, hoshi, delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
-    for (const s of revSecond) {
-      for (const t of revThird) {
-        if (tickets.length >= ROLE_TRIFECTA_T2_POINTS) break
-        pushTrifecta(taikou, s, t)
-      }
-      if (tickets.length >= ROLE_TRIFECTA_T2_POINTS) break
     }
   }
   return tickets
@@ -850,36 +861,70 @@ function buildQuinellaTickets(head: Signal, partners: Signal[], useTwoAxis: bool
   return tickets
 }
 
-function buildExactaTickets(head: Signal, partners: Signal[], useTwoAxis: boolean): StatTicket[] {
+/**
+ * 馬単買い目生成（案U1+U2準拠・無条件8点買い廃止）：
+ * 1. 上位2頭（◎・○）の双方にS/A評価が不在の低信頼混戦、または低配当ガチガチ戦は見送り（0点）。
+ * 2. ◎がS評価またはトップ騎手連対軸強化（isTopJockeyAxisBoost）かつスコア差大（8pt以上）は「◎1着固定 3点」。
+ * 3. 接戦（スコア差8pt未満）または中波乱以上（中波乱・高波乱）の場合のみ「◎○折り返し 計4点（◎1着2点＋○1着2点）」。
+ * 4. 上記いずれにも該当しない低期待値ケースは馬単見送り（0点）。
+ */
+function buildExactaTickets(
+  head: Signal,
+  partners: Signal[],
+  isCloseMatch: boolean,
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
+): StatTicket[] {
   if (head.horse.number <= 0) return []
-  const { validPartners, axis2, pool } = resolvePairBranchContext(head, partners)
+  const { validPartners, axis2 } = resolvePairBranchContext(head, partners)
   if (validPartners.length === 0) return []
+
+  const isSA = (sig: Signal | null) => sig !== null && (sig.rank === "S" || sig.rank === "A")
+  if (!isSA(head) && !isSA(axis2)) return []
+
+  const headOdds = head.horse.winOdds
+  const axis2Odds = axis2?.horse.winOdds ?? 0
+  const isLowPayoutChalk =
+    (upsetTier === "低波乱" && headOdds > 0 && headOdds < 2.5) ||
+    (headOdds > 0 && headOdds < 1.8 && axis2Odds > 0 && axis2Odds < 4.0)
+  if (isLowPayoutChalk) return []
+
   const tickets: StatTicket[] = []
-  if (!useTwoAxis || !axis2) {
-    for (const p of validPartners) {
-      tickets.push({
-        kind: "馬単",
-        horses: [head.horse.number, p.horse.number],
-        text: `馬単 ${head.label}→${p.label}`,
-      })
+  const seen = new Set<string>()
+  const pushExacta = (first: Signal, second: Signal) => {
+    if (first.horse.number === second.horse.number) return
+    const key = `${first.horse.number}>${second.horse.number}`
+    if (seen.has(key)) return
+    seen.add(key)
+    tickets.push({
+      kind: "馬単",
+      horses: [first.horse.number, second.horse.number],
+      text: `馬単 ${first.label}→${second.label}`,
+    })
+  }
+
+  // 案U1: ◎がS評価またはトップ騎手連対軸強化かつスコア差大 → ◎1着固定 3点
+  if (!isCloseMatch && (head.rank === "S" || head.isTopJockeyAxisBoost)) {
+    for (const p of validPartners.slice(0, EXACTA_FIXED_AXIS_POINTS)) {
+      pushExacta(head, p)
     }
     return tickets
   }
-  const seen = new Set<string>()
-  for (const axis of [head, axis2]) {
-    for (const target of pool) {
-      if (axis.horse.number === target.horse.number) continue
-      const key = `${axis.horse.number}>${target.horse.number}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      tickets.push({
-        kind: "馬単",
-        horses: [axis.horse.number, target.horse.number],
-        text: `馬単 ${axis.label}→${target.label}`,
-      })
+
+  // 案U2: 接戦または中波乱以上 → ◎○折り返し 計4点（◎1着2点＋○1着2点）
+  const isMidOrHighUpset = upsetTier === "中波乱" || upsetTier === "高波乱"
+  if ((isCloseMatch || isMidOrHighUpset) && axis2) {
+    for (const p of validPartners.slice(0, 2)) {
+      pushExacta(head, p)
     }
+    const revTargets = [head, ...validPartners.filter((p) => p.horse.number !== axis2.horse.number)].slice(0, 2)
+    for (const target of revTargets) {
+      if (tickets.length >= EXACTA_REVERSAL_POINTS) break
+      pushExacta(axis2, target)
+    }
+    return tickets
   }
-  return tickets
+
+  return []
 }
 
 function buildGradedTickets(
@@ -887,7 +932,8 @@ function buildGradedTickets(
   partnerPool: Signal[],
   signals: Signal[],
   trioDecision: TrioTrifectaDecision,
-  isWinter: boolean
+  isWinter: boolean,
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
 ): StatTicket[] {
   if (head.horse.number <= 0) return []
   const partners = partnerPool.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number).slice(0, 5)
@@ -910,9 +956,9 @@ function buildGradedTickets(
   })
   // 馬連：冬は1頭軸流し固定、冬以外は1強/拮抗(8pt未満)分岐
   tickets.push(...buildQuinellaTickets(head, partners, !isWinter && isCloseMatch))
-  // 馬単：全季節で1強/拮抗(8pt未満)分岐
-  tickets.push(...buildExactaTickets(head, partners, isCloseMatch))
-  // 3連複F2(3点)＋3連単T1(9点)：得意条件のみ積極提示、見送り条件は2連系・単複優先
+  // 馬単：案U1+U2圧縮（◎1着固定3点 ／ 接戦・中波乱以上◎○折り返し4点 ／ 低信頼混戦・ガチガチ見送り）
+  tickets.push(...buildExactaTickets(head, partners, isCloseMatch, upsetTier))
+  // 3連複F2(3点)＋厳選3連単(S評価鉄板軸1着固定6点)：見送り条件厳守
   if (trioDecision.enabled) {
     tickets.push(...buildRoleTrioTickets(head, signals))
     tickets.push(...buildRoleTrifectaTickets(head, signals))
@@ -958,16 +1004,17 @@ function buildUpsetReversalTrioTickets(head: Signal, signals: Signal[]): StatTic
 }
 
 /**
- * 波乱スイッチ発動時・3連単中穴頭逆転フォーメーション（15点枠）：
+ * 波乱スイッチ発動時・3連単中穴頭逆転フォーメーション（厳選6点枠）：
+ * ・見送り条件（resolveTrioTrifectaDecision）通過後のみ発動。
  * ・1着：▲・☆ ／ 2着：▲・☆・○・◎ ／ 3着：▲・☆・○・◎・△
- * ・全順列から期待値順（AI勝率×EV補正）に上位15点を抽出。
+ * ・全順列から期待値順（AI勝率×EV補正）に上位6点を抽出（15点買いの膨張を廃止）。
  */
 function buildUpsetReversalTrifectaTickets(head: Signal, signals: Signal[]): StatTicket[] {
   const { honmei, taikou, sankaku, hoshi, delta } = resolveRoleFormationSlots(head, signals)
   const isOk = (s: Signal | null): s is Signal =>
     s !== null && s.horse.number > 0 && !s.completeMinefield && !s.measuredDanger
   const firstRow = [sankaku, hoshi].filter(isOk)
-  if (firstRow.length === 0) return buildRoleTrifectaTickets(head, signals, true)
+  if (firstRow.length === 0) return buildRoleTrifectaTickets(head, signals)
   const secondRow = [sankaku, hoshi, taikou, honmei].filter(isOk)
   const thirdRow = [sankaku, hoshi, taikou, honmei, delta].filter(isOk)
   const seen = new Set<string>()
@@ -1011,7 +1058,8 @@ function buildAiPlanFromAxis(
   pure15WinPick: Signal | null = null,
   battleGrade: BattleRaceGrade = "B",
   battleReasons: readonly string[] = [],
-  upsetSwitch?: UpsetSwitchResult | null
+  upsetSwitch?: UpsetSwitchResult | null,
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
 ): StatPlanView {
   if (head === null) {
     return emptyPlan("ai", aiTitle, "軸にできる印馬がいないため見送り")
@@ -1045,7 +1093,7 @@ function buildAiPlanFromAxis(
       if (sig.mark === "×") addCandidate(sig)
     }
     const topFivePartners = gradedPartners.slice(0, 5)
-    const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision, isWinter)
+    const tickets = buildGradedTickets(head, topFivePartners, signals, trioDecision, isWinter, upsetTier)
     const lines = planLines(tickets)
     if (tickets.length >= 2 && lines.length > 1) {
       const treasureNotes: string[] = []
@@ -1056,13 +1104,19 @@ function buildAiPlanFromAxis(
           treasureNotes.push(`${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`)
         }
       }
-      const trioLabel = trioDecision.enabled ? "・3連複F2(3点)・3連単T1(9点)" : `（${trioDecision.reason}）`
+      const exactaCnt = tickets.filter((t) => t.kind === "馬単").length
+      const trioCnt = tickets.filter((t) => t.kind === "3連複").length
+      const trifectaCnt = tickets.filter((t) => t.kind === "3連単").length
+      const exactaLabel = exactaCnt > 0 ? `・馬単${exactaCnt}` : ""
+      const trioLabel = trioDecision.enabled
+        ? `・3連複${trioCnt}${trifectaCnt > 0 ? `・3連単${trifectaCnt}` : "・3連単見送り"}`
+        : `（${trioDecision.reason}）`
       const baseLabel =
         pocketNote
           ? pocketNote
           : head.ev !== null && head.ev >= 100
-            ? `【重賞EV100%超・単勝期待値特化軸】重賞専用構成（単勝1・複勝1・馬連5・馬単5${trioLabel}）`
-            : `重賞専用構成（単勝1・複勝1・馬連5・馬単5${trioLabel}）`
+            ? `【重賞EV100%超・単勝期待値特化軸】重賞専用構成（単勝1・複勝1・馬連5${exactaLabel}${trioLabel}）`
+            : `重賞専用構成（単勝1・複勝1・馬連5${exactaLabel}${trioLabel}）`
       const evLabel = treasureNotes.length > 0 ? `${treasureNotes.join(" ／ ")} ／ ${baseLabel}` : baseLabel
       return {
         id: "ai",
@@ -1095,21 +1149,23 @@ function buildAiPlanFromAxis(
     }
     // 馬連：冬は1頭軸流し固定、冬以外は1強/拮抗(8pt未満)分岐
     baseTickets.push(...buildQuinellaTickets(head, normalPartners, !isWinter && isCloseMatch))
-    // 馬単：全季節で1強/拮抗(8pt未満)分岐（平場・乾坤一擲にも新規追加）
-    baseTickets.push(...buildExactaTickets(head, normalPartners, isCloseMatch))
+    // 馬単：案U1+U2圧縮（◎1着固定3点 ／ 接戦・中波乱以上◎○折り返し4点 ／ 低信頼混戦・ガチガチ見送り）
+    const exactaPartners = partnerPool.filter((p) => p.horse.number > 0 && p.horse.number !== head.horse.number)
+    baseTickets.push(...buildExactaTickets(head, exactaPartners, isCloseMatch, upsetTier))
   }
   const expanded = battleGrade === "S" || battleGrade === "A"
   const upsetActive = Boolean(upsetSwitch?.active)
-  const roleTrio = upsetActive
-    ? buildUpsetReversalTrioTickets(head, signals)
-    : trioDecision.enabled
-      ? buildRoleTrioTickets(head, signals, expanded)
-      : []
-  const roleTrifecta = upsetActive
-    ? buildUpsetReversalTrifectaTickets(head, signals)
-    : trioDecision.enabled
-      ? buildRoleTrifectaTickets(head, signals, expanded)
-      : []
+  // 案T1+T2-見送り厳守：upsetSwitch発動時であっても resolveTrioTrifectaDecision の見送り条件をバイパスしない
+  const roleTrio = !trioDecision.enabled
+    ? []
+    : upsetActive
+      ? buildUpsetReversalTrioTickets(head, signals)
+      : buildRoleTrioTickets(head, signals, expanded)
+  const roleTrifecta = !trioDecision.enabled
+    ? []
+    : upsetActive
+      ? buildUpsetReversalTrifectaTickets(head, signals)
+      : buildRoleTrifectaTickets(head, signals)
   const tickets = [...prependPure15Win(baseTickets), ...roleTrio, ...roleTrifecta]
   const lines = planLines(tickets)
   if (tickets.length >= 2 && lines.length > 1) {
@@ -1121,14 +1177,14 @@ function buildAiPlanFromAxis(
           ? `${DIRT_OUTER_DEBUT_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
           : `${GRADED_PACE_TREASURE_KENKON_TAG}${sig.horse.number}番${sig.horse.name}`
       )
-    const upsetNote = upsetActive && upsetSwitch
+    const upsetNote = upsetActive && upsetSwitch && trioDecision.enabled
       ? `【波乱スイッチ発動・中穴▲☆逆転フォーメーション】不安(${upsetSwitch.favAnxietyReasons[0] ?? ""})×根拠(${upsetSwitch.midHoleEvidenceReasons[0] ?? ""})`
       : ""
     const battleNote =
       expanded && battleReasons.length > 0
         ? `【勝負レース${battleGrade}評価】${battleReasons.slice(0, 2).join("・")}`
         : ""
-    const trioSkipNote = upsetActive || trioDecision.enabled ? "" : trioDecision.reason
+    const trioSkipNote = trioDecision.enabled ? "" : trioDecision.reason
     const summaryText = [upsetNote, battleNote, treasureNotes.join(" ／ "), pocketNote, trioSkipNote].filter(Boolean).join(" ／ ")
     return {
       id: "ai",
@@ -1155,7 +1211,8 @@ function guardStatBoardOutput(
   race: UpcomingRace,
   aiTarget: number,
   trioDecision: TrioTrifectaDecision,
-  isWinter: boolean
+  isWinter: boolean,
+  upsetTier?: "低波乱" | "中波乱" | "高波乱" | null
 ): StatBoard {
   if (board.dataPass?.on) {
     return {
@@ -1266,7 +1323,13 @@ function guardStatBoardOutput(
       Math.min(aiTarget, safeTarget),
       expectedGraded,
       trioDecision,
-      isWinter
+      isWinter,
+      "",
+      null,
+      board.battleGrade ?? "B",
+      board.battleReasons ?? [],
+      board.upsetSwitch,
+      upsetTier
     )
   }
 
@@ -1642,6 +1705,19 @@ export function buildStatBoard(
         : typeof modalEvalSnap?.score === "number" && Number.isFinite(modalEvalSnap.score)
           ? modalEvalSnap.score
           : null
+    const signalRank: "S" | "A" | "B" | "C" =
+      modalEvalSnap?.rank === "S" || modalEvalSnap?.rank === "A" || modalEvalSnap?.rank === "B" || modalEvalSnap?.rank === "C"
+        ? modalEvalSnap.rank
+        : markScore !== null
+          ? markScore >= 76
+            ? "S"
+            : markScore >= 64
+              ? "A"
+              : markScore >= 54
+                ? "B"
+                : "C"
+          : "B"
+    const isTopJockeyAxisBoost = Boolean(modalEvalSnap?.isTopJockeyAxisBoost)
     const modalHotCount = modalEvalSnap?.modalHotCount ?? markEntry?.modalHotCount ?? 0
     const modalColdCount = modalEvalSnap?.modalColdCount ?? markEntry?.modalColdCount ?? 0
     return {
@@ -1673,6 +1749,8 @@ export function buildStatBoard(
       hotBadgeCount,
       aiProb: prob,
       markScore,
+      rank: signalRank,
+      isTopJockeyAxisBoost,
       pureModalScore,
       modalHotCount,
       modalColdCount,
@@ -1830,7 +1908,7 @@ export function buildStatBoard(
   const aiMode = graded ? "graded" : "normal"
   const aiTarget = pointTarget(field, aiMode)
   const upsetTier = ai?.racePrediction?.upsetTier ?? null
-  const trioDecision = resolveTrioTrifectaDecision(race, upsetTier)
+  const trioDecision = resolveTrioTrifectaDecision(race, upsetTier, field)
 
   // 5年PIT黄金パターンに基づく勝負レース（S/A/B評価）判定
   const raceMonth = race.meetingDate && race.meetingDate.length >= 7 ? Number(race.meetingDate.slice(5, 7)) : null
@@ -2019,7 +2097,8 @@ export function buildStatBoard(
         pure15WinPick,
         battleGrade,
         uniqueBattleReasons,
-        upsetSwitch
+        upsetSwitch,
+        upsetTier
       )
 
   const rawBoard: StatBoard = {
@@ -2038,7 +2117,7 @@ export function buildStatBoard(
     battleReasons: uniqueBattleReasons,
     upsetSwitch,
   }
-  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision, isWinter)
+  return guardStatBoardOutput(rawBoard, signals, race, aiTarget, trioDecision, isWinter, upsetTier)
 }
 
 export type PlanRoiCategory = "ai-normal" | "graded"

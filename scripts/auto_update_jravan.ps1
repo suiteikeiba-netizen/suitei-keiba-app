@@ -160,17 +160,37 @@ try {
 $stamp = "---- {0:yyyy-MM-dd HH:mm:ss} {1} ----`r`n{2}`r`n" -f (Get-Date), $Mode, ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
 Append-JvlinkLog $stamp
 
-function Invoke-JvImport([string[]]$Arguments) {
+$MAX_RETRY_ATTEMPTS = 3
+$RETRY_BASE_DELAY_SECONDS = 5
+
+function Invoke-CommandWithRetry([string]$Label, [string]$CommandLine) {
   $previous = $ErrorActionPreference
   $ErrorActionPreference = "Continue"
+  $lastCode = 1
+  try {
+    for ($attempt = 1; $attempt -le $MAX_RETRY_ATTEMPTS; $attempt += 1) {
+      cmd /c "chcp 65001 >nul & $CommandLine >> `"$log`" 2>&1"
+      $lastCode = if ($null -eq $LASTEXITCODE) { 1 } else { $LASTEXITCODE }
+      if ($lastCode -eq 0) { return 0 }
+      if ($attempt -lt $MAX_RETRY_ATTEMPTS) {
+        $waitSec = $RETRY_BASE_DELAY_SECONDS * $attempt
+        $msg = "${Label} が終了コード ${lastCode} で失敗しました。${waitSec}秒後に自動リトライします（${attempt}/${MAX_RETRY_ATTEMPTS}）。"
+        Write-Host $msg
+        Append-JvlinkLog "$msg`r`n"
+        Start-Sleep -Seconds $waitSec
+      }
+    }
+    return $lastCode
+  } finally {
+    $ErrorActionPreference = $previous
+  }
+}
+
+function Invoke-JvImport([string[]]$Arguments) {
   $quoted = ($Arguments | ForEach-Object {
     if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
   }) -join " "
-  cmd /c "chcp 65001 >nul & py $quoted >> `"$log`" 2>&1"
-  $code = $LASTEXITCODE
-  $ErrorActionPreference = $previous
-  if ($null -eq $code) { return 1 }
-  return $code
+  return Invoke-CommandWithRetry "JRA-VAN取り込み・Supabase書き込み" "py $quoted"
 }
 
 if ($WarmupOnly) {
@@ -211,7 +231,12 @@ function Invoke-CardWarmup {
     $argLine = ($edgeDateArgs -join " ")
     Write-Host "開催日全レースの完成パックを裏側で並列生成し、高速記憶へ流し込みます..."
     Append-JvlinkLog( "---- Card Warmup parallel ($Mode) ----`r`n")
-    cmd /c "chcp 65001 >nul & python -u `"$edgeScript`" --concurrency 12 $argLine >> `"$log`" 2>&1"
+    $warmupCode = Invoke-CommandWithRetry "ウォームアップ通信（warmup_edge_cache.py）" "python -u `"$edgeScript`" --concurrency 12 $argLine"
+    if ($warmupCode -ne 0) {
+      $edgeFail = "出走表の事前完成が最大${MAX_RETRY_ATTEMPTS}回リトライ後も失敗しました（終了コード: $warmupCode ／ メイン取り込みは正常完了）"
+      Write-Host $edgeFail
+      Append-JvlinkLog( "$edgeFail`r`n")
+    }
   } catch {
     $edgeFail = "出走表の事前完成に失敗しました（メイン取り込みは正常完了）: $($_.Exception.Message)"
     Write-Host $edgeFail
@@ -269,11 +294,13 @@ if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -li
     if ($dateArgs.Count -gt 0) {
       Write-Host "発走10分前ロック判定とAI印スナップショット更新を実行します..."
       Append-JvlinkLog( "---- Freeze Marks ($Mode) ----`r`n")
-      $prevErrFr = $ErrorActionPreference
-      $ErrorActionPreference = "Continue"
       $argLine = ($dateArgs -join " ")
-      cmd /c "chcp 65001 >nul & npx.cmd --yes tsx `"$freezeScript`" $argLine >> `"$log`" 2>&1"
-      $ErrorActionPreference = $prevErrFr
+      $freezeCode = Invoke-CommandWithRetry "Supabase印ロック書き込み（freeze-marks.ts）" "npx.cmd --yes tsx `"$freezeScript`" $argLine"
+      if ($freezeCode -ne 0) {
+        $freezeFail = "発走10分前ロック書き込みが最大${MAX_RETRY_ATTEMPTS}回リトライ後も失敗しました（終了コード: $freezeCode）。"
+        Write-Host $freezeFail
+        Append-JvlinkLog( "$freezeFail`r`n")
+      }
     }
   }
 }
@@ -339,26 +366,41 @@ function Read-DotEnvValue([string]$name) {
 }
 
 function Invoke-WarmupPost([string]$Uri, [int]$TimeoutSec, [string]$Key) {
-  $req = [System.Net.HttpWebRequest]::Create($Uri)
-  $req.Method = "POST"
-  $req.ContentType = "application/json; charset=utf-8"
-  $req.Accept = "application/json"
-  $req.Timeout = $TimeoutSec * 1000
-  $req.ReadWriteTimeout = $TimeoutSec * 1000
-  $req.Headers.Add("x-warmup-key", $Key)
-  $payload = [System.Text.Encoding]::UTF8.GetBytes("{}")
-  $req.ContentLength = $payload.Length
-  $stream = $req.GetRequestStream()
-  try { $stream.Write($payload, 0, $payload.Length) } finally { $stream.Close() }
-  $res = $req.GetResponse()
-  try {
-    $reader = New-Object System.IO.StreamReader($res.GetResponseStream(), [System.Text.UTF8Encoding]::new($false))
-    try { $text = $reader.ReadToEnd() } finally { $reader.Close() }
-  } finally {
-    $res.Close()
+  $lastError = $null
+  for ($attempt = 1; $attempt -le $MAX_RETRY_ATTEMPTS; $attempt += 1) {
+    try {
+      $req = [System.Net.HttpWebRequest]::Create($Uri)
+      $req.Method = "POST"
+      $req.ContentType = "application/json; charset=utf-8"
+      $req.Accept = "application/json"
+      $req.Timeout = $TimeoutSec * 1000
+      $req.ReadWriteTimeout = $TimeoutSec * 1000
+      $req.Headers.Add("x-warmup-key", $Key)
+      $payload = [System.Text.Encoding]::UTF8.GetBytes("{}")
+      $req.ContentLength = $payload.Length
+      $stream = $req.GetRequestStream()
+      try { $stream.Write($payload, 0, $payload.Length) } finally { $stream.Close() }
+      $res = $req.GetResponse()
+      try {
+        $reader = New-Object System.IO.StreamReader($res.GetResponseStream(), [System.Text.UTF8Encoding]::new($false))
+        try { $text = $reader.ReadToEnd() } finally { $reader.Close() }
+      } finally {
+        $res.Close()
+      }
+      if ([string]::IsNullOrWhiteSpace($text)) { return $null }
+      return ($text | ConvertFrom-Json)
+    } catch {
+      $lastError = $_
+      if ($attempt -lt $MAX_RETRY_ATTEMPTS) {
+        $waitSec = $RETRY_BASE_DELAY_SECONDS * $attempt
+        $msg = "ウォームアップPOST通信が失敗しました（$($_.Exception.Message)）。${waitSec}秒後に自動リトライします（${attempt}/${MAX_RETRY_ATTEMPTS}）。"
+        Write-Host $msg
+        Append-JvlinkLog "$msg`r`n"
+        Start-Sleep -Seconds $waitSec
+      }
+    }
   }
-  if ([string]::IsNullOrWhiteSpace($text)) { return $null }
-  return ($text | ConvertFrom-Json)
+  throw $lastError
 }
 
 if (-not $cardWarmupCompleted) {
