@@ -1,6 +1,6 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import { MAX_TOP3_ODDS, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
+import { MAX_TOP3_ODDS, resolvePrevDoubleDigitLongshotPenalty, rideFamiliarity, type HorseEvaluation } from "@/lib/card"
 import {
   buildCautionRescueContext,
   COMPLETE_MINEFIELD_COLD_HITS,
@@ -768,7 +768,8 @@ export function selectMarks(
     !(row.horse.winOdds >= MAX_TOP3_ODDS)
   const honmeiEligible = (row: ScoredHorse) =>
     top2Eligible(row) &&
-    !isRecoveryHonmeiBlock(coldCountOf(row), rescueCtxOf(row))
+    !isRecoveryHonmeiBlock(coldCountOf(row), rescueCtxOf(row)) &&
+    !resolvePrevDoubleDigitLongshotPenalty(row.horse, row.evaluation, aiFor(row.horse)).excluded
 
   const chosen: ScoredHorse[] = []
   let honmeiPromotedByCourse = false

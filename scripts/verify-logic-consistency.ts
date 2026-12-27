@@ -3,7 +3,7 @@ import { dirname, join, relative, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
-import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseProfile } from "../src/lib/card"
+import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseProfile, resolvePrevDoubleDigitLongshotPenalty } from "../src/lib/card"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
@@ -6133,6 +6133,45 @@ async function main() {
       )
     }
 
+    // (a6) 前走二桁着順（10着以下）×今走4番人気以下×お宝非該当の減点補正・◎除外ユニット検証
+    const dd13Long = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 13, popularity: 8 }, null, null)
+    const dd15Long = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 15, popularity: 6 }, null, null)
+    const dd13Fav = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 13, popularity: 2 }, null, null)
+    const dd13Treasure = resolvePrevDoubleDigitLongshotPenalty(
+      { prevFinish: 13, popularity: 8 },
+      {
+        pedigreeTurf: {
+          eligible: true,
+          isSpecial: true,
+          pureScore: 9,
+          hotCount: 3,
+          coldCount: 0,
+          validAxesCount: 6,
+          isFocusVenue: false,
+          isBadTrack: false,
+          isVenueOrGoingBoost: false,
+          isSuperHole: false,
+          trackConditionLabel: "良",
+          items: [],
+        },
+      },
+      null
+    )
+    const dd9Long = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: 9, popularity: 8 }, null, null)
+    const ddNull = resolvePrevDoubleDigitLongshotPenalty({ prevFinish: null, popularity: 8 }, null, null)
+    if (
+      !dd13Long.excluded || dd13Long.points !== -6 ||
+      !dd15Long.excluded || dd15Long.points !== -8 ||
+      dd13Fav.excluded || dd13Fav.points !== 0 ||
+      dd13Treasure.excluded || dd13Treasure.points !== 0 ||
+      dd9Long.excluded || dd9Long.points !== 0 ||
+      ddNull.excluded || ddNull.points !== 0
+    ) {
+      c38Failures.push(
+        `前走二桁着順×人気薄ユニット検証失敗 (13着8人=${dd13Long.points}/${dd13Long.excluded}, 15着6人=${dd15Long.points}/${dd15Long.excluded}, 13着2人=${dd13Fav.points}/${dd13Fav.excluded}, お宝=${dd13Treasure.points}/${dd13Treasure.excluded})`
+      )
+    }
+
     // (b) 実計算一致テスト：実過去走サンプル（騎手・種牡馬・コース実績あり）と統計バッジを含むテストケースで
     //     画面側（route.ts 方式）とロック側（freeze-marks.ts 方式）を実行し、スコア・modal15・評価・印・買い目の100%一致を検証
     const testHorses38 = [
@@ -6423,6 +6462,94 @@ async function main() {
         expected: "h1.jgd=true かつ h2HasBonus=true",
         risk: "freeze-marks.ts がバッジ補正なしのルートBへ退行する",
       })
+    }
+
+    // 5. 前走二桁着順×人気薄（4人気以下×お宝非該当）の減点(-6/-8)＆◎除外、および今走1〜3人気維持の実計算一致検証
+    const ddRaceHorses = [
+      makeHorse({ number: 1, gate: 1, name: "前走13着人気薄", jockey: "騎手B", sire: "エピファネイア", popularity: 8, winOdds: 18.0, prevFinish: 13, runningStyle: "先行" }),
+      makeHorse({ number: 2, gate: 2, name: "堅実次点馬", jockey: "騎手C", sire: "ロードカナロア", popularity: 2, winOdds: 4.5, prevFinish: 2, runningStyle: "先行" }),
+      makeHorse({ number: 3, gate: 3, name: "中穴候補", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 5, winOdds: 12.0, prevFinish: 5, runningStyle: "差し" }),
+      makeHorse({ number: 4, gate: 4, name: "人気馬テスト", jockey: "騎手E", sire: "ハーツクライ", popularity: 1, winOdds: 2.8, prevFinish: 3, runningStyle: "先行" }),
+      makeHorse({ number: 5, gate: 5, name: "差し馬テスト", jockey: "騎手F", sire: "モーリス", popularity: 4, winOdds: 9.0, prevFinish: 4, runningStyle: "差し" }),
+      makeHorse({ number: 6, gate: 6, name: "伏兵テスト", jockey: "騎手G", sire: "ハービンジャー", popularity: 6, winOdds: 22.0, prevFinish: 7, runningStyle: "追込" }),
+    ]
+    const ddRace = makeRace(ddRaceHorses, {
+      id: "2026-12-27|中山|7",
+      meetingDate: "2026-12-27",
+      venue: "中山",
+      raceNo: 7,
+      raceName: "3歳以上1勝クラス",
+      surface: "ダート",
+      distance: 1200,
+    })
+    const ddAi = makeAiBundle(ddRace.id, [
+      { number: 1, name: "前走13着人気薄", prob: 0.24, odds: 18.0 },
+      { number: 2, name: "堅実次点馬", prob: 0.22, odds: 4.5 },
+      { number: 3, name: "中穴候補", prob: 0.16, odds: 12.0 },
+      { number: 4, name: "人気馬テスト", prob: 0.18, odds: 2.8 },
+      { number: 5, name: "差し馬テスト", prob: 0.12, odds: 9.0 },
+      { number: 6, name: "伏兵テスト", prob: 0.08, odds: 22.0 },
+    ])
+    const ddBadges: Record<string, readonly { label: string }[]> = {
+      "1": [{ label: "基準点+3超" }],
+    }
+    const ddScreenBase = evaluateRace(ddRace, [], ddAi)
+    const ddScreenEval = applyStatBadgesToEvaluated(
+      ddRace,
+      ddScreenBase.map((r) => ({ horseNumber: r.horse.number, horseName: r.horse.name, evaluation: r.evaluation })),
+      ddAi,
+      ddBadges
+    )
+    const ddScreenByNum = new Map(ddScreenEval.map((e) => [e.horseNumber, e.evaluation]))
+    const ddScreenScored = ddScreenBase.map((r) => ({ horse: r.horse, evaluation: ddScreenByNum.get(r.horse.number) ?? r.evaluation }))
+    const ddScreenMarks = selectMarks(ddScreenScored, ddAi, {
+      surface: ddRace.surface,
+      distance: ddRace.distance,
+      chaosLevel: ddAi.racePrediction?.upsetTier ?? "中波乱",
+      venue: ddRace.venue,
+      trackCondition: ddRace.trackCondition,
+      meetingDate: ddRace.meetingDate,
+    })
+    const ddFreeze = computeFreezeRouteAPipeline(ddRace, [], ddAi, ddBadges)
+    const ddH1Freeze = ddFreeze.scored.find((x) => x.horse.number === 1)?.evaluation
+    const ddHasMinus6 = Boolean(ddH1Freeze?.scoreBreakdown?.minusItems?.some((item) => item.label === "前走二桁着順（13着）減点" && item.points === -6))
+    const ddHonmeiScreen = ddScreenMarks.find((m) => m.mark === "◎")?.number
+    const ddHonmeiFreeze = ddFreeze.forecast.marks.find((m) => m.mark === "◎")?.number
+    if (!ddHasMinus6 || ddHonmeiScreen === 1 || ddHonmeiFreeze === 1 || ddHonmeiScreen !== ddHonmeiFreeze) {
+      c38Failures.push(
+        `前走二桁着順×人気薄の実計算検証失敗 (minus6=${ddHasMinus6}, 画面◎=#${ddHonmeiScreen}, ロック◎=#${ddHonmeiFreeze})`
+      )
+    }
+
+    // 今走1〜3番人気の前走10着以下馬は◎対象外にならないこと
+    const ddFavRace = makeRace(
+      ddRaceHorses.map((h) => (h.number === 1 ? { ...h, popularity: 2, winOdds: 4.2 } : h)),
+      {
+        id: "2026-12-27|中山|7",
+        meetingDate: "2026-12-27",
+        venue: "中山",
+        raceNo: 7,
+        raceName: "3歳以上1勝クラス",
+        surface: "ダート",
+        distance: 1200,
+      }
+    )
+    const ddFavAi = makeAiBundle(ddFavRace.id, [
+      { number: 1, name: "前走13着人気薄", prob: 0.30, odds: 4.2 },
+      { number: 2, name: "堅実次点馬", prob: 0.18, odds: 4.5 },
+      { number: 3, name: "中穴候補", prob: 0.14, odds: 12.0 },
+      { number: 4, name: "人気馬テスト", prob: 0.18, odds: 2.8 },
+      { number: 5, name: "差し馬テスト", prob: 0.12, odds: 9.0 },
+      { number: 6, name: "伏兵テスト", prob: 0.08, odds: 22.0 },
+    ])
+    const ddFavFreeze = computeFreezeRouteAPipeline(ddFavRace, [], ddFavAi, ddBadges)
+    const ddFavH1 = ddFavFreeze.scored.find((x) => x.horse.number === 1)?.evaluation
+    const ddFavNoMinus = !ddFavH1?.scoreBreakdown?.minusItems?.some((item) => item.label.includes("前走二桁着順"))
+    const ddFavHonmei = ddFavFreeze.forecast.marks.find((m) => m.mark === "◎")?.number
+    if (!ddFavNoMinus || ddFavHonmei !== 1) {
+      c38Failures.push(
+        `今走1〜3人気の前走二桁着順馬が誤除外された (noMinus=${ddFavNoMinus}, ロック◎=#${ddFavHonmei})`
+      )
     }
 
     if (c38Failures.length === 0) {

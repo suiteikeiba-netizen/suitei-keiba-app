@@ -1750,6 +1750,79 @@ function mergeTrainingTag(tags: readonly string[], info: TrainingMeta | null): s
   return [info.tag, ...tags.filter((t) => t !== "突出材料なし")].slice(0, 4)
 }
 
+export type TreasureFilterBundle = {
+  pedigreeTurf?: PedigreeTurfSummary | null
+  cushionPedigree?: CushionPedigreeSummary | null
+  firstTimeTreasure?: FirstTimeTreasureSummary | null
+  speedIndexTreasure?: SpeedIndexTreasureSummary | null
+  heavyTurfPci?: HeavyTurfPciSummary | null
+  paceTreasure?: PaceTreasureSummary | null
+  reboundFrontRunner?: ReboundFrontRunnerSummary | null
+  gradedPaceTreasure?: GradedPaceTreasureSummary | null
+  dirtOuterDebut?: DirtOuterDebutSummary | null
+}
+
+/** 全9系統お宝フィルターのいずれかに該当しているか */
+export function hasAnyTreasureHit(bundle: TreasureFilterBundle | null | undefined): boolean {
+  if (!bundle) return false
+  return Boolean(
+    (bundle.pedigreeTurf?.eligible && bundle.pedigreeTurf?.isSpecial) ||
+      (bundle.cushionPedigree?.eligible &&
+        bundle.cushionPedigree?.isCushionPedigreeGood &&
+        !bundle.cushionPedigree?.isCushionMine) ||
+      (bundle.firstTimeTreasure?.eligible &&
+        (bundle.firstTimeTreasure?.baseQualified || bundle.firstTimeTreasure?.hasFirstTimeJockeyMatch)) ||
+      (bundle.speedIndexTreasure?.eligible && bundle.speedIndexTreasure?.baseQualified) ||
+      (bundle.heavyTurfPci?.eligible && bundle.heavyTurfPci?.isMatch) ||
+      (bundle.paceTreasure?.eligible &&
+        (bundle.paceTreasure?.isLoneSpeedBase ||
+          bundle.paceTreasure?.isDirtLoneSpeed ||
+          bundle.paceTreasure?.isFastCloserBase)) ||
+      (bundle.reboundFrontRunner?.eligible && bundle.reboundFrontRunner?.isMatch) ||
+      (bundle.gradedPaceTreasure?.eligible && bundle.gradedPaceTreasure?.passesStructure) ||
+      (bundle.dirtOuterDebut?.eligible && bundle.dirtOuterDebut?.passesBaseConditions)
+  )
+}
+
+/**
+ * 過去42万走実測統計に基づく「前走二桁着順（10着以下）×今走4番人気以下×お宝非該当」の減点補正および◎除外判定。
+ * ・前走14着以下: -8点 / 前走10〜13着: -6点
+ * ・今走1〜3番人気、人気未確定かつAI勝率5.0%以上、お宝9系統のいずれかに該当、前走着順欠損時は対象外。
+ */
+export function resolvePrevDoubleDigitLongshotPenalty(
+  horse: Pick<UpcomingHorse, "prevFinish" | "popularity">,
+  treasures: TreasureFilterBundle | null | undefined,
+  ai?: Pick<AiHorsePredictionRecord, "aiWinProb"> | null
+): { excluded: boolean; points: number; label: string } {
+  const pf = horse.prevFinish
+  if (pf === null || !Number.isFinite(pf) || pf < 10) {
+    return { excluded: false, points: 0, label: "" }
+  }
+  const hasPop = Number.isFinite(horse.popularity) && horse.popularity >= 1
+  const isLongshot = hasPop
+    ? horse.popularity >= 4
+    : Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0 && ai.aiWinProb < 0.05)
+  if (!isLongshot) {
+    return { excluded: false, points: 0, label: "" }
+  }
+  if (hasAnyTreasureHit(treasures)) {
+    return { excluded: false, points: 0, label: "" }
+  }
+  const points = pf >= 14 ? -8 : -6
+  return {
+    excluded: true,
+    points,
+    label: `前走二桁着順（${pf}着）減点`,
+  }
+}
+
+function appendPrevDoubleDigitNote(note: string, penalty: { excluded: boolean; points: number; label: string }): string {
+  if (!penalty.excluded || !penalty.label) return note
+  const snippet = `${penalty.label}（${penalty.points}）`
+  if (note.includes(penalty.label)) return note
+  return note ? `${note} / ${snippet}` : snippet
+}
+
 function buildTransparentScore(args: {
   race: UpcomingRace
   legacy: HorseEvaluation
@@ -1762,6 +1835,12 @@ function buildTransparentScore(args: {
   pedigreeTurf?: PedigreeTurfSummary
   cushionPedigree?: CushionPedigreeSummary
   firstTimeTreasure?: FirstTimeTreasureSummary
+  speedIndexTreasure?: SpeedIndexTreasureSummary
+  heavyTurfPci?: HeavyTurfPciSummary
+  paceTreasure?: PaceTreasureSummary
+  reboundFrontRunner?: ReboundFrontRunnerSummary
+  gradedPaceTreasure?: GradedPaceTreasureSummary
+  dirtOuterDebut?: DirtOuterDebutSummary
   trainingInfo?: TrainingMeta | null
 }): {
   score: number
@@ -1950,6 +2029,14 @@ function buildTransparentScore(args: {
   if (winOdds >= MAX_TOP3_ODDS) {
     minusItems.push({ label: "単勝100倍以上（◎〜▲除外）", points: -5, kind: "minus" })
   }
+  const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(horse, args, ai)
+  if (prevDoubleDigit.excluded) {
+    minusItems.push({
+      label: prevDoubleDigit.label,
+      points: prevDoubleDigit.points,
+      kind: "minus",
+    })
+  }
   const trainInfo = args.trainingInfo ?? null
   if (trainInfo && trainInfo.bonus > 0) {
     plusItems.push({ label: `調教評価（${trainInfo.grade}）`, points: trainInfo.bonus, kind: "plus" })
@@ -2024,8 +2111,15 @@ export function applyStatBadgesToEvaluated(
       pedigreeTurf: entry.evaluation.pedigreeTurf,
       cushionPedigree: entry.evaluation.cushionPedigree,
       firstTimeTreasure: entry.evaluation.firstTimeTreasure,
+      speedIndexTreasure: entry.evaluation.speedIndexTreasure,
+      heavyTurfPci: entry.evaluation.heavyTurfPci,
+      paceTreasure: entry.evaluation.paceTreasure,
+      reboundFrontRunner: entry.evaluation.reboundFrontRunner,
+      gradedPaceTreasure: entry.evaluation.gradedPaceTreasure,
+      dirtOuterDebut: entry.evaluation.dirtOuterDebut,
       trainingInfo,
     })
+    const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(horse, entry.evaluation, validAi)
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     const m15 = entry.evaluation.modal15
     const unifiedColdCount = m15 ? m15.coldCount : (entry.evaluation.lowRoiCount ?? 0)
@@ -2044,7 +2138,10 @@ export function applyStatBadgesToEvaluated(
     const unifiedLowRoi =
       isDangerPopularHorse(horse.popularity, unifiedColdCount, next.jockeyGateDanger, horse.winOdds, rescueCtx) ||
       isModalMinefield(unifiedColdCount, rescueCtx)
-    const nextRotationNote = appendTrainingNote(entry.evaluation.rotation.note, trainingInfo)
+    const nextRotationNote = appendPrevDoubleDigitNote(
+      appendTrainingNote(entry.evaluation.rotation.note, trainingInfo),
+      prevDoubleDigit
+    )
     const nextRotation =
       nextRotationNote !== entry.evaluation.rotation.note
         ? { ...entry.evaluation.rotation, note: nextRotationNote }
@@ -2184,14 +2281,38 @@ export function evaluateRace(
       pedigreeTurf,
       cushionPedigree,
       firstTimeTreasure,
+      speedIndexTreasure,
+      heavyTurfPci,
+      paceTreasure,
+      reboundFrontRunner,
+      gradedPaceTreasure,
+      dirtOuterDebut,
       trainingInfo,
     })
+    const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
+      horse,
+      {
+        pedigreeTurf,
+        cushionPedigree,
+        firstTimeTreasure,
+        speedIndexTreasure,
+        heavyTurfPci,
+        paceTreasure,
+        reboundFrontRunner,
+        gradedPaceTreasure,
+        dirtOuterDebut,
+      },
+      validAi
+    )
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)
     const rideNote = rideAdjustmentNote(rideAdj)
     const nextJockey = rideNote ? { ...legacy.jockey, note: `${legacy.jockey.note}${rideNote}` } : legacy.jockey
-    const nextRotationNote = appendTrainingNote(legacy.rotation.note, trainingInfo)
+    const nextRotationNote = appendPrevDoubleDigitNote(
+      appendTrainingNote(legacy.rotation.note, trainingInfo),
+      prevDoubleDigit
+    )
     const nextRotation = nextRotationNote !== legacy.rotation.note ? { ...legacy.rotation, note: nextRotationNote } : legacy.rotation
     const nextTags = mergeTrainingTag(legacy.tags, trainingInfo)
 
