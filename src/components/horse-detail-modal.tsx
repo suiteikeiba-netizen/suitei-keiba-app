@@ -277,11 +277,11 @@ function buildHorsePciDisplayRows(
   const hasCoursePci3 = typeof pciPace?.coursePci3 === "number" && Number.isFinite(pciPace.coursePci3)
   const courseRefLabel =
     hasCourseRpci && hasCoursePci3
-      ? `コースRPCI：${pciPace!.courseRpci!.toFixed(1)}・PCI3：${pciPace!.coursePci3!.toFixed(1)}`
+      ? `RPCI：${pciPace!.courseRpci!.toFixed(1)}・PCI3：${pciPace!.coursePci3!.toFixed(1)}`
       : hasCourseRpci
-        ? `コースRPCI：${pciPace!.courseRpci!.toFixed(1)}`
+        ? `RPCI：${pciPace!.courseRpci!.toFixed(1)}`
         : hasCoursePci3
-          ? `コースPCI3：${pciPace!.coursePci3!.toFixed(1)}`
+          ? `PCI3：${pciPace!.coursePci3!.toFixed(1)}`
           : courseBand
             ? `コース傾向：${courseBand}`
             : null
@@ -292,20 +292,21 @@ function buildHorsePciDisplayRows(
   const plusItems = (pciPace?.items ?? []).filter((item) => item.kind === "plus" && item.points > 0)
   const hasPciDelta = minusItems.length > 0 || plusItems.length > 0
 
-  // (1) 基本数値行（馬PCIとコース基準値を1行に整理。補正0点時は控えめに補正なしを併記しバッジは出さない）
+  // (1) 基本数値行（PCIとRPCI・PCI3を1行に整理。補正0点時は右端に 0 バッジを統一表示）
   if (primaryPci === null) {
     const suffix = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
     rows.push({
       text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
-      delta: null,
+      delta: hasPciDelta ? null : 0,
+      showZeroDelta: !hasPciDelta,
     })
   } else {
     const pciType = describePciType(primaryPci)
     const coursePart = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
-    const noDeltaPart = !hasPciDelta ? "（ペース・馬場補正なし）" : ""
     rows.push({
-      text: `馬PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}${noDeltaPart}`,
-      delta: null,
+      text: `PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}`,
+      delta: hasPciDelta ? null : 0,
+      showZeroDelta: !hasPciDelta,
     })
   }
 
