@@ -560,6 +560,7 @@ function evalSnapByScored(scored: ReturnType<typeof evaluateRace>) {
       gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
       dirtOuterDebut: row.evaluation.dirtOuterDebut,
       cautionRescue: buildCautionRescueContext(row.evaluation),
+      v2027: row.evaluation.v2027,
     }
     map[String(row.horse.number)] = snap
     if (row.horse.name) map[`name:${row.horse.name.trim()}`] = snap

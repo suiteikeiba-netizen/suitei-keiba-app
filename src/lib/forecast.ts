@@ -616,7 +616,14 @@ export function selectMarks(
     return Boolean(ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb > 0)
   })
 
+  const isBadGoingForScore =
+    context?.trackCondition === "稍重" || context?.trackCondition === "重" || context?.trackCondition === "不良"
   const byScore = (a: ScoredHorse, b: ScoredHorse) => {
+    if (isBadGoingForScore) {
+      const goldA = a.evaluation.v2027?.isBadGoingGoldenCombo ? 1 : 0
+      const goldB = b.evaluation.v2027?.isBadGoingGoldenCombo ? 1 : 0
+      if (goldB !== goldA) return goldB - goldA
+    }
     const scoreDiff = b.evaluation.score - a.evaluation.score
     if (scoreDiff !== 0) return scoreDiff
     const probA = aiFor(a.horse)?.aiWinProb ?? 0

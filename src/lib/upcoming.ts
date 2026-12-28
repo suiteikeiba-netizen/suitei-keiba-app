@@ -111,6 +111,16 @@ export type UpcomingHorse = {
   careerHistory?: HorseCareerHistory
   /** 厳密PIT独自スピード指数（近3走平均・斤量係数k=1.5）。バッチ算出済みの場合に格納。 */
   pitSpeedIndexAvg3?: number | null
+  /** 前走のレースRPCI（厳密PIT）。未取得は null/undefined。 */
+  prevRpci?: number | null
+  /** 前走の4角通過順位（厳密PIT）。未取得は null/undefined。 */
+  prevCorner4?: number | null
+  /** 前走の出走頭数（厳密PIT）。未取得は null/undefined。 */
+  prevFieldSize?: number | null
+  /** 前走からの経過日数（厳密PIT）。未取得は null/undefined。 */
+  daysSincePrev?: number | null
+  /** 前走のクラス名（厳密PIT）。未取得は null/undefined。 */
+  prevRaceClass?: string | null
   /** 表示専用の直近走（新しい順・最大5）。初期読込済みの過去走だけを載せる。未添付は undefined。 */
   recentStarts?: RecentStartView[]
 }
@@ -187,6 +197,8 @@ export type UpcomingRace = {
   results?: ConfirmedResult[] | null
   /** サマリー取得時の頭数（horsesが空配列でも頭数表示できるようにする） */
   horseCount?: number
+  /** JRA-VAN 競走記号コード（混合/牝馬限定判定用）。 */
+  kigoCode?: string | null
   /** 枠順確定前（馬番0・未確定）レースのフラグ */
   preDraw?: boolean
   horses: UpcomingHorse[]

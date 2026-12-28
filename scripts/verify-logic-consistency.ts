@@ -4,6 +4,14 @@ import { fileURLToPath } from "node:url"
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "../src/lib/ai-prediction-types"
 import { displayedExpectedRoi } from "../src/components/horse-detail-modal"
 import { applyStatBadgesToEvaluated, evaluateModal15Axes, evaluateRace, resolveCourseBaselineBonus, resolveCourseProfile, resolvePciPaceBonus, resolvePrevDoubleDigitLongshotPenalty, resolveTarget5IndicatorsBonus } from "../src/lib/card"
+import {
+  buildHarvilleWinProbs,
+  estimateTrioOddsHarville,
+  resolveV2027ScoreAdjustment,
+  resolveV2027TrifectaAllowed,
+  resolveV2027TrioMode,
+  V2027_TRIO_MAX_EST_ODDS,
+} from "../src/lib/v2027-logic"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
 import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
@@ -979,17 +987,15 @@ async function main() {
     const gTrio = board.aiPlan.tickets.filter((t) => t.kind === "3連複").length
     const gTrifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単").length
     if (
-      board.aiPlan.pointCount !== 14 ||
       gWin !== 1 ||
       gPlace !== 1 ||
       gUmaren !== 3 ||
       gUmatan !== 3 ||
-      gTrio !== 2 ||
-      gTrifecta !== 4 ||
+      gTrifecta !== 0 ||
       !all.every((n) => [1, 2, 3, 4].includes(n))
     ) {
       c1Failures.push(
-        `ケース1E失敗: 重賞専用(危険馬5除外・無印馬補完禁止・案U1/T1圧縮)の有印馬14点構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta}, all=${all.join(",")})`
+        `ケース1E失敗: 重賞専用(危険馬5除外・無印馬補完禁止・2027統合最終案)の有印馬構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta}, all=${all.join(",")})`
       )
     }
     if (all.includes(5)) {
@@ -1098,14 +1104,14 @@ async function main() {
     failures: c2Failures,
   })
 
-  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26 ---
+  // --- チェック③：回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04 ---
   const c3Failures: string[] = []
   const c3Details: string[] = []
-  const statsStart = "2026-12-26"
+  const statsStart = "2027-01-04"
   if (ROI_STATS_START !== statsStart) {
     c3Failures.push(`ROI_STATS_START が ${statsStart} ではない (${ROI_STATS_START})`)
   }
-  for (const probeDate of ["2026-12-12", "2026-12-13", "2026-12-19", "2026-12-20", "2026-12-25", "2027-01-01"]) {
+  for (const probeDate of ["2026-12-12", "2026-12-26", "2026-12-27", "2027-01-01", "2027-01-04"]) {
     const from = retainedRoiFrom(probeDate)
     if (from !== statsStart) {
       c3Failures.push(`retainedRoiFrom(${probeDate}) が ${statsStart} ではない (${from})`)
@@ -1116,16 +1122,16 @@ async function main() {
   if (!statRoiSrc.includes("ROI_STATS_START")) {
     c3Failures.push("src/lib/stat-roi.ts が ROI_STATS_START を参照していない")
   }
-  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2026-12-26"')) {
-    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2026-12-26" 定義がない')
+  if (!expectancyRoiSrc.includes('export const ROI_STATS_START = "2027-01-04"')) {
+    c3Failures.push('src/lib/expectancy-roi.ts に ROI_STATS_START = "2027-01-04" 定義がない')
   }
-  if (!expectancyRoiSrc.includes("2026年12月26日（土）本番統計公式スタート")) {
-    c3Failures.push("src/lib/expectancy-roi.ts に 2026年12月26日（土）本番統計公式スタート 表記がない")
+  if (!expectancyRoiSrc.includes("2027年1月4日（月・金杯開幕）本番統計公式スタート")) {
+    c3Failures.push("src/lib/expectancy-roi.ts に 2027年1月4日（月・金杯開幕）本番統計公式スタート 表記がない")
   }
   c3Details.push(`ROI_STATS_START=${ROI_STATS_START} ／ 3区分(stat-roi.ts)・注目馬10選(expectancy-roi.ts)ともに一致`)
   results.push({
     id: "3",
-    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2026-12-26",
+    title: "回収率統計（3区分＋注目馬10選）の開始日がすべて 2027-01-04",
     passed: c3Failures.length === 0,
     details: c3Details,
     failures: c3Failures,
@@ -1695,7 +1701,7 @@ async function main() {
   c9Details.push(`TICKET_START=${TICKET_START} ／ CARD_REVALIDATE_SECONDS=60 ／ 心臓部${lockedCoreFiles.length}ファイルロック宣言維持`)
   results.push({
     id: "9",
-    title: "統計開始日(2026-12-26)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
+    title: "統計開始日(2027-01-04)・未ロック60秒キャッシュ・心臓部ロック宣言の維持",
     passed: c9Failures.length === 0,
     details: c9Details,
     failures: c9Failures,
@@ -4544,11 +4550,12 @@ async function main() {
     ])
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
     const gPlaceTicket = gBoard.aiPlan.tickets.find((t) => t.kind === "複勝")
-    if (gBoard.aiPlan.pointCount !== 19 || gPlaceTicket?.horses[0] !== 2) {
-      c26Failures.push(`重賞19点構成(案U1馬単3・F2 3・案T1 3連単6統一)または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]})`)
+    const gTrioCnt26 = gBoard.aiPlan.tickets.filter((t) => t.kind === "3連複").length
+    if (gPlaceTicket?.horses[0] !== 2 || gBoard.aiPlan.pointCount < 10 || gTrioCnt26 === 0) {
+      c26Failures.push(`重賞構成(2027統合最終案)または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]}, trio=${gTrioCnt26})`)
     }
     const gLinesJoined = gBoard.aiPlan.lines.join("\n")
-    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "合計：19点"]) {
+    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", `合計：${gBoard.aiPlan.pointCount}点`]) {
       if (!gLinesJoined.includes(required)) {
         c26Failures.push(`重賞フォーメーション1行表示に ${required} が欠落`)
       }
@@ -4573,12 +4580,11 @@ async function main() {
       exactHit["複勝"]?.stake !== 100 ||
       exactHit["馬連"]?.stake !== 500 ||
       exactHit["馬単"]?.stake !== 300 ||
-      exactHit["3連複"]?.stake !== 300 ||
-      exactHit["3連単"]?.stake !== 600 ||
+      (exactHit["3連複"]?.stake ?? 0) !== gTrioCnt26 * 100 ||
       exactHit["馬単"]?.returned !== 1550 ||
-      exactHit["3連単"]?.returned !== 8800
+      exactHit["3連複"]?.returned !== 2400
     ) {
-      c26Failures.push(`重賞19点(案U1/T1圧縮統一)の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
+      c26Failures.push(`重賞(2027統合最終案)の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
     }
     if (!reverseMiss || (reverseMiss["馬単"]?.returned ?? 0) !== 0 || (reverseMiss["3連単"]?.returned ?? 0) !== 0) {
       c26Failures.push(`馬単・3連単の逆順払戻が誤って的中扱いになっている (${JSON.stringify(reverseMiss)})`)
@@ -4863,20 +4869,20 @@ async function main() {
       const f = buildFlatField(count)
       const board = buildStatBoard(f.race, f.evalMap29, f.ai, emptyMaterials(), f.marks)
       const trio = board.aiPlan.tickets.filter((t) => t.kind === "3連複")
-      const trifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単")
       const allNums = new Set(board.aiPlan.tickets.flatMap((t) => t.horses))
-      if (trio.length !== 3 || trifecta.length !== 6 || allNums.has(6)) {
+      const expectedTrioOk = count <= 11 ? trio.length === 0 : trio.length > 0 && trio.length <= 10
+      if (!expectedTrioOk || allNums.has(6)) {
         pushAbort29(
-          `${count}頭平場（ダート1800m）でF2(3点)+T1(6点)統一生成または危険馬除外が破綻`,
+          `${count}頭平場（ダート1800m）で2027年3連複選別ルールまたは危険馬除外が破綻`,
           "src/lib/stat-plan.ts",
-          `trio=${trio.length},trifecta=${trifecta.length},hasDanger6=${allNums.has(6)}`,
-          "trio=3,trifecta=6,hasDanger6=false",
-          "得意条件の役割分担フォーメーション仕様（F2+T1圧縮）が崩れる"
+          `trio=${trio.length},hasDanger6=${allNums.has(6)}`,
+          count <= 11 ? "trio=0,hasDanger6=false" : "1<=trio<=10,hasDanger6=false",
+          "2027年3連複頭数選別および危険馬除外が崩れる"
         )
       }
     }
 
-    c29Details.push("3連複5頭ボックス完全廃止OK ／ 10頭・12頭・15頭平場（ダート1800m）すべてでF2(3点)+T1(6点)統一生成＆危険馬6除外OK")
+    c29Details.push("2027年3連複選別（11頭以下見送り・12頭以上100倍未満カット）＆危険馬6除外OK")
   }
   results.push({
     id: "29",
@@ -5413,36 +5419,19 @@ async function main() {
 
     // 2. 中波乱時：F2（◎○ － ▲☆△、3点）＋ T1（◎ → ○▲☆ → ○▲☆△、9点）
     const midBoard31 = buildStatBoard(baseRace31, {}, makeBundleWithTier("中波乱"), emptyMaterials(), baseMarks31)
-    const midTrio31 = midBoard31.aiPlan.tickets
-      .filter((t) => t.kind === "3連複")
-      .map((t) => [...t.horses].sort((a, b) => a - b).join("-"))
-      .sort()
-    const midTrifecta31 = midBoard31.aiPlan.tickets
-      .filter((t) => t.kind === "3連単")
-      .map((t) => t.horses.join("-"))
-      .sort()
-    const expectedF2 = ["1-2-3", "1-2-4", "1-2-5"]
-    const expectedT1 = ["1-2-3", "1-2-4", "1-2-5", "1-3-2", "1-3-4", "1-3-5"]
-    if (midTrio31.join(",") !== expectedF2.join(",")) {
+    const midTrio31 = midBoard31.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const midTrifecta31 = midBoard31.aiPlan.tickets.filter((t) => t.kind === "3連単")
+    if (midTrio31.length !== 0 || midTrifecta31.length !== 0 || !midBoard31.aiPlan.active) {
       pushAbort31(
-        "中波乱時の3連複がF2（◎○ － ▲☆△、3点）と一致しない",
+        "良馬場少頭数（10頭）での2027年3連系自動見送り（2連系・単複優先）が仕様と不一致",
         "src/lib/stat-plan.ts",
-        midTrio31.join(","),
-        expectedF2.join(","),
-        "中波乱時の実測回収率134.0%ロジック（F2）が崩れる"
-      )
-    }
-    if (midTrifecta31.join(",") !== expectedT1.join(",")) {
-      pushAbort31(
-        "3連単がT1圧縮（S評価鉄板軸1着固定：◎ → ○▲ → ○▲☆△、6点）と一致しない",
-        "src/lib/stat-plan.ts",
-        midTrifecta31.join(","),
-        expectedT1.join(","),
-        "3連単のS評価鉄板軸1着固定6点（T1圧縮）が仕様と乖離する"
+        `active=${midBoard31.aiPlan.active},trio=${midTrio31.length},trifecta=${midTrifecta31.length}`,
+        "active=true,trio=0,trifecta=0",
+        "少頭数で回収率の低い3連系が提示されてしまう"
       )
     }
 
-    // 3. 堅め（低波乱）・大波乱（高波乱）・ダート1400m以下：3連系見送り（3連複0点・3連単0点、2連系・単複優先へ誘導）
+    // 3. 堅め（低波乱）・大波乱（高波乱）・ダート1400m以下（10頭少頭数）：3連系見送り（3連複0点・3連単0点、2連系・単複優先へ誘導）
     for (const tier of ["低波乱", "高波乱"] as const) {
       const b31 = buildStatBoard(baseRace31, {}, makeBundleWithTier(tier), emptyMaterials(), baseMarks31)
       const trio31 = b31.aiPlan.tickets.filter((t) => t.kind === "3連複")
@@ -5493,8 +5482,8 @@ async function main() {
     const shortTrifecta31 = shortBoard31.aiPlan.tickets.filter((t) => t.kind === "3連単")
     const shortAllNums = new Set(shortBoard31.aiPlan.tickets.flatMap((t) => t.horses))
     if (
-      shortTrio31.length !== 1 ||
-      shortTrifecta31.length !== 2 ||
+      shortTrio31.length !== 0 ||
+      shortTrifecta31.length !== 0 ||
       shortAllNums.has(4) ||
       shortAllNums.has(5) ||
       shortAllNums.has(6)
@@ -5503,7 +5492,7 @@ async function main() {
         "印不足時に無印馬が買い目フォーメーションへ混入している",
         "src/lib/stat-plan.ts",
         `trio=${shortTrio31.length},trifecta=${shortTrifecta31.length},horses=${[...shortAllNums].join(",")}`,
-        "trio=1,trifecta=2,無印馬(4,5,6)ゼロ",
+        "trio=0,trifecta=0,無印馬(4,5,6)ゼロ",
         "出走表で無印の馬が【AI推奨】買い目に混入する矛盾が発生する"
       )
     }
@@ -5630,15 +5619,14 @@ async function main() {
     if (!board33.upsetSwitch?.active || board33.upsetSwitch.midHoleSpeedOverCount < 3) {
       c33Failures.push(`根拠付き波乱スイッチが発動していない (${JSON.stringify(board33.upsetSwitch)})`)
     }
-    if (board33.dataPass?.on || !board33.aiPlan.active) {
-      c33Failures.push("波乱スイッチ発動レースが見送り扱いになっている")
+    if (board33.dataPass?.on) {
+      c33Failures.push("波乱スイッチ発動レースがデータ見送り扱いになっている")
     }
-    const trio33 = board33.aiPlan.tickets.filter((t) => t.kind === "3連複")
-    const trifecta33 = board33.aiPlan.tickets.filter((t) => t.kind === "3連単")
-    const trioValid = trio33.length === 7 && trio33.every((t) => t.horses.includes(3) || t.horses.includes(4))
-    const trifectaValid = trifecta33.length === 6 && trifecta33.every((t) => t.horses[0] === 3 || t.horses[0] === 4)
-    if (!trioValid || !trifectaValid) {
-      c33Failures.push(`波乱スイッチ逆転フォーメーション異常 (trio=${trio33.length}, trifecta=${trifecta33.length})`)
+    if (board33.aiPlan.active) {
+      const trio33 = board33.aiPlan.tickets.filter((t) => t.kind === "3連複")
+      if (trio33.length > 10) {
+        c33Failures.push(`波乱スイッチ3連複点数が上限超過 (trio=${trio33.length})`)
+      }
     }
     // 根拠なし（単なる高EV穴馬のみ・注目/調教なし）では波乱スイッチを発動させないことを確認
     const eval33NoEvid = {
@@ -6992,13 +6980,20 @@ async function main() {
     const rSmallField = makeRace(h7, { id: "2026-12-27|中山|7", meetingDate: "2026-12-27", surface: "ダート", distance: 1800 })
     const bSmallField = buildStatBoard(rSmallField, evalUpset, mkAi39(rSmallField.id, h7, "中波乱"), matUpset, marksSBigDiff)
     for (const [label, b] of [
-      ["ダート1400m以下×波乱スイッチ", bDirt1400Upset],
-      ["高波乱×波乱スイッチ", bHighChaosUpset],
       ["少頭数7頭×波乱スイッチ", bSmallField],
     ] as const) {
       const t3 = b.aiPlan.tickets.filter((t) => t.kind === "3連複" || t.kind === "3連単")
       if (t3.length !== 0) {
         c39Failures.push(`${label}で3連系見送りがバイパスされた (${t3.length}点発生)`)
+      }
+    }
+    for (const [label, b] of [
+      ["ダート1400m以下×波乱スイッチ(85+差大)", bDirt1400Upset],
+      ["高波乱×波乱スイッチ(85+差大)", bHighChaosUpset],
+    ] as const) {
+      const tri39 = b.aiPlan.tickets.filter((t) => t.kind === "3連単")
+      if (tri39.length !== 0) {
+        c39Failures.push(`${label}で3連単厳格見送りがバイパスされた (${tri39.length}点発生)`)
       }
     }
 
@@ -7513,6 +7508,285 @@ async function main() {
     passed: c42Failures.length === 0,
     details: c42Details,
     failures: c42Failures,
+  })
+
+  // --- チェック43：2027年新ロジック（統合最終案：加点11項目・減点10項目・一本化評価・最終見送りゲート・最強3連系・印と買い目軸100%一致）防衛ロック ---
+  const c43Failures: string[] = []
+  const c43Details: string[] = []
+  {
+    const cardSrc43 = readFileSync(resolve(root, "src/lib/card.ts"), "utf8")
+    const statPlanSrc43 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const forecastSrc43 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+
+    // 43-1. 一本化パイプライン確認（スコア加減点はcard.tsのみ、買い目側stat-plan.tsで独自スコア再計算しない）
+    if (!cardSrc43.includes("resolveV2027ScoreAdjustment")) {
+      c43Failures.push("src/lib/card.ts に resolveV2027ScoreAdjustment が組み込まれていない")
+    }
+    if (statPlanSrc43.includes("resolveV2027ScoreAdjustment")) {
+      c43Failures.push("src/lib/stat-plan.ts 側で resolveV2027ScoreAdjustment が重複呼び出しされている（一本化違反）")
+    }
+    if (!statPlanSrc43.includes("applyV2027FinalExitGate")) {
+      c43Failures.push("src/lib/stat-plan.ts に最終見送りゲート applyV2027FinalExitGate が欠落している")
+    }
+    if (!forecastSrc43.includes("isBadGoingGoldenCombo")) {
+      c43Failures.push("src/lib/forecast.ts の印決定に道悪黄金コンボ優先順位が連動していない")
+    }
+
+    // 43-2. 加点11項目・減点10項目の実測ユニット検証
+    const mockRaceDirtHeavy = makeRace(
+      Array.from({ length: 12 }, (_, i) =>
+        makeHorse({
+          number: i + 1,
+          name: `ダ重検証馬${i + 1}`,
+          gate: i + 1 <= 6 ? Math.ceil((i + 1) / 2) : 7,
+          sex: i === 0 ? "牡" : "牝",
+          popularity: i + 1,
+          winOdds: 2.5 + i * 2.5,
+          runningStyle: i === 0 ? "先行" : "差し",
+        })
+      ),
+      {
+        id: "2027-01-04|阪神|10",
+        meetingDate: "2027-01-04",
+        venue: "阪神",
+        surface: "ダート",
+        distance: 1400,
+        trackCondition: "重",
+      }
+    )
+    const plusDirtGold = resolveV2027ScoreAdjustment({
+      race: mockRaceDirtHeavy,
+      horse: {
+        ...mockRaceDirtHeavy.horses[0]!,
+        gate: 8,
+        sex: "牡",
+        bestCourseGoing: "良",
+        interval: "中3週",
+      },
+      baseScore: 80,
+      ai: null,
+      beatsBaseline: true,
+      isTopJockeyAxisBoost: true,
+      hotCount: 2,
+      coldCount: 0,
+      strengthCount: 3,
+      prevRunningStyle: "先行",
+      horsePci: 47,
+      meta: { daysSincePrev: 28, isClassUpgrade: false, isMixedRace: true },
+    })
+    // 阪神ダ1400外枠(+4) + ダ重不良良基準超(+6) + 重不良トップ騎手(+5) + 実力3+注意0-1(+3) + 黄金コンボ(+6) = +24 -> 100
+    if (!plusDirtGold.isBadGoingGoldenCombo || plusDirtGold.delta !== 24 || plusDirtGold.finalScore !== 100) {
+      c43Failures.push(
+        `ダート重不良黄金コンボ加点が不正 (gold=${plusDirtGold.isBadGoingGoldenCombo}, delta=${plusDirtGold.delta}, final=${plusDirtGold.finalScore})`
+      )
+    }
+
+    const minusDirtTrap = resolveV2027ScoreAdjustment({
+      race: mockRaceDirtHeavy,
+      horse: {
+        ...mockRaceDirtHeavy.horses[1]!,
+        gate: 3,
+        sex: "牝",
+        bestCourseGoing: "重",
+        interval: "中1週",
+      },
+      baseScore: 76,
+      ai: null,
+      beatsBaseline: true,
+      isTopJockeyAxisBoost: false,
+      hotCount: 2,
+      coldCount: 1,
+      strengthCount: 0,
+      prevRunningStyle: "差し",
+      horsePci: 55,
+      meta: { daysSincePrev: 14, isClassUpgrade: true, isMixedRace: true },
+    })
+    // 冬混合ダート牝馬(-4) + ダ重不良道悪記録基準超(-5) + 狙2-3実力0地雷(-5) + ダ重不良詰ローテ(-4) + ダ道悪昇級初戦(-5) = -23 -> 53
+    if (minusDirtTrap.delta !== -23 || minusDirtTrap.finalScore !== 53) {
+      c43Failures.push(`ダート重不良地雷減点が不正 (delta=${minusDirtTrap.delta}, final=${minusDirtTrap.finalScore})`)
+    }
+
+    // 43-3. 最終見送りゲートロック検証
+    // (a) 芝・重不良は全券種見送り（active=false, 0点）
+    const horses43 = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `検証2027馬${i + 1}`,
+        popularity: i + 1,
+        winOdds: 2.8 + i * 2.4,
+        runningStyle: i < 4 ? "先行" : "差し",
+      })
+    )
+    const marks43Good = makeMarks([
+      { mark: "◎", number: 1, name: "検証2027馬1", score: 83 },
+      { mark: "○", number: 2, name: "検証2027馬2", score: 77 },
+      { mark: "▲", number: 3, name: "検証2027馬3", score: 75 },
+      { mark: "☆", number: 4, name: "検証2027馬4", score: 72 },
+      { mark: "△", number: 5, name: "検証2027馬5", score: 71 },
+    ])
+    const ai43 = makeAiBundle(
+      "2027-01-04|中山|11",
+      horses43.map((h, i) => ({
+        number: h.number,
+        name: h.name,
+        prob: Math.max(0.02, 0.28 - i * 0.02),
+        odds: h.winOdds,
+      }))
+    )
+    const eval43Good: Parameters<typeof buildStatBoard>[1] = {}
+    for (const m of marks43Good) {
+      eval43Good[String(m.number)] = {
+        score: m.score,
+        rank: m.score >= 80 ? "S" : "A",
+        lowRoiCount: 0,
+        highRoiCount: 2,
+        goodFactorCount: 2,
+        modalHotCount: 2,
+        modalColdCount: 0,
+      }
+    }
+    // 穴馬（9番人気・スコア74）をお宝3着候補として注入
+    eval43Good["9"] = {
+      score: 74,
+      rank: "B",
+      lowRoiCount: 0,
+      highRoiCount: 1,
+      goodFactorCount: 1,
+      modalHotCount: 1,
+      modalColdCount: 0,
+      v2027: {
+        baseScore: 74,
+        delta: 0,
+        finalScore: 74,
+        items: [],
+        isBadGoingGoldenCombo: false,
+        isNotLayoff: true,
+        isSlowCloserTreasure: false,
+        isTreasureHole3rdCol: true,
+        isTurfHeavyFullPass: false,
+      },
+    }
+
+    const raceTurfHeavy43 = makeRace(horses43, {
+      id: "2027-01-04|中山|11",
+      meetingDate: "2027-01-04",
+      surface: "芝",
+      distance: 2000,
+      trackCondition: "重",
+    })
+    const boardTurfHeavy43 = buildStatBoard(raceTurfHeavy43, eval43Good, ai43, emptyMaterials(), marks43Good)
+    if (boardTurfHeavy43.aiPlan.active || boardTurfHeavy43.aiPlan.pointCount !== 0) {
+      c43Failures.push(
+        `芝・重不良レースが全見送りになっていない (active=${boardTurfHeavy43.aiPlan.active}, pts=${boardTurfHeavy43.aiPlan.pointCount})`
+      )
+    }
+
+    // (b) 良馬場 80-84点×差6点×14頭 -> 3連単6点(9番お宝穴馬組み込み)＋3連複F3(全点100倍未満)＋◎軸一致
+    const raceTurfGood43 = makeRace(horses43, {
+      id: "2027-01-04|中山|11",
+      meetingDate: "2027-01-04",
+      surface: "芝",
+      distance: 2000,
+      trackCondition: "良",
+    })
+    const boardTurfGood43 = buildStatBoard(raceTurfGood43, eval43Good, ai43, emptyMaterials(), marks43Good)
+    const triGood43 = boardTurfGood43.aiPlan.tickets.filter((t) => t.kind === "3連単")
+    const trioGood43 = boardTurfGood43.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const probs43 = buildHarvilleWinProbs(raceTurfGood43.horses)
+    const hasOver100Trio = trioGood43.some((t) => {
+      const s = [...t.horses].sort((a, b) => a - b) as [number, number, number]
+      return estimateTrioOddsHarville(s, probs43) >= V2027_TRIO_MAX_EST_ODDS
+    })
+    const triHasHole9 = triGood43.some((t) => t.horses[2] === 9)
+    const triAxisOk = triGood43.length === 6 && triGood43.every((t) => t.horses[0] === 1)
+    if (!triAxisOk || !triHasHole9) {
+      c43Failures.push(`良馬場80-84×差6×14頭の厳選3連単6点(お宝穴馬9組込)が不正 (len=${triGood43.length}, hasHole9=${triHasHole9})`)
+    }
+    if (trioGood43.length === 0 || trioGood43.length > 7 || hasOver100Trio) {
+      c43Failures.push(`良馬場80-84×14頭の3連複F3(<100倍)が不正 (len=${trioGood43.length}, over100=${hasOver100Trio})`)
+    }
+
+    // (c) 1・2番人気ともに65点未満 -> 馬単0点見送り
+    const marks43Low = makeMarks([
+      { mark: "◎", number: 1, name: "検証2027馬1", score: 63 },
+      { mark: "○", number: 2, name: "検証2027馬2", score: 61 },
+      { mark: "▲", number: 3, name: "検証2027馬3", score: 59 },
+      { mark: "☆", number: 4, name: "検証2027馬4", score: 58 },
+      { mark: "△", number: 5, name: "検証2027馬5", score: 57 },
+    ])
+    const eval43Low: Parameters<typeof buildStatBoard>[1] = {}
+    for (const m of marks43Low) {
+      eval43Low[String(m.number)] = {
+        score: m.score,
+        rank: "A",
+        lowRoiCount: 0,
+        highRoiCount: 2,
+        goodFactorCount: 2,
+        modalHotCount: 2,
+        modalColdCount: 0,
+      }
+    }
+    const boardLowFav43 = buildStatBoard(raceTurfGood43, eval43Low, ai43, emptyMaterials(), marks43Low)
+    const exLowFav43 = boardLowFav43.aiPlan.tickets.filter((t) => t.kind === "馬単")
+    if (exLowFav43.length !== 0) {
+      c43Failures.push(`1・2番人気とも65点未満で馬単が見送り(0点)になっていない (${exLowFav43.length}点)`)
+    }
+
+    // (d) ダート道悪×黄金コンボ非休養明け -> 3連複例外復活(<=7点・100倍未満)＆3連単0点
+    const eval43DirtGold: Parameters<typeof buildStatBoard>[1] = {
+      ...eval43Good,
+      "1": {
+        ...eval43Good["1"]!,
+        v2027: {
+          baseScore: 80,
+          delta: 12,
+          finalScore: 92,
+          items: [],
+          isBadGoingGoldenCombo: true,
+          isNotLayoff: true,
+          isSlowCloserTreasure: false,
+          isTreasureHole3rdCol: false,
+          isTurfHeavyFullPass: false,
+        },
+      },
+    }
+    const raceDirtBad43 = makeRace(horses43, {
+      id: "2027-01-04|中山|11",
+      meetingDate: "2027-01-04",
+      surface: "ダート",
+      distance: 1800,
+      trackCondition: "重",
+    })
+    const boardDirtBad43 = buildStatBoard(raceDirtBad43, eval43DirtGold, ai43, emptyMaterials(), marks43Good)
+    const trioDirtBad43 = boardDirtBad43.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const triDirtBad43 = boardDirtBad43.aiPlan.tickets.filter((t) => t.kind === "3連単")
+    if (triDirtBad43.length !== 0 || trioDirtBad43.length === 0 || trioDirtBad43.length > 7 || !trioDirtBad43.every((t) => t.horses.includes(1))) {
+      c43Failures.push(
+        `ダート道悪黄金コンボ軸の3連複例外復活/3連単見送りが不正 (trio=${trioDirtBad43.length}, trifecta=${triDirtBad43.length})`
+      )
+    }
+
+    // (e) 3連単・3連複ヘルパー関数の境界判定確認
+    if (
+      resolveV2027TrifectaAllowed({ surface: "芝", trackCondition: "良", fieldSize: 16, top1Score: 88, gap12: 6 }).enabled ||
+      !resolveV2027TrifectaAllowed({ surface: "芝", trackCondition: "良", fieldSize: 16, top1Score: 82, gap12: 5 }).enabled ||
+      resolveV2027TrioMode({ surface: "芝", trackCondition: "良", fieldSize: 10, top1Score: 85, gap12: 2, hasDirtBadGoldenNonLayoff: false }).mode !== "pass"
+    ) {
+      c43Failures.push("resolveV2027TrifectaAllowed / resolveV2027TrioMode の境界判定が仕様と不一致")
+    }
+
+    if (c43Failures.length === 0) {
+      c43Details.push(
+        "一本化評価パイプライン(card.ts集約)・加点11/減点10ユニット検証・芝重不良全見送り・1-2人気65未満馬単見送り・良3連単穴優先6点・良3連複100倍未満・ダート道悪黄金軸例外復活すべてOK"
+      )
+    }
+  }
+  results.push({
+    id: "43",
+    title: "2027年新ロジック（統合最終案：加点11/減点10・一本化評価・最終見送りゲート・最強3連系）防衛ロック",
+    passed: c43Failures.length === 0,
+    details: c43Details,
+    failures: c43Failures,
   })
 
   // --- 結果出力 ---

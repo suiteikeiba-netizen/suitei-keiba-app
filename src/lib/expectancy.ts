@@ -240,6 +240,7 @@ export function topExpectancyByRace(
           modalCourseHotCount: extractCourseHotCount(row.evaluation),
           pureModalScore: row.evaluation.modal15?.pureScore,
           cautionRescue: st?.rescueCtx ?? buildCautionRescueContext(row.evaluation),
+          v2027: row.evaluation.v2027,
         }
         if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
         evalByKey[`name:${row.horse.name}`] = snap

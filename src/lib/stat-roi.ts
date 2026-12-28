@@ -65,6 +65,7 @@ function settleConfirmedPlansFromSnapshots(from: string, asOf: string): PlanRoiR
             modalColdAxes: extractColdAxes(row.evaluation),
             modalCourseHotCount: extractCourseHotCount(row.evaluation),
             pureModalScore: row.evaluation.modal15?.pureScore,
+            v2027: row.evaluation.v2027,
             pedigreeTurf: row.evaluation.pedigreeTurf,
             cushionPedigree: row.evaluation.cushionPedigree,
             firstTimeTreasure: row.evaluation.firstTimeTreasure,

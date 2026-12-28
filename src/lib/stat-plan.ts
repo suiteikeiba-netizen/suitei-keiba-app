@@ -40,6 +40,20 @@ import { formatStatTicketLines } from "@/lib/ticket-lines"
 import { pciBand } from "@/lib/time"
 import { distanceBand, type PciBand } from "@/lib/types"
 import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import {
+  buildHarvilleWinProbs,
+  estimateTrioOddsHarville,
+  isTurfHeavyFullPassRace,
+  resolveV2027TrifectaAllowed,
+  resolveV2027TrioMode,
+  V2027_EXACTA_BOTH_FAV_MIN_SCORE,
+  V2027_TRIFECTA_MAX_POINTS,
+  V2027_TRIO_BOX5_MAX_POINTS,
+  V2027_TRIO_DIRT_BAD_GOLD_MAX_POINTS,
+  V2027_TRIO_F3_MAX_POINTS,
+  V2027_TRIO_MAX_EST_ODDS,
+  type V2027EvaluationSummary,
+} from "@/lib/v2027-logic"
 
 /**
  * 既存のAIスコア・印・14項目・買い目プランとは独立した統計レイヤー。
@@ -352,6 +366,7 @@ type EvalSnap = {
   reboundFrontRunner?: ReboundFrontRunnerSummary
   gradedPaceTreasure?: GradedPaceTreasureSummary
   dirtOuterDebut?: DirtOuterDebutSummary
+  v2027?: V2027EvaluationSummary
 }
 
 type Signal = {
@@ -399,6 +414,7 @@ type Signal = {
   isGradedPaceTreasure: boolean
   dirtOuterDebut?: DirtOuterDebutSummary
   isDirtOuterDebutTreasure: boolean
+  v2027?: V2027EvaluationSummary
 }
 
 function compactName(value: string) {
@@ -1441,10 +1457,198 @@ function guardStatBoardOutput(
     )
   }
 
-  return {
+  const guardedBoard: StatBoard = {
     ...board,
     graded: expectedGraded,
     aiPlan,
+  }
+  return applyV2027FinalExitGate(guardedBoard, signals, race)
+}
+
+/**
+ * 2027統合最終案・最終見送りゲート（出口ロック）。
+ * 一度見送りとなった券種・レースが後続処理で復活しないよう、guardStatBoardOutputの最終出口で厳格適用する。
+ */
+function applyV2027FinalExitGate(board: StatBoard, signals: Signal[], race: UpcomingRace): StatBoard {
+  if (board.dataPass?.on || board.gradedStatPass?.on || !board.aiPlan.active) {
+    return board
+  }
+
+  // ゲート1：芝・重不良レースは全券種自動見送り
+  if (isTurfHeavyFullPassRace(race)) {
+    return {
+      ...board,
+      aiPlan: emptyPlan("ai", board.aiPlan.title, "芝・重不良のため全券種自動見送り（2027統合最終案）"),
+    }
+  }
+
+  const activeHorses = race.horses.filter((h) => !h.scratched)
+  const fieldSize = activeHorses.length
+  const probs = buildHarvilleWinProbs(race.horses)
+
+  // ゲート2：1番人気・2番人気ともに最終スコア65点未満なら馬単を自動見送り
+  const fav1 = signals.find((s) => s.horse.popularity === 1)
+  const fav2 = signals.find((s) => s.horse.popularity === 2)
+  const bothFavLow = Boolean(
+    fav1 &&
+      fav2 &&
+      fav1.markScore !== null &&
+      fav2.markScore !== null &&
+      fav1.markScore < V2027_EXACTA_BOTH_FAV_MIN_SCORE &&
+      fav2.markScore < V2027_EXACTA_BOTH_FAV_MIN_SCORE
+  )
+
+  const baseTickets = board.aiPlan.tickets.filter((t) => {
+    if (t.kind === "3連複" || t.kind === "3連単") return false
+    if (bothFavLow && t.kind === "馬単") return false
+    return true
+  })
+
+  // 確定済みスコア順（買い目側で独自再計算・逆転は一切行わない）
+  const scoredSignals = [...signals]
+    .filter((s) => s.horse.number > 0 && s.markScore !== null)
+    .sort((a, b) => (b.markScore ?? 0) - (a.markScore ?? 0) || a.horse.number - b.horse.number)
+  const top1Score = scoredSignals[0]?.markScore ?? 0
+  const top2Score = scoredSignals[1]?.markScore ?? 0
+  const gap12 = top1Score - top2Score
+
+  const head = selectAiAxis(signals)
+  const v2027TrioTickets: StatTicket[] = []
+  const v2027TrifectaTickets: StatTicket[] = []
+
+  if (head && head.horse.number > 0) {
+    const slots = resolveRoleFormationSlots(head, signals)
+
+    // ゲート3：3連単の厳格選別＋3列目お宝穴馬優先6点圧縮
+    const triDecision = resolveV2027TrifectaAllowed({
+      surface: race.surface,
+      trackCondition: race.trackCondition,
+      fieldSize,
+      top1Score,
+      gap12,
+    })
+    if (triDecision.enabled && slots.taikou && slots.sankaku) {
+      const secondRow = [slots.taikou, slots.sankaku].filter((s): s is Signal => s !== null && s.horse.number > 0)
+      const excl3 = new Set<number>([head.horse.number, slots.taikou.horse.number, slots.sankaku.horse.number])
+      const holeCands = scoredSignals.filter(
+        (s) =>
+          !excl3.has(s.horse.number) &&
+          !s.completeMinefield &&
+          !s.measuredDanger &&
+          Boolean(s.v2027?.isTreasureHole3rdCol)
+      )
+      const fallback3rd = [slots.hoshi, slots.delta].filter(
+        (s): s is Signal => s !== null && s.horse.number > 0 && !holeCands.some((h) => h.horse.number === s.horse.number)
+      )
+      const thirdExtra = [...holeCands, ...fallback3rd].slice(0, 2)
+      const thirdRow = [...secondRow, ...thirdExtra]
+      const seenTri = new Set<string>()
+      for (const s of secondRow) {
+        for (const t of thirdRow) {
+          if (v2027TrifectaTickets.length >= V2027_TRIFECTA_MAX_POINTS) break
+          if (t.horse.number === head.horse.number || t.horse.number === s.horse.number) continue
+          const key = `${head.horse.number}>${s.horse.number}>${t.horse.number}`
+          if (seenTri.has(key)) continue
+          seenTri.add(key)
+          v2027TrifectaTickets.push({
+            kind: "3連単",
+            horses: [head.horse.number, s.horse.number, t.horse.number],
+            text: `3連単 ${head.label}→${s.label}→${t.label}`,
+          })
+        }
+      }
+    }
+
+    // ゲート4：3連複の厳格選別（良馬場F3/5頭BOX・道悪ダート黄金コンボ例外復活＋事前オッズ100倍未満カット）
+    const dirtBadGoldAxis =
+      race.surface === "ダート"
+        ? scoredSignals.find(
+            (s) =>
+              s.horse.number > 0 &&
+              !s.completeMinefield &&
+              !s.measuredDanger &&
+              Boolean(s.v2027?.isBadGoingGoldenCombo) &&
+              Boolean(s.v2027?.isNotLayoff)
+          ) ?? null
+        : null
+    const trioDecisionV2027 = resolveV2027TrioMode({
+      surface: race.surface,
+      trackCondition: race.trackCondition,
+      fieldSize,
+      top1Score,
+      gap12,
+      hasDirtBadGoldenNonLayoff: Boolean(dirtBadGoldAxis),
+    })
+
+    const pushTrioUnder100 = (a: Signal, b: Signal, c: Signal, limit: number, seen: Set<string>) => {
+      if (v2027TrioTickets.length >= limit) return
+      const n1 = a.horse.number
+      const n2 = b.horse.number
+      const n3 = c.horse.number
+      if (n1 <= 0 || n2 <= 0 || n3 <= 0 || n1 === n2 || n1 === n3 || n2 === n3) return
+      const sorted = [n1, n2, n3].sort((x, y) => x - y) as [number, number, number]
+      const key = `${sorted[0]}-${sorted[1]}-${sorted[2]}`
+      if (seen.has(key)) return
+      if (estimateTrioOddsHarville(sorted, probs) >= V2027_TRIO_MAX_EST_ODDS) return
+      seen.add(key)
+      v2027TrioTickets.push({
+        kind: "3連複",
+        horses: [n1, n2, n3],
+        text: `3連複 ${a.label}-${b.label}-${c.label}`,
+      })
+    }
+
+    const seenTrio = new Set<string>()
+    if (trioDecisionV2027.mode === "good_f3" && slots.taikou) {
+      const col3 = [slots.sankaku, slots.hoshi, slots.delta].filter((s): s is Signal => s !== null && s.horse.number > 0)
+      for (const t of col3) pushTrioUnder100(head, slots.taikou, t, V2027_TRIO_F3_MAX_POINTS, seenTrio)
+      if (slots.sankaku) {
+        for (const t of [slots.hoshi, slots.delta].filter((s): s is Signal => s !== null && s.horse.number > 0)) {
+          pushTrioUnder100(head, slots.sankaku, t, V2027_TRIO_F3_MAX_POINTS, seenTrio)
+          pushTrioUnder100(slots.taikou, slots.sankaku, t, V2027_TRIO_F3_MAX_POINTS, seenTrio)
+        }
+      }
+    } else if (trioDecisionV2027.mode === "good_box5") {
+      const boxPool = [slots.honmei, slots.taikou, slots.sankaku, slots.hoshi, slots.delta].filter(
+        (s): s is Signal => s !== null && s.horse.number > 0
+      )
+      for (let i = 0; i < boxPool.length; i += 1) {
+        for (let j = i + 1; j < boxPool.length; j += 1) {
+          for (let k = j + 1; k < boxPool.length; k += 1) {
+            pushTrioUnder100(boxPool[i]!, boxPool[j]!, boxPool[k]!, V2027_TRIO_BOX5_MAX_POINTS, seenTrio)
+          }
+        }
+      }
+    } else if (trioDecisionV2027.mode === "dirt_bad_gold7" && dirtBadGoldAxis) {
+      const gPartners = scoredSignals
+        .filter((s) => s.horse.number !== dirtBadGoldAxis.horse.number && !s.completeMinefield && !s.measuredDanger)
+        .slice(0, 5)
+      const gTop2 = gPartners.slice(0, 2)
+      for (const s2 of gTop2) {
+        for (const s3 of gPartners) {
+          pushTrioUnder100(dirtBadGoldAxis, s2, s3, V2027_TRIO_DIRT_BAD_GOLD_MAX_POINTS, seenTrio)
+        }
+      }
+    }
+  }
+
+  const finalTickets = [...baseTickets, ...v2027TrioTickets, ...v2027TrifectaTickets]
+  const finalLines = planLines(finalTickets)
+  if (finalTickets.length === 0 || finalLines.length === 0) {
+    return {
+      ...board,
+      aiPlan: emptyPlan("ai", board.aiPlan.title, "最終見送りゲートにより買い目なし"),
+    }
+  }
+
+  return {
+    ...board,
+    aiPlan: {
+      ...board.aiPlan,
+      tickets: finalTickets,
+      lines: finalLines,
+      pointCount: finalTickets.length,
+    },
   }
 }
 
@@ -1880,6 +2084,7 @@ export function buildStatBoard(
           expectedRoi: ev,
         }),
       dirtOuterDebut: modalEvalSnap?.dirtOuterDebut,
+      v2027: evalSnap.v2027,
       isDirtOuterDebutTreasure:
         !measuredDanger &&
         isDirtOuterDebutTreasureHit({

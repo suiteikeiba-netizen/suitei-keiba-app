@@ -236,16 +236,18 @@ function formatPciPaceItemLabel(
   style: string
 ): string {
   if (item.key === "rpciGap") {
-    return style !== "－" ? `${style}のペースズレ（コースRPCI差5.0超）` : "ペースズレ（コースRPCI差5.0超）"
+    return style === "差し" || style === "追込"
+      ? `ペース・PCI乖離（${style}・RPCI差大）`
+      : "ペース・PCI乖離（差し追込・RPCI差大）"
   }
   if (item.key === "turfGoodFastCloser") {
-    return "芝良×瞬発PCI（53超）×差し追込"
+    return "芝良・瞬発力適性（瞬発型×差し追込）"
   }
   if (item.key === "turfWetFront") {
-    return "芝稍重〜不良×逃げ先行"
+    return "道悪・持続力適性（稍重〜不良×逃げ先行）"
   }
   if (item.key === "slowFastTreasure") {
-    return "スロー想定×瞬発PCI（53超）×高期待値／お宝"
+    return "スロー瞬発力特注（瞬発型×高期待値）"
   }
   return item.label
 }
@@ -286,8 +288,11 @@ function buildHorsePciDisplayRows(
 
   const style = formatRunningStyleLabel(horse)
   const rows: FactorNoteRow[] = []
+  const minusItems = (pciPace?.items ?? []).filter((item) => item.kind === "minus" || item.points < 0)
+  const plusItems = (pciPace?.items ?? []).filter((item) => item.kind === "plus" && item.points > 0)
+  const hasPciDelta = minusItems.length > 0 || plusItems.length > 0
 
-  // (1) 基本数値行（馬PCIとコース基準値を1行に整理）
+  // (1) 基本数値行（馬PCIとコース基準値を1行に整理。補正0点時は控えめに補正なしを併記しバッジは出さない）
   if (primaryPci === null) {
     const suffix = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
     rows.push({
@@ -297,29 +302,28 @@ function buildHorsePciDisplayRows(
   } else {
     const pciType = describePciType(primaryPci)
     const coursePart = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
+    const noDeltaPart = !hasPciDelta ? "（ペース・馬場補正なし）" : ""
     rows.push({
-      text: `馬PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}`,
+      text: `馬PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}${noDeltaPart}`,
       delta: null,
     })
   }
 
-  // (2) 減点項目がある場合の独立行
-  const minusItems = (pciPace?.items ?? []).filter((item) => item.kind === "minus" || item.points < 0)
+  // (2) 減点項目がある場合の独立行（左に理由テキスト、右端に赤系ScoreDeltaBadgeで統一表示）
   for (const item of minusItems) {
     const label = formatPciPaceItemLabel(item, style)
     rows.push({
-      text: `【減点 ${item.points}点】${label}`,
+      text: label,
       delta: item.points,
       tone: "minus",
     })
   }
 
-  // (3) 加点項目がある場合の独立行
-  const plusItems = (pciPace?.items ?? []).filter((item) => item.kind === "plus" && item.points > 0)
+  // (3) 加点項目がある場合の独立行（左に理由テキスト、右端に緑系ScoreDeltaBadgeで統一表示）
   for (const item of plusItems) {
     const label = formatPciPaceItemLabel(item, style)
     rows.push({
-      text: `【加点 +${item.points}点】${label}`,
+      text: label,
       delta: item.points,
       tone: "plus",
     })
@@ -1342,17 +1346,22 @@ export function HorseDetailModal({
 
           {/* 評価根拠・内訳（重複項目・ローテ点・血統点を除外し、騎手・コース適性・ペース・調教・馬場のみ表示） */}
           {(() => {
-            const paceTrainingRows = buildConditionRowsWithTraining(
+            const rawPaceTrainingRows = buildConditionRowsWithTraining(
               parseFactorNoteItems(evaluation.rotation.note),
               aiPrediction,
               horse
-            )
-              .filter((row) => !isExcludedFactorNoteRow(row.text))
-              .flatMap((row) =>
-                row.text.startsWith("PCI")
-                  ? buildHorsePciDisplayRows(row.text, race, horse, evaluation)
-                  : [row]
-              )
+            ).filter((row) => !isExcludedFactorNoteRow(row.text))
+            let hasPciSection = false
+            const paceTrainingRows = rawPaceTrainingRows.flatMap((row) => {
+              if (row.text.startsWith("PCI")) {
+                hasPciSection = true
+                return buildHorsePciDisplayRows(row.text, race, horse, evaluation)
+              }
+              return [row]
+            })
+            if (!hasPciSection && (evaluation.pciPace || (typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci)))) {
+              paceTrainingRows.push(...buildHorsePciDisplayRows("", race, horse, evaluation))
+            }
 
             const factorCards: Array<{
               key: string

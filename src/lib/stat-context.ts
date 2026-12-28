@@ -731,6 +731,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       reboundFrontRunner?: ReboundFrontRunnerSummary
       gradedPaceTreasure?: GradedPaceTreasureSummary
       dirtOuterDebut?: DirtOuterDebutSummary
+      v2027?: EvaluatedHorseEntry["evaluation"]["v2027"]
     }
   > = {}
   for (const row of rows) {
@@ -755,6 +756,7 @@ function evalMap(rows: EvaluatedHorseEntry[]) {
       reboundFrontRunner: row.evaluation.reboundFrontRunner,
       gradedPaceTreasure: row.evaluation.gradedPaceTreasure,
       dirtOuterDebut: row.evaluation.dirtOuterDebut,
+      v2027: row.evaluation.v2027,
     }
     if (row.horseNumber > 0) map[String(row.horseNumber)] = snap
     if (row.horseName) map[`name:${row.horseName}`] = snap

@@ -36,8 +36,15 @@ import {
   prevMarginBand,
   speedIndexFromClock,
 } from "@/lib/time"
-import { canonicalGoing, TRACK_CONDITIONS, type RaceEntry } from "@/lib/types"
+import { canonicalGoing, TRACK_CONDITIONS, type RaceEntry, type Surface } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import {
+  inferIsMixedRace,
+  inferRaceClassLevel,
+  resolveV2027ScoreAdjustment,
+  type V2027EvaluationSummary,
+  type V2027PitMeta,
+} from "@/lib/v2027-logic"
 import { isValueExcludedHorse } from "@/lib/value-alerts"
 import {
   buildCautionRescueContext,
@@ -273,6 +280,10 @@ export type HorseEvaluation = {
   broodmareSire?: string | null
   /** 母父系統名（厳密PIT） */
   broodmareSireLine?: string | null
+  /** 2027統合最終案（加点11項目・減点10項目）の一本化評価結果 */
+  v2027?: V2027EvaluationSummary
+  /** 2027統合最終案の厳密PITメタデータ（applyStatBadgesToEvaluated再計算用） */
+  v2027Meta?: V2027PitMeta
   /** TARGET残り5大指標（前3F激流・0.3秒内惜敗・トップ騎手乗替・母父BMS特注）の判定結果 */
   target5?: Target5IndicatorsResult
   tags: string[]
@@ -1037,6 +1048,11 @@ function previousRacePitMeta(
   prevJockey: string | null
   broodmareSire: string | null
   broodmareSireLine: string | null
+  prevSurface: Surface | null
+  prevRpci: number | null
+  prevFieldSize: number | null
+  daysSincePrev: number | null
+  prevRaceClass: string | null
 } {
   const name = horseKey(horse.name)
   const fallbackPrevJockey =
@@ -1051,6 +1067,14 @@ function previousRacePitMeta(
   const fallbackBms = typeof horse.broodmareSire === "string" && horse.broodmareSire.trim() ? horse.broodmareSire.trim() : null
   const fallbackBmsLine =
     typeof horse.broodmareSireLine === "string" && horse.broodmareSireLine.trim() ? horse.broodmareSireLine.trim() : null
+  const fallbackPrevSurface = horse.prevSurface ?? null
+  const fallbackPrevRpci = typeof horse.prevRpci === "number" && Number.isFinite(horse.prevRpci) ? horse.prevRpci : null
+  const fallbackPrevFieldSize =
+    typeof horse.prevFieldSize === "number" && Number.isFinite(horse.prevFieldSize) ? horse.prevFieldSize : null
+  const fallbackDays =
+    typeof horse.daysSincePrev === "number" && Number.isFinite(horse.daysSincePrev) ? horse.daysSincePrev : null
+  const fallbackPrevClass =
+    typeof horse.prevRaceClass === "string" && horse.prevRaceClass.trim() ? horse.prevRaceClass.trim() : null
   if (!name || raceDate.length !== 10) {
     return {
       prevLast3fRank: null,
@@ -1061,6 +1085,11 @@ function previousRacePitMeta(
       prevJockey: fallbackPrevJockey,
       broodmareSire: fallbackBms,
       broodmareSireLine: fallbackBmsLine,
+      prevSurface: fallbackPrevSurface,
+      prevRpci: fallbackPrevRpci,
+      prevFieldSize: fallbackPrevFieldSize,
+      daysSincePrev: fallbackDays,
+      prevRaceClass: fallbackPrevClass,
     }
   }
   const curJockey = jockeyCanonicalKey(horse.jockey)
@@ -1103,6 +1132,24 @@ function previousRacePitMeta(
       if (validPeers >= 4) prevLast3fRank = faster + 1
     }
   }
+  const prevSurface = latest?.surface ?? fallbackPrevSurface
+  const prevRpci =
+    latest && typeof latest.rpci === "number" && Number.isFinite(latest.rpci) && latest.rpci > 15 && latest.rpci < 95
+      ? latest.rpci
+      : fallbackPrevRpci
+  const prevFieldSize =
+    latest && typeof latest.fieldSize === "number" && Number.isFinite(latest.fieldSize) && latest.fieldSize > 0
+      ? latest.fieldSize
+      : fallbackPrevFieldSize
+  let daysSincePrev = fallbackDays
+  if (latest?.date && latest.date.length === 10) {
+    const tCur = Date.parse(`${raceDate}T00:00:00Z`)
+    const tPrev = Date.parse(`${latest.date}T00:00:00Z`)
+    if (Number.isFinite(tCur) && Number.isFinite(tPrev) && tCur >= tPrev) {
+      daysSincePrev = Math.round((tCur - tPrev) / 86_400_000)
+    }
+  }
+  const prevRaceClass = (latest?.raceClass ? String(latest.raceClass).trim() || null : null) ?? fallbackPrevClass
   return {
     prevLast3fRank,
     prevLapType,
@@ -1112,6 +1159,11 @@ function previousRacePitMeta(
     prevJockey,
     broodmareSire,
     broodmareSireLine,
+    prevSurface,
+    prevRpci,
+    prevFieldSize,
+    daysSincePrev,
+    prevRaceClass,
   }
 }
 
@@ -2457,12 +2509,16 @@ function buildTransparentScore(args: {
     coursePci3: number | null
     isSlowPaceExpected: boolean
   } | null
+  v2027Meta?: V2027PitMeta | null
+  isPrevSpeedTop3?: boolean
+  isCourseTimeTop2?: boolean
 }): {
   score: number
   jockeyGateDanger: boolean
   scoreBreakdown: ScoreBreakdown
   target5: Target5IndicatorsResult
   pciPace: PciPaceSummary
+  v2027: V2027EvaluationSummary
 } {
   const { race, legacy, horse, ai, aiRank, isTopEv, statBadges, modal15 } = args
   const profile = resolveCourseProfile(race)
@@ -2744,13 +2800,50 @@ function buildTransparentScore(args: {
 
   const plusTotal = plusItems.reduce((sum, item) => sum + item.points, 0)
   const minusTotal = minusItems.reduce((sum, item) => sum + item.points, 0)
-  const score = clamp(Math.round(basePoints + plusTotal + minusTotal), 0, 100)
+  const preV2027Score = clamp(Math.round(basePoints + plusTotal + minusTotal), 0, 100)
+
+  let strengthCount = 0
+  if (args.isPrevSpeedTop3 || plusItems.some((i) => i.label.includes("基準指数+3超"))) strengthCount += 1
+  if (preV2027Score >= 68) strengthCount += 1
+  if (ai && Number.isFinite(ai.aiWinProb) && ai.aiWinProb >= 0.1) strengthCount += 1
+  if (
+    args.isCourseTimeTop2 ||
+    courseBaseline.beatsBaseline ||
+    plusItems.some((i) => i.label.includes("基準タイム超え")) ||
+    legacy.tags.some((t) => t.includes("持ちタイム最速") || t.includes("持ちタイム上位"))
+  ) {
+    strengthCount += 1
+  }
+  const hotCountForV2027 = modal15 ? modal15.hotCount : (legacy.highRoiCount ?? 0)
+  const v2027 = resolveV2027ScoreAdjustment({
+    race,
+    horse,
+    baseScore: preV2027Score,
+    ai,
+    beatsBaseline: courseBaseline.beatsBaseline,
+    isTopJockeyAxisBoost: Boolean(target5.isTopJockeyAxisBoost),
+    hotCount: hotCountForV2027,
+    coldCount,
+    strengthCount,
+    prevRunningStyle: args.prevRunningStyle,
+    horsePci: resolvedHorsePci,
+    meta: args.v2027Meta,
+  })
+  for (const item of v2027.items) {
+    if (item.kind === "plus") {
+      plusItems.push({ label: item.label, points: item.points, kind: "plus" })
+    } else {
+      minusItems.push({ label: item.label, points: item.points, kind: "minus" })
+    }
+  }
+  const score = v2027.finalScore
 
   return {
     score,
     jockeyGateDanger,
     target5,
     pciPace,
+    v2027,
     scoreBreakdown: {
       courseProfileId: profile.id,
       courseProfileLabel: profile.label,
@@ -2786,6 +2879,21 @@ export function applyStatBadgesToEvaluated(
     if (horse.number > 0) horseByNumber.set(horse.number, horse)
     horseByName.set(horse.name.trim(), horse)
   }
+  const activeHorsesForRank = race.horses.filter((h) => !h.scratched)
+  const prevSpeedTop3Keys = new Set(
+    [...activeHorsesForRank]
+      .filter((h) => typeof h.prevSpeedIndex === "number" && Number.isFinite(h.prevSpeedIndex))
+      .sort((a, b) => (b.prevSpeedIndex as number) - (a.prevSpeedIndex as number))
+      .slice(0, 3)
+      .map((h) => horseIdentityKey(h))
+  )
+  const courseTimeTop2Keys = new Set(
+    [...activeHorsesForRank]
+      .filter((h) => typeof h.bestCourseTimeSec === "number" && Number.isFinite(h.bestCourseTimeSec) && h.bestCourseTimeSec > 0)
+      .sort((a, b) => (a.bestCourseTimeSec as number) - (b.bestCourseTimeSec as number))
+      .slice(0, 2)
+      .map((h) => horseIdentityKey(h))
+  )
 
   return evaluated.map((entry) => {
     const horse =
@@ -2832,6 +2940,17 @@ export function applyStatBadgesToEvaluated(
             isSlowPaceExpected: entry.evaluation.pciPace.isSlowPaceExpected,
           }
         : null,
+      v2027Meta: entry.evaluation.v2027Meta ?? {
+        prevSurface: horse.prevSurface ?? null,
+        prevRpci: horse.prevRpci ?? null,
+        prevCorner4: horse.prevCorner4 ?? null,
+        prevFieldSize: horse.prevFieldSize ?? null,
+        daysSincePrev: horse.daysSincePrev ?? null,
+        isMixedRace: inferIsMixedRace(race, race.kigoCode),
+        kigoCode: race.kigoCode ?? null,
+      },
+      isPrevSpeedTop3: prevSpeedTop3Keys.has(key),
+      isCourseTimeTop2: courseTimeTop2Keys.has(key),
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
       horse,
@@ -2898,6 +3017,8 @@ export function applyStatBadgesToEvaluated(
         scoreBreakdown: next.scoreBreakdown,
         target5: next.target5,
         pciPace: next.pciPace,
+        v2027: next.v2027,
+        v2027Meta: entry.evaluation.v2027Meta,
         modal15: m15,
         pedigreeTurf: entry.evaluation.pedigreeTurf,
         cushionPedigree: entry.evaluation.cushionPedigree,
@@ -2979,6 +3100,23 @@ export function evaluateRace(
     return { ...horse, prevSpeedIndex: resolved }
   })
   const effectiveRace = { ...race, horses: effectivePeers }
+  const activePeersForRank = effectivePeers.filter((h) => !h.scratched)
+  const evalPrevSpeedTop3Keys = new Set(
+    [...activePeersForRank]
+      .filter((h) => typeof h.prevSpeedIndex === "number" && Number.isFinite(h.prevSpeedIndex))
+      .sort((a, b) => (b.prevSpeedIndex as number) - (a.prevSpeedIndex as number))
+      .slice(0, 3)
+      .map((h) => horseIdentityKey(h))
+  )
+  const evalCourseTimeTop2Keys = new Set(
+    [...activePeersForRank]
+      .filter((h) => typeof h.bestCourseTimeSec === "number" && Number.isFinite(h.bestCourseTimeSec) && h.bestCourseTimeSec > 0)
+      .sort((a, b) => (a.bestCourseTimeSec as number) - (b.bestCourseTimeSec as number))
+      .slice(0, 2)
+      .map((h) => horseIdentityKey(h))
+  )
+  const isMixedRaceEval = inferIsMixedRace(effectiveRace, effectiveRace.kigoCode)
+  const curClassLevelEval = inferRaceClassLevel(effectiveRace.raceCondition ?? effectiveRace.raceName)
 
   const rows = effectivePeers.map((horse, horseIdx) => {
     const legacy = evaluateHorse(horse, effectiveRace, entries)
@@ -3015,7 +3153,20 @@ export function evaluateRace(
           : typeof heavyTurfPci?.recentPciAvg3 === "number" && Number.isFinite(heavyTurfPci.recentPciAvg3)
             ? heavyTurfPci.recentPciAvg3
             : null
-    const { score, jockeyGateDanger, scoreBreakdown, target5, pciPace } = buildTransparentScore({
+    const prevClassLevel = inferRaceClassLevel(pitMeta.prevRaceClass)
+    const isClassUpgrade =
+      curClassLevelEval !== null && prevClassLevel !== null && curClassLevelEval > prevClassLevel
+    const v2027Meta: V2027PitMeta = {
+      prevSurface: pitMeta.prevSurface,
+      prevRpci: pitMeta.prevRpci,
+      prevCorner4: horse.prevCorner4 ?? null,
+      prevFieldSize: pitMeta.prevFieldSize,
+      daysSincePrev: pitMeta.daysSincePrev,
+      isClassUpgrade,
+      isMixedRace: isMixedRaceEval,
+      kigoCode: effectiveRace.kigoCode ?? null,
+    }
+    const { score, jockeyGateDanger, scoreBreakdown, target5, pciPace, v2027 } = buildTransparentScore({
       race,
       legacy,
       horse,
@@ -3046,6 +3197,9 @@ export function evaluateRace(
         coursePci3: racePciCtx.coursePci3,
         isSlowPaceExpected: racePciCtx.isSlowPaceExpected,
       },
+      v2027Meta,
+      isPrevSpeedTop3: evalPrevSpeedTop3Keys.has(key),
+      isCourseTimeTop2: evalCourseTimeTop2Keys.has(key),
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
       horse,
@@ -3111,6 +3265,8 @@ export function evaluateRace(
         scoreBreakdown,
         target5,
         pciPace,
+        v2027,
+        v2027Meta,
         modal15,
         pedigreeTurf,
         cushionPedigree,
