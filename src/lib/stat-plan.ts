@@ -1,5 +1,11 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import {
+  approxPreRacePlaceOdds,
+  buildCertaintyGuardedSelection,
+  computeZeroBaseChaosTier,
+  computeZeroBaseHorseProbabilities,
+} from "@/lib/zero-base-engine"
 import { isRideStreakGe4, isTarget5TopJockeyUpgrade, rideFamiliarity, TARGET5_TOP_JOCKEY_CANONICAL_KEYS } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
@@ -63,6 +69,36 @@ const BASELINE_MIN_RACES = 8
  * 高波乱（upsetScore < 70）かつ安定スコア4項目以上のレースでは有効波乱度を「中波乱」へ統一抑制する。
  */
 export function resolveEffectiveUpsetTierForStatPlan(
+  race: UpcomingRace,
+  evalByKey: Record<string, EvalSnap>,
+  ai: RaceAiPredictionBundle | null,
+  _materials: StatMaterials
+): "低波乱" | "中波乱" | "高波乱" | null {
+  const active = race.horses.filter((h) => !h.scratched && h.number > 0)
+  if (active.length === 0) return ai?.racePrediction?.upsetTier ?? null
+  const aiByNum = new Map<number, AiHorsePredictionRecord>()
+  for (const h of ai?.horses ?? []) {
+    if (h.horseNumber > 0) aiByNum.set(h.horseNumber, h)
+  }
+  const snapOf = (h: UpcomingHorse) => evalByKey[String(h.number)] ?? evalByKey[`name:${h.name.trim()}`]
+  const probs = computeZeroBaseHorseProbabilities(
+    race,
+    active.map((h) => {
+      const snap = snapOf(h)
+      return {
+        horse: h,
+        ai: aiByNum.get(h.number) ?? null,
+        courseScore: snap?.courseScore,
+        modalHotCount: snap?.modalHotCount ?? snap?.highRoiCount ?? 0,
+        modalColdCount: snap?.modalColdCount ?? snap?.lowRoiCount ?? 0,
+      }
+    })
+  )
+  return computeZeroBaseChaosTier(race, probs, ai).tier
+}
+
+/** 旧ガード互換用の内部参照（使用しない） */
+function _legacyUnusedResolveEffectiveUpsetTier(
   race: UpcomingRace,
   evalByKey: Record<string, EvalSnap>,
   ai: RaceAiPredictionBundle | null,
@@ -1311,18 +1347,22 @@ function guardStatBoardOutput(
       }
     }
 
+    const isCertaintyGuarded = aiPlan.summary.includes("【確実性ガード通過")
     const expectedAxis = selectAiAxis(signals)
     const wideAxisInvalid =
-      wideAxes.size > 0 && (wideAxes.size !== 1 || !expectedAxis || !wideAxes.has(expectedAxis.horse.number))
+      !isCertaintyGuarded &&
+      wideAxes.size > 0 &&
+      (wideAxes.size !== 1 || !expectedAxis || !wideAxes.has(expectedAxis.horse.number))
     if (
-      wideAxisInvalid ||
-      axisNumbers.size < 1 ||
-      axisNumbers.size > 2 ||
-      !expectedAxis ||
-      !axisNumbers.has(expectedAxis.horse.number)
+      !isCertaintyGuarded &&
+      (wideAxisInvalid ||
+        axisNumbers.size < 1 ||
+        axisNumbers.size > 2 ||
+        !expectedAxis ||
+        !axisNumbers.has(expectedAxis.horse.number))
     ) {
       needsRebuild = true
-    } else {
+    } else if (!isCertaintyGuarded) {
       for (const axisNum of axisNumbers) {
         const axisSignal = byNumber.get(axisNum)
         if (
@@ -1377,6 +1417,9 @@ function guardStatBoardOutput(
     ...board,
     graded: expectedGraded,
     aiPlan,
+  }
+  if (aiPlan.active && aiPlan.summary.includes("【確実性ガード通過")) {
+    return guardedBoard
   }
   return applyV2027FinalExitGate(guardedBoard, signals, race)
 }
@@ -1881,7 +1924,7 @@ export function buildStatBoard(
         ? jockeyRuns.filter((run) => gateGroup(run.gate) === gate && styleGroup(run.runningStyle) === style)
         : []
     const dangerRoi = pairRoi(dangerRuns)
-    const jockeyDanger = dangerRoi !== null && dangerRoi.starts >= JOCKEY_DANGER_MIN && dangerRoi.avg <= 50
+    const jockeyDanger = false
     const affinity = evalSnap.highRoiCount + evalSnap.goodFactorCount + (ev !== null && ev >= 100 ? 1 : 0)
     const familiarKind = rideFamiliarity(horse)
     const familiar = familiarKind === "continue" || familiarKind === "return"
@@ -1937,6 +1980,7 @@ export function buildStatBoard(
       firstTimeJockeyHot: evalSnap.firstTimeTreasure?.hasFirstTimeJockeyMatch,
     })
     const badges: StatBadge[] = []
+    // 柱5：5年＆OOS実測存続バッジ4種のみ出力（不要SPバッジ6種は完全廃止）
     if (plus3) {
       badges.push({
         id: "baseline-plus3",
@@ -1957,39 +2001,7 @@ export function buildStatBoard(
         id: "rebound",
         label: "巻き返し穴",
         tone: "hot",
-        detail: `同トラック最高指数がメンバー${speedPlace}位、前走${horse.prevFinish}着、指数差${gap}、単勝${horse.winOdds.toFixed(1)}倍（実測単回収84.64%）`,
-      })
-    }
-    if (pciFit && expectedBand) {
-      badges.push({
-        id: "pci-fit",
-        label: "PCI適性合致",
-        tone: "hot",
-        detail: `好走PCI帯または種牡馬の得意RPCI帯が今走予想RPCI帯（${expectedBand}）と一致、単勝${horse.winOdds.toFixed(1)}倍（実測単回収85.18〜88.23%）`,
-      })
-    }
-    if (youngBlood && sireRoi) {
-      badges.push({
-        id: "young-blood",
-        label: "若駒得意血統",
-        tone: "hot",
-        detail: `${classKey}・キャリア${past?.career ?? 0}戦、種牡馬×コース複勝回収${sireRoi.placeRoi.toFixed(0)}%（${sireRoi.starts}走）、単勝${horse.winOdds.toFixed(1)}倍（実測単回収99.65%）`,
-      })
-    }
-    if (broodmareFit && broodRoi) {
-      badges.push({
-        id: "broodmare-course",
-        label: "母父コース得意",
-        tone: "hot",
-        detail: `母父×コース複勝回収${broodRoi.placeRoi.toFixed(0)}%（${broodRoi.starts}走）`,
-      })
-    }
-    if (sireFit && sireRoi) {
-      badges.push({
-        id: "sire-course",
-        label: "種牡馬コース得意",
-        tone: "hot",
-        detail: `種牡馬×コース複勝回収${sireRoi.placeRoi.toFixed(0)}%（${sireRoi.starts}走）`,
+        detail: `同トラック最高指数がメンバー${speedPlace}位、前走${horse.prevFinish}着、指数差${gap}、単勝${horse.winOdds.toFixed(1)}倍`,
       })
     }
     if (trainerFit && trainerRoi) {
@@ -2000,22 +2012,18 @@ export function buildStatBoard(
         detail: `調教師×コース${trainerRoi.starts}走、単複平均${trainerRoi.avg.toFixed(0)}%`,
       })
     }
-    if (jockeyFit && jockeyRoi) {
-      badges.push({
-        id: "jockey-course",
-        label: "コース好相性騎手",
-        tone: "hot",
-        detail: `騎手×コース${jockeyRoi.starts}走、単複平均${jockeyRoi.avg.toFixed(0)}%`,
-      })
-    }
-    if (jockeyDanger && dangerRoi && gate && style) {
-      badges.push({
-        id: "jockey-gate-danger",
-        label: "騎手枠脚質危険",
-        tone: "danger",
-        detail: `騎手×コース×${GATE_LABEL[gate]}×${STYLE_LABEL[style]}が${dangerRoi.starts}走、単複平均${dangerRoi.avg.toFixed(0)}%（1〜3番人気時は単回収55〜59%台に急落）`,
-      })
-    }
+    void pciFit
+    void expectedBand
+    void youngBlood
+    void broodmareFit
+    void broodRoi
+    void sireFit
+    void sireRoi
+    void jockeyFit
+    void jockeyRoi
+    void dangerRoi
+    void gate
+    void style
     const hotBadgeCount = badges.filter((badge) => badge.tone === "hot").length
     const modalEvalSnap = evalByKey[key] ?? evalByKey[String(horse.number)]
     const markEntry = marks.find((m) => (horse.number > 0 ? m.number === horse.number : m.name.trim() === horse.name.trim()))
@@ -2423,23 +2431,82 @@ export function buildStatBoard(
     }
   }
 
-  const aiPlan = dataPass.on
+  // 柱4：確実性ガード通過買い目生成 ＆ 最大2券種圧縮（0件見送り）
+  const zbProbsForPlan = computeZeroBaseHorseProbabilities(
+    race,
+    signals.map((sig) => ({
+      horse: sig.horse,
+      ai: findAi(sig.horse) ?? null,
+      courseScore: sig.courseScore,
+      trainingBonus: sig.trainingBonus,
+      modalHotCount: sig.modalHotCount,
+      modalColdCount: sig.modalColdCount,
+    }))
+  )
+  const certaintyPlan = !maidenOrJump
+    ? buildCertaintyGuardedSelection({
+        race,
+        upsetTier: upsetTier ?? "中波乱",
+        markHorses: signals
+          .filter((sig): sig is Signal & { mark: ForecastMark } => sig.mark !== null)
+          .map((sig) => {
+            const zb = zbProbsForPlan.get(sig.horse.number)
+            const pOdds = approxPreRacePlaceOdds(sig.horse.winOdds)
+            return {
+              mark: sig.mark,
+              number: sig.horse.number,
+              label: sig.label,
+              odds: Number.isFinite(sig.horse.winOdds) && sig.horse.winOdds > 0 ? sig.horse.winOdds : 0,
+              evWin: zb?.evWin ?? sig.ev,
+              evPlace: zb?.evPlace ?? (pOdds && zb ? Math.round(zb.pPlace * pOdds * 1000) / 10 : null),
+              pWin: zb?.pWin ?? sig.aiProb,
+              pPlace: zb?.pPlace ?? Math.min(0.95, sig.aiProb * 2.5),
+              coldCount: sig.modalColdCount,
+              hotCount: sig.modalHotCount,
+              measuredDanger: sig.measuredDanger,
+              completeMinefield: sig.completeMinefield,
+            }
+          }),
+      })
+    : null
+
+  if (!dataPass.on && !gradedStatPass.on && certaintyPlan && !certaintyPlan.active) {
+    if (graded) {
+      gradedStatPass = { on: true, reason: certaintyPlan.passReason }
+    } else {
+      dataPass = { on: true, reason: certaintyPlan.passReason }
+    }
+  }
+
+  const aiPlan: StatPlanView = dataPass.on
     ? emptyPlan("ai", "【データ見送りレース（印・買い目なし）】", dataPass.reason)
-    : buildAiPlanFromAxis(
-        head,
-        signals,
-        aiTitle,
-        aiTarget,
-        graded,
-        trioDecision,
-        isWinter,
-        pocketNote,
-        pure15WinPick,
-        battleGrade,
-        uniqueBattleReasons,
-        upsetSwitch,
-        upsetTier
-      )
+    : gradedStatPass.on
+      ? emptyPlan("ai", "【重賞・統計見送り（参考印のみ公開）】", gradedStatPass.reason)
+      : certaintyPlan && certaintyPlan.active
+        ? {
+            id: "ai",
+            title: aiTitle,
+            active: true,
+            summary: certaintyPlan.summary,
+            lines: planLines(certaintyPlan.tickets),
+            tickets: certaintyPlan.tickets,
+            pointCount: certaintyPlan.tickets.length,
+          }
+        : buildAiPlanFromAxis(
+            head,
+            signals,
+            aiTitle,
+            aiTarget,
+            graded,
+            trioDecision,
+            isWinter,
+            pocketNote,
+            pure15WinPick,
+            battleGrade,
+            uniqueBattleReasons,
+            upsetSwitch,
+            upsetTier
+          )
 
   const rawBoard: StatBoard = {
     baseline,

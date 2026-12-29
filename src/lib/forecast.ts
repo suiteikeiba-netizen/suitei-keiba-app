@@ -600,12 +600,20 @@ export function selectMarks(
 ): MarkPick[] {
   const aiFor = buildAiLookup(aiPrediction)
   const active = rows.filter((row) => !row.horse.scratched)
-  const rawChaosTier = resolveTop2ChaosTier(context?.chaosLevel, aiPrediction)
+  const zeroBaseChaos = active.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos ?? null
+  const rawChaosTier = zeroBaseChaos
+    ? zeroBaseChaos.tier === "低波乱"
+      ? "堅め"
+      : zeroBaseChaos.tier === "高波乱"
+        ? "大波乱"
+        : "中波乱"
+    : resolveTop2ChaosTier(context?.chaosLevel, aiPrediction)
   const suppressedHighUpset =
-    rawChaosTier === "大波乱" && shouldSuppressHighUpsetToMid(active, aiFor, aiPrediction, context)
+    !zeroBaseChaos && rawChaosTier === "大波乱" && shouldSuppressHighUpsetToMid(active, aiFor, aiPrediction, context)
   const chaosTier: Top2ChaosTier = suppressedHighUpset
     ? "中波乱"
-    : rawChaosTier === "堅め" &&
+    : !zeroBaseChaos &&
+        rawChaosTier === "堅め" &&
         typeof context?.midHoleSpeedOverCount === "number" &&
         context.midHoleSpeedOverCount >= UPSET_MID_HOLE_SPEED_OVER_THRESHOLD
       ? "中波乱"
@@ -1191,7 +1199,104 @@ export function selectMarks(
     }
   }
 
-  if (hasAi) {
+  const hasZeroBase = active.some((row) => Boolean(row.evaluation.zeroBase))
+  if (hasZeroBase) {
+    // 柱3：「8舞台 × ゼロベース新波乱度別」役割別・動的印選出（◎単複 / ○複勝・3着内率 / ▲以下3着内率最大化）
+    const zbOf = (row: ScoredHorse) => row.evaluation.zeroBase
+    const isNoiseHorse = (row: ScoredHorse): boolean => {
+      const zb = zbOf(row)
+      const odds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
+      const pWin = zb?.pWin ?? aiFor(row.horse)?.aiWinProb ?? 0
+      if (pWin > 0 && pWin < 0.02) return true
+      if (odds >= 50) {
+        const highChaosRebound =
+          chaosTier === "大波乱" && odds < 60 && Boolean(row.evaluation.reboundFrontRunner?.isMatch)
+        if (!highChaosRebound) return true
+      }
+      return false
+    }
+    const nonNoise = active.filter((row) => !isNoiseHorse(row) && !isForcedBatsuOrDrop(row, aiFor(row.horse)))
+    const eligibleAxis = nonNoise.filter((row) => !excludedFromTopThree(row))
+    const axisPool = eligibleAxis.length > 0 ? eligibleAxis : nonNoise.length > 0 ? nonNoise : active
+
+    // 1. ◎（単複回収・軸精度最大化）：低波乱=実力最上位 / 中波乱=P_win×EV_winバランス / 高波乱(上位18〜20%)=EV100%+中穴抜擢
+    const honmeiCandidates = axisPool.filter(honmeiEligible)
+    const hPool = honmeiCandidates.length > 0 ? honmeiCandidates : axisPool
+    let honmeiPick: ScoredHorse | undefined
+    if (chaosTier === "堅め") {
+      honmeiPick = [...hPool].sort((a, b) => {
+        const za = zbOf(a)
+        const zb = zbOf(b)
+        const sa = (za?.pWin ?? 0) * 0.65 + (za?.pPlace ?? 0) * 0.35 - ((za?.evWin ?? 100) < 65 && (za?.pWin ?? 0) < 0.28 ? 0.04 : 0)
+        const sb = (zb?.pWin ?? 0) * 0.65 + (zb?.pPlace ?? 0) * 0.35 - ((zb?.evWin ?? 100) < 65 && (zb?.pWin ?? 0) < 0.28 ? 0.04 : 0)
+        return sb - sa || byScore(a, b)
+      })[0]
+    } else if (chaosTier === "大波乱") {
+      const highValuePool = hPool.filter((row) => {
+        const z = zbOf(row)
+        const odds = row.horse.winOdds
+        return (
+          Boolean(z) &&
+          (z?.pWin ?? 0) >= 0.03 &&
+          (!Number.isFinite(odds) || odds <= 0 || odds < 50) &&
+          ((z?.evWin ?? 0) >= 100 || (z?.evPlace ?? 0) >= 100)
+        )
+      })
+      const targetPool = highValuePool.length > 0 ? highValuePool : hPool
+      honmeiPick = [...targetPool].sort((a, b) => {
+        const za = zbOf(a)
+        const zb = zbOf(b)
+        const sa = ((za?.evWin ?? 80) * 0.5 + (za?.evPlace ?? 80) * 0.5) / 100 + (za?.pWin ?? 0) * 1.2 + (za?.conditionAdj ?? 0) * 0.2
+        const sb = ((zb?.evWin ?? 80) * 0.5 + (zb?.evPlace ?? 80) * 0.5) / 100 + (zb?.pWin ?? 0) * 1.2 + (zb?.conditionAdj ?? 0) * 0.2
+        return sb - sa || byScore(a, b)
+      })[0]
+    } else {
+      honmeiPick = [...hPool].sort((a, b) => {
+        const za = zbOf(a)
+        const zb = zbOf(b)
+        const sa = (za?.pWin ?? 0) * 1.8 + Math.min(1.5, (za?.evWin ?? 85) / 100) * 0.35 + (za?.conditionAdj ?? 0) * 0.15
+        const sb = (zb?.pWin ?? 0) * 1.8 + Math.min(1.5, (zb?.evWin ?? 85) / 100) * 0.35 + (zb?.conditionAdj ?? 0) * 0.15
+        return sb - sa || byScore(a, b)
+      })[0]
+    }
+    take(chosen, honmeiPick)
+
+    // 2. ○（複勝回収・3着内率最大化）：P_place 0.75 × EV_place 0.25 の安定妙味重視
+    const taikouPool = axisPool.filter((row) => !chosen.includes(row))
+    const taikouPick = [...taikouPool].sort((a, b) => {
+      const za = zbOf(a)
+      const zb = zbOf(b)
+      const sa = (za?.pPlace ?? 0) * 0.75 + Math.min(1.4, (za?.evPlace ?? 85) / 100) * 0.25
+      const sb = (zb?.pPlace ?? 0) * 0.75 + Math.min(1.4, (zb?.evPlace ?? 85) / 100) * 0.25
+      return sb - sa || byScore(a, b)
+    })[0]
+    take(chosen, taikouPick)
+
+    // 3. ▲・☆・△・×（3着内率最大化）：単勝50倍以上・AI勝率2%未満・完全地雷を足切りし P_place 降順で序列維持
+    const remainOrdered = [...nonNoise]
+      .filter((row) => !chosen.includes(row) && effectiveColdCountOf(row) < BATSU_HARD_EXCLUDE_COLD_AXES)
+      .sort((a, b) => {
+        const za = zbOf(a)
+        const zb = zbOf(b)
+        const sa = (za?.pPlace ?? 0) + (za?.conditionAdj ?? 0) * 0.08
+        const sb = (zb?.pPlace ?? 0) + (zb?.conditionAdj ?? 0) * 0.08
+        return sb - sa || byScore(a, b)
+      })
+    for (const row of remainOrdered) {
+      if (chosen.length >= MARKS.length) break
+      take(chosen, row)
+    }
+    // 頭数が少ない場合の安全フォールバック（注意5軸以上は×からも除外）
+    if (chosen.length < MARKS.length) {
+      const fallback = active
+        .filter((row) => !chosen.includes(row) && !isNoiseHorse(row) && effectiveColdCountOf(row) < BATSU_HARD_EXCLUDE_COLD_AXES)
+        .sort((a, b) => (zbOf(b)?.pPlace ?? 0) - (zbOf(a)?.pPlace ?? 0) || byScore(a, b))
+      for (const row of fallback) {
+        if (chosen.length >= MARKS.length) break
+        take(chosen, row)
+      }
+    }
+  } else if (hasAi) {
     // 1. ◎・○（1着・連対の軸枠）：芝・ダート×距離2区分×波乱度別の連対率最大化ロジック
     const sortedTop2Safe = [...top2Safe].sort(compareTop2)
     const headSource = [...sortedTop2Safe]

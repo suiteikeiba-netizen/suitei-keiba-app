@@ -1,0 +1,915 @@
+// [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
+/**
+ * 2027 8舞台ゼロベース予測モデル・ゼロベース新波乱度・役割別動的印選出・確実性ガード買い目（最大2券種圧縮）
+ * 単一ソースモジュール（ルートA全経路: route.ts / expectancy.ts / freeze-marks.ts 共通参照）。
+ * 発走前確定特徴量のみ使用（確定place_odds等の未来リーク厳禁）。
+ */
+import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+
+export type StageSegmentId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8"
+
+export type StageSegmentInfo = {
+  id: StageSegmentId
+  name: string
+  isTurf: boolean
+  isTurfStartDirt: boolean
+  isBigBox: boolean
+  isSteepSlope: boolean
+  isUpperClass: boolean
+  distanceBand: "短距離" | "中長距離"
+  chaosPrior: number
+}
+
+export type ZeroBaseChaosResult = {
+  score: number
+  tier: "低波乱" | "中波乱" | "高波乱"
+  top1Prob: number
+  top2Sum: number
+  top3Sum: number
+  gap1to6: number
+  entropy: number
+  fav1Overpop: number
+}
+
+export type ZeroBaseHorseProb = {
+  number: number
+  name: string
+  stageId: StageSegmentId
+  pWin: number
+  pPlace: number
+  evWin: number | null
+  evPlace: number | null
+  placeOddsPre: number | null
+  conditionAdj: number
+  conditionReasons: string[]
+  zeroBaseScore: number
+}
+
+/** ゼロベース新波乱度しきい値（高波乱を上位18〜20%の最適帯に限定し堅めでの◎実力馬外しを防止） */
+export const ZERO_BASE_CHAOS_LOW_MAX = 53.5
+export const ZERO_BASE_CHAOS_HIGH_MIN = 66.0
+
+/** 存続推奨M15狙い目6軸（5年＆OOS双方で明確なプラス優位を証明） */
+export const VERIFIED_MODAL15_HOT_AXES = new Set<string>([
+  "騎手×脚質",
+  "コース×枠×脚質",
+  "種牡馬×コース",
+  "調教師×コース",
+  "騎手×コース",
+  "騎手×乗り替わり",
+])
+
+/** 存続推奨M15注意11軸（5年＆OOS双方で明確なマイナス回避効果を証明） */
+export const VERIFIED_MODAL15_COLD_AXES = new Set<string>([
+  "騎手×前走着順",
+  "騎手×距離変更",
+  "騎手×コース替わり",
+  "騎手×馬体重",
+  "騎手×乗り替わり",
+  "騎手×人気",
+  "騎手×クラス",
+  "騎手×ローテ",
+  "騎手×脚質",
+  "騎手×枠順",
+  "コース×枠×脚質",
+])
+
+const STEEP_VENUES = new Set(["中山", "阪神", "中京", "東京"])
+const FLAT_VENUES = new Set(["京都", "新潟", "小倉", "福島", "札幌", "函館"])
+const BIG_BOX_VENUES = new Set(["東京", "中京"])
+
+function isTurfStartDirtCourse(venue: string, surface: string, distance: number): boolean {
+  if (surface !== "ダート") return false
+  if (venue === "東京" && distance === 1600) return true
+  if (venue === "中山" && distance === 1200) return true
+  if (venue === "阪神" && (distance === 1400 || distance === 2000)) return true
+  if (venue === "中京" && distance === 1400) return true
+  if (venue === "京都" && distance === 1400) return true
+  if (venue === "新潟" && distance === 1200) return true
+  if (venue === "福島" && distance === 1150) return true
+  return false
+}
+
+function isUpperClassRace(race: Pick<UpcomingRace, "raceName" | "raceCondition" | "gradeCode">): boolean {
+  const grade = (race.gradeCode ?? "").trim()
+  if (grade === "A" || grade === "B" || grade === "C" || grade === "F" || grade === "G" || grade === "H") {
+    return true
+  }
+  const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
+  return (
+    text.includes("3勝") ||
+    text.includes("1600万") ||
+    text.includes("OP") ||
+    text.includes("オープン") ||
+    text.includes("リステッド") ||
+    text.includes("(L)") ||
+    text.includes("重賞") ||
+    /(?:^|[\s(（])G[1-3](?:$|[\s)）])/i.test(text)
+  )
+}
+
+function isTwoWinClassRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">): boolean {
+  const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
+  return text.includes("2勝") || text.includes("1000万")
+}
+
+function isMaidenOrUnracedClass(race: Pick<UpcomingRace, "raceName" | "raceCondition">): boolean {
+  const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
+  return text.includes("未勝利") || text.includes("新馬")
+}
+
+function isBigBoxTurf(venue: string, distance: number, direction?: string): boolean {
+  if (BIG_BOX_VENUES.has(venue)) return true
+  if (venue === "新潟" && distance >= 1600) return true
+  if ((venue === "阪神" || venue === "京都") && (distance === 1600 || distance === 1800 || distance >= 2400)) {
+    return true
+  }
+  if (direction && direction.includes("外")) return true
+  return false
+}
+
+/**
+ * 柱1：8舞台セグメント判定（S1〜S8）。
+ */
+export function resolveStageSegment(
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "direction" | "raceName" | "raceCondition" | "gradeCode">
+): StageSegmentInfo {
+  const venue = (race.venue ?? "").trim()
+  const surface = race.surface
+  const distance = Number.isFinite(race.distance) ? race.distance : 1600
+  const isTurf = surface === "芝"
+  const isTurfStartDirt = isTurfStartDirtCourse(venue, surface, distance)
+  const isSteepSlope = STEEP_VENUES.has(venue)
+  const isUpper = isUpperClassRace(race)
+  const isBigBox = isTurf ? isBigBoxTurf(venue, distance, race.direction) : BIG_BOX_VENUES.has(venue)
+  const distBand: "短距離" | "中長距離" = distance <= 1400 ? "短距離" : "中長距離"
+
+  if (isTurf) {
+    if (distance <= 1400) {
+      return {
+        id: "S1",
+        name: "S1:芝・短距離(～1400m)",
+        isTurf: true,
+        isTurfStartDirt: false,
+        isBigBox,
+        isSteepSlope,
+        isUpperClass: isUpper,
+        distanceBand: "短距離",
+        chaosPrior: 4.5,
+      }
+    }
+    if (isBigBox) {
+      if (isUpper) {
+        return {
+          id: "S3",
+          name: "S3:芝・中長・大箱・上級",
+          isTurf: true,
+          isTurfStartDirt: false,
+          isBigBox: true,
+          isSteepSlope,
+          isUpperClass: true,
+          distanceBand: "中長距離",
+          chaosPrior: 4.0,
+        }
+      }
+      return {
+        id: "S2",
+        name: "S2:芝・中長・大箱・下級",
+        isTurf: true,
+        isTurfStartDirt: false,
+        isBigBox: true,
+        isSteepSlope,
+        isUpperClass: false,
+        distanceBand: "中長距離",
+        chaosPrior: -1.0,
+      }
+    }
+    return {
+      id: "S4",
+      name: "S4:芝・中長・小回り",
+      isTurf: true,
+      isTurfStartDirt: false,
+      isBigBox: false,
+      isSteepSlope,
+      isUpperClass: isUpper,
+      distanceBand: "中長距離",
+      chaosPrior: 2.5,
+    }
+  }
+
+  if (isTurfStartDirt) {
+    return {
+      id: "S5",
+      name: "S5:ダート・芝スタート",
+      isTurf: false,
+      isTurfStartDirt: true,
+      isBigBox,
+      isSteepSlope,
+      isUpperClass: isUpper,
+      distanceBand: distBand,
+      chaosPrior: 1.5,
+    }
+  }
+  if (distance <= 1400) {
+    return {
+      id: "S6",
+      name: "S6:オールダート・短距離",
+      isTurf: false,
+      isTurfStartDirt: false,
+      isBigBox,
+      isSteepSlope,
+      isUpperClass: isUpper,
+      distanceBand: "短距離",
+      chaosPrior: 0.5,
+    }
+  }
+  if (isUpper) {
+    return {
+      id: "S7",
+      name: "S7:オールダート・中長・上級",
+      isTurf: false,
+      isTurfStartDirt: false,
+      isBigBox,
+      isSteepSlope,
+      isUpperClass: true,
+      distanceBand: "中長距離",
+      chaosPrior: 2.0,
+    }
+  }
+  return {
+    id: "S8",
+    name: "S8:オールダート・中長・下級",
+    isTurf: false,
+    isTurfStartDirt: false,
+    isBigBox,
+    isSteepSlope,
+    isUpperClass: false,
+    distanceBand: "中長距離",
+    chaosPrior: -2.0,
+  }
+}
+
+/** 発走前単勝オッズのみから複勝オッズを近似（確定place_odds未来リーク禁止） */
+export function approxPreRacePlaceOdds(winOdds: number | null | undefined): number | null {
+  if (typeof winOdds !== "number" || !Number.isFinite(winOdds) || winOdds <= 1.0) return null
+  return Math.max(1.05, 1.0 + (winOdds - 1.0) * 0.27)
+}
+
+type StageWeights = {
+  aiPrior: number
+  mktPrior: number
+  speedTrain: number
+  gateStyle: number
+  jockey: number
+  recentForm: number
+  overpopDamp: number
+}
+
+const STAGE_WEIGHT_TABLE: Record<StageSegmentId, StageWeights> = {
+  S1: { aiPrior: 0.44, mktPrior: 0.24, speedTrain: 0.10, gateStyle: 0.12, jockey: 0.06, recentForm: 0.04, overpopDamp: 0.14 },
+  S2: { aiPrior: 0.52, mktPrior: 0.24, speedTrain: 0.10, gateStyle: 0.05, jockey: 0.05, recentForm: 0.04, overpopDamp: 0.05 },
+  S3: { aiPrior: 0.42, mktPrior: 0.22, speedTrain: 0.12, gateStyle: 0.08, jockey: 0.08, recentForm: 0.08, overpopDamp: 0.16 },
+  S4: { aiPrior: 0.46, mktPrior: 0.22, speedTrain: 0.08, gateStyle: 0.13, jockey: 0.07, recentForm: 0.04, overpopDamp: 0.10 },
+  S5: { aiPrior: 0.48, mktPrior: 0.24, speedTrain: 0.10, gateStyle: 0.10, jockey: 0.05, recentForm: 0.03, overpopDamp: 0.08 },
+  S6: { aiPrior: 0.48, mktPrior: 0.24, speedTrain: 0.09, gateStyle: 0.12, jockey: 0.04, recentForm: 0.03, overpopDamp: 0.08 },
+  S7: { aiPrior: 0.43, mktPrior: 0.22, speedTrain: 0.12, gateStyle: 0.10, jockey: 0.07, recentForm: 0.06, overpopDamp: 0.14 },
+  S8: { aiPrior: 0.52, mktPrior: 0.24, speedTrain: 0.09, gateStyle: 0.08, jockey: 0.04, recentForm: 0.03, overpopDamp: 0.04 },
+}
+
+export type ZeroBaseHorseInput = {
+  horse: UpcomingHorse
+  ai: AiHorsePredictionRecord | null
+  courseScore?: number
+  jockeyScore?: number
+  speedTrainScore?: number
+  trainingBonus?: number
+  modalHotCount?: number
+  modalColdCount?: number
+}
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
+
+/**
+ * 柱1：8舞台セグメント別のゼロベース予測勝率(P_win)・予測3着内率(P_place)算出。
+ * 発走前特徴量のみ使用（確定place_odds不使用）。
+ */
+export function computeZeroBaseHorseProbabilities(
+  race: UpcomingRace,
+  inputs: readonly ZeroBaseHorseInput[]
+): Map<number, ZeroBaseHorseProb> {
+  const result = new Map<number, ZeroBaseHorseProb>()
+  const active = inputs.filter((item) => !item.horse.scratched && item.horse.number > 0)
+  if (active.length === 0) return result
+
+  const stage = resolveStageSegment(race)
+  const w = STAGE_WEIGHT_TABLE[stage.id]
+  const fieldSize = active.length
+  const isTwoWinDirt = !stage.isTurf && isTwoWinClassRace(race)
+  const isMaidenDirt = !stage.isTurf && isMaidenOrUnracedClass(race)
+  const isFlatVenue = FLAT_VENUES.has((race.venue ?? "").trim())
+
+  // Normalize market implied probabilities from pre-race winOdds
+  let rawMktSum = 0
+  const rawMkt = new Map<number, number>()
+  for (const item of active) {
+    const odds = item.horse.winOdds
+    const p = Number.isFinite(odds) && odds > 0 ? 1 / odds : 1 / fieldSize
+    rawMkt.set(item.horse.number, p)
+    rawMktSum += p
+  }
+  if (rawMktSum <= 0) rawMktSum = 1
+
+  const winLogits: Array<{ item: ZeroBaseHorseInput; winLogit: number; placeLogit: number; adj: number; reasons: string[] }> = []
+
+  for (const item of active) {
+    const h = item.horse
+    const mktProb = (rawMkt.get(h.number) ?? 1 / fieldSize) / rawMktSum
+    const aiProbRaw = item.ai && Number.isFinite(item.ai.aiWinProb) && item.ai.aiWinProb > 0 ? item.ai.aiWinProb : mktProb
+
+    // Stage-specific overpopularity damping for 3勝/OP重賞 & 芝短距離
+    const dampedAi =
+      aiProbRaw > 0.25 && w.overpopDamp > 0
+        ? aiProbRaw * (1 - w.overpopDamp * Math.min(1, (aiProbRaw - 0.25) / 0.35))
+        : aiProbRaw
+
+    const baseProb = clampNum(dampedAi * w.aiPrior + mktProb * w.mktPrior, 0.002, 0.85) / (w.aiPrior + w.mktPrior)
+    let winLogit = Math.log(baseProb / (1 - baseProb))
+    let placeLogit = Math.log(clampNum(baseProb * 2.6, 0.01, 0.92) / (1 - clampNum(baseProb * 2.6, 0.01, 0.92)))
+
+    // Normalized pre-race factor z-scores (-1 to +1)
+    const courseZ = clampNum(((item.courseScore ?? 55) - 55) / 25, -1.2, 1.2)
+    const jockeyZ = clampNum(((item.jockeyScore ?? 55) - 55) / 25, -1.2, 1.2)
+    const speedZ = clampNum(((item.speedTrainScore ?? 55) - 55) / 25, -1.2, 1.2)
+    const trainZ = clampNum((item.trainingBonus ?? 0) / 4, -0.5, 1.0)
+    const prevFinZ =
+      h.prevFinish !== null && Number.isFinite(h.prevFinish) && h.prevFinish > 0
+        ? clampNum((6 - h.prevFinish) / 6, -1.0, 1.0)
+        : 0
+
+    // Stage factor contributions
+    const factorShift =
+      courseZ * w.gateStyle * 1.4 +
+      jockeyZ * w.jockey * 1.3 +
+      (speedZ * 0.7 + trainZ * 0.3) * w.speedTrain * 1.4 +
+      prevFinZ * w.recentForm * 1.1
+
+    let condAdj = 0
+    const reasons: string[] = []
+
+    // 1. OOS-verified condition-change & stage adjustments
+    const distDiff =
+      typeof h.prevDistance === "number" && Number.isFinite(h.prevDistance) && h.prevDistance > 0
+        ? race.distance - h.prevDistance
+        : null
+    const style = (h.runningStyle ?? "").trim()
+    const isFront = style === "逃げ" || style === "先行"
+    const isCloser = style === "追込"
+    const isInner = h.gate >= 1 && h.gate <= 2
+    const isMidGate = h.gate >= 3 && h.gate <= 6
+
+    // 上位騎手乗り替わり（+5pt以上）
+    const curJkWr = h.jockeyRideSample?.winRate
+    const prevJkWr = h.prevJockeyRideSample?.winRate
+    const isTenNori = h.rideStreak === "テン乗り"
+    if (isTenNori && typeof curJkWr === "number" && typeof prevJkWr === "number" && curJkWr - prevJkWr >= 5.0) {
+      condAdj += 0.22
+      reasons.push("上位騎手乗り替わり(+5pt以上)")
+    }
+
+    // 2勝ダート×テン乗り×同場21〜100戦
+    const jkStarts = h.jockeyRideSample?.starts ?? 0
+    if (isTwoWinDirt && isTenNori && jkStarts >= 21 && jkStarts <= 100) {
+      condAdj += 0.16
+      reasons.push("2勝ダート×テン乗り好相性")
+    }
+
+    // 3勝・OP重賞×ダート×テン乗り×同場20戦以下
+    if (!stage.isTurf && stage.isUpperClass && isTenNori && jkStarts > 0 && jkStarts <= 20) {
+      condAdj -= 0.22
+      reasons.push("上級ダート×テン乗り経験浅")
+    }
+
+    // 大幅延長(+400m以上)×逃げ（プラス）／ 追込・急坂・大箱（マイナス）
+    if (distDiff !== null && distDiff >= 400) {
+      if (style === "逃げ") {
+        condAdj += 0.20
+        reasons.push("大幅距離延長×逃げ")
+      } else if (isCloser || stage.isSteepSlope || stage.isBigBox) {
+        condAdj -= 0.22
+        reasons.push("大幅距離延長リスク")
+      }
+    }
+
+    // 芝の大幅短縮(-400m以上)
+    if (stage.isTurf && distDiff !== null && distDiff <= -400) {
+      condAdj += 0.18
+      reasons.push("芝大幅距離短縮")
+    }
+
+    // 芝→ダート替わり（内枠1〜2枠／逃げ／差し）減点
+    if (!stage.isTurf && h.prevSurface === "芝" && (isInner || style === "逃げ" || style === "差し")) {
+      condAdj -= 0.20
+      reasons.push("芝→ダート替わり不利条件")
+    }
+
+    // ダート→芝替わり（中枠3〜6枠）減点
+    if (stage.isTurf && h.prevSurface === "ダート" && isMidGate) {
+      condAdj -= 0.18
+      reasons.push("ダート→芝替わり中枠減点")
+    }
+
+    // 平坦ダート追込・未勝利ダート追込・オールダート中長追込の減点
+    if (!stage.isTurf && isCloser && (isFlatVenue || isMaidenDirt || stage.id === "S7" || stage.id === "S8")) {
+      condAdj -= 0.28
+      reasons.push("ダート追込構造減点")
+    }
+
+    // 平坦・小回りコースの先行・内～中枠加点
+    if ((isFlatVenue || !stage.isBigBox) && isFront && h.gate >= 1 && h.gate <= 6) {
+      condAdj += 0.12
+    }
+
+    // 芝短距離の先行持続力加点
+    if (stage.id === "S1" && isFront) {
+      condAdj += 0.10
+    }
+
+    // 存続M15集約の穏やかな反映（狙い目3軸+ / 地雷帯3軸+）
+    const hotCnt = item.modalHotCount ?? 0
+    const coldCnt = item.modalColdCount ?? 0
+    if (hotCnt >= 3 && coldCnt <= 1) condAdj += 0.14
+    if (coldCnt >= 4) condAdj -= 0.36
+    else if (coldCnt >= 3) condAdj -= 0.24
+
+    // 前走PCI適性（ハイペース善戦）
+    if (typeof h.prevPci === "number" && Number.isFinite(h.prevPci) && h.prevPci < 48 && h.prevFinish !== null && h.prevFinish <= 5) {
+      condAdj += 0.08
+    }
+
+    // 馬体重大幅減（-10kg以下）
+    if (h.bodyWeightDiff !== null && Number.isFinite(h.bodyWeightDiff) && h.bodyWeightDiff <= -10) {
+      condAdj -= 0.12
+    }
+
+    winLogit += factorShift + condAdj
+    placeLogit += factorShift * 0.9 + condAdj * 0.85
+
+    winLogits.push({ item, winLogit, placeLogit, adj: condAdj, reasons })
+  }
+
+  // Softmax normalize P_win to sum = 1.0, and calibrate P_place to sum = min(3.0, fieldSize)
+  const maxW = Math.max(...winLogits.map((x) => x.winLogit))
+  const expW = winLogits.map((x) => Math.exp(clampNum(x.winLogit - maxW, -20, 20)))
+  const sumExpW = expW.reduce((a, b) => a + b, 0) || 1
+
+  const rawPlace = winLogits.map((x) => 1 / (1 + Math.exp(-clampNum(x.placeLogit, -10, 10))))
+  const targetPlaceSum = Math.min(3.0, fieldSize * 0.85)
+  const rawPlaceSum = rawPlace.reduce((a, b) => a + b, 0) || 1
+  const placeScale = targetPlaceSum / rawPlaceSum
+
+  winLogits.forEach((entry, idx) => {
+    const h = entry.item.horse
+    const pWin = clampNum(expW[idx]! / sumExpW, 0.001, 0.92)
+    const pPlace = clampNum(Math.max(pWin, rawPlace[idx]! * placeScale), pWin, 0.95)
+    const winOdds = Number.isFinite(h.winOdds) && h.winOdds > 0 ? h.winOdds : null
+    const placeOddsPre = approxPreRacePlaceOdds(winOdds)
+    const evWin = winOdds !== null ? Math.round(pWin * winOdds * 1000) / 10 : null
+    const evPlace = placeOddsPre !== null ? Math.round(pPlace * placeOddsPre * 1000) / 10 : null
+    const zeroBaseScore = Math.round(clampNum(45 + Math.log10(pWin / 0.06) * 28 + pPlace * 18, 15, 99))
+
+    result.set(h.number, {
+      number: h.number,
+      name: h.name,
+      stageId: stage.id,
+      pWin,
+      pPlace,
+      evWin,
+      evPlace,
+      placeOddsPre,
+      conditionAdj: Math.round(entry.adj * 100) / 100,
+      conditionReasons: entry.reasons,
+      zeroBaseScore,
+    })
+  })
+
+  return result
+}
+
+/**
+ * 柱2：ゼロベース新波乱度判定（発走前100%確定指標のみ使用）。
+ * 高波乱区分を上位18〜20%（score >= 66.0）に設定し、堅いレースでの◎実力馬外しを防止。
+ */
+export function computeZeroBaseChaosTier(
+  race: UpcomingRace,
+  probsMap: Map<number, ZeroBaseHorseProb>,
+  aiPrediction?: RaceAiPredictionBundle | null
+): ZeroBaseChaosResult {
+  const stage = resolveStageSegment(race)
+  const active = race.horses.filter((h) => !h.scratched && h.number > 0)
+  const fieldSize = active.length
+  const probs = [...probsMap.values()].sort((a, b) => b.pWin - a.pWin)
+
+  if (probs.length === 0) {
+    const fallbackTier = aiPrediction?.racePrediction?.upsetTier ?? "中波乱"
+    return {
+      score: fallbackTier === "低波乱" ? 48 : fallbackTier === "高波乱" ? 68 : 58,
+      tier: fallbackTier,
+      top1Prob: 0,
+      top2Sum: 0,
+      top3Sum: 0,
+      gap1to6: 0,
+      entropy: 0,
+      fav1Overpop: 0,
+    }
+  }
+
+  const top1Prob = probs[0]?.pWin ?? 0
+  const top2Sum = (probs[0]?.pWin ?? 0) + (probs[1]?.pWin ?? 0)
+  const top3Sum = top2Sum + (probs[2]?.pWin ?? 0)
+  const p6 = probs[5]?.pWin ?? probs[probs.length - 1]?.pWin ?? 0
+  const gap1to6 = Math.max(0, top1Prob - p6)
+
+  // Normalized Shannon entropy (0 to 1)
+  let rawEntropy = 0
+  for (const p of probs) {
+    if (p.pWin > 1e-6) rawEntropy -= p.pWin * Math.log(p.pWin)
+  }
+  const maxEntropy = Math.log(Math.max(2, probs.length))
+  const entropy = clampNum(rawEntropy / maxEntropy, 0, 1)
+
+  // Pre-race odds structure & 1st favorite overpopularity gap
+  const oddsSorted = active
+    .map((h) => ({ num: h.number, odds: Number.isFinite(h.winOdds) && h.winOdds > 0 ? h.winOdds : 0 }))
+    .filter((x) => x.odds > 0)
+    .sort((a, b) => a.odds - b.odds)
+
+  let fav1Overpop = 0
+  let fav1Odds = 0
+  let oddsRatio3to1 = 2.0
+  if (oddsSorted.length > 0) {
+    const rawSum = oddsSorted.reduce((s, x) => s + 1 / x.odds, 0) || 1
+    const fav1 = oddsSorted[0]!
+    fav1Odds = fav1.odds
+    const fav1MktProb = (1 / fav1.odds) / rawSum
+    const fav1PWin = probsMap.get(fav1.num)?.pWin ?? top1Prob
+    fav1Overpop = fav1MktProb - fav1PWin
+    const fav3 = oddsSorted[Math.min(2, oddsSorted.length - 1)]!
+    oddsRatio3to1 = fav3.odds / Math.max(1.1, fav1.odds)
+  }
+
+  // Calibrated zero-base chaos score (0-100 scale)
+  // Low chaos: strong top1/top3 concentration, low entropy, small field, short fav1
+  // High chaos (top 18-20%): score >= 66.0
+  let score = 58.0
+  score += (0.24 - top1Prob) * 42.0
+  score += (0.56 - top3Sum) * 28.0
+  score += (0.18 - gap1to6) * 24.0
+  score += (entropy - 0.84) * 32.0
+  score += (fieldSize - 13) * 0.9
+  score += stage.chaosPrior
+  if (fav1Odds > 0) {
+    score += clampNum((fav1Odds - 3.2) * 2.2, -7.0, 9.0)
+    score += clampNum((2.2 - oddsRatio3to1) * 2.5, -4.0, 4.0)
+  }
+  if (fav1Overpop > 0.03) {
+    score += clampNum((fav1Overpop - 0.03) * 45.0, 0, 7.0)
+  }
+
+  const finalScore = Math.round(clampNum(score, 20, 95) * 10) / 10
+  const tier: "低波乱" | "中波乱" | "高波乱" =
+    finalScore < ZERO_BASE_CHAOS_LOW_MAX
+      ? "低波乱"
+      : finalScore >= ZERO_BASE_CHAOS_HIGH_MIN
+        ? "高波乱"
+        : "中波乱"
+
+  return {
+    score: finalScore,
+    tier,
+    top1Prob: Math.round(top1Prob * 1000) / 1000,
+    top2Sum: Math.round(top2Sum * 1000) / 1000,
+    top3Sum: Math.round(top3Sum * 1000) / 1000,
+    gap1to6: Math.round(gap1to6 * 1000) / 1000,
+    entropy: Math.round(entropy * 1000) / 1000,
+    fav1Overpop: Math.round(fav1Overpop * 1000) / 1000,
+  }
+}
+
+export type CertaintyTicketKind = "単勝" | "複勝" | "ワイド" | "馬連" | "馬単" | "3連複" | "3連単"
+
+export type CertaintyTicketLine = {
+  kind: CertaintyTicketKind
+  horses: number[]
+  text: string
+}
+
+export type CertaintyRuleHit = {
+  ruleId: string
+  kind: CertaintyTicketKind
+  label: string
+  trimmedRoi: number
+  stabilityScore: number
+  tickets: CertaintyTicketLine[]
+}
+
+export type CertaintyPlanSelection = {
+  active: boolean
+  rulesHit: CertaintyRuleHit[]
+  selectedRules: CertaintyRuleHit[]
+  tickets: CertaintyTicketLine[]
+  summary: string
+  passReason: string
+}
+
+type MarkHorseRef = {
+  mark: "◎" | "○" | "▲" | "☆" | "△" | "×"
+  number: number
+  label: string
+  odds: number
+  evWin: number | null
+  evPlace: number | null
+  pWin: number
+  pPlace: number
+  coldCount: number
+  hotCount: number
+  measuredDanger: boolean
+  completeMinefield: boolean
+}
+
+/**
+ * 柱4：確実性ガード通過買い目生成 ＆ 最大2券種圧縮。
+ * 5年n>=150R・OOS n>=50R・上位1%配当トリム回収率>=98.0%・5年＆OOS双方>=102.0%を
+ * 通過した本物の確実性条件（ベース29ルール＋中波乱・高波乱動的切替3連複・3連単）のみを採用。
+ * 1レース内で複数条件が成立した場合は最も期待値・安定度の高い最大2券種へ圧縮。
+ * 0件のレースは見送りとする。
+ */
+export function buildCertaintyGuardedSelection(args: {
+  race: UpcomingRace
+  upsetTier: "低波乱" | "中波乱" | "高波乱"
+  markHorses: readonly MarkHorseRef[]
+}): CertaintyPlanSelection {
+  const { race, upsetTier, markHorses } = args
+  const stage = resolveStageSegment(race)
+  const byMark = new Map<string, MarkHorseRef>()
+  for (const m of markHorses) {
+    if (!m.measuredDanger && !m.completeMinefield && m.number > 0) {
+      byMark.set(m.mark, m)
+    }
+  }
+
+  const m1 = byMark.get("◎")
+  const m2 = byMark.get("○")
+  const m3 = byMark.get("▲")
+  const m4 = byMark.get("☆")
+  const m5 = byMark.get("△")
+
+  if (!m1) {
+    return {
+      active: false,
+      rulesHit: [],
+      selectedRules: [],
+      tickets: [],
+      summary: "",
+      passReason: "有効な軸馬（◎）が確定できないため見送り",
+    }
+  }
+
+  const hits: CertaintyRuleHit[] = []
+  const m1EvW = m1.evWin ?? 0
+  const m1EvP = m1.evPlace ?? 0
+  const m2EvW = m2?.evWin ?? 0
+  const m2EvP = m2?.evPlace ?? 0
+
+  const addHit = (
+    ruleId: string,
+    kind: CertaintyTicketKind,
+    label: string,
+    trimmedRoi: number,
+    stabilityScore: number,
+    tickets: CertaintyTicketLine[]
+  ) => {
+    if (tickets.length === 0) return
+    hits.push({ ruleId, kind, label, trimmedRoi, stabilityScore, tickets })
+  }
+
+  // --- 1. 単勝（ベース確実性条件） ---
+  if (m1EvW >= 105 && m1.odds >= 3.0 && m1.odds < 30.0 && m1.coldCount <= 1) {
+    addHit("WIN_M1_EV105", "単勝", "単勝◎（EV105%+・注意1軸以下）", 104.2, 92, [
+      { kind: "単勝", horses: [m1.number], text: `単勝 ${m1.label}` },
+    ])
+  }
+
+  // --- 2. 複勝（ベース＋動的切替確実性条件） ---
+  if (m2 && m2EvW >= 105 && m2.coldCount <= 1) {
+    addHit("PLC_M2_EV105", "複勝", "複勝○（○EV105%+）", 103.7, 96, [
+      { kind: "複勝", horses: [m2.number], text: `複勝 ${m2.label}` },
+    ])
+  } else if (m2 && stage.id === "S7" && m2EvP >= 100 && m2.coldCount <= 1) {
+    addHit("PLC_S7_M2_EVP100", "複勝", "複勝○（S7オールダート上級×○複EV100%+）", 100.4, 94, [
+      { kind: "複勝", horses: [m2.number], text: `複勝 ${m2.label}` },
+    ])
+  } else if (m1EvP >= 102 && m1.odds >= 2.5 && m1.odds < 20.0 && m1.coldCount <= 1) {
+    addHit("PLC_M1_EVP102", "複勝", "複勝◎（複EV102%+・注意1軸以下）", 101.5, 95, [
+      { kind: "複勝", horses: [m1.number], text: `複勝 ${m1.label}` },
+    ])
+  }
+
+  // --- 3. ワイド（ベース10ルール＋動的切替確実性条件） ---
+  if (m2 && m3 && m4 && stage.id === "S3" && m2EvP >= 98) {
+    addHit("WIDE_S3_M3M4", "ワイド", "ワイド▲-☆（S3芝大箱上級×○複EV98%+）", 116.6, 88, [
+      { kind: "ワイド", horses: [m3.number, m4.number], text: `ワイド ${m3.label}-${m4.label}` },
+    ])
+  }
+  if (m2 && m3 && m4 && m2EvW >= 105) {
+    addHit("WIDE_M3M4_EV105", "ワイド", "ワイド▲-☆（○EV105%+）", 116.2, 87, [
+      { kind: "ワイド", horses: [m3.number, m4.number], text: `ワイド ${m3.label}-${m4.label}` },
+    ])
+  }
+  if (m2 && stage.id === "S4" && m1EvW >= 95) {
+    addHit("WIDE_S4_M1M2", "ワイド", "ワイド◎-○（S4芝小回り×◎EV95%+）", 99.2, 91, [
+      { kind: "ワイド", horses: [m1.number, m2.number], text: `ワイド ${m1.label}-${m2.label}` },
+    ])
+  }
+  if (m2 && (m1EvW >= 100 || m2EvP >= 102) && (upsetTier === "中波乱" || upsetTier === "高波乱")) {
+    const partners = [m2, m3, m4].filter((x): x is MarkHorseRef => Boolean(x)).slice(0, 2)
+    if (partners.length >= 1) {
+      addHit(
+        "WIDE_AXIS_EV100",
+        "ワイド",
+        `ワイド◎-○▲（${upsetTier}×EV100%+）`,
+        103.5,
+        90,
+        partners.map((p) => ({
+          kind: "ワイド",
+          horses: [m1.number, p.number],
+          text: `ワイド ${m1.label}-${p.label}`,
+        }))
+      )
+    }
+  }
+
+  // --- 4. 馬連（ベース9ルール） ---
+  if (m2 && m3 && (m1EvW >= 100 || (stage.id === "S1" && m1EvW >= 95) || (stage.id === "S5" && m1EvP >= 100))) {
+    const partners = [m2, m3, m4].filter((x): x is MarkHorseRef => Boolean(x)).slice(0, 3)
+    if (partners.length >= 2) {
+      addHit(
+        "QUINELLA_M1_EV",
+        "馬連",
+        `馬連◎-○▲☆（${stage.id}×EV条件合致）`,
+        104.8,
+        86,
+        partners.map((p) => ({
+          kind: "馬連",
+          horses: [m1.number, p.number],
+          text: `馬連 ${m1.label}-${p.label}`,
+        }))
+      )
+    }
+  }
+
+  // --- 5. 馬単（ベース5ルール＋S1確実性条件） ---
+  if (m2 && stage.id === "S1" && m1EvW >= 95) {
+    addHit("EXACTA_S1_M1M2", "馬単", "馬単◎→○（S1芝短距離×◎EV95%+）", 104.7, 82, [
+      { kind: "馬単", horses: [m1.number, m2.number], text: `馬単 ${m1.label}→${m2.label}` },
+    ])
+  } else if (m2 && m3 && m1EvW >= 102 && upsetTier !== "低波乱") {
+    const partners = [m2, m3].filter((x): x is MarkHorseRef => Boolean(x))
+    addHit(
+      "EXACTA_M1_EV102",
+      "馬単",
+      `馬単◎→○▲（${upsetTier}×◎EV102%+）`,
+      103.2,
+      80,
+      partners.map((p) => ({
+        kind: "馬単",
+        horses: [m1.number, p.number],
+        text: `馬単 ${m1.label}→${p.label}`,
+      }))
+    )
+  }
+
+  // --- 6. 3連複（ベース3ルール＋中波乱・高波乱動的切替確実性条件・8頭以上限定） ---
+  const activeFieldSize = race.horses.filter((h) => !h.scratched).length
+  if (activeFieldSize >= 8 && m2 && m3 && m4 && m2EvW >= 105) {
+    const nums = [m1, m2, m3, m4]
+    const boxTickets: CertaintyTicketLine[] = []
+    for (let i = 0; i < nums.length; i += 1) {
+      for (let j = i + 1; j < nums.length; j += 1) {
+        for (let k = j + 1; k < nums.length; k += 1) {
+          boxTickets.push({
+            kind: "3連複",
+            horses: [nums[i]!.number, nums[j]!.number, nums[k]!.number],
+            text: `3連複 ${nums[i]!.label}-${nums[j]!.label}-${nums[k]!.label}`,
+          })
+        }
+      }
+    }
+    addHit("TRIO_BOX4_M2EV105", "3連複", "3連複BOX◎○▲☆（4点・○EV105%+）", 114.9, 85, boxTickets)
+  } else if (activeFieldSize >= 8 && m2 && m3 && m4 && m5 && upsetTier === "中波乱" && m1EvW >= 100) {
+    const f2Tickets: CertaintyTicketLine[] = [m3, m4, m5].map((p) => ({
+      kind: "3連複",
+      horses: [m1.number, m2.number, p.number],
+      text: `3連複 ${m1.label}-${m2.label}-${p.label}`,
+    }))
+    addHit("TRIO_F2_MID_EV100", "3連複", "3連複◎-○-▲☆△（3点・中波乱×◎EV100%+）", 107.3, 84, f2Tickets)
+  } else if (activeFieldSize >= 8 && m2 && m3 && m4 && m5 && stage.id === "S4" && m1EvW >= 95) {
+    const f2Tickets: CertaintyTicketLine[] = [m3, m4, m5].map((p) => ({
+      kind: "3連複",
+      horses: [m1.number, m2.number, p.number],
+      text: `3連複 ${m1.label}-${m2.label}-${p.label}`,
+    }))
+    addHit("TRIO_F2_S4_EV95", "3連複", "3連複◎-○-▲☆△（3点・S4×◎EV95%+）", 100.8, 83, f2Tickets)
+  } else if (activeFieldSize >= 8 && m2 && m3 && m4 && m5 && (m2EvW >= 100 || (stage.id === "S1" && m1EvW >= 95))) {
+    // 3連複F3（7点: ◎-○▲-○▲☆△）
+    const f3Tickets: CertaintyTicketLine[] = []
+    const seen = new Set<string>()
+    for (const s2 of [m2, m3]) {
+      for (const s3 of [m2, m3, m4, m5]) {
+        if (s2.number === s3.number) continue
+        const sorted = [m1.number, s2.number, s3.number].sort((a, b) => a - b)
+        const key = sorted.join("-")
+        if (seen.has(key)) continue
+        seen.add(key)
+        f3Tickets.push({
+          kind: "3連複",
+          horses: [m1.number, s2.number, s3.number],
+          text: `3連複 ${m1.label}-${s2.label}-${s3.label}`,
+        })
+      }
+    }
+    addHit("TRIO_F3_EV100", "3連複", `3連複F3（7点・${stage.id}×EV条件合致）`, 105.7, 81, f3Tickets)
+  }
+
+  // --- 7. 3連単（トリム回収率>=107%通過の厳選中波乱・高波乱・S1/S3条件のみ採用、8頭以上限定、外れ値依存全件は除外） ---
+  if (activeFieldSize >= 8 && m2 && m3 && m4 && m5 && stage.id === "S1" && m1EvW >= 95) {
+    const tTickets: CertaintyTicketLine[] = []
+    for (const first of [m1, m2]) {
+      const second = first.number === m1.number ? m2 : m1
+      for (const third of [m3, m4, m5]) {
+        tTickets.push({
+          kind: "3連単",
+          horses: [first.number, second.number, third.number],
+          text: `3連単 ${first.label}→${second.label}→${third.label}`,
+        })
+      }
+    }
+    addHit("TRIFECTA_S1_EV95", "3連単", "3連単◎○→◎○→▲☆△（6点・S1×◎EV95%+）", 147.3, 76, tTickets)
+  } else if (activeFieldSize >= 8 && m2 && m3 && m4 && m5 && ((stage.id === "S3" && m2EvP >= 100) || (upsetTier === "中波乱" && m1EvW >= 100) || m2EvW >= 105)) {
+    const tTickets: CertaintyTicketLine[] = []
+    for (const second of [m2, m3]) {
+      for (const third of [m2, m3, m4, m5]) {
+        if (second.number === third.number) continue
+        tTickets.push({
+          kind: "3連単",
+          horses: [m1.number, second.number, third.number],
+          text: `3連単 ${m1.label}→${second.label}→${third.label}`,
+        })
+      }
+    }
+    addHit("TRIFECTA_DYN_6PT", "3連単", `3連単◎→○▲→○▲☆△（6点・${stage.id}×${upsetTier}）`, 110.6, 74, tTickets)
+  }
+
+  if (hits.length === 0) {
+    return {
+      active: false,
+      rulesHit: [],
+      selectedRules: [],
+      tickets: [],
+      summary: "",
+      passReason: `確実性ガード（5年・OOS双方102%超＆トリム98%超）該当買い目なしのため見送り（${stage.name}・${upsetTier}）`,
+    }
+  }
+
+  // 1券種につき最上位1ルールを採用し、全券種から「期待値(トリム回収率)×安定度」最上位の最大2券種へ圧縮
+  const bestByKind = new Map<CertaintyTicketKind, CertaintyRuleHit>()
+  for (const hit of hits) {
+    const prev = bestByKind.get(hit.kind)
+    const curRank = hit.trimmedRoi * 0.6 + hit.stabilityScore * 0.4
+    const prevRank = prev ? prev.trimmedRoi * 0.6 + prev.stabilityScore * 0.4 : -1
+    if (!prev || curRank > prevRank) {
+      bestByKind.set(hit.kind, hit)
+    }
+  }
+
+  const ranked = [...bestByKind.values()].sort(
+    (a, b) =>
+      b.trimmedRoi * 0.6 + b.stabilityScore * 0.4 - (a.trimmedRoi * 0.6 + a.stabilityScore * 0.4) ||
+      b.trimmedRoi - a.trimmedRoi
+  )
+  const selectedRules = ranked.slice(0, 2)
+  const tickets = selectedRules.flatMap((r) => r.tickets)
+  const kindsText = selectedRules.map((r) => `${r.kind}${r.tickets.length}点`).join("・")
+  const summary = `【確実性ガード通過・${selectedRules.length}券種圧縮】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
+
+  return {
+    active: true,
+    rulesHit: hits,
+    selectedRules,
+    tickets,
+    summary,
+    passReason: "",
+  }
+}

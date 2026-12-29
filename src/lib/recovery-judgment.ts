@@ -19,13 +19,12 @@ export const MODAL15_HOT_BADGE_MAX_COLD = 1
 
 export const JOCKEY_GATE_DANGER_LABEL = "騎手枠脚質危険"
 
-/** 評価オブジェクトと統計バッジの両方から騎手枠脚質危険を判定（どちらか片方だけ参照すると表示が消える）。 */
+/** 騎手枠脚質危険は5年＆OOS厳密PIT実測で無効（人気帯複回収80.9%/81.8%）のため完全廃止。 */
 export function resolveJockeyGateDanger(
-  evaluation?: { jockeyGateDanger?: boolean } | null,
-  statBadges?: readonly { label: string }[] | null
+  _evaluation?: { jockeyGateDanger?: boolean } | null,
+  _statBadges?: readonly { label: string }[] | null
 ): boolean {
-  if (evaluation?.jockeyGateDanger) return true
-  return (statBadges ?? []).some((badge) => badge.label === JOCKEY_GATE_DANGER_LABEL)
+  return false
 }
 
 /**
@@ -275,21 +274,15 @@ export function isPopularOddsZone(winOdds?: number | null, popularity?: number |
  * ・HAZARD_WORST_AXES（危険ワースト5軸）を1つも含まない
  * ・狙い目(+3点)3軸以上 または 3大お宝フィルターいずれか点灯
  */
+/** 注意2軸（相手まで救済）はOOS急落（単66.7%/複75.1%）のため廃止。 */
 export function isPopularCaution2Rescued(
-  hitCount: number,
-  jockeyGateDanger: boolean,
-  winOdds?: number | null,
-  popularity?: number | null,
-  ctx?: CautionRescueContext
+  _hitCount: number,
+  _jockeyGateDanger: boolean,
+  _winOdds?: number | null,
+  _popularity?: number | null,
+  _ctx?: CautionRescueContext
 ): boolean {
-  if (isCourseHotCautionExempt(ctx)) return false
-  if (hitCount !== MODAL15_DANGER_POP_COLD_HITS) return false
-  if (jockeyGateDanger) return false
-  if (!isPopularOddsZone(winOdds, popularity)) return false
-  if (!ctx || !Array.isArray(ctx.coldAxes)) return false
-  if (hasHazardWorstAxis(ctx.coldAxes)) return false
-  const hotOk = typeof ctx.hotCount === "number" && Number.isFinite(ctx.hotCount) && ctx.hotCount >= MODAL15_HOT_BADGE_HITS
-  return hotOk || Boolean(ctx.hasTreasureFilter)
+  return false
 }
 
 /**
@@ -357,7 +350,7 @@ export function isDangerPopularBase(
 export function isDangerPopularHorse(
   popularity: number,
   hitCount: number,
-  jockeyGateDanger: boolean,
+  _jockeyGateDanger: boolean,
   winOdds?: number | null,
   ctx?: CautionRescueContext
 ) {
@@ -365,11 +358,8 @@ export function isDangerPopularHorse(
   if (isCourseHotCautionExempt(ctx)) return false
   if (hitCount >= COMPLETE_MINEFIELD_COLD_HITS) return true
   if (isDangerPopularRescuedByEvidence(ctx)) return false
-  if (jockeyGateDanger) return true
   if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
-  if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
-    return !isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, popularity, ctx)
-  }
+  if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) return true
   return false
 }
 
@@ -393,7 +383,7 @@ export function isModalHotCluster(hotCount: number, coldCount: number) {
  */
 export function isRecoveryOrMeasuredDanger(
   hitCount: number,
-  jockeyGateDanger: boolean,
+  _jockeyGateDanger: boolean,
   winOdds?: number | null,
   ctx?: CautionRescueContext
 ) {
@@ -403,15 +393,11 @@ export function isRecoveryOrMeasuredDanger(
   if (isKnownPopular && isDangerPopularRescuedByEvidence(ctx)) {
     return false
   }
-  if (jockeyGateDanger) return true
   if (hitCount >= MODAL15_MINEFIELD_COLD_HITS) return true
   const inPopularOrUnknown =
     winOdds === undefined || winOdds === null || !Number.isFinite(winOdds) || winOdds <= 0 || isKnownPopular
   if (!inPopularOrUnknown) return false
   if (hitCount >= MODAL15_DANGER_POP_COLD_HITS) {
-    if (isKnownPopular && isPopularCaution2Rescued(hitCount, jockeyGateDanger, winOdds, undefined, ctx)) {
-      return false
-    }
     return true
   }
   return false

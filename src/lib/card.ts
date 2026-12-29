@@ -1,6 +1,14 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
+import {
+  computeZeroBaseChaosTier,
+  computeZeroBaseHorseProbabilities,
+  VERIFIED_MODAL15_COLD_AXES,
+  VERIFIED_MODAL15_HOT_AXES,
+  type ZeroBaseChaosResult,
+  type ZeroBaseHorseProb,
+} from "@/lib/zero-base-engine"
 import { evaluatePedigreeTurf6Axes, type PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import { evaluateCushionPedigreeFilter, type CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import { evaluateFirstTimeTreasure, type FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
@@ -287,6 +295,10 @@ export type HorseEvaluation = {
   v2027Meta?: V2027PitMeta
   /** TARGET残り5大指標（前3F激流・0.3秒内惜敗・トップ騎手乗替・母父BMS特注）の判定結果 */
   target5?: Target5IndicatorsResult
+  /** 8舞台ゼロベース予測（P_win / P_place / EV_win / EV_place・発走前特徴量のみ） */
+  zeroBase?: ZeroBaseHorseProb
+  /** ゼロベース新波乱度判定結果（高波乱上位18〜20%最適化） */
+  zeroBaseChaos?: ZeroBaseChaosResult
   tags: string[]
   blood: FactorDetail
   jockey: FactorDetail
@@ -892,15 +904,12 @@ export type StatBadgeLike = {
   label: string
 }
 
-/** 21.9万走実測プラス回収バッジごとの明確な加点テーブル */
+/** 5年＆OOS実測存続バッジの加点テーブル（不要バッジ廃止済み） */
 const STAT_BADGE_PLUS_POINTS: ReadonlyArray<{ label: string; points: number }> = [
   { label: "基準点+3超", points: 6 },
   { label: "基準点超え", points: 4 },
   { label: "巻き返し穴", points: 5 },
-  { label: "PCI適性合致", points: 4 },
-  { label: "若駒得意血統", points: 4 },
-  { label: "母父コース得意", points: 4 },
-  { label: "コース好相性騎手", points: 4 },
+  { label: "コース好相性調教師", points: 4 },
 ]
 
 function gateZone(gate: number): "内枠" | "中枠" | "外枠" {
@@ -1919,7 +1928,7 @@ export function evaluateModal15Axes(
     const winRoi = Math.round(summary.winRoi)
     const placeRoi = Math.round(summary.placeRoi)
 
-    if (summary.winRoi >= 100 || summary.placeRoi >= 100) {
+    if ((summary.winRoi >= 100 || summary.placeRoi >= 100) && VERIFIED_MODAL15_HOT_AXES.has(check.axis)) {
       hotCount += 1
       const metricText = summary.winRoi >= summary.placeRoi ? `単回収${winRoi}%` : `複回収${placeRoi}%`
       items.push({
@@ -1932,7 +1941,7 @@ export function evaluateModal15Axes(
         kind: "hot",
         label: `${check.axis}（${metricText}・${summary.starts}走）`,
       })
-    } else if (summary.winRoi <= 50 && summary.placeRoi <= 50) {
+    } else if (summary.winRoi <= 50 && summary.placeRoi <= 50 && VERIFIED_MODAL15_COLD_AXES.has(check.axis)) {
       coldCount += 1
       items.push({
         axis: check.axis,
@@ -2623,18 +2632,9 @@ function buildTransparentScore(args: {
     }
   }
 
-  // --- 実測プラス加点（最終チューニング確定値・モーダル15軸と重複するコース系は二重計上を回避） ---
-  if (badgeLabels.has("コース好相性騎手") && isAiTop3 && !modal15AxesSet.has("騎手×コース")) {
-    plusItems.push({ label: "コース好相性騎手×AI1〜3位", points: 5, kind: "plus" })
-  }
+  // --- 実測プラス加点（5年＆OOS存続確定バッジのみ・不要バッジ完全廃止） ---
   if (badgeLabels.has("コース好相性調教師") && isAiTop3 && !modal15AxesSet.has("調教師×コース")) {
     plusItems.push({ label: "コース好相性調教師×AI1〜3位", points: 4, kind: "plus" })
-  }
-  if (badgeLabels.has("種牡馬コース得意") && isAiTop3 && !modal15AxesSet.has("種牡馬×コース")) {
-    plusItems.push({ label: "種牡馬コース得意×AI1〜3位", points: 4, kind: "plus" })
-  }
-  if (badgeLabels.has("母父コース得意") && isAiTop3 && !modal15AxesSet.has("母父×コース")) {
-    plusItems.push({ label: "母父コース得意×AI1〜3位", points: 3, kind: "plus" })
   }
   if (badgeLabels.has("基準点+3超") || badgeLabels.has("基準指数+3超")) {
     plusItems.push({ label: "基準指数+3超", points: 5, kind: "plus" })
@@ -2662,9 +2662,9 @@ function buildTransparentScore(args: {
     })
   }
 
-  // --- 実測地雷減点（モーダル15軸注意2軸以上の危険人気馬・騎手枠脚質危険・5年OOS赤字確定項目） ---
+  // --- 実測地雷減点（騎手枠脚質危険は5年＆OOSで根拠否定のため完全廃止） ---
   const coldCount = modal15 ? modal15.coldCount : (legacy.lowRoiCount ?? 0)
-  const jockeyGateDanger = badgeLabels.has("騎手枠脚質危険")
+  const jockeyGateDanger = false
   const rescueCtx = buildCautionRescueContext(
     {
       modal15,
@@ -3352,8 +3352,24 @@ export function evaluateRace(
       .slice(0, 5)
   )
 
+  // 柱1＆柱2：8舞台ゼロベース予測(P_win / P_place)およびゼロベース新波乱度判定を一括算出
+  const zeroBaseProbs = computeZeroBaseHorseProbabilities(
+    race,
+    rows.map((row) => ({
+      horse: row.horse,
+      ai: aiFor(row.horse) ?? null,
+      courseScore: row.evaluation.course.score,
+      jockeyScore: row.evaluation.jockey.score,
+      speedTrainScore: row.evaluation.speedTrain?.score ?? row.evaluation.rotation.score,
+      modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
+      modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
+    }))
+  )
+  const zeroBaseChaos = computeZeroBaseChaosTier(race, zeroBaseProbs, aiPrediction)
+
   return rows.map((row) => {
     if (row.horse.scratched) return row
+    const zb = zeroBaseProbs.get(row.horse.number)
     const evalRank = evalRankByKey.get(horseIdentityKey(row.horse)) ?? 99
     const ai = aiFor(row.horse)
     const aiWinRank = ai?.aiWinRank ?? null
@@ -3382,13 +3398,14 @@ export function evaluateRace(
       nextBadge = "軸候補"
     }
 
-    if (nextBadge === row.evaluation.badge && nextTags === row.evaluation.tags) return row
     return {
       ...row,
       evaluation: {
         ...row.evaluation,
         badge: nextBadge,
         tags: nextTags,
+        zeroBase: zb,
+        zeroBaseChaos,
       },
     }
   })
