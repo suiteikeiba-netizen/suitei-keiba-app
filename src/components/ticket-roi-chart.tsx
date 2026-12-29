@@ -27,56 +27,51 @@ type PlanGroup = {
 }
 
 function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
-  const pairGroup: PlanGroup =
-    category === "graded"
-      ? {
-          id: "pair",
-          label: "馬連・馬単",
-          tickets: [
-            { name: "馬連", tone: "place", betLabel: "馬連流し（1点100円）" },
-            { name: "馬単", tone: "win", betLabel: "馬単流し（1点100円）" },
-          ],
-        }
-      : {
-          id: "pair",
-          label: "馬連・馬単",
-          tickets: [
-            { name: "馬連", tone: "place", betLabel: "馬連（1点100円）" },
-            { name: "馬単", tone: "win", betLabel: "馬単（1点100円）" },
-          ],
-        }
+  if (category === "graded") {
+    return [
+      {
+        id: "single",
+        label: "単勝",
+        tickets: [{ name: "単勝", tone: "win", betLabel: "重賞単勝1点（1点100円）" }],
+      },
+      {
+        id: "wide",
+        label: "ワイド",
+        tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" }],
+      },
+      {
+        id: "pair",
+        label: "馬連・馬単",
+        tickets: [
+          { name: "馬連", tone: "place", betLabel: "馬連3点（1点100円）" },
+          { name: "馬単", tone: "win", betLabel: "馬単1着固定3点（1点100円）" },
+        ],
+      },
+      {
+        id: "trio",
+        label: "3連複",
+        tickets: [{ name: "3連複", tone: "place", betLabel: "お宝3連複3点（1点100円）" }],
+      },
+    ]
+  }
 
-  const groups: PlanGroup[] = [
+  return [
     {
-      id: "single",
-      label: "単勝・複勝",
-      tickets: [
-        { name: "単勝", tone: "win", betLabel: "単勝（1点100円）" },
-        { name: "複勝", tone: "place", betLabel: "複勝（1点100円）" },
-      ],
-    },
-  ]
-  if (category !== "graded") {
-    groups.push({
       id: "wide",
       label: "ワイド",
-      tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" }],
-    })
-  }
-  groups.push(
-    pairGroup,
+      tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド1〜2点（1点100円）" }],
+    },
+    {
+      id: "pair",
+      label: "馬単",
+      tickets: [{ name: "馬単", tone: "win", betLabel: "トップ14騎手替わり馬単3点（1点100円）" }],
+    },
     {
       id: "trio",
       label: "3連複",
-      tickets: [{ name: "3連複", tone: "place", betLabel: "3連複（1点100円）" }],
+      tickets: [{ name: "3連複", tone: "place", betLabel: "3連複3点・乾坤一擲12点（1点100円）" }],
     },
-    {
-      id: "trifecta",
-      label: "3連単",
-      tickets: [{ name: "3連単", tone: "win", betLabel: "3連単（1点100円）" }],
-    }
-  )
-  return groups
+  ]
 }
 
 function arcColor(value: number, tone: "win" | "place") {
@@ -248,11 +243,11 @@ export function TicketRoiChart({
               <dl className="mt-1 divide-y divide-[#E2E8E4]">
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【AI推奨】</dt>
-                  <dd>平場レースにおけるAI最適買い目プランの回収率</dd>
+                  <dd>平場・特別における回収率100%超え限定買い目（ワイド1〜2点・馬単3点・3連複3点／乾坤一擲12点）の回収率</dd>
                 </div>
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                  <dd>重賞（G1・G2・G3）専用の27点構成（単勝1・複勝1・馬連5・馬単5・3連複7・3連単8）回収率</dd>
+                  <dd>重賞（G1・G2・G3）専用の回収率100%超え限定買い目（単勝1点・ワイド1〜2点・馬連3点・馬単3点・3連複3点）の回収率</dd>
                 </div>
               </dl>
             </div>
@@ -337,7 +332,10 @@ export function TicketRoiChart({
           </label>
         </div>
         <div
-          className={cn("grid grid-cols-2 gap-1", activePlanGroups.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4")}
+          className={cn(
+            "grid gap-1",
+            activePlanGroups.length === 4 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"
+          )}
           role="tablist"
           aria-label="券種"
         >

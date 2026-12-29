@@ -165,17 +165,25 @@ export function StatPlanPanel({
   const isDataPass = isCompletePassSelection(selected)
   const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
-  const isKenkon = !isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active)
+  const isKenkon12 = !isDataPass && !isGradedPass && !isGraded && Boolean(board.kenkonTrio12?.active)
+  const isKenkon = isKenkon12 || (!isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active))
+  const isFullEvalPass = !isDataPass && !isGradedPass && !selected.plan.active
 
   const headingTitle = isDataPass
     ? "【見送りレース】"
     : isGradedPass
       ? "【重賞・統計見送り（参考印のみ公開）】"
-      : isKenkon
-        ? "【AI推奨・乾坤一擲】"
-        : isGraded
-          ? "【重賞専用】"
-          : "【AI推奨】"
+      : isFullEvalPass
+        ? isGraded
+          ? "【重賞・全頭評価・見送り】"
+          : "【全頭評価・見送り】"
+        : isKenkon12
+          ? "【AI推奨・乾坤一擲3連複12点】"
+          : isKenkon
+            ? "【AI推奨・乾坤一擲】"
+            : isGraded
+              ? "【重賞専用プラン】"
+              : "【AI推奨】"
 
   return (
     <section
@@ -226,7 +234,13 @@ export function StatPlanPanel({
           ) : isGradedPass ? (
             <div className="space-y-1.5">
               <p className="text-xs leading-5 text-[#64748B]">
-                ※重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、2区分回収率統計の投資対象からは除外されます。
+                重賞のため分析用の参考印（◎○▲☆△×）は公開しますが、2区分回収率統計の投資対象からは除外されます。
+              </p>
+            </div>
+          ) : isFullEvalPass ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium leading-5 text-[#475569]">
+                【見送り判定・期待値保護】過去5年統計の期待値100%超え買い目条件に未達のため、無駄打ち防止として自動買い目を見送っています。全頭評価の印・15軸データ・お宝バッジは公開していますので、単複等の判断材料にご活用ください。
               </p>
             </div>
           ) : null}
@@ -246,17 +260,14 @@ export function StatPlanPanel({
                   )
                 }
                 const isSanrenpuku = parsed.title.startsWith("【3連複")
-                const isSanrentan = parsed.title.startsWith("【3連単")
                 const trioBadgeLabel =
                   !isGraded && isSanrenpuku
-                    ? isKenkon
-                      ? "【乾坤一擲・中穴軸3連複】"
-                      : "【本命軸・王道3連複】"
-                    : !isGraded && isSanrentan
-                      ? isKenkon
-                        ? "【乾坤一擲・中穴軸3連単】"
-                        : "【本命軸・王道3連単】"
-                      : null
+                    ? isKenkon12
+                      ? "【乾坤一擲・1・2人気切り3連複12点】"
+                      : isKenkon
+                        ? "【乾坤一擲・中穴軸3連複】"
+                        : "【本命軸・王道3連複】"
+                    : null
                 return (
                   <li key={line}>
                     {trioBadgeLabel ? (
@@ -290,6 +301,9 @@ export function StatPlanPanel({
             </ul>
           ) : null}
 
+          <p className="mt-2.5 border-t border-[#E2E8E4]/80 pt-2 text-[11px] leading-5 text-[#64748B]">
+            【回収率100%超え限定ルール】過去5年検証（未知期間含む）で回収率100%超えが実証された条件（重賞単勝1点・中穴ワイド1〜2点・馬連3点・馬単3点・お宝3連複3点・1・2人気切り乾坤一擲3連複12点）のみ買い目を自動出力します。3連単は資金効率とリスク管理のため自動出力から除外しています。
+          </p>
         </div>
       </div>
     </section>

@@ -41,6 +41,7 @@ import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingR
 import {
   inferIsMixedRace,
   inferRaceClassLevel,
+  resolveCorner4Treasure,
   resolveV2027ScoreAdjustment,
   type V2027EvaluationSummary,
   type V2027PitMeta,
@@ -802,16 +803,16 @@ export function evaluateHorse(
   }
 }
 
-/** 速報馬体重があるときだけ加減点する。未発表・増減なしは 0 で、従来のスコアのまま。 */
+/** 速報馬体重があるときだけ加減点する。未発表・増減なしは 0。+16kg以上の大幅増減点は解除し、－10kg以下の大幅馬体減のみ減点維持。 */
 function weightAdjustment(horse: UpcomingHorse) {
   if (horse.bodyWeight === null || horse.bodyWeightDiff === null) return { points: 0, note: "" }
   const diff = horse.bodyWeightDiff
   const abs = Math.abs(diff)
   let points = 0
   if (abs <= 4) points = 2
-  else if (abs >= 16) points = -6
-  else if (abs >= 15) points = -4
-  else if (abs >= 10) points = -3
+  else if (diff <= -16) points = -6
+  else if (diff <= -15) points = -4
+  else if (diff <= -10) points = -3
   const signed = diff > 0 ? `+${diff}` : String(diff)
   const note =
     points === 0
@@ -1053,6 +1054,7 @@ function previousRacePitMeta(
   prevFieldSize: number | null
   daysSincePrev: number | null
   prevRaceClass: string | null
+  isFirst3yoVsOlder: boolean
 } {
   const name = horseKey(horse.name)
   const fallbackPrevJockey =
@@ -1090,6 +1092,7 @@ function previousRacePitMeta(
       prevFieldSize: fallbackPrevFieldSize,
       daysSincePrev: fallbackDays,
       prevRaceClass: fallbackPrevClass,
+      isFirst3yoVsOlder: false,
     }
   }
   const curJockey = jockeyCanonicalKey(horse.jockey)
@@ -1150,6 +1153,26 @@ function previousRacePitMeta(
     }
   }
   const prevRaceClass = (latest?.raceClass ? String(latest.raceClass).trim() || null : null) ?? fallbackPrevClass
+  let isFirst3yoVsOlder = false
+  if (horse.age === 3 && pastStarts.length > 0) {
+    const pastRaceKeys = new Set<string>()
+    for (const ps of pastStarts) {
+      const rk = splitEntryId(ps.id)?.raceKey
+      if (rk) pastRaceKeys.add(rk)
+    }
+    let hasPastOlderRace = false
+    if (pastRaceKeys.size > 0) {
+      for (const entry of entries) {
+        if (entry.date >= raceDate || entry.age < 4) continue
+        const rk = splitEntryId(entry.id)?.raceKey
+        if (rk && pastRaceKeys.has(rk)) {
+          hasPastOlderRace = true
+          break
+        }
+      }
+    }
+    isFirst3yoVsOlder = !hasPastOlderRace
+  }
   return {
     prevLast3fRank,
     prevLapType,
@@ -1164,6 +1187,7 @@ function previousRacePitMeta(
     prevFieldSize,
     daysSincePrev,
     prevRaceClass,
+    isFirst3yoVsOlder,
   }
 }
 
@@ -2272,7 +2296,7 @@ export function resolveTarget5IndicatorsBonus(args: {
 export function resolvePrevDoubleDigitLongshotPenalty(
   horse: Pick<UpcomingHorse, "prevFinish" | "popularity"> &
     Partial<Pick<UpcomingHorse, "prevMarginSec" | "jockey" | "prevJockey" | "priorJockeys" | "careerHistory">>,
-  treasures: (TreasureFilterBundle & { prevJockey?: string | null }) | null | undefined,
+  treasures: (TreasureFilterBundle & { prevJockey?: string | null; corner4TreasureHit?: boolean }) | null | undefined,
   ai?: Pick<AiHorsePredictionRecord, "aiWinProb"> | null
 ): { excluded: boolean; points: number; label: string } {
   const pf = horse.prevFinish
@@ -2301,7 +2325,7 @@ export function resolvePrevDoubleDigitLongshotPenalty(
   if (!isLongshot) {
     return { excluded: false, points: 0, label: "" }
   }
-  if (hasAnyTreasureHit(treasures)) {
+  if (hasAnyTreasureHit(treasures) || Boolean(treasures?.corner4TreasureHit)) {
     return { excluded: false, points: 0, label: "" }
   }
   const points = pf >= 14 ? -8 : -6
@@ -2687,7 +2711,7 @@ function buildTransparentScore(args: {
   if (Number.isFinite(horse.age) && horse.age >= 8) {
     minusItems.push({ label: `8歳以上（高齢馬・${horse.age}歳）`, points: -6, kind: "minus" })
   }
-  const wtBig = horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16
+  const wtBig = horse.bodyWeightDiff !== null && horse.bodyWeightDiff <= -10
   const courseBaseline = resolveCourseBaselineBonus(horse, race, coldCount, args.bestCourseClass)
   if (courseBaseline.basePoints > 0 && courseBaseline.baseLabel) {
     plusItems.push({
@@ -2710,7 +2734,7 @@ function buildTransparentScore(args: {
     Math.round((horse.impost - horse.prevImpost) * 10) / 10 >= 3
   if (wtBigEffective || impBig) {
     const reason =
-      wtBigEffective && impBig ? "馬体重±16kg以上・斤量+3kg以上" : wtBigEffective ? "馬体重±16kg以上" : "斤量+3kg以上"
+      wtBigEffective && impBig ? "馬体重－10kg以下・斤量+3kg以上" : wtBigEffective ? "馬体重－10kg以下" : "斤量+3kg以上"
     minusItems.push({ label: reason, points: -5, kind: "minus" })
   }
   if (hasAiProb && horse.popularity >= 1 && horse.popularity <= 2 && effectiveAiRank !== null && effectiveAiRank >= 7) {
@@ -2779,9 +2803,10 @@ function buildTransparentScore(args: {
     }
   }
 
+  const corner4HitForPenalty = resolveCorner4Treasure({ race, horse, meta: args.v2027Meta }).hit
   const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
     horse,
-    { ...args, prevJockey: args.prevJockey },
+    { ...args, prevJockey: args.prevJockey, corner4TreasureHit: corner4HitForPenalty },
     ai
   )
   if (prevDoubleDigit.excluded) {
@@ -2945,16 +2970,23 @@ export function applyStatBadgesToEvaluated(
         prevRpci: horse.prevRpci ?? null,
         prevCorner4: horse.prevCorner4 ?? null,
         prevFieldSize: horse.prevFieldSize ?? null,
+        prevLast3fRank: horse.prevLast3fRank ?? null,
         daysSincePrev: horse.daysSincePrev ?? null,
+        isFirst3yoVsOlder: Boolean(entry.evaluation.v2027?.hasFirst3yoVsOlder),
         isMixedRace: inferIsMixedRace(race, race.kigoCode),
         kigoCode: race.kigoCode ?? null,
+        meetingDay: race.meetingDay ?? null,
       },
       isPrevSpeedTop3: prevSpeedTop3Keys.has(key),
       isCourseTimeTop2: courseTimeTop2Keys.has(key),
     })
     const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
       horse,
-      { ...entry.evaluation, prevJockey: entry.evaluation.prevJockey ?? horse.prevJockey ?? null },
+      {
+        ...entry.evaluation,
+        prevJockey: entry.evaluation.prevJockey ?? horse.prevJockey ?? null,
+        corner4TreasureHit: Boolean(next.v2027?.hasCorner4Treasure),
+      },
       validAi
     )
     const m15ForCb = entry.evaluation.modal15
@@ -2966,7 +2998,7 @@ export function applyStatBadgesToEvaluated(
       entry.evaluation.bestCourseClass ?? horse.bestCourseClass ?? null
     )
     const wtExempted =
-      horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16 && courseBaseline.beatsBaseline
+      horse.bodyWeightDiff !== null && horse.bodyWeightDiff <= -10 && courseBaseline.beatsBaseline
     const placeLean = (entry.evaluation.course.score + entry.evaluation.rotation.score) / 2
     const m15 = entry.evaluation.modal15
     const unifiedColdCount = m15 ? m15.coldCount : (entry.evaluation.lowRoiCount ?? 0)
@@ -3161,10 +3193,13 @@ export function evaluateRace(
       prevRpci: pitMeta.prevRpci,
       prevCorner4: horse.prevCorner4 ?? null,
       prevFieldSize: pitMeta.prevFieldSize,
+      prevLast3fRank: pitMeta.prevLast3fRank ?? horse.prevLast3fRank ?? null,
       daysSincePrev: pitMeta.daysSincePrev,
       isClassUpgrade,
+      isFirst3yoVsOlder: pitMeta.isFirst3yoVsOlder,
       isMixedRace: isMixedRaceEval,
       kigoCode: effectiveRace.kigoCode ?? null,
+      meetingDay: effectiveRace.meetingDay ?? null,
     }
     const { score, jockeyGateDanger, scoreBreakdown, target5, pciPace, v2027 } = buildTransparentScore({
       race,
@@ -3214,12 +3249,13 @@ export function evaluateRace(
         gradedPaceTreasure,
         dirtOuterDebut,
         prevJockey: pitMeta.prevJockey,
+        corner4TreasureHit: Boolean(v2027?.hasCorner4Treasure),
       },
       validAi
     )
     const courseBaseline = resolveCourseBaselineBonus(horse, race, modal15.coldCount, bestCourseClass)
     const wtExempted =
-      horse.bodyWeightDiff !== null && Math.abs(horse.bodyWeightDiff) >= 16 && courseBaseline.beatsBaseline
+      horse.bodyWeightDiff !== null && horse.bodyWeightDiff <= -10 && courseBaseline.beatsBaseline
     const rank = rankOf(score)
     const placeLean = (legacy.course.score + legacy.rotation.score) / 2
     const badge = badgeOf(score, horse, placeLean, hasPopularity)

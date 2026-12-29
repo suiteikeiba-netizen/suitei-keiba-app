@@ -121,6 +121,8 @@ export type UpcomingHorse = {
   daysSincePrev?: number | null
   /** 前走のクラス名（厳密PIT）。未取得は null/undefined。 */
   prevRaceClass?: string | null
+  /** 前走の上がり3F順位（厳密PIT）。未取得は null/undefined。 */
+  prevLast3fRank?: number | null
   /** 表示専用の直近走（新しい順・最大5）。初期読込済みの過去走だけを載せる。未添付は undefined。 */
   recentStarts?: RecentStartView[]
 }
@@ -199,6 +201,8 @@ export type UpcomingRace = {
   horseCount?: number
   /** JRA-VAN 競走記号コード（混合/牝馬限定判定用）。 */
   kigoCode?: string | null
+  /** 開催日目（1〜12）。未取得は null/undefined。 */
+  meetingDay?: number | null
   /** 枠順確定前（馬番0・未確定）レースのフラグ */
   preDraw?: boolean
   horses: UpcomingHorse[]

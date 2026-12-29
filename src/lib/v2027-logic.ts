@@ -16,8 +16,13 @@ export const V2027_TRIO_F3_MAX_POINTS = 7
 export const V2027_TRIO_BOX5_MAX_POINTS = 10
 export const V2027_TRIO_DIRT_BAD_GOLD_MAX_POINTS = 7
 export const V2027_EXACTA_BOTH_FAV_MIN_SCORE = 65
+export const V2027_KENKON_TRIO_MAX_POINTS = 12
+export const V2027_KENKON_MIN_FIELD_SIZE = 14
+export const V2027_KENKON_MIN_FAV1_ODDS = 3.5
 
 const FILLY_KIGO_CODES = new Set(["020", "023", "024", "A20", "A23", "A24", "N21", "N24"])
+const SMALL_TURF_VENUES = new Set(["中山", "福島", "小倉", "函館", "札幌"])
+export const LOCAL_SIX_VENUES = new Set(["札幌", "函館", "福島", "新潟", "中京", "小倉"])
 
 export type V2027AdjustItem = {
   label: string
@@ -30,10 +35,13 @@ export type V2027PitMeta = {
   prevRpci?: number | null
   prevCorner4?: number | null
   prevFieldSize?: number | null
+  prevLast3fRank?: number | null
   daysSincePrev?: number | null
   isClassUpgrade?: boolean
+  isFirst3yoVsOlder?: boolean
   isMixedRace?: boolean
   kigoCode?: string | null
+  meetingDay?: number | null
   strengthBadgeCount?: number
 }
 
@@ -45,8 +53,73 @@ export type V2027EvaluationSummary = {
   isBadGoingGoldenCombo: boolean
   isNotLayoff: boolean
   isSlowCloserTreasure: boolean
+  hasCorner4Treasure: boolean
+  hasPrevAgari1FrontLoss: boolean
+  hasExtremeGateBias: boolean
+  hasFirst3yoVsOlder: boolean
+  hasAnyNewFactor100: boolean
   isTreasureHole3rdCol: boolean
   isTurfHeavyFullPass: boolean
+}
+
+/**
+ * 過去5年実測100%超え・4角通過順のお宝4条件を判定する。
+ * お宝加点および前走二桁着順減点の免除対象として共通利用する。
+ */
+export function resolveCorner4Treasure(args: {
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance">
+  horse: Pick<UpcomingHorse, "gate" | "prevFinish" | "prevMarginSec"> &
+    Partial<Pick<UpcomingHorse, "distanceChange" | "prevDistance" | "prevSurface" | "prevCorner4" | "prevFieldSize">>
+  meta?: Pick<V2027PitMeta, "prevSurface" | "prevCorner4" | "prevFieldSize"> | null
+}): { hit: boolean; items: V2027AdjustItem[] } {
+  const { race, horse, meta } = args
+  const items: V2027AdjustItem[] = []
+  const sf = race.surface
+  if (sf !== "芝" && sf !== "ダート") return { hit: false, items }
+
+  const pC4 = meta?.prevCorner4 ?? horse.prevCorner4 ?? null
+  const pFs = meta?.prevFieldSize ?? horse.prevFieldSize ?? null
+  const pFin = horse.prevFinish
+  const pMargin = horse.prevMarginSec
+  const pSurf = meta?.prevSurface ?? horse.prevSurface ?? null
+  const gate = horse.gate
+  const isDistShorten =
+    horse.distanceChange === "距離短縮" ||
+    (typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) && horse.prevDistance > race.distance)
+
+  if (typeof pC4 !== "number" || !Number.isFinite(pC4) || pC4 <= 0) {
+    return { hit: false, items }
+  }
+
+  const isBackC4 = pC4 >= 10 || (typeof pFs === "number" && Number.isFinite(pFs) && pFs > 0 && pC4 > pFs * 0.7)
+  const isCloseLoss4to9 =
+    pFin !== null &&
+    Number.isFinite(pFin) &&
+    pFin >= 4 &&
+    pFin <= 9 &&
+    pMargin !== null &&
+    Number.isFinite(pMargin) &&
+    pMargin >= 0 &&
+    pMargin <= 0.3
+
+  // 1. 前走4角後方(10番手以下または頭数0.7倍超) × 前走着差0.3秒以内(4〜9着) × ダート × 距離短縮
+  if (isBackC4 && isCloseLoss4to9 && sf === "ダート" && isDistShorten) {
+    items.push({ label: "4角後方惜敗×ダート距離短縮", points: 5, kind: "plus" })
+  }
+  // 2. 前走4角2〜3番手 × 前走着差0.3秒以内(4〜9着) × ダート × 距離短縮
+  if (pC4 >= 2 && pC4 <= 3 && isCloseLoss4to9 && sf === "ダート" && isDistShorten) {
+    items.push({ label: "4角好位惜敗×ダート距離短縮", points: 5, kind: "plus" })
+  }
+  // 3. 前走4角後方(12番手以下) × 前走6着以下 × 外枠(7〜8枠) × 芝→ダート替わり
+  if (pC4 >= 12 && pFin !== null && pFin >= 6 && (gate === 7 || gate === 8) && pSurf === "芝" && sf === "ダート") {
+    items.push({ label: "4角後方大敗×外枠×芝→ダート替わり", points: 5, kind: "plus" })
+  }
+  // 4. 前走4角後方(12番手以下) × 前走6着以下 × 内枠(1〜2枠) × 芝小回り
+  if (pC4 >= 12 && pFin !== null && pFin >= 6 && (gate === 1 || gate === 2) && sf === "芝" && SMALL_TURF_VENUES.has(race.venue)) {
+    items.push({ label: "4角後方大敗×内枠×芝小回り", points: 4, kind: "plus" })
+  }
+
+  return { hit: items.length > 0, items }
 }
 
 export function isBadTrackCondition(going: TrackCondition | string | null | undefined): boolean {
@@ -129,7 +202,7 @@ export function resolveV2027ScoreAdjustment(args: {
   race: Pick<
     UpcomingRace,
     "venue" | "surface" | "distance" | "trackCondition" | "cushionValue" | "meetingDate" | "horses" | "raceCondition" | "raceName" | "kigoCode"
-  > & { cushion?: number | null }
+  > & { cushion?: number | null; meetingDay?: number | null }
   horse: Pick<
     UpcomingHorse,
     | "gate"
@@ -145,7 +218,8 @@ export function resolveV2027ScoreAdjustment(args: {
     | "interval"
     | "bestCourseTimeSec"
     | "bestCourseGoing"
-  >
+  > &
+    Partial<Pick<UpcomingHorse, "age" | "distanceChange" | "prevDistance" | "prevCorner4" | "prevFieldSize" | "prevLast3fRank">>
   baseScore: number
   ai: AiHorsePredictionRecord | null
   beatsBaseline: boolean
@@ -176,6 +250,11 @@ export function resolveV2027ScoreAdjustment(args: {
       isBadGoingGoldenCombo: false,
       isNotLayoff,
       isSlowCloserTreasure: false,
+      hasCorner4Treasure: false,
+      hasPrevAgari1FrontLoss: false,
+      hasExtremeGateBias: false,
+      hasFirst3yoVsOlder: false,
+      hasAnyNewFactor100: false,
       isTreasureHole3rdCol: false,
       isTurfHeavyFullPass: false,
     }
@@ -319,6 +398,63 @@ export function resolveV2027ScoreAdjustment(args: {
     addPlus("芝道悪×80点以上×昇級初戦", 5)
   }
 
+  // 12. 過去5年実測100%超え・4角通過順お宝4条件
+  const corner4Treasure = resolveCorner4Treasure({ race, horse, meta })
+  for (const c4Item of corner4Treasure.items) {
+    addPlus(c4Item.label, c4Item.points)
+  }
+
+  // 13. 3歳馬の古馬混合戦初挑戦（単勝104.1%）
+  const raceCondText = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`
+  const hasOlderHorseInRace =
+    /3歳以上|3歳上|３歳以上|３歳上/.test(raceCondText) ||
+    race.horses.some((h) => !h.scratched && Number.isFinite(h.age) && h.age >= 4)
+  const hasFirst3yoVsOlder = Boolean(horse.age === 3 && hasOlderHorseInRace && meta.isFirst3yoVsOlder === true)
+  if (hasFirst3yoVsOlder) {
+    addPlus("3歳馬・古馬混合戦初挑戦", 3)
+  }
+
+  // 14. 前走上がり3F 1位 × 前走逃げ先行4着以下（単勝138.1%）
+  const pLast3fRank = meta.prevLast3fRank ?? horse.prevLast3fRank ?? null
+  const hasPrevAgari1FrontLoss = Boolean(pLast3fRank === 1 && isFront && pFin !== null && pFin >= 4)
+  if (hasPrevAgari1FrontLoss) {
+    addPlus("前走上がり1位×逃げ先行4着以下", 5)
+  }
+
+  // 15. 極端枠順バイアス（開催後半内枠 ／ 開幕週東京芝短距離内枠 ／ 開幕週京都芝マイル外枠）
+  let hasExtremeGateBias = false
+  const mDay =
+    typeof meta.meetingDay === "number" && Number.isFinite(meta.meetingDay)
+      ? meta.meetingDay
+      : typeof race.meetingDay === "number" && Number.isFinite(race.meetingDay)
+        ? race.meetingDay
+        : null
+  if (mDay !== null && sf === "芝") {
+    if (
+      mDay >= 5 &&
+      (gate === 1 || gate === 2) &&
+      ((race.venue === "新潟" && race.distance >= 2000) ||
+        (race.venue === "札幌" && race.distance >= 2000) ||
+        (race.venue === "小倉" && race.distance >= 1600 && race.distance <= 1800))
+    ) {
+      hasExtremeGateBias = true
+      addPlus("開催後半×内枠有利コース", 4)
+    } else if (mDay >= 1 && mDay <= 2 && (gate === 1 || gate === 2) && race.venue === "東京" && race.distance <= 1400) {
+      hasExtremeGateBias = true
+      addPlus("開幕週×東京芝1400m以下内枠", 4)
+    } else if (
+      mDay >= 1 &&
+      mDay <= 2 &&
+      (gate === 7 || gate === 8) &&
+      race.venue === "京都" &&
+      race.distance >= 1600 &&
+      race.distance <= 1800
+    ) {
+      hasExtremeGateBias = true
+      addPlus("開幕週×京都芝1600-1800m外枠", 4)
+    }
+  }
+
   // === MINUS RULES (スコア層) ===
   // 3. 季節別混合戦牝馬割引（冬12-2月: 芝-3/ダ-4、春3-5月: 芝-2/ダ-2、秋9-11月: ダ-2）
   if (month !== null && isMixed && horse.sex === "牝") {
@@ -368,7 +504,11 @@ export function resolveV2027ScoreAdjustment(args: {
   const delta = items.reduce((sum, item) => sum + item.points, 0)
   const finalScore = clampScore(baseScore + delta)
   const isTreasureHole3rdCol = Boolean(
-    isSlowCloserTreasure || (finalScore >= 70 && finalScore <= 79 && pop >= 7)
+    isSlowCloserTreasure || corner4Treasure.hit || (finalScore >= 70 && finalScore <= 79 && pop >= 7)
+  )
+
+  const hasAnyNewFactor100 = Boolean(
+    corner4Treasure.hit || hasPrevAgari1FrontLoss || hasExtremeGateBias || hasFirst3yoVsOlder
   )
 
   return {
@@ -379,6 +519,11 @@ export function resolveV2027ScoreAdjustment(args: {
     isBadGoingGoldenCombo,
     isNotLayoff,
     isSlowCloserTreasure,
+    hasCorner4Treasure: corner4Treasure.hit,
+    hasPrevAgari1FrontLoss,
+    hasExtremeGateBias,
+    hasFirst3yoVsOlder,
+    hasAnyNewFactor100,
     isTreasureHole3rdCol,
     isTurfHeavyFullPass,
   }
@@ -471,28 +616,12 @@ export function resolveV2027TrioMode(args: {
   return { mode: "good_box5", reason: "良馬場上位5頭BOX対象（最大10点・100倍未満）" }
 }
 
-export function resolveV2027TrifectaAllowed(args: {
+export function resolveV2027TrifectaAllowed(_args: {
   surface: Surface
   trackCondition: TrackCondition | string
   fieldSize: number
   top1Score: number
   gap12: number
 }): { enabled: boolean; reason: string } {
-  const { surface, trackCondition, fieldSize, top1Score, gap12 } = args
-  if (surface !== "芝" && surface !== "ダート") {
-    return { enabled: false, reason: "対象外馬場のため3連単見送り" }
-  }
-  if (isBadTrackCondition(trackCondition)) {
-    return { enabled: false, reason: "道悪のため3連単自動見送り" }
-  }
-  if (fieldSize < 8) {
-    return { enabled: false, reason: "少頭数（7頭以下）のため3連単見送り" }
-  }
-  if (top1Score >= 80 && top1Score <= 84 && gap12 >= 3 && fieldSize >= 12) {
-    return { enabled: true, reason: "良馬場80-84点×差3点以上×12頭以上（厳選6点対象）" }
-  }
-  if (top1Score >= 85 && gap12 < 3) {
-    return { enabled: true, reason: "良馬場85点以上×差3点未満（厳選6点対象）" }
-  }
-  return { enabled: false, reason: "3連単選別基準外のため自動見送り" }
+  return { enabled: false, reason: "3連単廃止（回収率100%超え券種限定方針のため見送り）" }
 }

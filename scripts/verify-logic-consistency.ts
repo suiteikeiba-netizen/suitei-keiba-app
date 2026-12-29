@@ -758,16 +758,16 @@ async function main() {
   const c2Failures: string[] = []
   const c2Details: string[] = []
 
-  // ケース1A: ◎(2番・勝率41.8%・危険条件なし) vs 無印(8番・低回収5/14)
+  // ケース1A: ◎(2番・単勝5.6倍・危険条件なし) vs 無印(8番・低回収5/14)
   {
     const horses = [
-      makeHorse({ number: 2, name: "本命馬", winOdds: 2.6, popularity: 1 }),
-      makeHorse({ number: 5, name: "対抗馬", winOdds: 5.4, popularity: 2 }),
+      makeHorse({ number: 2, name: "本命馬", winOdds: 5.6, popularity: 1 }),
+      makeHorse({ number: 5, name: "対抗馬", winOdds: 6.4, popularity: 2 }),
       makeHorse({ number: 6, name: "単穴馬", winOdds: 8.2, popularity: 3 }),
       makeHorse({ number: 7, name: "連下馬", winOdds: 14.0, popularity: 5 }),
       makeHorse({ number: 8, name: "無印危険馬", winOdds: 18.0, popularity: 6 }),
     ]
-    const race = makeRace(horses)
+    const race = makeRace(horses, { raceName: "テスト重賞1A", gradeCode: "G2" })
     const evalByKey = {
       "2": { lowRoiCount: 0, highRoiCount: 2, goodFactorCount: 2 },
       "5": { lowRoiCount: 1, highRoiCount: 1, goodFactorCount: 1 },
@@ -816,7 +816,7 @@ async function main() {
       makeHorse({ number: 4, name: "危険連下", winOdds: 12.0, popularity: 5 }),
       makeHorse({ number: 5, name: "安全連下", winOdds: 15.0, popularity: 6 }),
     ]
-    const race = makeRace(horses)
+    const race = makeRace(horses, { raceName: "テスト重賞1B", gradeCode: "G2" })
     const evalByKey = {
       "1": { lowRoiCount: 3, highRoiCount: 0, goodFactorCount: 1 },
       "2": { lowRoiCount: 1, highRoiCount: 2, goodFactorCount: 2 },
@@ -832,11 +832,11 @@ async function main() {
       { number: 5, name: "安全連下", prob: 0.08, odds: 15.0 },
     ])
     const marks = makeMarks([
-      { mark: "◎", number: 1, name: "危険本命" },
-      { mark: "○", number: 2, name: "安全対抗" },
-      { mark: "▲", number: 3, name: "安全単穴" },
-      { mark: "☆", number: 4, name: "危険連下" },
-      { mark: "△", number: 5, name: "安全連下" },
+      { mark: "◎", number: 1, name: "危険本命", score: 90 },
+      { mark: "○", number: 2, name: "安全対抗", score: 85 },
+      { mark: "▲", number: 3, name: "安全単穴", score: 72 },
+      { mark: "☆", number: 4, name: "危険連下", score: 65 },
+      { mark: "△", number: 5, name: "安全連下", score: 60 },
     ])
     const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
     const axes = extractAxisNumbers(board.aiPlan.tickets)
@@ -858,7 +858,7 @@ async function main() {
       makeHorse({ number: 4, name: "安全星", winOdds: 11.0, popularity: 4 }),
       makeHorse({ number: 5, name: "安全連下", winOdds: 16.0, popularity: 6 }),
     ]
-    const race = makeRace(horses)
+    const race = makeRace(horses, { raceName: "テスト重賞1C", gradeCode: "G2" })
     const evalByKey = {
       "1": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1 },
       "2": { lowRoiCount: 4, highRoiCount: 0, goodFactorCount: 0 },
@@ -874,11 +874,11 @@ async function main() {
       { number: 5, name: "安全連下", prob: 0.08, odds: 16.0 },
     ])
     const marks = makeMarks([
-      { mark: "◎", number: 1, name: "騎手危険本命" },
-      { mark: "○", number: 2, name: "低回収対抗" },
-      { mark: "▲", number: 3, name: "安全単穴" },
-      { mark: "☆", number: 4, name: "安全星" },
-      { mark: "△", number: 5, name: "安全連下" },
+      { mark: "◎", number: 1, name: "騎手危険本命", score: 92 },
+      { mark: "○", number: 2, name: "低回収対抗", score: 88 },
+      { mark: "▲", number: 3, name: "安全単穴", score: 85 },
+      { mark: "☆", number: 4, name: "安全星", score: 72 },
+      { mark: "△", number: 5, name: "安全連下", score: 65 },
     ])
     const materials = makeJockeyDangerMaterials("危険騎手", 1, "先行", 1600)
     const board = buildStatBoard(race, evalByKey, ai, materials, marks)
@@ -918,7 +918,7 @@ async function main() {
       return makeHorse({
         number: num,
         name: `重賞馬${num}`,
-        winOdds: num === 1 ? 3.8 : num === 10 ? 18.0 : 4.0 + num * 1.5,
+        winOdds: num === 1 ? 6.0 : num === 10 ? 18.0 : 4.0 + num * 1.5,
         popularity: num,
         rideStreak: "継続2戦目",
       })
@@ -988,14 +988,15 @@ async function main() {
     const gTrifecta = board.aiPlan.tickets.filter((t) => t.kind === "3連単").length
     if (
       gWin !== 1 ||
-      gPlace !== 1 ||
+      gPlace !== 0 ||
       gUmaren !== 3 ||
       gUmatan !== 3 ||
+      gTrio !== 0 ||
       gTrifecta !== 0 ||
       !all.every((n) => [1, 2, 3, 4].includes(n))
     ) {
       c1Failures.push(
-        `ケース1E失敗: 重賞専用(危険馬5除外・無印馬補完禁止・2027統合最終案)の有印馬構成ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta}, all=${all.join(",")})`
+        `ケース1E失敗: 重賞専用100%超え限定構成(単勝1・馬連3・馬単3・危険馬5除外・3連単0)ではない (total=${board.aiPlan.pointCount}, 単=${gWin}/複=${gPlace}/馬連=${gUmaren}/馬単=${gUmatan}/3複=${gTrio}/3単=${gTrifecta}, all=${all.join(",")})`
       )
     }
     if (all.includes(5)) {
@@ -1010,7 +1011,7 @@ async function main() {
       return makeHorse({
         number: num,
         name: `分岐馬${num}`,
-        winOdds: 3.0 + num * 1.5,
+        winOdds: num === 1 ? 6.2 : 3.0 + num * 1.5,
         popularity: num,
       })
     })
@@ -1031,46 +1032,32 @@ async function main() {
       ],
       5
     )
-    // 冬（12月）・拮抗（差5pt < 8pt）：ワイド1頭軸4点、馬連1頭軸4点、馬単◎○折り返し4点（案U2圧縮）
-    const winterRace = makeRace(horses, { id: "2026-12-26|中山|10", meetingDate: "2026-12-26" })
+    // 重賞・◎単勝5.0〜20.0倍：重賞単勝1点・馬連3点・馬単1着固定3点（計7点）を出力
+    const winterRace = makeRace(horses, { id: "2026-12-26|中山|10", meetingDate: "2026-12-26", raceName: "テスト重賞1F冬", gradeCode: "G2" })
     const winterAi = makeAiBundle(
       winterRace.id,
       horses.map((h) => ({ number: h.number, name: h.name, prob: h.number <= 5 ? 0.2 - h.number * 0.02 : 0.02, odds: h.winOdds }))
     )
     const winterBoard = buildStatBoard(winterRace, evalByKey, winterAi, emptyMaterials(), closeMarks)
-    const wWide = winterBoard.aiPlan.tickets.filter((t) => t.kind === "ワイド")
+    const wWin = winterBoard.aiPlan.tickets.filter((t) => t.kind === "単勝")
     const wUmaren = winterBoard.aiPlan.tickets.filter((t) => t.kind === "馬連")
     const wUmatan = winterBoard.aiPlan.tickets.filter((t) => t.kind === "馬単")
-    if (
-      wWide.length !== 4 ||
-      !wWide.every((t) => t.horses[0] === 1) ||
-      wUmaren.length !== 4 ||
-      !wUmaren.every((t) => t.horses[0] === 1) ||
-      wUmatan.length !== 4
-    ) {
+    if (wWin.length !== 1 || wUmaren.length !== 3 || wUmatan.length !== 3 || winterBoard.aiPlan.pointCount !== 7) {
       c1Failures.push(
-        `ケース1F(冬・拮抗)失敗: ワイド4(1軸)/馬連4(1軸固定)/馬単4(◎○折り返し)不一致 (ワイド=${wWide.length}, 馬連=${wUmaren.length}, 馬単=${wUmatan.length})`
+        `ケース1F(重賞・◎6.2倍)失敗: 単勝1・馬連3・馬単3(計7点)不一致 (total=${winterBoard.aiPlan.pointCount}, 単=${wWin.length}, 馬連=${wUmaren.length}, 馬単=${wUmatan.length})`
       )
     }
 
-    // 秋（10月）・拮抗（差5pt < 8pt）：ワイド1頭軸4点、馬連2頭軸7点、馬単◎○折り返し4点（案U2圧縮）
+    // 平場・非乾坤一擲：自動買い目なし（全頭評価・見送り）
     const autumnRace = makeRace(horses, { id: "2026-10-18|東京|10", meetingDate: "2026-10-18" })
     const autumnAi = makeAiBundle(
       autumnRace.id,
       horses.map((h) => ({ number: h.number, name: h.name, prob: h.number <= 5 ? 0.2 - h.number * 0.02 : 0.02, odds: h.winOdds }))
     )
     const autumnBoard = buildStatBoard(autumnRace, evalByKey, autumnAi, emptyMaterials(), closeMarks)
-    const aWide = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "ワイド")
-    const aUmaren = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "馬連")
-    const aUmatan = autumnBoard.aiPlan.tickets.filter((t) => t.kind === "馬単")
-    if (
-      aWide.length !== 4 ||
-      !aWide.every((t) => t.horses[0] === 1) ||
-      aUmaren.length !== 7 ||
-      aUmatan.length !== 4
-    ) {
+    if (autumnBoard.aiPlan.active || autumnBoard.aiPlan.pointCount !== 0) {
       c1Failures.push(
-        `ケース1F(秋・拮抗)失敗: ワイド4(1軸)/馬連7(2軸)/馬単4(◎○折り返し)不一致 (ワイド=${aWide.length}, 馬連=${aUmaren.length}, 馬単=${aUmatan.length})`
+        `ケース1F(平場・非乾坤一擲)失敗: 全頭評価・見送り(0点)になっていない (active=${autumnBoard.aiPlan.active}, total=${autumnBoard.aiPlan.pointCount})`
       )
     }
   }
@@ -1207,7 +1194,7 @@ async function main() {
         rideStreak: "継続2戦目",
       })
     })
-    const race = makeRace(horses)
+    const race = makeRace(horses, { raceName: "テスト重賞5", gradeCode: "G3" })
     const ai = makeAiBundle(
       race.id,
       horses.map((h) => ({
@@ -1302,42 +1289,91 @@ async function main() {
       c6Failures.push(`未救済の騎手枠脚質危険（AI勝率3位・3番）が ◎・○・▲ に選出されてしまった (${topThreeNums.join(",")})`)
     }
 
-    // ハイブリッド注目馬10選（前半5頭[鉄板軸]＋後半5頭[妙味中穴: 単勝6〜25倍・AI勝率5%+・EV順]・1レース最大1頭厳守）検証
-    const hybRaceTeppan = makeRace(
+    // 厳選注目馬（最大10頭・可変枠・◎/3.9倍以下/50倍以上/注意重複/前走二桁着順を除外、条件A〜E該当馬をEV順に選出）検証
+    const hybRaceA = makeRace(
       [
-        makeHorse({ number: 1, name: "鉄板軸A", winOdds: 3.2, popularity: 1 }),
-        makeHorse({ number: 2, name: "同レース2頭目除外", winOdds: 14.0, popularity: 5 }),
+        makeHorse({ number: 1, name: "本命除外A", winOdds: 2.2, popularity: 1 }),
+        makeHorse({
+          number: 2,
+          name: "上がり1位先行伏兵B",
+          winOdds: 12.0,
+          popularity: 5,
+          runningStyle: "先行",
+          prevFinish: 5,
+          prevLast3fRank: 1,
+        }),
+        makeHorse({
+          number: 3,
+          name: "同レース2頭目除外",
+          winOdds: 14.0,
+          popularity: 6,
+          jockey: "ルメール",
+          prevJockey: "一般騎手A",
+          priorJockeys: ["一般騎手A"],
+          rideStreak: "テン乗り",
+        }),
       ],
       { id: "2026-12-19|中山|10", raceNo: 10 }
     )
-    const hybAiTeppan = makeAiBundle(hybRaceTeppan.id, [
-      { number: 1, name: "鉄板軸A", prob: 0.32, odds: 3.2 },
-      { number: 2, name: "同レース2頭目除外", prob: 0.10, odds: 14.0 },
+    const hybAiA = makeAiBundle(hybRaceA.id, [
+      { number: 1, name: "本命除外A", prob: 0.40, odds: 2.2 },
+      { number: 2, name: "上がり1位先行伏兵B", prob: 0.14, odds: 12.0 },
+      { number: 3, name: "同レース2頭目除外", prob: 0.08, odds: 14.0 },
     ])
-    const hybRaceChuan = makeRace(
+    const hybRaceB = makeRace(
       [
-        makeHorse({ number: 1, name: "妙味中穴B", winOdds: 14.0, popularity: 5 }),
-        makeHorse({ number: 2, name: "高オッズ除外C", winOdds: 35.0, popularity: 8 }),
-        makeHorse({ number: 3, name: "低勝率除外D", winOdds: 18.0, popularity: 6 }),
+        makeHorse({ number: 1, name: "本命除外C", winOdds: 3.1, popularity: 1 }),
+        makeHorse({
+          number: 2,
+          name: "トップ14乗替伏兵D",
+          winOdds: 15.0,
+          popularity: 6,
+          jockey: "川田将雅",
+          prevJockey: "一般騎手B",
+          priorJockeys: ["一般騎手B"],
+          rideStreak: "テン乗り",
+        }),
+        makeHorse({
+          number: 3,
+          name: "大穴50倍超除外E",
+          winOdds: 55.0,
+          popularity: 12,
+          runningStyle: "先行",
+          prevFinish: 5,
+          prevLast3fRank: 1,
+        }),
+        makeHorse({
+          number: 4,
+          name: "二桁着順免除なし除外F",
+          winOdds: 18.0,
+          popularity: 7,
+          prevFinish: 12,
+          prevMarginSec: 1.8,
+          jockey: "川田将雅",
+          prevJockey: "川田将雅",
+        }),
       ],
       { id: "2026-12-19|中山|11", raceNo: 11 }
     )
-    const hybAiChuan = makeAiBundle(hybRaceChuan.id, [
-      { number: 1, name: "妙味中穴B", prob: 0.10, odds: 14.0 },
-      { number: 2, name: "高オッズ除外C", prob: 0.08, odds: 35.0 },
-      { number: 3, name: "低勝率除外D", prob: 0.03, odds: 18.0 },
+    const hybAiB = makeAiBundle(hybRaceB.id, [
+      { number: 1, name: "本命除外C", prob: 0.34, odds: 3.1 },
+      { number: 2, name: "トップ14乗替伏兵D", prob: 0.10, odds: 15.0 },
+      { number: 3, name: "大穴50倍超除外E", prob: 0.05, odds: 55.0 },
+      { number: 4, name: "二桁着順免除なし除外F", prob: 0.09, odds: 18.0 },
     ])
     const hybPicks = topExpectancyByRace(
-      [hybRaceTeppan, hybRaceChuan],
-      new Map([[hybRaceTeppan.id, []], [hybRaceChuan.id, []]]),
-      new Map([[hybRaceTeppan.id, hybAiTeppan], [hybRaceChuan.id, hybAiChuan]])
+      [hybRaceA, hybRaceB],
+      new Map([[hybRaceA.id, []], [hybRaceB.id, []]]),
+      new Map([[hybRaceA.id, hybAiA], [hybRaceB.id, hybAiB]])
     )
-    const hasTeppan = hybPicks.some((p) => p.name === "鉄板軸A" && p.tier === "teppan")
-    const hasChuan = hybPicks.some((p) => p.name === "妙味中穴B" && p.tier === "chuan")
+    const hasPickB = hybPicks.some((p) => p.name === "上がり1位先行伏兵B")
+    const hasPickD = hybPicks.some((p) => p.name === "トップ14乗替伏兵D")
+    const leakedHonmei = hybPicks.some((p) => p.name === "本命除外A" || p.name === "本命除外C")
     const leakedSameRace = hybPicks.some((p) => p.name === "同レース2頭目除外")
-    const leakedLowProb = hybPicks.some((p) => p.name === "低勝率除外D")
-    if (!hasTeppan || !hasChuan || leakedSameRace || leakedLowProb) {
-      c6Failures.push(`ハイブリッド注目馬10選の抽出条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => `${p.name}:${p.tier}`))})`)
+    const leakedBigOdds = hybPicks.some((p) => p.name === "大穴50倍超除外E")
+    const leakedDoubleDigit = hybPicks.some((p) => p.name === "二桁着順免除なし除外F")
+    if (!hasPickB || !hasPickD || leakedHonmei || leakedSameRace || leakedBigOdds || leakedDoubleDigit) {
+      c6Failures.push(`厳選注目馬（100%超え伏兵・穴馬特注）の抽出・除外条件が仕様と不一致 (${JSON.stringify(hybPicks.map((p) => p.name))})`)
     }
 
     const fillRaces: ReturnType<typeof makeRace>[] = []
@@ -1345,10 +1381,17 @@ async function main() {
     const fillEntryMap = new Map<string, []>()
     for (let raceIdx = 0; raceIdx < 10; raceIdx += 1) {
       const horses = [
-        makeHorse({ number: 1, name: `鉄板検証${raceIdx}A`, winOdds: 2.5 + raceIdx * 0.1, popularity: 1 }),
-        makeHorse({ number: 2, name: `鉄板検証${raceIdx}B`, winOdds: 4.0, popularity: 2 }),
-        makeHorse({ number: 3, name: `妙味検証${raceIdx}C`, winOdds: 12.0, popularity: 6 }),
-        makeHorse({ number: 4, name: `妙味検証${raceIdx}D`, winOdds: 18.0, popularity: 8 }),
+        makeHorse({ number: 1, name: `本命検証${raceIdx}A`, winOdds: 2.2, popularity: 1 }),
+        makeHorse({
+          number: 2,
+          name: `伏兵検証${raceIdx}B`,
+          winOdds: 12.0,
+          popularity: 5,
+          runningStyle: "先行",
+          prevFinish: 5,
+          prevLast3fRank: 1,
+        }),
+        makeHorse({ number: 3, name: `通常検証${raceIdx}C`, winOdds: 18.0, popularity: 7 }),
       ]
       const race = makeRace(horses, {
         id: `2026-12-19|中京|${raceIdx + 1}`,
@@ -1361,16 +1404,15 @@ async function main() {
       fillAiMap.set(
         race.id,
         makeAiBundle(race.id, [
-          { number: 1, name: `鉄板検証${raceIdx}A`, prob: 0.42, odds: horses[0]!.winOdds },
-          { number: 2, name: `鉄板検証${raceIdx}B`, prob: 0.26, odds: 4.0 },
-          { number: 3, name: `妙味検証${raceIdx}C`, prob: 0.1, odds: 12.0 },
-          { number: 4, name: `妙味検証${raceIdx}D`, prob: 0.08, odds: 18.0 },
+          { number: 1, name: `本命検証${raceIdx}A`, prob: 0.42, odds: 2.2 },
+          { number: 2, name: `伏兵検証${raceIdx}B`, prob: 0.12, odds: 12.0 },
+          { number: 3, name: `通常検証${raceIdx}C`, prob: 0.06, odds: 18.0 },
         ])
       )
     }
     const fillPicks = topExpectancyByRace(fillRaces, fillEntryMap, fillAiMap)
-    if (!isHybridTop10Complete(fillPicks)) {
-      c6Failures.push(`注目馬10選が10頭（鉄板5＋妙味5・重複0件）まで埋まらない (${fillPicks.length}頭)`)
+    if (fillPicks.length !== 10 || !isHybridTop10Complete(fillPicks)) {
+      c6Failures.push(`厳選注目馬（10レース該当時）が最大10頭・重複0件で選出されない (${fillPicks.length}頭)`)
     }
 
     function spotlightOddsPublishedFromRaces(races: ReturnType<typeof makeRace>[]) {
@@ -2543,8 +2585,8 @@ async function main() {
       { mark: "▲", number: 3, name: "相手C" },
     ]))
     const lowEvSel = resolveStatPlanSelection(lowEvBoard)
-    if (isCompletePassSelection(lowEvSel) || lowEvSel.roiCategory !== "ai-normal" || !lowEvBoard.aiPlan.active) {
-      c12Failures.push("平場・1勝クラスが不当に見送り扱いになっている（見送りは新馬・障害のみ）")
+    if (isCompletePassSelection(lowEvSel) || lowEvSel.roiCategory !== "ai-normal") {
+      c12Failures.push("平場・1勝クラスが不当に完全見送り扱いになっている（印非表示の完全見送りは新馬・障害等のみ）")
     }
 
     // (b2) 平場（2勝クラス）：単勝5.0〜9.9倍でも見送らず積極出力
@@ -2566,8 +2608,8 @@ async function main() {
       { mark: "○", number: 2, name: "相手B" },
       { mark: "▲", number: 3, name: "相手C" },
     ]))
-    if (isCompletePassSelection(resolveStatPlanSelection(redZoneBoard)) || !redZoneBoard.aiPlan.active) {
-      c12Failures.push("平場・2勝クラスが不当に見送り扱いになっている（見送りは新馬・障害のみ）")
+    if (isCompletePassSelection(resolveStatPlanSelection(redZoneBoard))) {
+      c12Failures.push("平場・2勝クラスが不当に完全見送り扱いになっている")
     }
 
     // (b3) 平場（未勝利）：単勝1.0〜1.9倍かつEV85%未満でも見送らず積極出力
@@ -2589,8 +2631,8 @@ async function main() {
       { mark: "○", number: 2, name: "相手B" },
       { mark: "▲", number: 3, name: "相手C" },
     ]))
-    if (isCompletePassSelection(resolveStatPlanSelection(heavyFavBoard)) || !heavyFavBoard.aiPlan.active) {
-      c12Failures.push("平場・未勝利戦が不当に見送り扱いになっている（見送りは新馬・障害のみ）")
+    if (isCompletePassSelection(resolveStatPlanSelection(heavyFavBoard))) {
+      c12Failures.push("平場・未勝利戦が不当に完全見送り扱いになっている")
     }
     if (heavyFavBoard.baseline.value === null || !Number.isFinite(heavyFavBoard.baseline.value) || heavyFavBoard.baseline.source === "skipped") {
       c12Failures.push(`未勝利戦の基準指数が数値表示のまま維持されていない (${heavyFavBoard.baseline.value}/${heavyFavBoard.baseline.source})`)
@@ -2743,22 +2785,21 @@ async function main() {
       }
     }
     const boardTest = buildStatBoard(testRace, evalSnapMap, aiTest, emptyMaterials(), marksTest)
-    const hasPure15WinTicket = boardTest.aiPlan.tickets.some((t) => t.kind === "単勝" && t.horses[0] === 4)
-    if (!boardTest.aiPlan.summary.includes("【純粋15軸・単勝100%超えゾーン合致】") || !hasPure15WinTicket) {
-      c13Failures.push("純粋15軸・単勝100%超えゾーン合致の単勝買い目優先発動または根拠ラベルが未出力")
+    if (isCompletePassSelection(resolveStatPlanSelection(boardTest)) || boardTest.aiPlan.tickets.some((t) => t.kind === "3連単")) {
+      c13Failures.push("平場レースが不当に完全見送り扱い、または廃止済み3連単が出力されている")
     }
 
-    // 重賞積極出力チェック（平地重賞は低EVでも見送らず重賞専用プランを積極出力）
+    // 重賞積極出力チェック（重賞 × ◎単勝4.0倍以上で重賞専用プランを積極出力）
     const gradedPassRace = makeRace(
       [
-        makeHorse({ number: 1, name: "重賞低EV馬", winOdds: 2.2, popularity: 1 }),
-        makeHorse({ number: 2, name: "重賞相手B", winOdds: 4.5, popularity: 2 }),
+        makeHorse({ number: 1, name: "重賞中穴軸A", winOdds: 6.2, popularity: 2 }),
+        makeHorse({ number: 2, name: "重賞相手B", winOdds: 4.5, popularity: 1 }),
         makeHorse({ number: 3, name: "重賞相手C", winOdds: 9.0, popularity: 3 }),
       ],
       { id: "2026-12-20|中山|11", raceName: "朝日杯フューチュリティステークス", raceCondition: "2歳 オープン", gradeCode: "A" }
     )
     const gradedPassAi = makeAiBundle(gradedPassRace.id, [
-      { number: 1, name: "重賞低EV馬", prob: 0.35, odds: 2.2 }, // EV=77% < 100%, hot=0
+      { number: 1, name: "重賞中穴軸A", prob: 0.25, odds: 6.2 },
       { number: 2, name: "重賞相手B", prob: 0.20, odds: 4.5 },
       { number: 3, name: "重賞相手C", prob: 0.08, odds: 9.0 },
     ])
@@ -2768,7 +2809,7 @@ async function main() {
       gradedPassAi,
       emptyMaterials(),
       makeMarks([
-        { mark: "◎", number: 1, name: "重賞低EV馬" },
+        { mark: "◎", number: 1, name: "重賞中穴軸A" },
         { mark: "○", number: 2, name: "重賞相手B" },
         { mark: "▲", number: 3, name: "重賞相手C" },
       ])
@@ -4134,8 +4175,8 @@ async function main() {
     if (!statPlanSrc23.includes("isGradedPaceTreasure") || !statPlanSrc23.includes("isDirtOuterDebutTreasure")) {
       c23Failures.push("stat-plan.ts の買い目プラン優先組み込みが欠落している")
     }
-    if (!expectancySrc23.includes("isGradedPaceTreasure") || !expectancySrc23.includes("isDirtOuterDebutTreasure")) {
-      c23Failures.push("expectancy.ts の注目馬10選優先加点が欠落している")
+    if (!expectancySrc23.includes("hasCorner4Treasure") || !expectancySrc23.includes("hasPrevAgari1FrontLoss")) {
+      c23Failures.push("expectancy.ts の100%超え伏兵・穴馬特注条件が欠落している")
     }
 
     c23Details.push("重賞「重賞展開特注」（1番人気2.0倍+ / 4.0倍+【超】 / コース1軸+ / 注意0〜1軸・2軸+免除 / EV80%+ / 展開2パターン / PIT遮断）を確認")
@@ -4498,7 +4539,7 @@ async function main() {
       return makeHorse({
         number: num,
         name: `統一重賞馬${num}`,
-        winOdds: num === 1 ? 3.8 : num === 10 ? 18.0 : 4.5 + num * 1.4,
+        winOdds: num === 1 ? 6.0 : num === 10 ? 18.0 : 4.5 + num * 1.4,
         popularity: num,
         rideStreak: "継続2戦目",
       })
@@ -4549,21 +4590,22 @@ async function main() {
       { mark: "×", number: 6, name: "統一重賞馬6" },
     ])
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
-    const gPlaceTicket = gBoard.aiPlan.tickets.find((t) => t.kind === "複勝")
-    const gTrioCnt26 = gBoard.aiPlan.tickets.filter((t) => t.kind === "3連複").length
-    if (gPlaceTicket?.horses[0] !== 2 || gBoard.aiPlan.pointCount < 10 || gTrioCnt26 === 0) {
-      c26Failures.push(`重賞構成(2027統合最終案)または複勝○(2番)不一致 (points=${gBoard.aiPlan.pointCount}, place=${gPlaceTicket?.horses[0]}, trio=${gTrioCnt26})`)
+    const gWinCnt26 = gBoard.aiPlan.tickets.filter((t) => t.kind === "単勝").length
+    const gUmarenCnt26 = gBoard.aiPlan.tickets.filter((t) => t.kind === "馬連").length
+    const gExactaCnt26 = gBoard.aiPlan.tickets.filter((t) => t.kind === "馬単").length
+    if (gBoard.aiPlan.pointCount !== 7 || gWinCnt26 !== 1 || gUmarenCnt26 !== 3 || gExactaCnt26 !== 3) {
+      c26Failures.push(`重賞専用100%超え限定構成(単勝1・馬連3・馬単3=7点)不一致 (points=${gBoard.aiPlan.pointCount}, win=${gWinCnt26}, umaren=${gUmarenCnt26}, exacta=${gExactaCnt26})`)
     }
     const gLinesJoined = gBoard.aiPlan.lines.join("\n")
-    for (const required of ["【単勝】", "【複勝】", "【馬連流し】", "【馬単流し】", `合計：${gBoard.aiPlan.pointCount}点`]) {
+    for (const required of ["【単勝】", "【馬連流し】", "【馬単流し】", `合計：${gBoard.aiPlan.pointCount}点`]) {
       if (!gLinesJoined.includes(required)) {
-        c26Failures.push(`重賞フォーメーション1行表示に ${required} が欠落`)
+        c26Failures.push(`重賞1行表示に ${required} が欠落`)
       }
     }
 
-    // 2区分回収率統計 settleStatPlan の馬単・3連単着順厳密一致検証
+    // 2区分回収率統計 settleStatPlan の馬単着順厳密一致検証
     const exactHit = settleStatPlan(gBoard.aiPlan, [
-      { type: "単勝", combo: "1", payout: 340, popularity: 1 },
+      { type: "単勝", combo: "1", payout: 600, popularity: 1 },
       { type: "複勝", combo: "2", payout: 180, popularity: 2 },
       { type: "馬連", combo: "1-2", payout: 920, popularity: 1 },
       { type: "馬単", combo: "1-2", payout: 1550, popularity: 1 },
@@ -4577,14 +4619,14 @@ async function main() {
     if (
       !exactHit ||
       exactHit["単勝"]?.stake !== 100 ||
-      exactHit["複勝"]?.stake !== 100 ||
-      exactHit["馬連"]?.stake !== 500 ||
+      exactHit["単勝"]?.returned !== 600 ||
+      exactHit["馬連"]?.stake !== 300 ||
+      exactHit["馬連"]?.returned !== 920 ||
       exactHit["馬単"]?.stake !== 300 ||
-      (exactHit["3連複"]?.stake ?? 0) !== gTrioCnt26 * 100 ||
       exactHit["馬単"]?.returned !== 1550 ||
-      exactHit["3連複"]?.returned !== 2400
+      exactHit["3連単"] !== undefined
     ) {
-      c26Failures.push(`重賞(2027統合最終案)の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
+      c26Failures.push(`重賞の2区分回収率集計が不正 (${JSON.stringify(exactHit)})`)
     }
     if (!reverseMiss || (reverseMiss["馬単"]?.returned ?? 0) !== 0 || (reverseMiss["3連単"]?.returned ?? 0) !== 0) {
       c26Failures.push(`馬単・3連単の逆順払戻が誤って的中扱いになっている (${JSON.stringify(reverseMiss)})`)
@@ -4594,11 +4636,10 @@ async function main() {
     const roiChartSrc = readFileSync(resolve(root, "src/components/roi-chart.tsx"), "utf8")
     const expectancyTenSrc = readFileSync(resolve(root, "src/components/expectancy-ten.tsx"), "utf8")
     if (
-      !ticketRoiChartSrc.includes('id: "trifecta"') ||
-      !ticketRoiChartSrc.includes('label: "3連単"') ||
+      ticketRoiChartSrc.includes('id: "trifecta"') ||
+      ticketRoiChartSrc.includes('label: "3連単"') ||
       !ticketRoiChartSrc.includes('id: "wide"') ||
       !ticketRoiChartSrc.includes('name: "馬単"') ||
-      !ticketRoiChartSrc.includes("sm:grid-cols-5") ||
       !ticketRoiChartSrc.includes("sm:grid-cols-4") ||
       !ticketRoiChartSrc.includes("総投資額：") ||
       !ticketRoiChartSrc.includes("総払戻金：") ||
@@ -4607,14 +4648,13 @@ async function main() {
       !ticketRoiChartSrc.includes("説明を見る") ||
       !ticketRoiChartSrc.includes("説明を閉じる")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx のシンプル2区分・説明を見る集約・馬単対応タブ構成（3連単含む）・総投資額/総払戻金表示が不足している")
+      c26Failures.push("ticket-roi-chart.tsx のシンプル2区分・実稼働券種タブ構成（3連単除外）・総投資額/総払戻金表示が不足または不整合")
     }
     if (
       ticketRoiChartSrc.includes("AI推奨（通常）") ||
-      ticketRoiChartSrc.includes("乾坤一擲") ||
       ticketRoiChartSrc.includes("回収率の算出ルール")
     ) {
-      c26Failures.push("ticket-roi-chart.tsx に旧カッコ付き表記・乾坤一擲残骸または旧ルールボタン残骸が残存している")
+      c26Failures.push("ticket-roi-chart.tsx に旧カッコ付き表記または旧ルールボタン残骸が残存している")
     }
     if (
       !roiChartSrc.includes("説明を見る") ||
@@ -4627,10 +4667,13 @@ async function main() {
 
     const statPlanPanelSrc26 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
     if (
-      !statPlanPanelSrc26.includes('"【AI推奨】"') ||
-      !statPlanPanelSrc26.includes('"【重賞専用】"')
+      !statPlanPanelSrc26.includes('"【AI推奨・乾坤一擲3連複12点】"') ||
+      !statPlanPanelSrc26.includes('"【重賞専用プラン】"') ||
+      !statPlanPanelSrc26.includes('"【全頭評価・見送り】"') ||
+      !statPlanPanelSrc26.includes("【見送り判定・期待値保護】") ||
+      !statPlanPanelSrc26.includes("【回収率100%超え限定ルール】")
     ) {
-      c26Failures.push("stat-plan-panel.tsx の見出しがシンプル表記（【AI推奨】/【重賞専用】）に統一されていない")
+      c26Failures.push("stat-plan-panel.tsx の2027開幕最終見出し・見送り判定案内・回収率100%超え限定ルール解説が不足")
     }
     if (
       statPlanPanelSrc26.includes("3区分統計対象") ||
@@ -4698,7 +4741,7 @@ async function main() {
     if (expectancySrc.includes("allowSameRace")) {
       c28Failures.push("src/lib/expectancy.ts に同一レース重複を許可する allowSameRace 処理が残存している")
     }
-    if (!expectancySrc.includes("uniqueRaces.size !== picks.length")) {
+    if (!expectancySrc.includes("uniqueRaces.size === picks.length")) {
       c28Failures.push("src/lib/expectancy.ts の isHybridTop10Complete に同一レース重複禁止チェックが存在しない")
     }
 
@@ -4707,18 +4750,37 @@ async function main() {
       const horses = [
         makeHorse({ number: 1, name: `${venue}${raceNo}軸A`, winOdds: 2.8, popularity: 1, prevSpeedIndex: 72 }),
         makeHorse({ number: 2, name: `${venue}${raceNo}軸B`, winOdds: 3.4, popularity: 2, prevSpeedIndex: 70 }),
-        makeHorse({ number: 3, name: `${venue}${raceNo}中穴A`, winOdds: 14.0, popularity: 6, prevSpeedIndex: 66 }),
-        makeHorse({ number: 4, name: `${venue}${raceNo}中穴B`, winOdds: 18.0, popularity: 7, prevSpeedIndex: 65 }),
+        makeHorse({
+          number: 3,
+          name: `${venue}${raceNo}中穴A`,
+          winOdds: 14.0,
+          popularity: 6,
+          prevSpeedIndex: 66,
+          runningStyle: "先行",
+          prevFinish: 5,
+          prevLast3fRank: 1,
+        }),
+        makeHorse({
+          number: 4,
+          name: `${venue}${raceNo}中穴B`,
+          winOdds: 18.0,
+          popularity: 7,
+          prevSpeedIndex: 65,
+          jockey: "ルメール",
+          prevJockey: "一般騎手",
+          priorJockeys: ["一般騎手"],
+          rideStreak: "テン乗り",
+        }),
         makeHorse({ number: 5, name: `${venue}${raceNo}相手`, winOdds: 22.0, popularity: 8, prevSpeedIndex: 60 }),
       ]
       const id = `2026-12-26|${venue}|${raceNo}`
       const race = makeRace(horses, { id, venue, raceNo, meetingDate: "2026-12-26", raceName: `${venue}${raceNo}Rテスト` })
       const ai = makeAiBundle(id, [
-        { number: 1, name: `${venue}${raceNo}軸A`, prob: 0.42, odds: 2.8, expectedRoi: 118, evComputable: true },
-        { number: 2, name: `${venue}${raceNo}軸B`, prob: 0.25, odds: 3.4, expectedRoi: 85, evComputable: true },
-        { number: 3, name: `${venue}${raceNo}中穴A`, prob: 0.11, odds: 14.0, expectedRoi: 154, evComputable: true },
-        { number: 4, name: `${venue}${raceNo}中穴B`, prob: 0.09, odds: 18.0, expectedRoi: 162, evComputable: true },
-        { number: 5, name: `${venue}${raceNo}相手`, prob: 0.06, odds: 22.0, expectedRoi: 132, evComputable: true },
+        { number: 1, name: `${venue}${raceNo}軸A`, prob: 0.42, odds: 2.8, expectedRoi: 1.18, evComputable: true },
+        { number: 2, name: `${venue}${raceNo}軸B`, prob: 0.25, odds: 3.4, expectedRoi: 0.85, evComputable: true },
+        { number: 3, name: `${venue}${raceNo}中穴A`, prob: 0.11, odds: 14.0, expectedRoi: 1.54, evComputable: true },
+        { number: 4, name: `${venue}${raceNo}中穴B`, prob: 0.09, odds: 18.0, expectedRoi: 1.62, evComputable: true },
+        { number: 5, name: `${venue}${raceNo}相手`, prob: 0.06, odds: 22.0, expectedRoi: 1.32, evComputable: true },
       ])
       return { race, ai }
     }
@@ -4732,14 +4794,14 @@ async function main() {
     const fourAiMap = new Map(fourPairs.map((p) => [p.race.id, p.ai]))
     const fourPicks = topExpectancy(fourPairs.map((p) => p.race), [], fourAiMap)
     const fourRaceKeys = new Set(fourPicks.map((p) => `${p.venue}|${p.raceNo}`))
-    if (fourRaceKeys.size !== fourPicks.length || fourPicks.length > 4) {
-      c28Failures.push(`4レース限定検証で同一レース重複が発生 (picks=${fourPicks.length}, uniqRaces=${fourRaceKeys.size})`)
+    if (fourRaceKeys.size !== fourPicks.length || fourPicks.length !== 4) {
+      c28Failures.push(`4レース限定検証（水増しなし可変枠・重複0）が不一致 (picks=${fourPicks.length}, uniqRaces=${fourRaceKeys.size})`)
     }
-    if (isHybridTop10Complete(fourPicks)) {
-      c28Failures.push("4レース限定検証（10頭未満）が isHybridTop10Complete=true と誤判定された")
+    if (!isHybridTop10Complete(fourPicks)) {
+      c28Failures.push("4レース限定検証（可変枠4頭・重複0）が isHybridTop10Complete=true と判定されない")
     }
 
-    // 動的検証B: 12レースある場合、鉄板5頭＋妙味中穴5頭の計10頭がすべて異なる10レース（重複0件）となること
+    // 動的検証B: 12レースある場合、最大10頭がすべて異なる10レース（重複0件）となること
     const twelvePairs = Array.from({ length: 12 }, (_, idx) =>
       makeSpotlightRace(idx < 6 ? "中山" : "阪神", (idx % 6) + 1)
     )
@@ -4753,9 +4815,13 @@ async function main() {
     }
 
     // 重複を含む不正データに対して isHybridTop10Complete が必ず false を返すこと
-    const dupPicks = twelvePicks.slice(0, 9).concat([{ ...twelvePicks[9]!, venue: twelvePicks[0]!.venue, raceNo: twelvePicks[0]!.raceNo }])
-    if (isHybridTop10Complete(dupPicks)) {
-      c28Failures.push("同一レース重複を含む10頭データで isHybridTop10Complete が false を返さない")
+    if (twelvePicks.length >= 2) {
+      const dupPicks = twelvePicks
+        .slice(0, twelvePicks.length - 1)
+        .concat([{ ...twelvePicks[twelvePicks.length - 1]!, venue: twelvePicks[0]!.venue, raceNo: twelvePicks[0]!.raceNo }])
+      if (isHybridTop10Complete(dupPicks)) {
+        c28Failures.push("同一レース重複を含むデータで isHybridTop10Complete が false を返さない")
+      }
     }
 
     c28Details.push(
@@ -4870,14 +4936,13 @@ async function main() {
       const board = buildStatBoard(f.race, f.evalMap29, f.ai, emptyMaterials(), f.marks)
       const trio = board.aiPlan.tickets.filter((t) => t.kind === "3連複")
       const allNums = new Set(board.aiPlan.tickets.flatMap((t) => t.horses))
-      const expectedTrioOk = count <= 11 ? trio.length === 0 : trio.length > 0 && trio.length <= 10
-      if (!expectedTrioOk || allNums.has(6)) {
+      if (trio.length !== 0 || allNums.has(6)) {
         pushAbort29(
-          `${count}頭平場（ダート1800m）で2027年3連複選別ルールまたは危険馬除外が破綻`,
+          `${count}頭平場（非乾坤一擲）で従来3連複の停止または危険馬除外が破綻`,
           "src/lib/stat-plan.ts",
           `trio=${trio.length},hasDanger6=${allNums.has(6)}`,
-          count <= 11 ? "trio=0,hasDanger6=false" : "1<=trio<=10,hasDanger6=false",
-          "2027年3連複頭数選別および危険馬除外が崩れる"
+          "trio=0,hasDanger6=false",
+          "回収率100%未満の従来3連複が出力されてしまう"
         )
       }
     }
@@ -5417,32 +5482,30 @@ async function main() {
       { mark: "×", number: 6, name: "フォーメーション馬6" },
     ])
 
-    // 2. 中波乱時：F2（◎○ － ▲☆△、3点）＋ T1（◎ → ○▲☆ → ○▲☆△、9点）
     const midBoard31 = buildStatBoard(baseRace31, {}, makeBundleWithTier("中波乱"), emptyMaterials(), baseMarks31)
     const midTrio31 = midBoard31.aiPlan.tickets.filter((t) => t.kind === "3連複")
     const midTrifecta31 = midBoard31.aiPlan.tickets.filter((t) => t.kind === "3連単")
-    if (midTrio31.length !== 0 || midTrifecta31.length !== 0 || !midBoard31.aiPlan.active) {
+    if (midTrio31.length !== 0 || midTrifecta31.length !== 0 || midBoard31.aiPlan.active) {
       pushAbort31(
-        "良馬場少頭数（10頭）での2027年3連系自動見送り（2連系・単複優先）が仕様と不一致",
+        "非乾坤一擲平場（10頭）での全頭評価・見送りが仕様と不一致",
         "src/lib/stat-plan.ts",
         `active=${midBoard31.aiPlan.active},trio=${midTrio31.length},trifecta=${midTrifecta31.length}`,
-        "active=true,trio=0,trifecta=0",
-        "少頭数で回収率の低い3連系が提示されてしまう"
+        "active=false,trio=0,trifecta=0",
+        "回収率100%未満の買い目が提示されてしまう"
       )
     }
 
-    // 3. 堅め（低波乱）・大波乱（高波乱）・ダート1400m以下（10頭少頭数）：3連系見送り（3連複0点・3連単0点、2連系・単複優先へ誘導）
     for (const tier of ["低波乱", "高波乱"] as const) {
       const b31 = buildStatBoard(baseRace31, {}, makeBundleWithTier(tier), emptyMaterials(), baseMarks31)
       const trio31 = b31.aiPlan.tickets.filter((t) => t.kind === "3連複")
       const trifecta31 = b31.aiPlan.tickets.filter((t) => t.kind === "3連単")
-      if (trio31.length !== 0 || trifecta31.length !== 0 || !b31.aiPlan.active) {
+      if (trio31.length !== 0 || trifecta31.length !== 0 || b31.aiPlan.active) {
         pushAbort31(
-          `${tier}時の3連系見送り（3連複0点・3連単0点、2連系・単複優先）が仕様と不一致`,
+          `${tier}時（非乾坤一擲）の全頭評価・見送りが仕様と不一致`,
           "src/lib/stat-plan.ts",
           `active=${b31.aiPlan.active},3連複=${trio31.length}点,3連単=${trifecta31.length}点`,
-          "active=true,3連複=0点,3連単=0点",
-          "苦手波乱度で回収率の低い3連系が提示されてしまう"
+          "active=false,3連複=0点,3連単=0点",
+          "回収率100%未満の買い目が提示されてしまう"
         )
       }
     }
@@ -5725,15 +5788,17 @@ async function main() {
       new Map([[r34a.id, ai34a], [r34b.id, ai34b]]),
       pre34
     )
-    const teppan34 = picks34.filter((p) => p.tier === "teppan")
-    if (teppan34[0]?.name !== "ダ道悪鉄板A") {
-      c34Failures.push(`鉄板軸でダート重不良×AI勝率1位が通常馬より優先されていない (1位=${teppan34[0]?.name ?? "none"})`)
+    if (picks34.some((p) => p.name === "ダ道悪鉄板A" || p.name === "通常鉄板D")) {
+      c34Failures.push("本命印（◎）または3.9倍以下の過剰人気馬が厳選注目馬に混入した")
     }
     if (picks34.some((p) => p.name === "完全地雷人気B")) {
-      c34Failures.push("完全地雷（注意4軸）が注目10選に混入した")
+      c34Failures.push("完全地雷（注意4軸）が厳選注目馬に混入した")
+    }
+    if (picks34[0]?.name !== "黄金妙味穴E") {
+      c34Failures.push(`15軸狙い目2軸以上・注意0軸の伏兵（黄金妙味穴E）が選出されていない (1位=${picks34[0]?.name ?? "none"})`)
     }
     if (new Set(picks34.map((p) => `${p.venue}|${p.raceNo}`)).size !== picks34.length) {
-      c34Failures.push("注目10選の1レース最大1頭ルールが破綻した")
+      c34Failures.push("厳選注目馬の1レース最大1頭ルールが破綻した")
     }
     // 妙味穴：黄金パターン（注目3軸+×調教+4×EV120%）が裏付けなしEV180%より優先されることを検証（鉄板を外した単独検証）
     const r34c = makeRace(
@@ -6648,9 +6713,9 @@ async function main() {
       })
     }
     const cbHorses = [
-      makeHorse({ number: 1, gate: 1, name: "基準超え馬体増免除", jockey: "騎手B", sire: "エピファネイア", popularity: 3, winOdds: 5.5, bestCourseTimeSec: 119.5, bestCourseClass: "2勝", bodyWeight: 500, bodyWeightDiff: 18, runningStyle: "先行" }),
-      makeHorse({ number: 2, gate: 2, name: "基準超えなし馬体増", jockey: "騎手C", sire: "ロードカナロア", popularity: 2, winOdds: 4.2, bestCourseTimeSec: 121.0, bodyWeight: 500, bodyWeightDiff: 18, runningStyle: "先行" }),
-      makeHorse({ number: 3, gate: 3, name: "通常馬テスト", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 1, winOdds: 2.8, runningStyle: "差し" }),
+      makeHorse({ number: 1, gate: 1, name: "基準超え馬体減免除", jockey: "騎手B", sire: "エピファネイア", popularity: 3, winOdds: 5.5, bestCourseTimeSec: 119.5, bestCourseClass: "2勝", bodyWeight: 500, bodyWeightDiff: -12, runningStyle: "先行" }),
+      makeHorse({ number: 2, gate: 2, name: "基準超えなし馬体減", jockey: "騎手C", sire: "ロードカナロア", popularity: 2, winOdds: 4.2, bestCourseTimeSec: 121.0, bodyWeight: 500, bodyWeightDiff: -12, runningStyle: "先行" }),
+      makeHorse({ number: 3, gate: 3, name: "馬体増減点解除テスト", jockey: "騎手D", sire: "ドゥラメンテ", popularity: 1, winOdds: 2.8, bodyWeight: 510, bodyWeightDiff: 18, runningStyle: "差し" }),
       makeHorse({ number: 4, gate: 4, name: "伏兵テスト", jockey: "騎手E", sire: "ハーツクライ", popularity: 4, winOdds: 9.0, runningStyle: "差し" }),
       makeHorse({ number: 5, gate: 5, name: "穴馬テスト", jockey: "騎手F", sire: "モーリス", popularity: 5, winOdds: 15.0, runningStyle: "追込" }),
       makeHorse({ number: 6, gate: 6, name: "大穴テスト", jockey: "騎手G", sire: "ハービンジャー", popularity: 6, winOdds: 25.0, runningStyle: "追込" }),
@@ -6666,9 +6731,9 @@ async function main() {
       distance: 2000,
     })
     const cbAi = makeAiBundle(cbRace.id, [
-      { number: 1, name: "基準超え馬体増免除", prob: 0.22, odds: 5.5 },
-      { number: 2, name: "基準超えなし馬体増", prob: 0.24, odds: 4.2 },
-      { number: 3, name: "通常馬テスト", prob: 0.26, odds: 2.8 },
+      { number: 1, name: "基準超え馬体減免除", prob: 0.22, odds: 5.5 },
+      { number: 2, name: "基準超えなし馬体減", prob: 0.24, odds: 4.2 },
+      { number: 3, name: "馬体増減点解除テスト", prob: 0.26, odds: 2.8 },
       { number: 4, name: "伏兵テスト", prob: 0.12, odds: 9.0 },
       { number: 5, name: "穴馬テスト", prob: 0.10, odds: 15.0 },
       { number: 6, name: "大穴テスト", prob: 0.06, odds: 25.0 },
@@ -6684,22 +6749,24 @@ async function main() {
     const cbH1Screen = cbScreenEval.find((x) => x.horseNumber === 1)?.evaluation
     const cbH1Freeze = cbFreeze.scored.find((x) => x.horse.number === 1)?.evaluation
     const cbH2Freeze = cbFreeze.scored.find((x) => x.horse.number === 2)?.evaluation
+    const cbH3Freeze = cbFreeze.scored.find((x) => x.horse.number === 3)?.evaluation
     const cbH1HasPlus = Boolean(
       cbH1Freeze?.scoreBreakdown?.plusItems?.some((x) => x.label.startsWith("基準タイム超え") && x.points === 7) &&
         cbH1Freeze?.scoreBreakdown?.plusItems?.some((x) => x.label === "格上クラス基準タイム記録" && x.points === 3)
     )
-    const cbH1WtExempt = !cbH1Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重±16kg以上"))
-    const cbH2WtPenalty = Boolean(cbH2Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重±16kg以上") && x.points === -5))
-    if (!cbH1HasPlus || !cbH1WtExempt || !cbH2WtPenalty || cbH1Screen?.score !== cbH1Freeze?.score) {
+    const cbH1WtExempt = !cbH1Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重－10kg以下"))
+    const cbH2WtPenalty = Boolean(cbH2Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重－10kg以下") && x.points === -5))
+    const cbH3GainExempt = !cbH3Freeze?.scoreBreakdown?.minusItems?.some((x) => x.label.includes("馬体重"))
+    if (!cbH1HasPlus || !cbH1WtExempt || !cbH2WtPenalty || !cbH3GainExempt || cbH1Screen?.score !== cbH1Freeze?.score) {
       c38Failures.push(
-        `基準タイム超え実計算検証失敗 (h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score})`
+        `基準タイム超え・馬体重減点検証失敗 (h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, h3GainExempt=${cbH3GainExempt}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score})`
       )
       defenseAborts.push({
-        rule: "基準タイム超え・馬体重減点免除の実計算一致違反",
+        rule: "基準タイム超え・馬体重減点免除（+16kg解除／-10kg維持）の実計算一致違反",
         file: "src/lib/card.ts / scripts/freeze-marks.ts",
-        actual: `h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score}`,
-        expected: "h1Plus=true, h1WtExempt=true, h2WtPenalty=true, screen===freeze",
-        risk: "基準タイム超え加点・馬体重減点免除が破損または画面側とロック側で不一致になる",
+        actual: `h1Plus=${cbH1HasPlus}, h1WtExempt=${cbH1WtExempt}, h2WtPenalty=${cbH2WtPenalty}, h3GainExempt=${cbH3GainExempt}, screen=${cbH1Screen?.score}, freeze=${cbH1Freeze?.score}`,
+        expected: "h1Plus=true, h1WtExempt=true, h2WtPenalty=true, h3GainExempt=true, screen===freeze",
+        risk: "基準タイム超え加点・馬体重減点ルールが破損または画面側とロック側で不一致になる",
       })
     }
 
@@ -6925,11 +6992,13 @@ async function main() {
       c39Failures.push("低配当ガチガチ戦で馬単が見送り(0点)になっていない")
     }
 
-    // 39-3. 馬単案U1：S評価かつ差大(>=8pt) → ◎1着固定3点 ／ トップ騎手連対軸強化(A評価)かつ差大 → ◎1着固定3点
-    const bU1S = buildStatBoard(rTurf1600, {}, mkAi39(rTurf1600.id, h12, "中波乱"), emptyMaterials(), marksSBigDiff)
+    // 39-3. 重賞馬単1着固定3点（◎単勝5.0〜20.0倍）＆ 平場トップ14騎手乗り替わり馬単1着固定3点（◎単勝8.0〜30.0倍）
+    const h12GradedOdds = h12.map((h) => (h.number === 1 ? { ...h, winOdds: 6.5 } : h))
+    const rGradedTurf1600 = makeRace(h12GradedOdds, { id: "2026-12-27|中山|11", meetingDate: "2026-12-27", surface: "芝", distance: 1600, raceName: "テスト重賞39", gradeCode: "G2" })
+    const bU1S = buildStatBoard(rGradedTurf1600, {}, mkAi39(rGradedTurf1600.id, h12GradedOdds, "中波乱"), emptyMaterials(), marksSBigDiff)
     const exU1S = bU1S.aiPlan.tickets.filter((t) => t.kind === "馬単")
     if (exU1S.length !== 3 || !exU1S.every((t) => t.horses[0] === 1)) {
-      c39Failures.push(`S評価差大の馬単が◎1着固定3点ではない (${exU1S.length}点)`)
+      c39Failures.push(`重賞・◎単勝5.0〜20.0倍の馬単が◎1着固定3点ではない (${exU1S.length}点)`)
     }
     const marksABigDiff = makeMarks([
       { mark: "◎", number: 1, name: "最適化検証馬1", score: 72 },
@@ -6938,25 +7007,28 @@ async function main() {
       { mark: "☆", number: 4, name: "最適化検証馬4", score: 55 },
       { mark: "△", number: 5, name: "最適化検証馬5", score: 52 },
     ])
+    const h12Top14Flat = h12.map((h) =>
+      h.number === 1
+        ? { ...h, winOdds: 10.5, jockey: "ルメール", prevJockey: "一般騎手", priorJockeys: ["一般騎手"], rideStreak: "テン乗り" as const }
+        : h
+    )
+    const rFlatTop14 = makeRace(h12Top14Flat, { id: "2026-12-27|中山|10", meetingDate: "2026-12-27", surface: "芝", distance: 1600 })
     const bU1TopJ = buildStatBoard(
-      rTurf1600,
+      rFlatTop14,
       { "1": { lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1, rank: "A", isTopJockeyAxisBoost: true } },
-      mkAi39(rTurf1600.id, h12, "中波乱"),
+      mkAi39(rFlatTop14.id, h12Top14Flat, "中波乱"),
       emptyMaterials(),
       marksABigDiff
     )
     const exU1TopJ = bU1TopJ.aiPlan.tickets.filter((t) => t.kind === "馬単")
     if (exU1TopJ.length !== 3 || !exU1TopJ.every((t) => t.horses[0] === 1)) {
-      c39Failures.push(`トップ騎手連対軸強化×差大の馬単が◎1着固定3点ではない (${exU1TopJ.length}点)`)
+      c39Failures.push(`平場・◎単勝8.0〜30.0倍×トップ14騎手乗り替わりの馬単が◎1着固定3点ではない (${exU1TopJ.length}点)`)
     }
 
-    // 39-4. 馬単案U2：接戦(<8pt) または A評価×中波乱以上 → ◎○折り返し計4点（◎1着2点＋○1着2点）
-    const bU2Mid = buildStatBoard(rTurf1600, {}, mkAi39(rTurf1600.id, h12, "中波乱"), emptyMaterials(), marksABigDiff)
-    const exU2Mid = bU2Mid.aiPlan.tickets.filter((t) => t.kind === "馬単")
-    const exU2First1 = exU2Mid.filter((t) => t.horses[0] === 1).length
-    const exU2First2 = exU2Mid.filter((t) => t.horses[0] === 2).length
-    if (exU2Mid.length !== 4 || exU2First1 !== 2 || exU2First2 !== 2) {
-      c39Failures.push(`中波乱・A評価の馬単が◎○折り返し計4点(◎2+○2)ではない (total=${exU2Mid.length}, ◎=${exU2First1}, ○=${exU2First2})`)
+    // 39-4. 平場・非トップ14騎手乗り替わりは馬単0点（見送り）
+    const bFlatNoExacta = buildStatBoard(rTurf1600, {}, mkAi39(rTurf1600.id, h12, "中波乱"), emptyMaterials(), marksSBigDiff)
+    if (bFlatNoExacta.aiPlan.tickets.some((t) => t.kind === "馬単")) {
+      c39Failures.push("平場・条件非該当で馬単が出力されている")
     }
 
     // 39-5. 3連系バイパス廃止・見送り厳守：upsetSwitch発動時でもダート1400m以下・高波乱・少頭数は3連複0点・3連単0点
@@ -7662,6 +7734,11 @@ async function main() {
         isBadGoingGoldenCombo: false,
         isNotLayoff: true,
         isSlowCloserTreasure: false,
+        hasCorner4Treasure: false,
+        hasPrevAgari1FrontLoss: false,
+        hasExtremeGateBias: false,
+        hasFirst3yoVsOlder: false,
+        hasAnyNewFactor100: false,
         isTreasureHole3rdCol: true,
         isTurfHeavyFullPass: false,
       },
@@ -7670,6 +7747,8 @@ async function main() {
     const raceTurfHeavy43 = makeRace(horses43, {
       id: "2027-01-04|中山|11",
       meetingDate: "2027-01-04",
+      raceName: "テスト重賞43重",
+      gradeCode: "G3",
       surface: "芝",
       distance: 2000,
       trackCondition: "重",
@@ -7681,32 +7760,62 @@ async function main() {
       )
     }
 
-    // (b) 良馬場 80-84点×差6点×14頭 -> 3連単6点(9番お宝穴馬組み込み)＋3連複F3(全点100倍未満)＋◎軸一致
-    const raceTurfGood43 = makeRace(horses43, {
+    // (b) 【乾坤一擲】1・2番人気切り・3連複12点（14頭立て・1人気3.5倍以上・1/2人気不安定・ローカル6場）
+    const kenkonHorses43 = Array.from({ length: 14 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `乾坤馬${num}`,
+        popularity: num,
+        winOdds: num === 1 ? 4.2 : num === 2 ? 5.1 : 6.0 + num * 2.5,
+        rideStreak: num <= 2 ? "テン乗り" : "継続2戦目",
+        jockey: num <= 2 ? `ローカル騎手${num}` : `通常騎手${num}`,
+      })
+    })
+    const raceKenkon43 = makeRace(kenkonHorses43, {
+      id: "2027-01-04|小倉|11",
+      meetingDate: "2027-01-04",
+      venue: "小倉",
+      raceCondition: "3勝クラス・ハンデ",
+      surface: "芝",
+      distance: 1800,
+      trackCondition: "良",
+    })
+    const evalKenkon43: Parameters<typeof buildStatBoard>[1] = {}
+    for (const h of kenkonHorses43) {
+      evalKenkon43[String(h.number)] = {
+        score: 80 - h.number,
+        rank: "A",
+        lowRoiCount: h.number <= 2 ? 2 : 0,
+        highRoiCount: 2,
+        goodFactorCount: 2,
+        modalHotCount: 2,
+        modalColdCount: h.number <= 2 ? 2 : 0,
+      }
+    }
+    const aiKenkon43 = makeAiBundle(
+      raceKenkon43.id,
+      kenkonHorses43.map((h) => ({ number: h.number, name: h.name, prob: Math.max(0.02, 0.2 - h.number * 0.01), odds: h.winOdds }))
+    )
+    const boardKenkon43 = buildStatBoard(raceKenkon43, evalKenkon43, aiKenkon43, emptyMaterials(), marks43Good)
+    const kenkonTrio43 = boardKenkon43.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const kenkonHasFav12 = kenkonTrio43.some((t) => t.horses.includes(1) || t.horses.includes(2))
+    if (!boardKenkon43.kenkonTrio12?.active || kenkonTrio43.length !== 12 || kenkonHasFav12) {
+      c43Failures.push(
+        `乾坤一擲1・2人気切り3連複12点が不正 (active=${boardKenkon43.kenkonTrio12?.active}, len=${kenkonTrio43.length}, hasFav12=${kenkonHasFav12})`
+      )
+    }
+
+    // (c) 重賞で1・2番人気ともに65点未満 -> 馬単0点見送り
+    const raceGradedLow43 = makeRace(horses43, {
       id: "2027-01-04|中山|11",
       meetingDate: "2027-01-04",
+      raceName: "テスト重賞43低",
+      gradeCode: "G3",
       surface: "芝",
       distance: 2000,
       trackCondition: "良",
     })
-    const boardTurfGood43 = buildStatBoard(raceTurfGood43, eval43Good, ai43, emptyMaterials(), marks43Good)
-    const triGood43 = boardTurfGood43.aiPlan.tickets.filter((t) => t.kind === "3連単")
-    const trioGood43 = boardTurfGood43.aiPlan.tickets.filter((t) => t.kind === "3連複")
-    const probs43 = buildHarvilleWinProbs(raceTurfGood43.horses)
-    const hasOver100Trio = trioGood43.some((t) => {
-      const s = [...t.horses].sort((a, b) => a - b) as [number, number, number]
-      return estimateTrioOddsHarville(s, probs43) >= V2027_TRIO_MAX_EST_ODDS
-    })
-    const triHasHole9 = triGood43.some((t) => t.horses[2] === 9)
-    const triAxisOk = triGood43.length === 6 && triGood43.every((t) => t.horses[0] === 1)
-    if (!triAxisOk || !triHasHole9) {
-      c43Failures.push(`良馬場80-84×差6×14頭の厳選3連単6点(お宝穴馬9組込)が不正 (len=${triGood43.length}, hasHole9=${triHasHole9})`)
-    }
-    if (trioGood43.length === 0 || trioGood43.length > 7 || hasOver100Trio) {
-      c43Failures.push(`良馬場80-84×14頭の3連複F3(<100倍)が不正 (len=${trioGood43.length}, over100=${hasOver100Trio})`)
-    }
-
-    // (c) 1・2番人気ともに65点未満 -> 馬単0点見送り
     const marks43Low = makeMarks([
       { mark: "◎", number: 1, name: "検証2027馬1", score: 63 },
       { mark: "○", number: 2, name: "検証2027馬2", score: 61 },
@@ -7726,58 +7835,146 @@ async function main() {
         modalColdCount: 0,
       }
     }
-    const boardLowFav43 = buildStatBoard(raceTurfGood43, eval43Low, ai43, emptyMaterials(), marks43Low)
+    const boardLowFav43 = buildStatBoard(raceGradedLow43, eval43Low, ai43, emptyMaterials(), marks43Low)
     const exLowFav43 = boardLowFav43.aiPlan.tickets.filter((t) => t.kind === "馬単")
     if (exLowFav43.length !== 0) {
-      c43Failures.push(`1・2番人気とも65点未満で馬単が見送り(0点)になっていない (${exLowFav43.length}点)`)
+      c43Failures.push(`重賞で1・2番人気とも65点未満で馬単が見送り(0点)になっていない (${exLowFav43.length}点)`)
     }
 
-    // (d) ダート道悪×黄金コンボ非休養明け -> 3連複例外復活(<=7点・100倍未満)＆3連単0点
-    const eval43DirtGold: Parameters<typeof buildStatBoard>[1] = {
-      ...eval43Good,
+    // (d) 3連単完全廃止確認 & 新ファクター4種（4角お宝・3歳古馬初挑戦・上がり1位先行4着以下・極端枠順）ユニット検証
+    const c4TestRes = resolveV2027ScoreAdjustment({
+      race: {
+        venue: "東京",
+        surface: "ダート",
+        distance: 1400,
+        trackCondition: "良",
+        cushionValue: null,
+        meetingDate: "2027-01-04",
+        horses: [makeHorse({ number: 1, name: "テスト3歳", age: 3 }), makeHorse({ number: 2, name: "テスト4歳", age: 4 })],
+        raceCondition: "3歳以上2勝クラス",
+        raceName: "テスト特別",
+        kigoCode: null,
+        meetingDay: 1,
+      },
+      horse: makeHorse({
+        number: 1,
+        name: "テスト3歳",
+        age: 3,
+        gate: 8,
+        prevFinish: 6,
+        prevMarginSec: 0.2,
+        distanceChange: "距離短縮",
+        prevSurface: "ダート",
+        runningStyle: "先行",
+        prevCorner4: 11,
+        prevFieldSize: 16,
+        prevLast3fRank: 1,
+      }),
+      baseScore: 70,
+      ai: null,
+      beatsBaseline: false,
+      isTopJockeyAxisBoost: false,
+      hotCount: 1,
+      coldCount: 0,
+      strengthCount: 1,
+      prevRunningStyle: "先行",
+      meta: {
+        prevSurface: "ダート",
+        prevCorner4: 11,
+        prevFieldSize: 16,
+        prevLast3fRank: 1,
+        isFirst3yoVsOlder: true,
+        meetingDay: 1,
+      },
+    })
+    if (
+      resolveV2027TrifectaAllowed({ surface: "芝", trackCondition: "良", fieldSize: 16, top1Score: 82, gap12: 5 }).enabled ||
+      !c4TestRes.hasCorner4Treasure ||
+      !c4TestRes.hasFirst3yoVsOlder ||
+      !c4TestRes.hasPrevAgari1FrontLoss ||
+      !c4TestRes.hasAnyNewFactor100 ||
+      !c4TestRes.items.some((i) => i.label === "3歳馬・古馬混合戦初挑戦") ||
+      !c4TestRes.items.some((i) => i.label === "前走上がり1位×逃げ先行4着以下")
+    ) {
+      c43Failures.push("3連単完全廃止または新ファクター（4角お宝・3歳古馬初挑戦・上がり1位先行4着以下）の検証に失敗")
+    }
+
+    // (e) 全券種100%超え限定出力（ワイド1点・芝短距離波乱ワイド2点・お宝3連複3点圧縮・3連単0点）検証
+    const wideHorses43 = Array.from({ length: 12 }, (_, idx) => {
+      const num = idx + 1
+      return makeHorse({
+        number: num,
+        name: `ワイド検証馬${num}`,
+        popularity: num,
+        winOdds: num === 1 ? 10.5 : num === 2 ? 4.2 : 5.0 + num * 1.8,
+        runningStyle: num === 1 ? "先行" : "差し",
+        rideStreak: num <= 2 ? "テン乗り" : "継続2戦目",
+        jockey: num <= 2 ? `非トップ騎手${num}` : `通常騎手${num}`,
+      })
+    })
+    const raceWideShort43 = makeRace(wideHorses43, {
+      id: "2027-01-04|京都|10",
+      meetingDate: "2027-01-04",
+      venue: "京都",
+      surface: "芝",
+      distance: 1200,
+      trackCondition: "良",
+    })
+    const evalWide43: Parameters<typeof buildStatBoard>[1] = {
       "1": {
-        ...eval43Good["1"]!,
+        score: 80,
+        rank: "S",
+        lowRoiCount: 0,
+        highRoiCount: 2,
+        goodFactorCount: 2,
+        modalHotCount: 2,
+        modalColdCount: 0,
         v2027: {
-          baseScore: 80,
-          delta: 12,
-          finalScore: 92,
-          items: [],
-          isBadGoingGoldenCombo: true,
+          baseScore: 75,
+          delta: 5,
+          finalScore: 80,
+          items: [{ label: "前走上がり1位×逃げ先行4着以下", points: 5, kind: "plus" }],
+          isBadGoingGoldenCombo: false,
           isNotLayoff: true,
           isSlowCloserTreasure: false,
+          hasCorner4Treasure: false,
+          hasPrevAgari1FrontLoss: true,
+          hasExtremeGateBias: false,
+          hasFirst3yoVsOlder: false,
+          hasAnyNewFactor100: true,
           isTreasureHole3rdCol: false,
           isTurfHeavyFullPass: false,
         },
       },
+      "2": { score: 74, rank: "A", lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1, modalHotCount: 1, modalColdCount: 0 },
+      "3": { score: 70, rank: "A", lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1, modalHotCount: 1, modalColdCount: 0 },
+      "4": { score: 66, rank: "B", lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1, modalHotCount: 1, modalColdCount: 0 },
+      "5": { score: 62, rank: "B", lowRoiCount: 0, highRoiCount: 1, goodFactorCount: 1, modalHotCount: 1, modalColdCount: 0 },
     }
-    const raceDirtBad43 = makeRace(horses43, {
-      id: "2027-01-04|中山|11",
-      meetingDate: "2027-01-04",
-      surface: "ダート",
-      distance: 1800,
-      trackCondition: "重",
-    })
-    const boardDirtBad43 = buildStatBoard(raceDirtBad43, eval43DirtGold, ai43, emptyMaterials(), marks43Good)
-    const trioDirtBad43 = boardDirtBad43.aiPlan.tickets.filter((t) => t.kind === "3連複")
-    const triDirtBad43 = boardDirtBad43.aiPlan.tickets.filter((t) => t.kind === "3連単")
-    if (triDirtBad43.length !== 0 || trioDirtBad43.length === 0 || trioDirtBad43.length > 7 || !trioDirtBad43.every((t) => t.horses.includes(1))) {
+    const marksWide43 = makeMarks([
+      { mark: "◎", number: 1, name: "ワイド検証馬1", score: 80 },
+      { mark: "○", number: 2, name: "ワイド検証馬2", score: 74 },
+      { mark: "▲", number: 3, name: "ワイド検証馬3", score: 70 },
+      { mark: "☆", number: 4, name: "ワイド検証馬4", score: 66 },
+      { mark: "△", number: 5, name: "ワイド検証馬5", score: 62 },
+    ])
+    const aiWide43 = makeAiBundle(
+      raceWideShort43.id,
+      wideHorses43.map((h) => ({ number: h.number, name: h.name, prob: h.number === 1 ? 0.22 : 0.08, odds: h.winOdds }))
+    )
+    const boardWide43 = buildStatBoard(raceWideShort43, evalWide43, aiWide43, emptyMaterials(), marksWide43)
+    const wideTickets43 = boardWide43.aiPlan.tickets.filter((t) => t.kind === "ワイド")
+    const trioTickets43 = boardWide43.aiPlan.tickets.filter((t) => t.kind === "3連複")
+    const trifectaTickets43 = boardWide43.aiPlan.tickets.filter((t) => t.kind === "3連単")
+    if (wideTickets43.length !== 3 || trioTickets43.length !== 3 || trifectaTickets43.length !== 0) {
       c43Failures.push(
-        `ダート道悪黄金コンボ軸の3連複例外復活/3連単見送りが不正 (trio=${trioDirtBad43.length}, trifecta=${triDirtBad43.length})`
+        `100%超えワイド(1+2=3点)＆お宝3連複3点圧縮の検証に失敗 (wide=${wideTickets43.length}, trio=${trioTickets43.length}, trifecta=${trifectaTickets43.length})`
       )
-    }
-
-    // (e) 3連単・3連複ヘルパー関数の境界判定確認
-    if (
-      resolveV2027TrifectaAllowed({ surface: "芝", trackCondition: "良", fieldSize: 16, top1Score: 88, gap12: 6 }).enabled ||
-      !resolveV2027TrifectaAllowed({ surface: "芝", trackCondition: "良", fieldSize: 16, top1Score: 82, gap12: 5 }).enabled ||
-      resolveV2027TrioMode({ surface: "芝", trackCondition: "良", fieldSize: 10, top1Score: 85, gap12: 2, hasDirtBadGoldenNonLayoff: false }).mode !== "pass"
-    ) {
-      c43Failures.push("resolveV2027TrifectaAllowed / resolveV2027TrioMode の境界判定が仕様と不一致")
     }
 
     if (c43Failures.length === 0) {
       c43Details.push(
-        "一本化評価パイプライン(card.ts集約)・加点11/減点10ユニット検証・芝重不良全見送り・1-2人気65未満馬単見送り・良3連単穴優先6点・良3連複100倍未満・ダート道悪黄金軸例外復活すべてOK"
+        "2027年開幕最終ロジック（新ファクター4種・馬体重+16kg減点解除・全券種100%超え限定出力・3連単完全廃止・厳選注目馬可変枠・UI案内文）すべてOK"
       )
     }
   }
