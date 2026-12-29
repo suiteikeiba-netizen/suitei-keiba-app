@@ -128,7 +128,7 @@ function buildForecastIgCaption(dateLabel: string, picks: ExpectancyPick[]) {
   return [
     `【${dateLabel}】本日の高期待値・厳選注目馬（最大10頭）`,
     "",
-    "過去5年実測回収率100%超え条件合致の伏兵・穴馬を厳選しました。",
+    "8舞台ゼロベースモデル連動の高期待値馬（単勝3.5倍以上の◎・○▲☆）を厳選しました。",
     "",
     ...lines,
     "",
@@ -162,7 +162,7 @@ function buildExpectancyXReplyText(
       .join("\n")
   }
   return [
-    `▼ 【${dateLabel}】厳選注目馬（回収率100%超え伏兵・穴馬特注）の詳細・最新オッズはこちら`,
+    `▼ 【${dateLabel}】厳選注目馬（8舞台ゼロベースモデル連動・高期待値特注）の詳細・最新オッズはこちら`,
     url || "",
     expectancyCaption(dateLabel, picks),
   ]
@@ -573,8 +573,8 @@ function ExpectancySnsModal({
                       {activePhase === "result"
                         ? "確定着順・馬券内率・単複回収率をまとめた親ポストです（URLは2投稿目のツリー返信へ分離しています）。"
                         : activePhase === "update"
-                          ? "最新オッズ確定後の厳選注目馬（回収率100%超え伏兵・穴馬特注）の更新ポストです（URLは2投稿目のツリー返信へ分離しています）。"
-                          : "本日の厳選注目馬（回収率100%超え伏兵・穴馬特注）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
+                          ? "最新オッズ確定後の厳選注目馬（8舞台ゼロベースモデル連動・高期待値特注）の更新ポストです（URLは2投稿目のツリー返信へ分離しています）。"
+                          : "本日の厳選注目馬（8舞台ゼロベースモデル連動・高期待値特注）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

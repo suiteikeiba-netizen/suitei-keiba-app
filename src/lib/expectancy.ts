@@ -1,33 +1,17 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
-import {
-  evaluateRace,
-  isTarget5TopJockeyUpgrade,
-  resolvePrevDoubleDigitLongshotPenalty,
-  TARGET5_TOP_JOCKEY_CANONICAL_KEYS,
-  type CardRank,
-} from "@/lib/card"
-import {
-  buildStatBoard,
-  emptyMaterials,
-  isCompletePassSelection,
-  isMaidenOrJumpRace,
-  resolveStatPlanSelection,
-  type StatBoard,
-} from "@/lib/stat-plan"
+import { evaluateRace, type CardRank } from "@/lib/card"
 import { computeCoursePciBaseline, selectMarks } from "@/lib/forecast"
-import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import {
   buildCautionRescueContext,
-  extractColdAxes,
-  extractCourseHotCount,
   isCompleteMinefield,
   isDangerPopularHorse,
   isModalMinefield,
-  isRecoveryOrMeasuredDanger,
 } from "@/lib/recovery-judgment"
+import { isMaidenOrJumpRace, type StatBoard } from "@/lib/stat-plan"
 import type { RaceEntry } from "@/lib/types"
-import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import type { UpcomingRace } from "@/lib/upcoming"
+import { approxPreRacePlaceOdds } from "@/lib/zero-base-engine"
 
 export type ExpectancyTier = "teppan" | "chuan"
 
@@ -41,7 +25,7 @@ export type ExpectancyPick = {
   rank: CardRank
   score: number
   reasons: string
-  /** 区分：伏兵・穴馬特注（chuan） */
+  /** 区分：8舞台高期待値特注（chuan） */
   tier?: ExpectancyTier
   /** 結果確定後の着順（未確定は null/undefined） */
   finish?: number | null
@@ -53,40 +37,35 @@ export type ExpectancyPick = {
   scratched?: boolean
 }
 
-export const EXPECTANCY_MIN_ODDS = 4.0
-export const EXPECTANCY_MAX_ODDS_EXCLUSIVE = 50.0
+export const EXPECTANCY_MIN_ODDS = 3.5
+export const EXPECTANCY_MAX_ODDS = 25.0
+export const EXPECTANCY_MAX_ODDS_EXCLUSIVE = 25.0001
+export const EXPECTANCY_MIN_PLACE_PROB = 0.35
 export const EXPECTANCY_MAX_PICKS = 10
 
 const RANK_ORDER: Record<CardRank, number> = { S: 0, A: 1, B: 2, C: 3 }
+const ALLOWED_MARKS = new Set(["◎", "○", "▲", "☆"])
+
+function clampNum(v: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, v))
+}
 
 function reasonLine(
   matchedLabels: string[],
-  winProb?: number | null,
-  ev?: number | null
+  pPlace: number,
+  evWin: number | null,
+  evPlace: number | null
 ) {
   const head: string[] = [...matchedLabels]
-  if (typeof ev === "number" && ev > 0) head.push(`期待値${Math.round(ev)}%`)
-  if (typeof winProb === "number" && winProb > 0) head.push(`AI勝率${(winProb * 100).toFixed(1)}%`)
-  return (head.length > 0 ? head : ["回収率100%超え伏兵特注"]).slice(0, 3).join("・")
-}
-
-function isTop14UpgradeSwitch(
-  horse: Pick<UpcomingHorse, "jockey" | "prevJockey" | "priorJockeys" | "careerHistory" | "rideStreak">,
-  evalPrevJockey?: string | null,
-  target5TopJockeyUpgrade?: boolean
-): boolean {
-  if (target5TopJockeyUpgrade) return true
-  const curKey = jockeyCanonicalKey(horse.jockey)
-  if (!curKey || !TARGET5_TOP_JOCKEY_CANONICAL_KEYS.has(curKey)) return false
-  const prevJockey =
-    evalPrevJockey ??
-    horse.prevJockey ??
-    horse.careerHistory?.prev?.jockey ??
-    (Array.isArray(horse.priorJockeys) && horse.priorJockeys.length > 0 ? horse.priorJockeys[0] : null)
-  if (prevJockey) {
-    return isTarget5TopJockeyUpgrade(horse.jockey, prevJockey)
+  if (Number.isFinite(pPlace) && pPlace > 0) {
+    head.push(`3着内率${Math.round(pPlace * 100)}%`)
   }
-  return horse.rideStreak === "テン乗り"
+  if (typeof evWin === "number" && evWin >= 100) {
+    head.push(`単勝EV${Math.round(evWin)}%`)
+  } else if (typeof evPlace === "number" && evPlace >= 100) {
+    head.push(`複勝EV${Math.round(evPlace)}%`)
+  }
+  return (head.length > 0 ? head : ["8舞台高期待値特注"]).slice(0, 3).join("・")
 }
 
 export type PrecomputedRaceForExpectancy = {
@@ -107,15 +86,11 @@ export function topExpectancy(
 }
 
 /**
- * 厳選注目馬（最大10頭・水増しなし可変枠・過去5年実測回収率100%超え伏兵・穴馬特注）：
- * 1. 除外条件：本命印（◎）、単勝3.9倍以下、単勝50.0倍以上、危険人気馬（注意軸重複）、前走二桁着順（免除なし）をすべて除外。
- * 2. 選出条件（対象オッズ帯：単勝4.0〜49.9倍）：
- *    ・条件A：4角通過順お宝4条件（回収率116%〜125%実績）
- *    ・条件B：前走上がり3F 1位 × 前走逃げ・先行脚質（4着以下惜敗／回収率138.1%実績）
- *    ・条件C：極端枠順バイアス特注（回収率155%〜253%実績）または 3歳古馬混合戦初挑戦（回収率104.1%実績）
- *    ・条件D：モーダル15軸の回収率100%超え（狙い目）を2軸以上保有し、かつ注意0軸の馬
- *    ・条件E：トップ14騎手への強化乗り替わり（非トップ騎手→トップ14名）＋ 単勝8.0〜30.0倍の伏兵
- * 3. 期待値順に1レース最大1頭・同名馬重複除外で最大10頭まで選出（10頭未満でも水増ししない）。
+ * 厳選注目馬（最大10頭・水増しなし可変枠・8舞台ゼロベースモデル連動 高期待値精鋭版）：
+ * 1. 対象レース：平場・特別・重賞（新馬・障害は除外。本編買い目の見送り有無には連動せず独立評価）。
+ * 2. 印・オッズ条件：最新モデルの「単勝3.5倍以上の◎」および「○・▲・☆」（単勝3.5倍未満の堅い◎、無印・△・×は除外）、単勝 3.5〜25.0倍。
+ * 3. モデル・バッジ条件：最新8舞台モデルの予測3着内率 P_place 35%以上、かつ単勝EVまたは複勝EVが100%以上、かつ存続30バッジの狙い目1軸以上・注意0軸。
+ * 4. 3着内率・期待値バランス順に1レース最大1頭・同名馬重複除外で最大10頭まで選出（10頭未満でも水増ししない）。
  */
 export function topExpectancyByRace(
   races: UpcomingRace[],
@@ -124,16 +99,17 @@ export function topExpectancyByRace(
   precomputedByRaceId?: Map<string, PrecomputedRaceForExpectancy>
 ): ExpectancyPick[] {
   type Candidate = ExpectancyPick & {
-    winProb: number
-    ev: number
+    sortScore: number
+    pPlace: number
+    evWin: number
+    evPlace: number
     winOdds: number
-    matchCount: number
   }
 
   const allCandidates: Candidate[] = []
 
   for (const race of races) {
-    // 新馬戦・障害戦は完全見送り対象のため無条件除外
+    // 新馬戦・障害戦は無条件除外（本編買い目の見送り有無には連動せず独立評価）
     if (isMaidenOrJumpRace(race)) continue
     const entries = entriesByRaceId.get(race.id) ?? []
     const aiBundle = aiByRaceId?.get(race.id) ?? null
@@ -157,7 +133,8 @@ export function topExpectancyByRace(
       .map((r) => {
         const named = aiByName.get(r.horse.name.trim())
         const aiH = r.horse.number > 0 ? (aiByNumber.get(r.horse.number) ?? named ?? null) : (named ?? null)
-        return { row: r, prob: aiH && Number.isFinite(aiH.aiWinProb) ? aiH.aiWinProb : 0 }
+        const prob = r.evaluation.zeroBase?.pWin ?? (aiH && Number.isFinite(aiH.aiWinProb) ? aiH.aiWinProb : 0)
+        return { row: r, prob }
       })
       .filter((x) => x.prob > 0)
       .sort((a, b) => b.prob - a.prob || b.row.evaluation.score - a.row.evaluation.score)
@@ -169,92 +146,6 @@ export function topExpectancyByRace(
         if (item.label.startsWith("調教評価") && Number.isFinite(item.points) && item.points > 0) return item.points
       }
       return 0
-    }
-
-    const rowDangerState = new Map<
-      string,
-      {
-        isDanger: boolean
-        isCompleteMinefield: boolean
-        isDangerPopular: boolean
-        rescueCtx: ReturnType<typeof buildCautionRescueContext>
-      }
-    >()
-    for (const row of evaluated) {
-      const named = aiByName.get(row.horse.name.trim())
-      const aiHorse = row.horse.number > 0 ? (aiByNumber.get(row.horse.number) ?? named ?? null) : (named ?? null)
-      const winProb = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
-      const winOdds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
-      const ev = winProb > 0 && winOdds > 0 ? winProb * winOdds * 100 : 0
-      const aiWinRank = aiWinRankByKey.get(row.horse.name.trim()) ?? aiHorse?.aiWinRank ?? 99
-      const trainBonus = trainBonusOf(row)
-      const coldCnt = row.evaluation.modal15?.coldCount ?? row.evaluation.lowRoiCount ?? 0
-      const hotCnt = row.evaluation.modal15?.hotCount ?? row.evaluation.highRoiCount ?? 0
-      const rescueCtx = buildCautionRescueContext(row.evaluation, {
-        aiWinRank: aiWinRank <= 2 ? aiWinRank : null,
-        trainingBonus: trainBonus >= 2 ? trainBonus : null,
-      })
-      const completeMinefield = isCompleteMinefield({
-        coldCount: coldCnt,
-        hotCount: hotCnt,
-        ev: ev > 0 ? ev : null,
-        ctx: rescueCtx,
-      })
-      const minefield = isModalMinefield(coldCnt, rescueCtx)
-      const isDangerPop = isDangerPopularHorse(
-        row.horse.popularity,
-        coldCnt,
-        Boolean(row.evaluation.jockeyGateDanger),
-        row.horse.winOdds,
-        rescueCtx
-      )
-      const isDanger =
-        completeMinefield ||
-        minefield ||
-        isDangerPop ||
-        isRecoveryOrMeasuredDanger(coldCnt, Boolean(row.evaluation.jockeyGateDanger), row.horse.winOdds, rescueCtx)
-      rowDangerState.set(row.horse.name.trim(), {
-        isDanger,
-        isCompleteMinefield: completeMinefield,
-        isDangerPopular: isDangerPop,
-        rescueCtx,
-      })
-    }
-
-    const evalByKey: Record<
-      string,
-      {
-        score?: number
-        rank?: CardRank
-        isTopJockeyAxisBoost?: boolean
-        lowRoiCount: number
-        highRoiCount: number
-        goodFactorCount: number
-        modalHotCount?: number
-        modalColdCount?: number
-        modalColdAxes?: string[]
-        modalCourseHotCount?: number
-        pureModalScore?: number
-        v2027?: (typeof evaluated)[number]["evaluation"]["v2027"]
-      }
-    > = {}
-    for (const row of evaluated) {
-      const snap = {
-        score: row.evaluation.score,
-        rank: row.evaluation.rank,
-        isTopJockeyAxisBoost: Boolean(row.evaluation.target5?.isTopJockeyAxisBoost),
-        lowRoiCount: row.evaluation.lowRoiCount ?? 0,
-        highRoiCount: row.evaluation.highRoiCount ?? 0,
-        goodFactorCount: row.evaluation.goodFactorCount ?? 0,
-        modalHotCount: row.evaluation.modal15?.hotCount,
-        modalColdCount: row.evaluation.modal15?.coldCount,
-        modalColdAxes: extractColdAxes(row.evaluation),
-        modalCourseHotCount: extractCourseHotCount(row.evaluation),
-        pureModalScore: row.evaluation.modal15?.pureScore,
-        v2027: row.evaluation.v2027,
-      }
-      if (row.horse.number > 0) evalByKey[String(row.horse.number)] = snap
-      evalByKey[`name:${row.horse.name}`] = snap
     }
 
     const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
@@ -275,104 +166,95 @@ export function topExpectancyByRace(
       raceLabel: race.label,
     })
 
-    const statBoard = precomputed?.statBoard ?? buildStatBoard(race, evalByKey, aiBundle, emptyMaterials(), raceMarks)
-    const sel = resolveStatPlanSelection(statBoard)
-    if (isCompletePassSelection(sel) || sel.mode === "graded-pass") {
-      continue
+    const markByNumber = new Map<number, string>()
+    const markByName = new Map<string, string>()
+    for (const m of raceMarks) {
+      if (m.number > 0) markByNumber.set(m.number, m.mark)
+      const n = m.name.trim()
+      if (n) markByName.set(n, m.mark)
     }
-
-    const honmeiPick = raceMarks.find((m) => m.mark === "◎") ?? null
-    const honmeiNumber = honmeiPick && honmeiPick.number > 0 ? honmeiPick.number : null
-    const honmeiName = honmeiPick?.name.trim() ?? ""
 
     for (const row of evaluated) {
       if (row.horse.scratched) continue
 
-      // 除外1: 本命印（◎）を排除
-      const isHonmei =
-        (honmeiNumber !== null && row.horse.number === honmeiNumber) ||
-        (honmeiName !== "" && row.horse.name.trim() === honmeiName)
-      if (isHonmei) continue
+      // 1. 印チェック：◎・○・▲・☆のみ対象（無印・△・×は除外）
+      const mark =
+        (row.horse.number > 0 ? markByNumber.get(row.horse.number) : undefined) ??
+        markByName.get(row.horse.name.trim()) ??
+        ""
+      if (!ALLOWED_MARKS.has(mark)) continue
 
-      // 除外2・3: 単勝3.9倍以下の過剰人気馬・単勝50.0倍以上の大穴を排除（対象オッズ帯：4.0〜49.9倍）
+      // 2. オッズ条件：単勝 3.5〜25.0倍（単勝3.5倍未満の堅い◎および25.0倍超の大穴ノイズを除外）
       const winOdds = Number.isFinite(row.horse.winOdds) && row.horse.winOdds > 0 ? row.horse.winOdds : 0
-      if (winOdds < EXPECTANCY_MIN_ODDS || winOdds >= EXPECTANCY_MAX_ODDS_EXCLUSIVE) continue
+      if (winOdds < EXPECTANCY_MIN_ODDS || winOdds > EXPECTANCY_MAX_ODDS) continue
 
+      // 3. 8舞台ゼロベースモデル指標（P_place >= 35%、かつ 単勝EVまたは複勝EV >= 100%）
       const named = aiByName.get(row.horse.name.trim())
       const aiHorse = row.horse.number > 0 ? (aiByNumber.get(row.horse.number) ?? named ?? null) : (named ?? null)
-      const winProb = aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0
-      const ev =
-        aiHorse && typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)
+      const zb = row.evaluation.zeroBase
+      const pWin = zb?.pWin ?? (aiHorse && Number.isFinite(aiHorse.aiWinProb) ? aiHorse.aiWinProb : 0)
+      const pPlace = zb?.pPlace ?? Math.min(0.95, pWin * 2.5)
+      if (!Number.isFinite(pPlace) || pPlace < EXPECTANCY_MIN_PLACE_PROB) continue
+
+      const evWin =
+        zb?.evWin ??
+        (aiHorse && typeof aiHorse.expectedRoi === "number" && Number.isFinite(aiHorse.expectedRoi)
           ? aiHorse.expectedRoi * 100
-          : winProb > 0 && winOdds > 0
-            ? winProb * winOdds * 100
-            : 0
+          : pWin > 0
+            ? pWin * winOdds * 100
+            : null)
+      const placeOddsPre = zb?.placeOddsPre ?? approxPreRacePlaceOdds(winOdds)
+      const evPlace =
+        zb?.evPlace ?? (placeOddsPre !== null && pPlace > 0 ? Math.round(pPlace * placeOddsPre * 1000) / 10 : null)
 
-      // 除外4: 危険人気馬（注意軸重複・注意2軸以上・危険フラグ）を排除
+      const hasHighEv = (evWin !== null && evWin >= 100) || (evPlace !== null && evPlace >= 100)
+      if (!hasHighEv) continue
+
+      // 4. 存続30バッジ基準：注意0軸（危険・地雷を完全排除）かつ 存続狙い目1軸以上
       const coldCnt = row.evaluation.modal15?.coldCount ?? row.evaluation.lowRoiCount ?? 0
-      const hotCnt = row.evaluation.modal15?.hotCount ?? row.evaluation.highRoiCount ?? 0
-      const st = rowDangerState.get(row.horse.name.trim())
-      if (coldCnt >= 2 || st?.isDanger || st?.isCompleteMinefield || st?.isDangerPopular || row.evaluation.jockeyGateDanger) {
-        continue
-      }
+      if (coldCnt > 0) continue
 
-      // 除外5: 前走二桁着順（免除なし）をすべて除外
-      const v2027 = row.evaluation.v2027
-      const hasPrevDoubleDigit =
-        row.horse.prevFinish !== null && Number.isFinite(row.horse.prevFinish) && row.horse.prevFinish >= 10
-      const isPrevDoubleDigitExempt = Boolean(
-        v2027?.hasCorner4Treasure ||
-          row.evaluation.target5?.isTopJockeyDoubleDigitExempt ||
-          row.evaluation.target5?.isCloseMarginDoubleDigitExempt ||
-          (row.horse.prevMarginSec !== null &&
-            Number.isFinite(row.horse.prevMarginSec) &&
-            row.horse.prevMarginSec <= 0.6)
+      const aiWinRank = aiWinRankByKey.get(row.horse.name.trim()) ?? aiHorse?.aiWinRank ?? 99
+      const trainBonus = trainBonusOf(row)
+      const rescueCtx = buildCautionRescueContext(row.evaluation, {
+        aiWinRank: aiWinRank <= 2 ? aiWinRank : null,
+        trainingBonus: trainBonus >= 2 ? trainBonus : null,
+      })
+      const modalHotCnt = row.evaluation.modal15?.hotCount ?? row.evaluation.highRoiCount ?? 0
+      const completeMinefield = isCompleteMinefield({
+        coldCount: coldCnt,
+        hotCount: modalHotCnt,
+        ev: evWin,
+        ctx: rescueCtx,
+      })
+      const minefield = isModalMinefield(coldCnt, rescueCtx)
+      const dangerPop = isDangerPopularHorse(row.horse.popularity, coldCnt, false, winOdds, rescueCtx)
+      if (completeMinefield || minefield || dangerPop) continue
+
+      const hasVerifiedHotBadge = Boolean(
+        modalHotCnt >= 1 ||
+          (zb && zb.conditionAdj > 0) ||
+          row.evaluation.reboundFrontRunner?.isMatch ||
+          row.evaluation.gradedPaceTreasure?.passesStructure ||
+          row.evaluation.pedigreeTurf?.isSpecial ||
+          row.evaluation.dirtOuterDebut?.passesBaseConditions ||
+          row.evaluation.target5?.isTopJockeyUpgrade
       )
-      const prevDoubleDigit = resolvePrevDoubleDigitLongshotPenalty(
-        row.horse,
-        {
-          ...row.evaluation,
-          prevJockey: row.evaluation.prevJockey ?? row.horse.prevJockey ?? null,
-          corner4TreasureHit: Boolean(v2027?.hasCorner4Treasure),
-        },
-        aiHorse
-      )
-      if ((hasPrevDoubleDigit && !isPrevDoubleDigitExempt) || prevDoubleDigit.excluded) {
-        continue
+      if (!hasVerifiedHotBadge) continue
+
+      const matchedLabels: string[] = [`${mark}・${zb?.stageId ?? "8舞台"}`]
+      if (zb && zb.conditionReasons.length > 0 && zb.conditionAdj > 0) {
+        matchedLabels.push(zb.conditionReasons[0]!)
+      } else if (modalHotCnt >= 1) {
+        matchedLabels.push(`狙い目${modalHotCnt}軸・注意0`)
+      } else if (row.evaluation.target5?.isTopJockeyUpgrade) {
+        matchedLabels.push("上位騎手乗替")
       }
 
-      // 選出条件A〜E（過去5年実測100%超え条件のいずれかに該当）
-      const matchedLabels: string[] = []
-
-      // 条件A：4角通過順お宝4条件（回収率116%〜125%実績）
-      if (v2027?.hasCorner4Treasure) {
-        matchedLabels.push("4角通過順お宝")
-      }
-      // 条件B：前走上がり3F 1位 × 前走逃げ・先行脚質（4着以下惜敗／回収率138.1%実績）
-      if (v2027?.hasPrevAgari1FrontLoss) {
-        matchedLabels.push("前走上がり1位×先行惜敗")
-      }
-      // 条件C：極端枠順バイアス特注（回収率155%〜253%実績）または 3歳古馬混合戦初挑戦（回収率104.1%実績）
-      if (v2027?.hasExtremeGateBias) {
-        matchedLabels.push("極端枠順バイアス特注")
-      } else if (v2027?.hasFirst3yoVsOlder) {
-        matchedLabels.push("3歳古馬混合初挑戦")
-      }
-      // 条件D：モーダル15軸の回収率100%超え（狙い目）を2軸以上保有し、かつ注意0軸の馬
-      if (hotCnt >= 2 && coldCnt === 0) {
-        matchedLabels.push(`15軸狙い目${hotCnt}軸・注意0`)
-      }
-      // 条件E：トップ14騎手への強化乗り替わり（非トップ騎手→トップ14名）＋ 単勝8.0〜30.0倍の伏兵
-      const isTop14Upgrade = isTop14UpgradeSwitch(
-        row.horse,
-        row.evaluation.prevJockey ?? null,
-        Boolean(row.evaluation.target5?.isTopJockeyUpgrade)
-      )
-      if (isTop14Upgrade && winOdds >= 8.0 && winOdds <= 30.0) {
-        matchedLabels.push("トップ14騎手強化乗替")
-      }
-
-      if (matchedLabels.length === 0) continue
+      const evWinVal = evWin ?? 0
+      const evPlaceVal = evPlace ?? 0
+      const sortScore =
+        pPlace * 60 + clampNum(evPlaceVal, 80, 125) * 0.4 + clampNum(evWinVal, 80, 130) * 0.2
 
       allCandidates.push({
         place: 0,
@@ -383,34 +265,36 @@ export function topExpectancyByRace(
         name: row.horse.name,
         rank: row.evaluation.rank,
         score: row.evaluation.score,
-        reasons: reasonLine(matchedLabels, winProb > 0 ? winProb : null, ev > 0 ? ev : null),
+        reasons: reasonLine(matchedLabels, pPlace, evWin, evPlace),
         tier: "chuan",
-        winProb,
-        ev,
+        sortScore,
+        pPlace,
+        evWin: evWinVal,
+        evPlace: evPlaceVal,
         winOdds,
-        matchCount: matchedLabels.length,
       })
     }
   }
 
-  // 同名馬重複は期待値・スコア最上位に統合
+  // 同名馬重複は総合スコア最上位に統合
   const dedupByName = new Map<string, Candidate>()
   for (const cand of allCandidates) {
     const prev = dedupByName.get(cand.name)
     if (
       !prev ||
-      cand.ev > prev.ev ||
-      (cand.ev === prev.ev && (cand.matchCount > prev.matchCount || cand.score > prev.score))
+      cand.sortScore > prev.sortScore ||
+      (cand.sortScore === prev.sortScore && (cand.evWin > prev.evWin || cand.score > prev.score))
     ) {
       dedupByName.set(cand.name, cand)
     }
   }
 
-  // 期待値順に最大10頭まで選出（1レース最大1頭・10頭に満たない日は水増しなし）
+  // 3着内率・期待値バランス順に最大10頭まで選出（1レース最大1頭・水増しなし）
   const sorted = [...dedupByName.values()].sort(
     (a, b) =>
-      b.ev - a.ev ||
-      b.matchCount - a.matchCount ||
+      b.sortScore - a.sortScore ||
+      b.pPlace - a.pPlace ||
+      b.evWin - a.evWin ||
       b.score - a.score ||
       RANK_ORDER[a.rank] - RANK_ORDER[b.rank] ||
       a.raceNo - b.raceNo ||

@@ -26,58 +26,36 @@ type PlanGroup = {
   tickets: { name: StatTicketKind; tone: "win" | "place"; betLabel: string }[]
 }
 
-function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
-  if (category === "graded") {
-    return [
-      {
-        id: "single",
-        label: "単勝",
-        tickets: [{ name: "単勝", tone: "win", betLabel: "重賞単勝1点（1点100円）" }],
-      },
-      {
-        id: "wide",
-        label: "ワイド",
-        tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド1〜2点（1点100円）" }],
-      },
-      {
-        id: "pair",
-        label: "馬連・馬単",
-        tickets: [
-          { name: "馬連", tone: "place", betLabel: "重賞馬連3点（1点100円）" },
-          { name: "馬単", tone: "win", betLabel: "馬単1着固定3点（1点100円）" },
-        ],
-      },
-      {
-        id: "trio",
-        label: "3連複",
-        tickets: [{ name: "3連複", tone: "place", betLabel: "お宝3連複3点（1点100円）" }],
-      },
-    ]
-  }
-
+function planGroupsForCategory(_category: PlanRoiCategory): PlanGroup[] {
   return [
     {
       id: "single",
-      label: "単勝",
-      tickets: [{ name: "単勝", tone: "win", betLabel: "単勝1点（1点100円）" }],
+      label: "単勝・複勝",
+      tickets: [
+        { name: "単勝", tone: "win", betLabel: "単勝（確実性ガード通過・1点100円）" },
+        { name: "複勝", tone: "place", betLabel: "複勝（確実性ガード通過・1点100円）" },
+      ],
     },
     {
       id: "wide",
       label: "ワイド",
-      tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド1〜2点（1点100円）" }],
+      tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド（確実性ガード通過・1点100円）" }],
     },
     {
       id: "pair",
       label: "馬連・馬単",
       tickets: [
-        { name: "馬連", tone: "place", betLabel: "馬連3点（1点100円）" },
-        { name: "馬単", tone: "win", betLabel: "トップ14騎手替わり馬単3点（1点100円）" },
+        { name: "馬連", tone: "place", betLabel: "馬連（確実性ガード通過・1点100円）" },
+        { name: "馬単", tone: "win", betLabel: "馬単（確実性ガード通過・1点100円）" },
       ],
     },
     {
       id: "trio",
-      label: "3連複",
-      tickets: [{ name: "3連複", tone: "place", betLabel: "確実性ガード3連複・乾坤一擲（1点100円）" }],
+      label: "3連複・3連単",
+      tickets: [
+        { name: "3連複", tone: "place", betLabel: "3連複・乾坤一擲（1点100円）" },
+        { name: "3連単", tone: "win", betLabel: "3連単・乾坤一擲（1点100円）" },
+      ],
     },
   ]
 }

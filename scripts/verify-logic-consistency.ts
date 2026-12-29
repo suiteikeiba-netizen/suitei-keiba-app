@@ -1357,11 +1357,14 @@ async function main() {
         makeHorse({
           number: 2,
           name: `伏兵検証${raceIdx}B`,
-          winOdds: 12.0,
-          popularity: 5,
+          winOdds: 8.5,
+          popularity: 4,
           runningStyle: "先行",
-          prevFinish: 5,
-          prevLast3fRank: 1,
+          prevFinish: 4,
+          jockey: "ルメール",
+          prevJockey: "一般騎手A",
+          priorJockeys: ["一般騎手A"],
+          rideStreak: "テン乗り",
         }),
         makeHorse({ number: 3, name: `通常検証${raceIdx}C`, winOdds: 18.0, popularity: 7 }),
       ]
@@ -1377,7 +1380,7 @@ async function main() {
         race.id,
         makeAiBundle(race.id, [
           { number: 1, name: `本命検証${raceIdx}A`, prob: 0.42, odds: 2.2 },
-          { number: 2, name: `伏兵検証${raceIdx}B`, prob: 0.12, odds: 12.0 },
+          { number: 2, name: `伏兵検証${raceIdx}B`, prob: 0.16, odds: 8.5 },
           { number: 3, name: `通常検証${raceIdx}C`, prob: 0.06, odds: 18.0 },
         ])
       )
@@ -3652,8 +3655,8 @@ async function main() {
     if (!meetingDataSrc.includes("date >= ROI_STATS_START")) {
       c20Failures.push("meeting-data.ts の凍結Top10参照開始日が ROI_STATS_START 基準ではない")
     }
-    if (!expectancySrc.includes("isCompletePassSelection(sel)") || !expectancySrc.includes('sel.mode === "graded-pass"')) {
-      c20Failures.push("expectancy.ts が resolveStatPlanSelection による data-pass / graded-pass 除外を行っていない")
+    if (!expectancySrc.includes("isMaidenOrJumpRace(race)")) {
+      c20Failures.push("expectancy.ts が新馬・障害戦の除外（isMaidenOrJumpRace）を行っていない")
     }
 
     // モック検証：新馬戦・障害戦が注目馬10選から完全除外されること
@@ -4147,8 +4150,8 @@ async function main() {
     if (!statPlanSrc23.includes("isGradedPaceTreasure") || !statPlanSrc23.includes("isDirtOuterDebutTreasure")) {
       c23Failures.push("stat-plan.ts の買い目プラン優先組み込みが欠落している")
     }
-    if (!expectancySrc23.includes("hasCorner4Treasure") || !expectancySrc23.includes("hasPrevAgari1FrontLoss")) {
-      c23Failures.push("expectancy.ts の100%超え伏兵・穴馬特注条件が欠落している")
+    if (!expectancySrc23.includes("row.evaluation.zeroBase") || !expectancySrc23.includes("EXPECTANCY_MIN_PLACE_PROB")) {
+      c23Failures.push("expectancy.ts の8舞台ゼロベースモデル連動条件（zeroBase / P_place>=35%）が欠落している")
     }
 
     c23Details.push("重賞「重賞展開特注」（1番人気2.0倍+ / 4.0倍+【超】 / コース1軸+ / 注意0〜1軸・2軸+免除 / EV80%+ / 展開2パターン / PIT遮断）を確認")
@@ -4726,9 +4729,9 @@ async function main() {
         makeHorse({
           number: 4,
           name: `${venue}${raceNo}中穴B`,
-          winOdds: 18.0,
-          popularity: 7,
-          prevSpeedIndex: 65,
+          winOdds: 10.5,
+          popularity: 5,
+          prevSpeedIndex: 68,
           jockey: "ルメール",
           prevJockey: "一般騎手",
           priorJockeys: ["一般騎手"],
@@ -4742,7 +4745,7 @@ async function main() {
         { number: 1, name: `${venue}${raceNo}軸A`, prob: 0.42, odds: 2.8, expectedRoi: 1.18, evComputable: true },
         { number: 2, name: `${venue}${raceNo}軸B`, prob: 0.25, odds: 3.4, expectedRoi: 0.85, evComputable: true },
         { number: 3, name: `${venue}${raceNo}中穴A`, prob: 0.11, odds: 14.0, expectedRoi: 1.54, evComputable: true },
-        { number: 4, name: `${venue}${raceNo}中穴B`, prob: 0.09, odds: 18.0, expectedRoi: 1.62, evComputable: true },
+        { number: 4, name: `${venue}${raceNo}中穴B`, prob: 0.16, odds: 10.5, expectedRoi: 1.68, evComputable: true },
         { number: 5, name: `${venue}${raceNo}相手`, prob: 0.06, odds: 22.0, expectedRoi: 1.32, evComputable: true },
       ])
       return { race, ai }
@@ -5537,16 +5540,16 @@ async function main() {
     // 妙味穴：黄金パターン（注目3軸+×調教+4×EV120%）が裏付けなしEV180%より優先されることを検証（鉄板を外した単独検証）
     const r34c = makeRace(
       [
-        makeHorse({ number: 1, name: "低勝率人気馬", winOdds: 4.5, popularity: 1 }),
+        makeHorse({ number: 1, name: "低勝率人気馬", winOdds: 2.8, popularity: 1 }),
         makeHorse({ number: 2, name: "黄金妙味穴G", winOdds: 12.0, popularity: 5 }),
         makeHorse({ number: 3, name: "無根拠高EV穴H", winOdds: 30.0, popularity: 9 }),
       ],
       { id: "2026-08-15|新潟|3", venue: "新潟", raceNo: 3, surface: "芝", distance: 1600, trackCondition: "良", meetingDate: "2026-08-15" }
     )
     const ai34c = makeAiBundle(r34c.id, [
-      { number: 1, name: "低勝率人気馬", prob: 0.12, odds: 4.5 },
-      { number: 2, name: "黄金妙味穴G", prob: 0.10, odds: 12.0 }, // EV=120%
-      { number: 3, name: "無根拠高EV穴H", prob: 0.06, odds: 30.0 }, // EV=180%
+      { number: 1, name: "低勝率人気馬", prob: 0.12, odds: 2.8 },
+      { number: 2, name: "黄金妙味穴G", prob: 0.15, odds: 12.0 }, // EV=180%
+      { number: 3, name: "無根拠高EV穴H", prob: 0.06, odds: 30.0 }, // 25倍超除外
     ])
     const ev34c = evaluateRace(r34c, [], ai34c).map((row) =>
       row.horse.number === 2
@@ -8064,6 +8067,57 @@ async function main() {
     passed: c50Failures.length === 0,
     details: c50Details,
     failures: c50Failures,
+  })
+
+  // --- チェック51（ロック追加7）：厳選注目馬（expectancy.ts）8舞台モデル連動・廃止jockeyGateDanger除去 ＆ 統計全7券種タブ表示ロック ---
+  const c51Failures: string[] = []
+  const c51Details: string[] = []
+  {
+    const expSrc51 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    const chartSrc51 = readFileSync(resolve(root, "src/components/ticket-roi-chart.tsx"), "utf8")
+    const explorerSrc51 = readFileSync(resolve(root, "src/components/race-explorer.tsx"), "utf8")
+
+    if (expSrc51.includes("jockeyGateDanger")) {
+      c51Failures.push("src/lib/expectancy.ts に廃止済み jockeyGateDanger 参照が残存している")
+    }
+    if (expSrc51.includes("hasCorner4Treasure") || expSrc51.includes("hasPrevAgari1FrontLoss")) {
+      c51Failures.push("src/lib/expectancy.ts に旧 v2027 条件A〜Eロジックが残存している")
+    }
+    if (
+      !expSrc51.includes("export const EXPECTANCY_MIN_ODDS = 3.5") ||
+      !expSrc51.includes("export const EXPECTANCY_MAX_ODDS = 25.0") ||
+      !expSrc51.includes("export const EXPECTANCY_MIN_PLACE_PROB = 0.35") ||
+      !expSrc51.includes("row.evaluation.zeroBase")
+    ) {
+      c51Failures.push("src/lib/expectancy.ts の最新8舞台モデル連動定数（3.5〜25.0倍・P_place>=35%・zeroBase参照）が不足")
+    }
+
+    const requiredKinds = ['name: "単勝"', 'name: "複勝"', 'name: "ワイド"', 'name: "馬連"', 'name: "馬単"', 'name: "3連複"', 'name: "3連単"']
+    for (const k of requiredKinds) {
+      if (!chartSrc51.includes(k)) {
+        c51Failures.push(`src/components/ticket-roi-chart.tsx に券種定義 ${k} が欠落している`)
+      }
+    }
+    const requiredTabLabels = ['label: "単勝・複勝"', 'label: "ワイド"', 'label: "馬連・馬単"', 'label: "3連複・3連単"']
+    for (const lbl of requiredTabLabels) {
+      if (!chartSrc51.includes(lbl)) {
+        c51Failures.push(`src/components/ticket-roi-chart.tsx の4タブ構成ラベル ${lbl} が欠落している`)
+      }
+    }
+    if (!explorerSrc51.includes("8舞台セグメント別ゼロベースモデルと新波乱度判定により")) {
+      c51Failures.push("src/components/race-explorer.tsx のAIスコア・自動更新説明文が最新8舞台モデル表記になっていない")
+    }
+
+    if (c51Failures.length === 0) {
+      c51Details.push("expectancy.ts 廃止jockeyGateDanger・旧条件A〜E除去＆8舞台モデル連動OK ／ ticket-roi-chart.tsx 全7券種（複勝・3連単含む）4タブ表示OK")
+    }
+  }
+  results.push({
+    id: "51",
+    title: "【ロック追加7】厳選注目馬8舞台モデル連動・廃止jockeyGateDanger除去 ＆ 統計全7券種タブ表示ロック",
+    passed: c51Failures.length === 0,
+    details: c51Details,
+    failures: c51Failures,
   })
 
   // --- 結果出力 ---
