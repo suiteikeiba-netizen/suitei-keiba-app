@@ -3819,6 +3819,7 @@ function pushRaceHistory(id: string) {
           }}
           gradeLabel={gradeInfo?.label ?? null}
           lockStatus={lockStatus}
+          raceDate={race.meetingDate}
         />
       ) : null}
 

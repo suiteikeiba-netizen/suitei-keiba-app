@@ -379,7 +379,7 @@ function ExpectancySnsModal({
                   {isInstagram ? "Instagram専用" : "X（旧Twitter）専用"}
                 </span>
                 <span className="rounded bg-white/15 px-1.5 py-0.5 text-[10px] font-extrabold text-white">
-                  注目馬10選
+                  厳選注目馬
                 </span>
                 <span className="rounded border border-white/35 bg-black/20 px-2 py-0.5 text-[10px] font-bold text-white">
                   {activePhase === "result"
@@ -393,7 +393,7 @@ function ExpectancySnsModal({
                 id="expectancy-sns-modal-title"
                 className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 font-heading text-lg font-bold text-white sm:text-2xl"
               >
-                <span>本日の高期待値・注目馬10選</span>
+                <span>本日の高期待値・厳選注目馬（最大10頭）</span>
                 <span className="text-xs font-medium text-white/80">{dateLabel}</span>
               </h2>
             </div>
@@ -1032,7 +1032,7 @@ export function ExpectancyTen({
       <div className="flex flex-col gap-2 px-4 py-2.5 sm:px-5">
         <div className="min-w-0">
           <p className="text-xs font-semibold tracking-[0.16em] text-[#B7791F]">HIGH EXPECTANCY 10</p>
-          <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・注目馬10選</p>
+          <p className="font-heading text-lg leading-snug text-[#1A202C]">本日の高期待値・厳選注目馬（最大10頭）</p>
         </div>
         <div className="grid w-full grid-cols-2 gap-2">
           <button
@@ -1198,7 +1198,7 @@ export function ExpectancySpotlight({
   if (!selected) return null
 
   return (
-    <section id="expectancy-spotlight" aria-label="本日の高期待値・注目馬10選" className="panel-reveal w-full scroll-mt-16">
+    <section id="expectancy-spotlight" aria-label="本日の高期待値・厳選注目馬（最大10頭）" className="panel-reveal w-full scroll-mt-16">
       <div className="overflow-hidden rounded-2xl border border-[#B7791F]/30 bg-white text-[#1A202C] shadow-[0_2px_12px_rgba(27,67,50,0.06)]">
         {isPastFallback ? (
           <div className="border-b border-[#D8E2DC] bg-[#F4F7F5] px-3 py-1.5 text-[11px] font-semibold text-[#1B4332]">

@@ -290,23 +290,26 @@ function buildHorsePciDisplayRows(
   const rows: FactorNoteRow[] = []
   const minusItems = (pciPace?.items ?? []).filter((item) => item.kind === "minus" || item.points < 0)
   const plusItems = (pciPace?.items ?? []).filter((item) => item.kind === "plus" && item.points > 0)
-  const hasPciDelta = minusItems.length > 0 || plusItems.length > 0
+  const pciDelta =
+    typeof pciPace?.netPoints === "number" && Number.isFinite(pciPace.netPoints)
+      ? pciPace.netPoints
+      : [...minusItems, ...plusItems].reduce((sum, item) => sum + item.points, 0)
 
-  // (1) 基本数値行（PCIとRPCI・PCI3を1行に整理。補正0点時は右端に 0 バッジを統一表示）
+  // (1) 基本数値行（全馬でPCI・RPCI・PCI3行の右端にPCI補正点数バッジを統一表示）
   if (primaryPci === null) {
     const suffix = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
     rows.push({
       text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
-      delta: hasPciDelta ? null : 0,
-      showZeroDelta: !hasPciDelta,
+      delta: pciDelta,
+      showZeroDelta: true,
     })
   } else {
     const pciType = describePciType(primaryPci)
     const coursePart = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
     rows.push({
       text: `PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}`,
-      delta: hasPciDelta ? null : 0,
-      showZeroDelta: !hasPciDelta,
+      delta: pciDelta,
+      showZeroDelta: true,
     })
   }
 

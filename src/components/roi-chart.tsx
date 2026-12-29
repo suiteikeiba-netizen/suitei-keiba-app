@@ -94,7 +94,7 @@ export function RoiChart({
       <div className="mb-3 flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <h2 className="min-w-0 truncate whitespace-nowrap rounded-md border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs leading-tight font-bold tracking-[0.04em] text-[#975A16] shadow-xs sm:px-3 sm:py-1.5 sm:text-sm">
-            高期待値・注目馬10選の回収率実績
+            高期待値・厳選注目馬の回収率実績
           </h2>
           <button
             type="button"
@@ -112,8 +112,12 @@ export function RoiChart({
               {ROI_STATS_PUBLIC_LABEL}より集計（2026年12月以前の旧ロジック成績は集計対象外）。
             </p>
             <p>
+              <span className="font-bold text-[#1B4332]">選出基準：</span>
+              本命（◎）を除外し、単勝4.0〜49.9倍の伏兵・穴馬の中から過去5年検証で回収率100%超えが実証された条件A〜Eの合致馬を最大10頭（水増しなしの可変枠）で自動選出します。
+            </p>
+            <p>
               <span className="font-bold text-[#1B4332]">集計方法：</span>
-              各日の確定ロック済み注目馬10頭の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
+              各日の確定ロック済み厳選注目馬（最大10頭）の単勝・複勝を各100円均等購入した場合の実測回収率を自動集計します。
             </p>
           </div>
         ) : null}

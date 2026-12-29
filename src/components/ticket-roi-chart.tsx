@@ -37,13 +37,13 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
       {
         id: "wide",
         label: "ワイド",
-        tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド（1点100円）" }],
+        tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド1〜2点（1点100円）" }],
       },
       {
         id: "pair",
         label: "馬連・馬単",
         tickets: [
-          { name: "馬連", tone: "place", betLabel: "馬連3点（1点100円）" },
+          { name: "馬連", tone: "place", betLabel: "重賞馬連3点（1点100円）" },
           { name: "馬単", tone: "win", betLabel: "馬単1着固定3点（1点100円）" },
         ],
       },
@@ -57,14 +57,22 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
 
   return [
     {
+      id: "single",
+      label: "単勝",
+      tickets: [{ name: "単勝", tone: "win", betLabel: "単勝1点（1点100円）" }],
+    },
+    {
       id: "wide",
       label: "ワイド",
       tickets: [{ name: "ワイド", tone: "place", betLabel: "ワイド1〜2点（1点100円）" }],
     },
     {
       id: "pair",
-      label: "馬単",
-      tickets: [{ name: "馬単", tone: "win", betLabel: "トップ14騎手替わり馬単3点（1点100円）" }],
+      label: "馬連・馬単",
+      tickets: [
+        { name: "馬連", tone: "place", betLabel: "馬連3点（1点100円）" },
+        { name: "馬単", tone: "win", betLabel: "トップ14騎手替わり馬単3点（1点100円）" },
+      ],
     },
     {
       id: "trio",

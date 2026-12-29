@@ -123,7 +123,7 @@ function SpotlightTenExplainer() {
             : "border-[#DCE4DE] bg-[#F8F9F6] text-[#4A5568] hover:border-[#1B4332]/40 hover:text-[#1B4332]"
         )}
       >
-        <span className="truncate">注目馬10選の仕組み・公開タイミング {open ? "▲" : "▼"}</span>
+        <span className="truncate">厳選注目馬（最大10頭）の仕組み・公開タイミング {open ? "▲" : "▼"}</span>
       </button>
       {open ? (
         <div className="mt-2.5 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3 leading-relaxed">
@@ -131,7 +131,7 @@ function SpotlightTenExplainer() {
             ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
           </p>
           <p>
-            ・【選出基準】対象となる全レース（新馬・障害・見送り対象を除く）の中から、独自のAI分析と期待値評価に基づき計10頭を厳選します。
+            ・【選出基準】対象となる全レース（新馬・障害・見送り対象を除く）の中から、本命（◎）を除外した単勝4.0〜49.9倍の実測100%超え条件（A〜E）合致馬を最大10頭（水増しなしの可変枠）で厳選します。
           </p>
           <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
         </div>
@@ -918,7 +918,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
 
   const selectedStakesItem = stakesId ? findStakesById(stakesId) : null
   const subpageTitle = isTop10Open
-    ? "注目馬10選"
+    ? "厳選注目馬"
     : view === "racecard"
       ? ""
       : view === "jockey"
@@ -1017,10 +1017,10 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                   >
                     <span aria-hidden="true" className="pill-gloss" />
                     <span className="relative z-10 inline-flex min-h-12 w-full items-center justify-center">
-                      {isTop10Open ? "本日の高期待値・注目馬10選を閉じる ▲" : "本日の高期待値・注目馬10選"}
+                      {isTop10Open ? "本日の高期待値・厳選注目馬（最大10頭）を閉じる ▲" : "本日の高期待値・厳選注目馬（最大10頭）"}
                     </span>
                   </button>
-                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">総合スコア上位10頭＆SNS用画像をワンタップ出力</p>
+                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">実測100%超え条件の伏兵・穴馬を最大10頭厳選（水増しなし）</p>
                 </div>
               </div>
               {!isTop10Open ? (

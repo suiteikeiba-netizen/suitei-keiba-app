@@ -73,12 +73,71 @@ function parseBetLine(line: string): ParsedBetLine | null {
   }
 }
 
+function formatRuleNoteToReadableReason(note: string): string {
+  const trimmed = note.trim()
+  if (!trimmed) return ""
+  if (trimmed === "重賞単勝1点") {
+    return "重賞 × 妙味本命◎（単勝4.0〜15.0倍前後）に合致したため単勝1点を出力"
+  }
+  if (trimmed === "中穴ワイド1点") {
+    return "中穴本命◎（単勝8.0〜30.0倍）× 前走逃げ・先行またはAI勝率1位に合致したためワイド1点（◎－○）を出力"
+  }
+  if (trimmed === "芝短距離波乱ワイド2点") {
+    return "芝短距離（1400m以下）× 1・2番人気とも不安条件に合致したためワイド2点（◎－▲☆）を出力"
+  }
+  if (trimmed === "重賞馬連3点") {
+    return "重賞 × 中穴本命◎またはハンデ戦・牝馬限定戦・ローカル6場の波乱条件に合致したため馬連3点（◎－○▲☆）を出力"
+  }
+  if (trimmed === "重賞馬単1着固定3点") {
+    return "重賞 × 中穴本命◎（単勝5.0〜20.0倍）に合致したため馬単1着固定3点（◎ → ○▲☆）を出力"
+  }
+  if (trimmed === "トップ14騎手替わり馬単3点") {
+    return "中穴本命◎（単勝8.0〜30.0倍）× トップ騎手強化乗り替わりに合致したため馬単1着固定3点（◎ → ○▲☆）を出力"
+  }
+  if (trimmed === "お宝3連複3点圧縮") {
+    return "中穴本命◎（単勝5.0〜20.0倍）× 新お宝サイン該当に合致したため3連複3点圧縮（◎－○－▲☆△）を出力"
+  }
+  if (trimmed.startsWith("乾坤一擲3連複12点")) {
+    const detail = /\(([^)]+)\)/.exec(trimmed)?.[1]
+    return detail
+      ? `1・2番人気不安 × 荒れ場条件（${detail}）に合致したため乾坤一擲3連複12点を出力`
+      : "1・2番人気不安 × 荒れ場条件に合致したため乾坤一擲3連複12点を出力"
+  }
+  return trimmed
+}
+
+function resolveBetSelectionReasons(
+  summary: string | undefined,
+  kenkonReasons: string[] | undefined,
+  isLegacyLocked2026: boolean
+): string[] {
+  const raw = (summary ?? "").trim()
+  if (isLegacyLocked2026) {
+    if (raw) return [raw]
+    return ["2026年12月開催当時の旧ロジック確定ロック買い目です。"]
+  }
+  const stripped = raw.replace(/^【回収率100%超え限定出力】\s*/, "").trim()
+  if (stripped) {
+    const parts = stripped
+      .split(/\s*／\s*/)
+      .map(formatRuleNoteToReadableReason)
+      .filter(Boolean)
+    if (parts.length > 0) return parts
+  }
+  if (kenkonReasons && kenkonReasons.length > 0) {
+    return [`1・2番人気不安 × 荒れ場条件（${kenkonReasons.join("・")}）に合致したため乾坤一擲3連複12点を出力`]
+  }
+  return ["過去5年統計で回収率100%超えが実証された厳選条件に合致したため買い目を出力"]
+}
+
 export function StatPlanPanel({
   board,
   loading = false,
   failed = false,
   onRetry,
   gradeLabel = null,
+  lockStatus = null,
+  raceDate = null,
 }: {
   board: StatBoard | null
   loading?: boolean
@@ -86,6 +145,7 @@ export function StatPlanPanel({
   onRetry?: () => void
   gradeLabel?: string | null
   lockStatus?: RaceLockStatus | null
+  raceDate?: string | null
 }) {
   if (!board) {
     return (
@@ -125,6 +185,10 @@ export function StatPlanPanel({
   const isKenkon12 = !isDataPass && !isGradedPass && !isGraded && Boolean(board.kenkonTrio12?.active)
   const isKenkon = isKenkon12 || (!isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active))
   const isFullEvalPass = !isDataPass && !isGradedPass && !selected.plan.active
+  const isLegacyLocked2026 = Boolean(lockStatus?.locked && raceDate && raceDate <= "2026-12-31")
+  const selectionReasons = !isDataPass && !isGradedPass && selected.plan.active
+    ? resolveBetSelectionReasons(selected.plan.summary, board.kenkonTrio12?.reasons, isLegacyLocked2026)
+    : []
 
   const headingTitle = isDataPass
     ? "【見送りレース】"
@@ -195,9 +259,10 @@ export function StatPlanPanel({
               </p>
             </div>
           ) : isFullEvalPass ? (
-            <div className="space-y-1.5">
-              <p className="text-xs font-medium leading-5 text-[#475569]">
-                【見送り判定・期待値保護】過去5年統計の期待値100%超え買い目条件に未達のため、無駄打ち防止として自動買い目を見送っています。全頭評価の印・15軸データ・お宝バッジは公開していますので、単複等の判断材料にご活用ください。
+            <div className="space-y-1.5 rounded-lg border border-[#DCE4DE] bg-white/80 px-3 py-2.5">
+              <p className="text-xs font-bold text-[#334155]">【見送り判定・期待値保護】</p>
+              <p className="text-xs leading-5 text-[#475569]">
+                過去5年統計の回収率100%超え買い目条件に未達のため、無駄打ち防止として自動買い目を見送っています。全頭評価の印・15軸データ・お宝バッジは公開していますので、単複等の判断材料にご活用ください。
               </p>
             </div>
           ) : null}
@@ -258,9 +323,26 @@ export function StatPlanPanel({
             </ul>
           ) : null}
 
-          <p className="mt-2.5 border-t border-[#E2E8E4]/80 pt-2 text-[11px] leading-5 text-[#64748B]">
-            【回収率100%超え限定ルール】過去5年検証（未知期間含む）で回収率100%超えが実証された条件（重賞単勝1点・中穴ワイド1〜2点・馬連3点・馬単3点・お宝3連複3点・1・2人気切り乾坤一擲3連複12点）のみ買い目を自動出力します。3連単は資金効率とリスク管理のため自動出力から除外しています。
-          </p>
+          {!isDataPass && !isGradedPass && selected.plan.active && selectionReasons.length > 0 ? (
+            <div className="mt-3 rounded-lg border border-[#1B4332]/20 bg-white/90 px-3 py-2">
+              <p className="text-[11px] font-bold text-[#1B4332]">【今回の買い目選定理由】</p>
+              <ul className="mt-1 space-y-0.5 text-xs leading-5 text-[#1A202C]">
+                {selectionReasons.map((reason) => (
+                  <li key={reason}>・{reason}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          {isLegacyLocked2026 ? (
+            <p className="mt-2.5 border-t border-[#E2E8E4]/80 pt-2 text-[11px] leading-5 text-[#64748B]">
+              ※2026年12月開催の旧ロジック確定ロック記録です（2027年1月4日開幕より回収率100%超え限定新ロジックへ移行）
+            </p>
+          ) : (
+            <p className="mt-2.5 border-t border-[#E2E8E4]/80 pt-2 text-[11px] leading-5 text-[#64748B]">
+              【回収率100%超え限定ルール】過去5年検証（未知期間含む）で回収率100%超えが実証された条件（重賞単勝1点・中穴ワイド1〜2点・馬連3点・馬単3点・お宝3連複3点・1・2人気切り乾坤一擲3連複12点）のみ買い目を自動出力します。3連単は資金効率とリスク管理のため自動出力から除外しています。
+            </p>
+          )}
         </div>
       </div>
     </section>
