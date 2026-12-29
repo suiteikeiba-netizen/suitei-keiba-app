@@ -2866,33 +2866,14 @@ function pushRaceHistory(id: string) {
                           mark === "▲" || mark === "☆"
                         )
                         const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
+                        // 柱5：廃止特注バッジ5種はUI出力を完全停止（存続30項目のみ表示）
                         const firstTimeTreasure = evaluation.firstTimeTreasure
-                        const firstTimeBadgeText = formatFirstTimeTreasureBadge(
-                          firstTimeTreasure,
-                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
-                          systemMark,
-                          isDangerPop
-                        )
+                        const firstTimeBadgeText = null as string | null
                         const speedIndexTreasure = evaluation.speedIndexTreasure
-                        const speedIndexBadgeText = formatSpeedIndexTreasureBadge(
-                          speedIndexTreasure,
-                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
-                          systemMark,
-                          isDangerPop
-                        )
+                        const speedIndexBadgeText = null as string | null
                         const heavyTurfPci = evaluation.heavyTurfPci
-                        const heavyTurfPciBadge = formatHeavyTurfPciBadge(
-                          heavyTurfPci,
-                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
-                          systemMark,
-                          isDangerPop
-                        )
-                        const paceTreasureBadge = formatPaceTreasureBadge(
-                          evaluation.paceTreasure,
-                          { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
-                          systemMark,
-                          isDangerPop
-                        )
+                        const heavyTurfPciBadge = null as ReturnType<typeof formatHeavyTurfPciBadge>
+                        const paceTreasureBadge = null as ReturnType<typeof formatPaceTreasureBadge>
                         const reboundBadge = formatReboundFrontRunnerBadge(
                           evaluation.reboundFrontRunner,
                           { popularity: displayPopularity, winOdds: displayWinOdds, scratched: horse.scratched },
@@ -2919,7 +2900,11 @@ function pushRaceHistory(id: string) {
                           isMinefield,
                         })
                         const cushionPed = evaluation.cushionPedigree
-                        const cushionBadge = formatCushionPedigreeBadge(cushionPed)
+                        const cushionBadge = null as ReturnType<typeof formatCushionPedigreeBadge>
+                        void firstTimeTreasure
+                        void speedIndexTreasure
+                        void heavyTurfPci
+                        void cushionPed
                         const isDangerPopRescued = isDangerPop && RESCUED_TOP_MARKS.has(systemMark)
                         return (
                           <>
@@ -3415,33 +3400,14 @@ function pushRaceHistory(id: string) {
                               rowMark === "▲" || rowMark === "☆"
                             )
                             const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
+                            // 柱5：廃止特注バッジ5種はUI出力を完全停止（存続30項目のみ表示）
                             const firstTimeTreasure = evaluation.firstTimeTreasure
-                            const firstTimeBadgeText = formatFirstTimeTreasureBadge(
-                              firstTimeTreasure,
-                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
-                              systemMark,
-                              isDangerPop
-                            )
+                            const firstTimeBadgeText = null as string | null
                             const speedIndexTreasure = evaluation.speedIndexTreasure
-                            const speedIndexBadgeText = formatSpeedIndexTreasureBadge(
-                              speedIndexTreasure,
-                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
-                              systemMark,
-                              isDangerPop
-                            )
+                            const speedIndexBadgeText = null as string | null
                             const heavyTurfPci = evaluation.heavyTurfPci
-                            const heavyTurfPciBadge = formatHeavyTurfPciBadge(
-                              heavyTurfPci,
-                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
-                              systemMark,
-                              isDangerPop
-                            )
-                            const paceTreasureBadge = formatPaceTreasureBadge(
-                              evaluation.paceTreasure,
-                              { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
-                              systemMark,
-                              isDangerPop
-                            )
+                            const heavyTurfPciBadge = null as ReturnType<typeof formatHeavyTurfPciBadge>
+                            const paceTreasureBadge = null as ReturnType<typeof formatPaceTreasureBadge>
                             const reboundBadge = formatReboundFrontRunnerBadge(
                               evaluation.reboundFrontRunner,
                               { popularity: rowOdds.popularity, winOdds: rowOdds.winOdds, scratched: horse.scratched },
@@ -3468,7 +3434,11 @@ function pushRaceHistory(id: string) {
                               isMinefield,
                             })
                             const cushionPed = evaluation.cushionPedigree
-                            const cushionBadge = formatCushionPedigreeBadge(cushionPed)
+                            const cushionBadge = null as ReturnType<typeof formatCushionPedigreeBadge>
+                            void firstTimeTreasure
+                            void speedIndexTreasure
+                            void heavyTurfPci
+                            void cushionPed
                             const isDangerPopRescued = isDangerPop && RESCUED_TOP_MARKS.has(systemMark)
                             return (
                               <>

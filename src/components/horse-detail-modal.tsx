@@ -1153,7 +1153,8 @@ export function HorseDetailModal({
                 const effectiveMark = systemMark !== undefined ? systemMark : mark
                 const coldCnt = recoveryHitCount(evaluation)
                 const isDangerPop = isDangerPopularHorse(horse.popularity, coldCnt, hasJockeyGateDanger, horse.winOdds, rescueCtx)
-                const pt = formatPaceTreasureBadge(evaluation.paceTreasure, horse, effectiveMark, isDangerPop)
+                const pt = null as ReturnType<typeof formatPaceTreasureBadge>
+                void formatPaceTreasureBadge
                 if (!pt) return null
                 const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
                 return (
@@ -1293,8 +1294,9 @@ export function HorseDetailModal({
               ) : null}
               {(() => {
                 const cp = evaluation.cushionPedigree
-                if (!cp || !cp.eligible) return null
-                const cpBadge = formatCushionPedigreeBadge(cp)
+                const cpBadge = null as ReturnType<typeof formatCushionPedigreeBadge>
+                void formatCushionPedigreeBadge
+                if (!cp || !cp.eligible || !cpBadge) return null
                 if (!cpBadge && cp.items.length === 0) return null
                 return (
                   <div

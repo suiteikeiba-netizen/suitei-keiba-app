@@ -1855,7 +1855,9 @@ export function buildForecast(
   entries: RaceEntry[],
   aiPrediction?: RaceAiPredictionBundle | null
 ): RaceForecast {
-  const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
+  const upsetTier =
+    rows.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
+    effectiveUpsetTier(diagnosis, aiPrediction)
   const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
   const marks = selectMarks(rows, aiPrediction, {
     surface: race.surface,

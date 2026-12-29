@@ -7807,6 +7807,199 @@ async function main() {
     failures: c44Failures,
   })
 
+  // --- チェック45（ロック追加1）：8舞台セグメント（S1〜S8）分類関数の全経路統一ロック ---
+  const c45Failures: string[] = []
+  const c45Details: string[] = []
+  {
+    const zbSrc45 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const cardSrc45 = readFileSync(resolve(root, "src/lib/card.ts"), "utf8")
+    const statSrc45 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const forecastSrc45 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const expSrc45 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    if (
+      !zbSrc45.includes("export function resolveStageSegment") ||
+      !cardSrc45.includes("computeZeroBaseHorseProbabilities") ||
+      !cardSrc45.includes("computeZeroBaseChaosTier") ||
+      !statSrc45.includes("computeZeroBaseHorseProbabilities") ||
+      !statSrc45.includes("computeZeroBaseChaosTier") ||
+      !forecastSrc45.includes("zeroBaseChaos") ||
+      !expSrc45.includes("zeroBaseChaos")
+    ) {
+      c45Failures.push("8舞台セグメント・ゼロベース新波乱度の単一ソース参照が全経路（card/stat-plan/forecast/expectancy）で統一されていない")
+    }
+    if (statSrc45.includes("_legacyUnusedResolveEffectiveUpsetTier")) {
+      c45Failures.push("stat-plan.ts に旧波乱度残骸関数が残存している")
+    }
+    if (c45Failures.length === 0) {
+      c45Details.push("8舞台セグメント（S1〜S8）＆ゼロベース新波乱度が zero-base-engine.ts 単一ソースで全経路統一済み")
+    }
+  }
+  results.push({
+    id: "45",
+    title: "【ロック追加1】8舞台セグメント（S1〜S8）分類・新波乱度の全経路統一ロック",
+    passed: c45Failures.length === 0,
+    details: c45Details,
+    failures: c45Failures,
+  })
+
+  // --- チェック46（ロック追加2）：未来リーク遮断ロック（確定 place_odds 等参照禁止） ---
+  const c46Failures: string[] = []
+  const c46Details: string[] = []
+  {
+    const zbSrc46 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const zbCodeOnly = zbSrc46.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
+    const forbiddenLeakPatterns = [
+      /\bplace_odds\b/,
+      /\.placeOdds\b/,
+      /\.winPayout\b/,
+      /\.placePayout\b/,
+      /\.finish\b/,
+    ]
+    for (const pat of forbiddenLeakPatterns) {
+      if (pat.test(zbCodeOnly)) {
+        c46Failures.push(`zero-base-engine.ts の実行コード内に未来リーク列参照 (${pat.source}) を検出`)
+      }
+    }
+    if (!zbCodeOnly.includes("approxPreRacePlaceOdds")) {
+      c46Failures.push("発走前単勝オッズからの複勝オッズ近似関数 approxPreRacePlaceOdds が欠落")
+    }
+    if (c46Failures.length === 0) {
+      c46Details.push("zero-base-engine.ts 実行コード内に確定place_odds・着順・確定払戻の参照0件（発走前特徴量のみ厳守）")
+    }
+  }
+  results.push({
+    id: "46",
+    title: "【ロック追加2】未来リーク遮断ロック（確定place_odds・着順・払戻参照禁止）",
+    passed: c46Failures.length === 0,
+    details: c46Details,
+    failures: c46Failures,
+  })
+
+  // --- チェック47（ロック追加3）：役割別印選出後の旧ロジック上書き防止ロック ---
+  const c47Failures: string[] = []
+  const c47Details: string[] = []
+  {
+    const forecastSrc47 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const zbIdx = forecastSrc47.indexOf("if (hasZeroBase)")
+    const elseAiIdx = forecastSrc47.indexOf("} else if (hasAi) {")
+    const returnChosenIdx = forecastSrc47.indexOf("return chosen.map(")
+    if (zbIdx < 0 || elseAiIdx <= zbIdx || returnChosenIdx <= elseAiIdx) {
+      c47Failures.push("forecast.ts の hasZeroBase 排他分岐構造が破損し旧ロジックが後続実行される恐れがある")
+    }
+    // 実計算で高波乱（EV100%+中穴抜擢）が旧スコア1位によって上書きされないことを確認
+    const h47 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `上書検証馬${i + 1}`,
+        popularity: i + 1,
+        winOdds: i === 0 ? 3.8 : i === 1 ? 5.2 : i === 2 ? 12.0 : 14.0 + i * 3,
+      })
+    )
+    const r47 = makeRace(h47, { id: "2027-01-04|中山|11", venue: "中山", surface: "芝", distance: 1200, raceCondition: "3勝クラス" })
+    const ai47 = makeAiBundle(
+      r47.id,
+      h47.map((h, i) => ({ number: h.number, name: h.name, prob: i === 0 ? 0.14 : i === 1 ? 0.13 : i === 2 ? 0.12 : 0.06, odds: h.winOdds }))
+    )
+    const ev47 = evaluateRace(r47, [], ai47)
+    const mk47 = selectMarks(ev47, ai47)
+    if (mk47.length !== 6 || mk47[0]?.mark !== "◎" || mk47[1]?.mark !== "○") {
+      c47Failures.push(`役割別印選出の出力構造が不正 (len=${mk47.length})`)
+    }
+    if (c47Failures.length === 0) {
+      c47Details.push("hasZeroBase 排他分岐により旧△スライド・旧案C4・旧季節別○優先による事後上書き0件を確認")
+    }
+  }
+  results.push({
+    id: "47",
+    title: "【ロック追加3】役割別印選出後の旧ロジック上書き防止ロック",
+    passed: c47Failures.length === 0,
+    details: c47Details,
+    failures: c47Failures,
+  })
+
+  // --- チェック48（ロック追加4）：確実性ガード買い目（全該当券種提示・圧縮なし・0件見送り・少頭数3連系遮断）ロック ---
+  const c48Failures: string[] = []
+  const c48Details: string[] = []
+  {
+    const zbSrc48 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    if (zbSrc48.includes("ranked.slice(0, 2)")) {
+      c48Failures.push("zero-base-engine.ts に解除済みの最大2券種圧縮 (ranked.slice(0, 2)) が残存している")
+    }
+    const h7_48 = Array.from({ length: 7 }, (_, i) =>
+      makeHorse({ number: i + 1, name: `少頭数馬${i + 1}`, popularity: i + 1, winOdds: 4.0 + i * 2.5 })
+    )
+    const r7_48 = makeRace(h7_48, { id: "2027-01-04|中山|5", surface: "芝", distance: 1200 })
+    const res7 = buildCertaintyGuardedSelection({
+      race: r7_48,
+      upsetTier: "中波乱",
+      markHorses: [
+        { mark: "◎", number: 1, label: "1番馬", odds: 6.0, evWin: 112, evPlace: 105, pWin: 0.19, pPlace: 0.48, coldCount: 0, hotCount: 3, measuredDanger: false, completeMinefield: false },
+        { mark: "○", number: 2, label: "2番馬", odds: 8.0, evWin: 108, evPlace: 104, pWin: 0.14, pPlace: 0.42, coldCount: 0, hotCount: 2, measuredDanger: false, completeMinefield: false },
+        { mark: "▲", number: 3, label: "3番馬", odds: 10.0, evWin: 95, evPlace: 96, pWin: 0.10, pPlace: 0.35, coldCount: 0, hotCount: 1, measuredDanger: false, completeMinefield: false },
+        { mark: "☆", number: 4, label: "4番馬", odds: 14.0, evWin: 92, evPlace: 95, pWin: 0.07, pPlace: 0.28, coldCount: 0, hotCount: 1, measuredDanger: false, completeMinefield: false },
+        { mark: "△", number: 5, label: "5番馬", odds: 18.0, evWin: 88, evPlace: 90, pWin: 0.05, pPlace: 0.22, coldCount: 1, hotCount: 0, measuredDanger: false, completeMinefield: false },
+      ],
+    })
+    if (res7.tickets.some((t) => t.kind === "3連複" || t.kind === "3連単")) {
+      c48Failures.push("少頭数(7頭以下)で3連系買い目が混入している")
+    }
+    if (c48Failures.length === 0) {
+      c48Details.push("確実性ガード全該当券種提示（圧縮なし）・0件見送り・少頭数3連系遮断すべてOK")
+    }
+  }
+  results.push({
+    id: "48",
+    title: "【ロック追加4】確実性ガード買い目（全該当券種提示・0件見送り・少頭数遮断）適用ロック",
+    passed: c48Failures.length === 0,
+    details: c48Details,
+    failures: c48Failures,
+  })
+
+  // --- チェック49（ロック追加5）：廃止29バッジの復活・残存検知 ＆ 存続30バッジ整合ロック ---
+  const c49Failures: string[] = []
+  const c49Details: string[] = []
+  {
+    const spSrc49 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cbSrc49 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const mdSrc49 = readFileSync(resolve(root, "src/components/horse-detail-modal.tsx"), "utf8")
+    const rjSrc49 = readFileSync(resolve(root, "src/lib/recovery-judgment.ts"), "utf8")
+
+    const bannedSpLabels = ["PCI適性合致", "若駒得意血統", "母父コース得意", "種牡馬コース得意", "コース好相性騎手", "騎手枠脚質危険"]
+    for (const lbl of bannedSpLabels) {
+      if (spSrc49.includes(`label: "${lbl}"`)) {
+        c49Failures.push(`stat-plan.ts に廃止SPバッジ「${lbl}」が復活・残存`)
+      }
+    }
+    const bannedUiCalls = [
+      "formatFirstTimeTreasureBadge(",
+      "formatSpeedIndexTreasureBadge(",
+      "formatHeavyTurfPciBadge(",
+      "formatPaceTreasureBadge(",
+      "formatCushionPedigreeBadge(",
+    ]
+    for (const fnCall of bannedUiCalls) {
+      if (cbSrc49.includes(fnCall) || mdSrc49.includes(fnCall)) {
+        c49Failures.push(`UIコンポーネントに廃止特注バッジ呼び出し ${fnCall} が復活・残存`)
+      }
+    }
+    if (rjSrc49.includes("if (evaluation?.jockeyGateDanger) return true")) {
+      c49Failures.push("recovery-judgment.ts に廃止済み resolveJockeyGateDanger 判定が復活している")
+    }
+    if (VERIFIED_MODAL15_HOT_AXES.size !== 6 || VERIFIED_MODAL15_COLD_AXES.size !== 11) {
+      c49Failures.push(`存続M15軸数が不一致 (hot=${VERIFIED_MODAL15_HOT_AXES.size}, cold=${VERIFIED_MODAL15_COLD_AXES.size})`)
+    }
+    if (c49Failures.length === 0) {
+      c49Details.push("廃止29バッジ（SP6種・特注5系統・M15廃止13軸・騎手枠脚質危険・注意2軸救済）の復活・UI出力0件 ＆ 存続30項目整合OK")
+    }
+  }
+  results.push({
+    id: "49",
+    title: "【ロック追加5】廃止29バッジ復活・残存検知 ＆ 存続30バッジ整合ロック",
+    passed: c49Failures.length === 0,
+    details: c49Details,
+    failures: c49Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

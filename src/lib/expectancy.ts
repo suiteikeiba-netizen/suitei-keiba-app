@@ -261,7 +261,10 @@ export function topExpectancyByRace(
     const raceMarks = selectMarks(evaluated, aiBundle, {
       surface: race.surface,
       distance: race.distance,
-      chaosLevel: aiBundle?.racePrediction?.upsetTier ?? undefined,
+      chaosLevel:
+        evaluated.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
+        aiBundle?.racePrediction?.upsetTier ??
+        undefined,
       venue: race.venue,
       trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
       meetingDate: race.meetingDate,
