@@ -1,6 +1,6 @@
 // [LOCKED CORE LOGIC] AIスコア・印・判定・買い目・集計・ロック処理の心臓部。UI修正時の変更厳禁。
 /**
- * 2027 8舞台ゼロベース予測モデル・ゼロベース新波乱度・役割別動的印選出・確実性ガード買い目（最大2券種圧縮）
+ * 2027 8舞台ゼロベース予測モデル・ゼロベース新波乱度・役割別動的印選出・確実性ガード買い目（全該当券種提示）
  * 単一ソースモジュール（ルートA全経路: route.ts / expectancy.ts / freeze-marks.ts 共通参照）。
  * 発走前確定特徴量のみ使用（確定place_odds等の未来リーク厳禁）。
  */
@@ -640,10 +640,10 @@ type MarkHorseRef = {
 }
 
 /**
- * 柱4：確実性ガード通過買い目生成 ＆ 最大2券種圧縮。
+ * 柱4：確実性ガード通過買い目生成（圧縮なし・全該当券種提示）。
  * 5年n>=150R・OOS n>=50R・上位1%配当トリム回収率>=98.0%・5年＆OOS双方>=102.0%を
  * 通過した本物の確実性条件（ベース29ルール＋中波乱・高波乱動的切替3連複・3連単）のみを採用。
- * 1レース内で複数条件が成立した場合は最も期待値・安定度の高い最大2券種へ圧縮。
+ * 1券種のみ該当ならその1券種を、複数券種該当なら該当全券種を圧縮なしで提示する。
  * 0件のレースは見送りとする。
  */
 export function buildCertaintyGuardedSelection(args: {
@@ -883,7 +883,7 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
-  // 1券種につき最上位1ルールを採用し、全券種から「期待値(トリム回収率)×安定度」最上位の最大2券種へ圧縮
+  // 1券種につき最上位1ルールを採用し、確実性ガード通過の全該当券種を圧縮なしで提示する
   const bestByKind = new Map<CertaintyTicketKind, CertaintyRuleHit>()
   for (const hit of hits) {
     const prev = bestByKind.get(hit.kind)
@@ -899,10 +899,10 @@ export function buildCertaintyGuardedSelection(args: {
       b.trimmedRoi * 0.6 + b.stabilityScore * 0.4 - (a.trimmedRoi * 0.6 + a.stabilityScore * 0.4) ||
       b.trimmedRoi - a.trimmedRoi
   )
-  const selectedRules = ranked.slice(0, 2)
+  const selectedRules = ranked
   const tickets = selectedRules.flatMap((r) => r.tickets)
   const kindsText = selectedRules.map((r) => `${r.kind}${r.tickets.length}点`).join("・")
-  const summary = `【確実性ガード通過・${selectedRules.length}券種圧縮】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
+  const summary = `【確実性ガード通過・全${selectedRules.length}券種提示】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
 
   return {
     active: true,

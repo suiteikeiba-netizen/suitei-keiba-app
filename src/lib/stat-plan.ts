@@ -2431,7 +2431,7 @@ export function buildStatBoard(
     }
   }
 
-  // 柱4：確実性ガード通過買い目生成 ＆ 最大2券種圧縮（0件見送り）
+  // 柱4：確実性ガード通過買い目生成（圧縮なし・全該当券種提示、0件見送り）
   const zbProbsForPlan = computeZeroBaseHorseProbabilities(
     race,
     signals.map((sig) => ({

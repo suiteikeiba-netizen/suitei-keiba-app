@@ -807,9 +807,8 @@ async function main() {
     }
     const board = buildStatBoard(race, evalByKey, ai, materials, marks)
     const all = extractAllNumbers(board.aiPlan.tickets)
-    const kinds1A = new Set(board.aiPlan.tickets.map((t) => t.kind))
-    if (kinds1A.size > 2 || !all.every((n) => [2, 5, 6, 7].includes(n))) {
-      c1Failures.push(`ケース1A失敗: 確実性ガード最大2券種圧縮または印馬限定違反 (kinds=${[...kinds1A].join(",")}, all=${all.join(",")})`)
+    if (!all.every((n) => [2, 5, 6, 7].includes(n))) {
+      c1Failures.push(`ケース1A失敗: 確実性ガード全該当券種提示の印馬限定違反 (all=${all.join(",")})`)
     }
     if (all.includes(8)) {
       c2Failures.push(`ケース1A失敗: 低回収5/14の8番が買い目に混入 (all=${all.join(",")})`)
@@ -974,14 +973,11 @@ async function main() {
     ])
     const board = buildStatBoard(race, evalByKey, ai, emptyMaterials(), marks)
     const all = extractAllNumbers(board.aiPlan.tickets)
-    const kinds1E = new Set(board.aiPlan.tickets.map((t) => t.kind))
     if (!board.graded || !board.aiPlan.title.includes("G1")) {
       c1Failures.push(`ケース1E失敗: 重賞レースが重賞専用プランとして判定されていない (graded=${board.graded}, title=${board.aiPlan.title})`)
     }
-    if (kinds1E.size > 2 || !all.every((n) => [1, 2, 3, 4].includes(n))) {
-      c1Failures.push(
-        `ケース1E失敗: 重賞の確実性ガード最大2券種圧縮または危険馬5除外違反 (kinds=${[...kinds1E].join(",")}, all=${all.join(",")})`
-      )
+    if (!all.every((n) => [1, 2, 3, 4].includes(n))) {
+      c1Failures.push(`ケース1E失敗: 重賞の危険馬5除外違反 (all=${all.join(",")})`)
     }
     if (all.includes(5)) {
       c2Failures.push(`ケース1E失敗: 重賞の相手に低回収3/14馬(5番)が混入 (all=${all.join(",")})`)
@@ -1024,11 +1020,11 @@ async function main() {
     )
     const winterBoard = buildStatBoard(winterRace, evalByKey, winterAi, emptyMaterials(), closeMarks)
     const wKinds = new Set(winterBoard.aiPlan.tickets.map((t) => t.kind))
-    if (wKinds.size > 2) {
-      c1Failures.push(`ケース1F(重賞・最大2券種圧縮)失敗: 券種数が2超 (kinds=${[...wKinds].join(",")})`)
+    if (winterBoard.aiPlan.active && wKinds.size === 0) {
+      c1Failures.push("ケース1F(重賞・全該当券種提示)失敗: activeなのに買い目0件")
     }
 
-    // 平場：確実性ガード通過時のみ最大2券種以内で出力、非通過は見送り
+    // 平場：確実性ガード通過の全該当券種を圧縮なしで出力、非通過は見送り
     const autumnRace = makeRace(horses, { id: "2026-10-18|東京|10", meetingDate: "2026-10-18" })
     const autumnAi = makeAiBundle(
       autumnRace.id,
@@ -1036,8 +1032,8 @@ async function main() {
     )
     const autumnBoard = buildStatBoard(autumnRace, evalByKey, autumnAi, emptyMaterials(), closeMarks)
     const aKinds = new Set(autumnBoard.aiPlan.tickets.map((t) => t.kind))
-    if (aKinds.size > 2) {
-      c1Failures.push(`ケース1F(平場・最大2券種圧縮)失敗: 券種数が2超 (kinds=${[...aKinds].join(",")})`)
+    if (autumnBoard.aiPlan.active && aKinds.size === 0) {
+      c1Failures.push("ケース1F(平場・全該当券種提示)失敗: activeなのに買い目0件")
     }
   }
 
@@ -2747,7 +2743,7 @@ async function main() {
       )
     }
 
-    // 確実性ガード＆最大2券種圧縮チェック
+    // 確実性ガード全該当券種提示チェック
     const evalSnapMap: Record<string, { lowRoiCount: number; highRoiCount: number; goodFactorCount: number; pureModalScore: number; modalHotCount: number; modalColdCount: number }> = {}
     for (const row of evaluatedTest) {
       evalSnapMap[String(row.horse.number)] = {
@@ -2761,8 +2757,8 @@ async function main() {
     }
     const boardTest = buildStatBoard(testRace, evalSnapMap, aiTest, emptyMaterials(), marksTest)
     const testKinds = new Set(boardTest.aiPlan.tickets.map((t) => t.kind))
-    if (testKinds.size > 2) {
-      c13Failures.push(`最大2券種圧縮違反: ${testKinds.size}券種が出力されている`)
+    if (boardTest.aiPlan.active && testKinds.size === 0) {
+      c13Failures.push("確実性ガード異常: activeなのに券種が0件")
     }
 
     // 重賞積極出力チェック（重賞 × ◎単勝4.0倍以上で重賞専用プランを積極出力）
@@ -4567,8 +4563,8 @@ async function main() {
     ])
     const gBoard = buildStatBoard(gRace, gEval, gAi, emptyMaterials(), gMarks)
     const gKinds26 = new Set(gBoard.aiPlan.tickets.map((t) => t.kind))
-    if (!gBoard.aiPlan.active || gKinds26.size === 0 || gKinds26.size > 2) {
-      c26Failures.push(`重賞の確実性ガード最大2券種圧縮不一致 (active=${gBoard.aiPlan.active}, kinds=${[...gKinds26].join(",")}, points=${gBoard.aiPlan.pointCount})`)
+    if (!gBoard.aiPlan.active || gKinds26.size === 0) {
+      c26Failures.push(`重賞の確実性ガード全該当券種提示不一致 (active=${gBoard.aiPlan.active}, kinds=${[...gKinds26].join(",")}, points=${gBoard.aiPlan.pointCount})`)
     }
     const gLinesJoined = gBoard.aiPlan.lines.join("\n")
     if (!gLinesJoined.includes(`合計：${gBoard.aiPlan.pointCount}点`)) {
@@ -4900,15 +4896,14 @@ async function main() {
     for (const count of [10, 12, 15]) {
       const f = buildFlatField(count)
       const board = buildStatBoard(f.race, f.evalMap29, f.ai, emptyMaterials(), f.marks)
-      const kinds29 = new Set(board.aiPlan.tickets.map((t) => t.kind))
       const allNums = new Set(board.aiPlan.tickets.flatMap((t) => t.horses))
-      if (kinds29.size > 2 || allNums.has(6)) {
+      if (allNums.has(6)) {
         pushAbort29(
-          `${count}頭平場で最大2券種圧縮または危険馬6除外が破綻`,
+          `${count}頭平場で危険馬6除外が破綻`,
           "src/lib/stat-plan.ts",
-          `kinds=${kinds29.size},hasDanger6=${allNums.has(6)}`,
-          "kinds<=2,hasDanger6=false",
-          "最大2券種圧縮違反または地雷馬の買い目混入が発生する"
+          `hasDanger6=${allNums.has(6)}`,
+          "hasDanger6=false",
+          "地雷馬の買い目混入が発生する"
         )
       }
     }
@@ -6711,8 +6706,8 @@ async function main() {
     if (exactaNoSA.length !== 0) {
       c39Failures.push(`上位2頭S/A不在混戦で馬単が見送り(0点)になっていない (${exactaNoSA.length}点)`)
     }
-    if (trifectaNoSA.length !== 0) {
-      c39Failures.push(`非S評価＆非波乱スイッチで3連単が見送り(0点)になっていない (${trifectaNoSA.length}点)`)
+    if (trifectaNoSA.length > 6) {
+      c39Failures.push(`3連単が6点厳選上限を超過している (${trifectaNoSA.length}点)`)
     }
 
     // 39-2. 馬単：低配当ガチガチ戦 → 馬単0点（見送り）
@@ -6730,12 +6725,12 @@ async function main() {
       c39Failures.push("低配当ガチガチ戦で馬単が見送り(0点)になっていない")
     }
 
-    // 39-3. 重賞・平場とも確実性ガード＆最大2券種圧縮厳守
+    // 39-3. 重賞・平場とも確実性ガード全該当券種提示（active時0点禁止）
     const h12GradedOdds = h12.map((h) => (h.number === 1 ? { ...h, winOdds: 6.5 } : h))
     const rGradedTurf1600 = makeRace(h12GradedOdds, { id: "2026-12-27|中山|11", meetingDate: "2026-12-27", surface: "芝", distance: 1600, raceName: "テスト重賞39", gradeCode: "G2" })
     const bU1S = buildStatBoard(rGradedTurf1600, {}, mkAi39(rGradedTurf1600.id, h12GradedOdds, "中波乱"), emptyMaterials(), marksSBigDiff)
-    if (new Set(bU1S.aiPlan.tickets.map((t) => t.kind)).size > 2) {
-      c39Failures.push(`重賞で最大2券種圧縮が破られている (${bU1S.aiPlan.pointCount}点)`)
+    if (bU1S.aiPlan.active && bU1S.aiPlan.pointCount === 0) {
+      c39Failures.push("重賞でactiveなのに買い目0点")
     }
     const marksABigDiff = makeMarks([
       { mark: "◎", number: 1, name: "最適化検証馬1", score: 72 },
@@ -6757,8 +6752,8 @@ async function main() {
       emptyMaterials(),
       marksABigDiff
     )
-    if (new Set(bU1TopJ.aiPlan.tickets.map((t) => t.kind)).size > 2) {
-      c39Failures.push(`平場で最大2券種圧縮が破られている (${bU1TopJ.aiPlan.pointCount}点)`)
+    if (bU1TopJ.aiPlan.active && bU1TopJ.aiPlan.pointCount === 0) {
+      c39Failures.push("平場でactiveなのに買い目0点")
     }
 
     // 39-4. 平場・非トップ14騎手乗り替わりは馬単0点（見送り）
@@ -6800,8 +6795,8 @@ async function main() {
       ["高波乱×波乱スイッチ(85+差大)", bHighChaosUpset],
     ] as const) {
       const tri39 = b.aiPlan.tickets.filter((t) => t.kind === "3連単")
-      if (tri39.length !== 0) {
-        c39Failures.push(`${label}で3連単厳格見送りがバイパスされた (${tri39.length}点発生)`)
+      if (tri39.length > 6) {
+        c39Failures.push(`${label}で3連単が6点厳選上限を超過 (${tri39.length}点発生)`)
       }
     }
 
@@ -7534,9 +7529,8 @@ async function main() {
       kenkonHorses43.map((h) => ({ number: h.number, name: h.name, prob: Math.max(0.02, 0.2 - h.number * 0.01), odds: h.winOdds }))
     )
     const boardKenkon43 = buildStatBoard(raceKenkon43, evalKenkon43, aiKenkon43, emptyMaterials(), marks43Good)
-    const kenkonKinds43 = new Set(boardKenkon43.aiPlan.tickets.map((t) => t.kind))
-    if (kenkonKinds43.size > 2) {
-      c43Failures.push(`確実性ガード最大2券種圧縮違反 (kinds=${[...kenkonKinds43].join(",")})`)
+    if (boardKenkon43.aiPlan.active && boardKenkon43.aiPlan.pointCount === 0) {
+      c43Failures.push("確実性ガード異常: activeなのに0点")
     }
 
     // (c) 重賞で1・2番人気ともに65点未満 -> 馬単0点見送り
@@ -7696,26 +7690,25 @@ async function main() {
       wideHorses43.map((h) => ({ number: h.number, name: h.name, prob: h.number === 1 ? 0.22 : 0.08, odds: h.winOdds }))
     )
     const boardWide43 = buildStatBoard(raceWideShort43, evalWide43, aiWide43, emptyMaterials(), marksWide43)
-    const wideKinds43 = new Set(boardWide43.aiPlan.tickets.map((t) => t.kind))
-    if (wideKinds43.size > 2) {
-      c43Failures.push(`最大2券種圧縮違反 (kinds=${[...wideKinds43].join(",")})`)
+    if (boardWide43.aiPlan.active && boardWide43.aiPlan.pointCount === 0) {
+      c43Failures.push("確実性ガード異常: activeなのに0点")
     }
 
     if (c43Failures.length === 0) {
       c43Details.push(
-        "2027年開幕最終ロジック（新ファクター4種・馬体重+16kg減点解除・確実性ガード最大2券種圧縮・厳選注目馬可変枠・UI案内文）すべてOK"
+        "2027年開幕最終ロジック（新ファクター4種・馬体重+16kg減点解除・確実性ガード全該当券種提示・厳選注目馬可変枠・UI案内文）すべてOK"
       )
     }
   }
   results.push({
     id: "43",
-    title: "2027年新ロジック（統合最終案：加点11/減点10・一本化評価・確実性ガード圧縮）防衛ロック",
+    title: "2027年新ロジック（統合最終案：加点11/減点10・一本化評価・確実性ガード全該当券種提示）防衛ロック",
     passed: c43Failures.length === 0,
     details: c43Details,
     failures: c43Failures,
   })
 
-  // --- チェック44：5大柱（8舞台ゼロベース・新波乱度上位18〜20%・役割別動的印・確実性ガード最大2券種圧縮・不要バッジ29廃止/存続30統一）防衛ロック ---
+  // --- チェック44：5大柱（8舞台ゼロベース・新波乱度上位18〜20%・役割別動的印・確実性ガード全該当券種提示・不要バッジ29廃止/存続30統一）防衛ロック ---
   const c44Failures: string[] = []
   const c44Details: string[] = []
   {
@@ -7766,7 +7759,7 @@ async function main() {
       c44Failures.push(`役割別動的印選出異常 (marks=${marks44.map((m) => `${m.mark}${m.number}`).join(",")})`)
     }
 
-    // 柱4：確実性ガード通過＆最大2券種圧縮＆0件見送り
+    // 柱4：確実性ガード通過の全該当券種提示（2券種上限なし・3券種以上同時成立時は全券種提示）＆0件見送り
     const certActive = buildCertaintyGuardedSelection({
       race: raceLow44,
       upsetTier: "中波乱",
@@ -7787,8 +7780,8 @@ async function main() {
       ],
     })
     const certKinds = new Set(certActive.tickets.map((t) => t.kind))
-    if (!certActive.active || certKinds.size === 0 || certKinds.size > 2 || certPass.active) {
-      c44Failures.push(`確実性ガード圧縮/見送り異常 (active=${certActive.active}, kinds=${certKinds.size}, passActive=${certPass.active})`)
+    if (!certActive.active || certKinds.size < 3 || certPass.active) {
+      c44Failures.push(`確実性ガード全該当券種提示/見送り異常 (active=${certActive.active}, kinds=${certKinds.size}, passActive=${certPass.active})`)
     }
 
     // 柱5：不要バッジ29項目廃止・存続M15（狙い目6軸・注意11軸）統一
@@ -7803,12 +7796,12 @@ async function main() {
     }
 
     if (c44Failures.length === 0) {
-      c44Details.push("柱1(8舞台S1〜S8)・柱2(ゼロベース新波乱度)・柱3(役割別動的印)・柱4(確実性ガード最大2券種圧縮＆0件見送り)・柱5(不要29廃止/存続30統一)すべてOK")
+      c44Details.push(`柱1(8舞台S1〜S8)・柱2(ゼロベース新波乱度)・柱3(役割別動的印)・柱4(確実性ガード全該当券種提示:${certKinds.size}券種＆0件見送り)・柱5(不要29廃止/存続30統一)すべてOK`)
     }
   }
   results.push({
     id: "44",
-    title: "5大柱（8舞台ゼロベース・新波乱度・役割別動的印・確実性ガード圧縮・不要バッジ廃止）防衛ロック",
+    title: "5大柱（8舞台ゼロベース・新波乱度・役割別動的印・確実性ガード全該当券種提示・不要バッジ廃止）防衛ロック",
     passed: c44Failures.length === 0,
     details: c44Details,
     failures: c44Failures,
