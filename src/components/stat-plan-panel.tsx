@@ -9,7 +9,6 @@ type ParsedBetLine = {
 }
 
 const BET_LINE_PATTERN = /^【([^】]+)】\s*(.+?)\s*[（(](\d+点)[）)]$/
-const TRIFECTA_GROUP_PATTERN = /^1着\s*(\d+)\s*・\s*2着\s*(\d+)\s*・\s*3着\s*(.+)$/
 const HORSE_LIST_PATTERN = /^\d+(?:,\s*\d+)*$/
 
 function parseHorseColumns(line: string): string[][] | null {
@@ -27,34 +26,15 @@ function parseHorseColumns(line: string): string[][] | null {
   )
 }
 
-function sameHorseGroup(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false
-  const setA = new Set(a)
-  return setA.size === b.length && b.every((horse) => setA.has(horse))
-}
-
 function resolveBetTitle(rawTitle: string, bodyLines: string[]): string {
   if (bodyLines.length === 1) {
     const cols = parseHorseColumns(bodyLines[0]!)
-    if (cols) {
-      if (rawTitle.startsWith("3連複")) {
-        if (cols.length === 2) {
-          if (cols[0]!.length === 2 && cols[1]!.length >= 1) return "【3連複軸2頭流し】"
-          if (cols[0]!.length === 1 && cols[1]!.length >= 2) return "【3連複軸1頭流し】"
-        }
-        if (cols.length === 3) return "【3連複フォーメーション】"
+    if (cols && rawTitle.startsWith("3連複")) {
+      if (cols.length === 2) {
+        if (cols[0]!.length === 2 && cols[1]!.length >= 1) return "【3連複軸2頭流し】"
+        if (cols[0]!.length === 1 && cols[1]!.length >= 2) return "【3連複軸1頭流し】"
       }
-      if (rawTitle.startsWith("3連単")) {
-        if (cols.length === 2 && cols[0]!.length === 1 && cols[1]!.length >= 2) {
-          return "【3連単1着流し】"
-        }
-        if (cols.length === 3) {
-          if (cols[0]!.length === 1 && cols[1]!.length >= 2 && sameHorseGroup(cols[1]!, cols[2]!)) {
-            return "【3連単1着流し】"
-          }
-          return "【3連単フォーメーション】"
-        }
-      }
+      if (cols.length === 3) return "【3連複フォーメーション】"
     }
   }
   return `【${rawTitle}】`
@@ -68,30 +48,7 @@ function normalizeBetBody(body: string): string {
     .trim()
 }
 
-function parseTrifectaGroupLines(body: string): string[] | null {
-  const parts = body.split(/\s*／\s*/).filter(Boolean)
-  if (parts.length === 0) return null
-  const formatted: string[] = []
-  for (const part of parts) {
-    const match = TRIFECTA_GROUP_PATTERN.exec(part.trim())
-    if (!match) return null
-    const first = match[1]
-    const second = match[2]
-    const thirds = match[3]
-      .split(/\s*,\s*/)
-      .map((num) => num.trim())
-      .filter(Boolean)
-    if (thirds.length === 0) return null
-    formatted.push(`${first} － ${second} － ${thirds.join(", ")}（${thirds.length}点）`)
-  }
-  return formatted
-}
-
-function formatBetBodyLines(title: string, body: string): string[] {
-  if (title === "【3連単】") {
-    const grouped = parseTrifectaGroupLines(body)
-    if (grouped) return grouped
-  }
+function formatBetBodyLines(_title: string, body: string): string[] {
   if (body.includes("／")) {
     const split = body
       .split(/\s*／\s*/)

@@ -2970,7 +2970,7 @@ export function applyStatBadgesToEvaluated(
         prevRpci: horse.prevRpci ?? null,
         prevCorner4: horse.prevCorner4 ?? null,
         prevFieldSize: horse.prevFieldSize ?? null,
-        prevLast3fRank: horse.prevLast3fRank ?? null,
+        prevLast3fRank: entry.evaluation.prevLast3fRank ?? horse.prevLast3fRank ?? null,
         daysSincePrev: horse.daysSincePrev ?? null,
         isFirst3yoVsOlder: Boolean(entry.evaluation.v2027?.hasFirst3yoVsOlder),
         isMixedRace: inferIsMixedRace(race, race.kigoCode),

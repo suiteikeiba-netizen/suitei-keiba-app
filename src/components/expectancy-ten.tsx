@@ -107,12 +107,12 @@ function buildForecastXText(dateLabel: string, picks: ExpectancyPick[], phase: "
       : `【${dateLabel}】本日の高期待値・注目馬10選`
   const lead =
     phase === "update"
-      ? "最新オッズ反映後の鉄板軸5頭・妙味中穴5頭を更新"
-      : "鉄板軸5頭・妙味中穴5頭をAIデータで厳選"
+      ? "最新オッズ反映後の回収率100%超え伏兵・穴馬特注を更新"
+      : "回収率100%超え条件合致の伏兵・穴馬をAIデータで厳選"
   const body = [
     lead,
     ...topLines,
-    picks.length > 3 ? "ほか全10頭は画像一覧にて公開中" : "",
+    picks.length > 3 ? `ほか全${picks.length}頭は画像一覧にて公開中` : "",
   ]
     .filter(Boolean)
     .join("\n")
@@ -122,13 +122,13 @@ function buildForecastXText(dateLabel: string, picks: ExpectancyPick[], phase: "
 function buildForecastIgCaption(dateLabel: string, picks: ExpectancyPick[]) {
   const url = siteUrl()
   const lines = picks.slice(0, 10).map((pick) => {
-    const tierLabel = pick.tier === "teppan" ? "【鉄板軸】" : pick.tier === "chuan" ? "【妙味中穴】" : ""
+    const tierLabel = pick.tier === "chuan" ? "【伏兵特注】" : ""
     return `${pick.place}. ${tierLabel}${formatPickSeat(pick)}（${pick.rank}／${pick.score}）`
   })
   return [
-    `【${dateLabel}】本日の高期待値・注目馬10選`,
+    `【${dateLabel}】本日の高期待値・厳選注目馬（最大10頭）`,
     "",
-    "鉄板軸5頭・妙味中穴5頭をAIスコアと回収率データから厳選しました。",
+    "過去5年実測回収率100%超え条件合致の伏兵・穴馬を厳選しました。",
     "",
     ...lines,
     "",
@@ -162,7 +162,7 @@ function buildExpectancyXReplyText(
       .join("\n")
   }
   return [
-    `▼ 【${dateLabel}】注目馬10選（鉄板軸5頭・妙味中穴5頭）の詳細・最新オッズはこちら`,
+    `▼ 【${dateLabel}】厳選注目馬（回収率100%超え伏兵・穴馬特注）の詳細・最新オッズはこちら`,
     url || "",
     expectancyCaption(dateLabel, picks),
   ]
@@ -253,8 +253,8 @@ function ExpectancySnsModal({
         rendered.push({
           id: "expectancy-forecast-card",
           index: rendered.length + 1,
-          title: "本日の高期待値・注目馬10選カード（1080×1350）",
-          subtitle: "鉄板軸5頭・妙味中穴5頭の一覧カード",
+          title: "本日の高期待値・厳選注目馬カード（1080×1350）",
+          subtitle: "回収率100%超え伏兵・穴馬特注の一覧カード",
           filename: `high-expectancy-${slug}.png`,
           width: 1080,
           height: 1350,
@@ -573,8 +573,8 @@ function ExpectancySnsModal({
                       {activePhase === "result"
                         ? "確定着順・馬券内率・単複回収率をまとめた親ポストです（URLは2投稿目のツリー返信へ分離しています）。"
                         : activePhase === "update"
-                          ? "最新オッズ確定後の注目馬10選（鉄板軸5頭・妙味中穴5頭）の更新ポストです（URLは2投稿目のツリー返信へ分離しています）。"
-                          : "本日の注目馬10選（鉄板軸5頭・妙味中穴5頭）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
+                          ? "最新オッズ確定後の厳選注目馬（回収率100%超え伏兵・穴馬特注）の更新ポストです（URLは2投稿目のツリー返信へ分離しています）。"
+                          : "本日の厳選注目馬（回収率100%超え伏兵・穴馬特注）の紹介ポストです（URLは2投稿目のツリー返信へ分離しています）。"}
                     </p>
                   </div>
                   <div className="flex items-center gap-2">

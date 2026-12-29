@@ -5414,15 +5414,15 @@ async function main() {
     }
     if (
       !statPlanSrc31.includes("buildRoleTrioTickets") ||
-      !statPlanSrc31.includes("buildRoleTrifectaTickets") ||
+      statPlanSrc31.includes("buildRoleTrifectaTickets") ||
       ticketLinesSrc31.includes("box3Line")
     ) {
       pushAbort31(
-        "統一フォーメーション生成関数（buildRoleTrioTickets / buildRoleTrifectaTickets）が欠落、またはbox3Lineが残存",
+        "統一フォーメーション生成関数（buildRoleTrioTickets）が欠落、または廃止済み3連単生成関数・box3Lineが残存",
         "src/lib/stat-plan.ts / src/lib/ticket-lines.ts",
         `trio=${statPlanSrc31.includes("buildRoleTrioTickets")},trifecta=${statPlanSrc31.includes("buildRoleTrifectaTickets")},box3Line=${ticketLinesSrc31.includes("box3Line")}`,
-        "trio=true,trifecta=true,box3Line=false",
-        "3連複F2/F3および3連単T1の統一買い目生成が破綻する"
+        "trio=true,trifecta=false,box3Line=false",
+        "廃止済みの3連単自動生成または旧5頭BOXが復活してしまう"
       )
     }
 

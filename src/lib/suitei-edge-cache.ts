@@ -161,7 +161,7 @@ function suiteiEdgeAbnormalEmpty(url: URL, body: unknown): boolean {
       : []
     if (
       !days.some((day) => {
-        if (day.oddsPending || !Array.isArray(day.picks) || day.picks.length < 10) return false
+        if (day.oddsPending || !Array.isArray(day.picks) || day.picks.length === 0 || day.picks.length > 10) return false
         const uniq = new Set(day.picks.map((p) => `${p.venue ?? ""}|${p.raceNo ?? ""}`))
         return uniq.size === day.picks.length
       })
