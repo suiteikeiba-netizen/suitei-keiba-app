@@ -4629,13 +4629,14 @@ async function main() {
 
     const statPlanPanelSrc26 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
     if (
-      !statPlanPanelSrc26.includes('"【AI推奨・乾坤一擲3連複12点】"') ||
+      !statPlanPanelSrc26.includes('"【AI推奨】"') ||
       !statPlanPanelSrc26.includes('"【重賞専用プラン】"') ||
       !statPlanPanelSrc26.includes('"【全頭評価・見送り】"') ||
       !statPlanPanelSrc26.includes("【見送り判定・期待値保護】") ||
-      !statPlanPanelSrc26.includes("【回収率100%超え限定ルール】")
+      !statPlanPanelSrc26.includes("【確実性ガード限定ルール】") ||
+      !statPlanPanelSrc26.includes("乾坤一擲")
     ) {
-      c26Failures.push("stat-plan-panel.tsx の2027開幕最終見出し・見送り判定案内・回収率100%超え限定ルール解説が不足")
+      c26Failures.push("stat-plan-panel.tsx の最新見出し・見送り判定案内・確実性ガード限定ルール解説・乾坤一擲バッジが不足")
     }
     if (
       statPlanPanelSrc26.includes("3区分統計対象") ||
@@ -7328,8 +7329,8 @@ async function main() {
     if (statPlanSrc43.includes("resolveV2027ScoreAdjustment")) {
       c43Failures.push("src/lib/stat-plan.ts 側で resolveV2027ScoreAdjustment が重複呼び出しされている（一本化違反）")
     }
-    if (!statPlanSrc43.includes("applyV2027FinalExitGate")) {
-      c43Failures.push("src/lib/stat-plan.ts に最終見送りゲート applyV2027FinalExitGate が欠落している")
+    if (!statPlanSrc43.includes("buildCertaintyGuardedSelection")) {
+      c43Failures.push("src/lib/stat-plan.ts に確実性ガード出口 buildCertaintyGuardedSelection が欠落している")
     }
     if (!forecastSrc43.includes("isBadGoingGoldenCombo")) {
       c43Failures.push("src/lib/forecast.ts の印決定に道悪黄金コンボ優先順位が連動していない")
@@ -7998,6 +7999,71 @@ async function main() {
     passed: c49Failures.length === 0,
     details: c49Details,
     failures: c49Failures,
+  })
+
+  // --- チェック50（ロック追加6）：新「乾坤一擲」3連系限定バッジ表示 ＆ 旧乾坤一擲デッドコード除去ロック ---
+  const c50Failures: string[] = []
+  const c50Details: string[] = []
+  {
+    const spSrc50 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const v27Src50 = readFileSync(resolve(root, "src/lib/v2027-logic.ts"), "utf8")
+    const panelSrc50 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+
+    const forbiddenDeadTokens = [
+      "buildKenkon12TrioPlan",
+      "isKenkonFavUnstable",
+      "applyV2027FinalExitGate",
+      "kenkonTrio12",
+      "V2027_KENKON_TRIO_MAX_POINTS",
+      "V2027_KENKON_MIN_FIELD_SIZE",
+      "V2027_KENKON_MIN_FAV1_ODDS",
+    ]
+    for (const token of forbiddenDeadTokens) {
+      if (spSrc50.includes(token) || v27Src50.includes(token) || panelSrc50.includes(token)) {
+        c50Failures.push(`旧乾坤一擲デッドコード (${token}) が残存している`)
+      }
+    }
+    const forbiddenUiTokens = [
+      "board.upsetSwitch?.active",
+      "【AI推奨・乾坤一擲】",
+      "【AI推奨・乾坤一擲3連複12点】",
+      "【乾坤一擲・1・2人気切り3連複12点】",
+      "【乾坤一擲・中穴軸3連複】",
+    ]
+    for (const token of forbiddenUiTokens) {
+      if (panelSrc50.includes(token)) {
+        c50Failures.push(`stat-plan-panel.tsx に旧乾坤一擲誤表示分岐 (${token}) が残存している`)
+      }
+    }
+    if (
+      !panelSrc50.includes('parsed.title.startsWith("【3連複") || parsed.title.startsWith("【3連単")') ||
+      !panelSrc50.includes("const showKenkonBadge = isCertaintyPlan && isTripleTicket") ||
+      !panelSrc50.includes("乾坤一擲")
+    ) {
+      c50Failures.push("stat-plan-panel.tsx の新「乾坤一擲」3連系限定バッジ判定が欠落または破損している")
+    }
+
+    // ユニット検証：3連複・3連単のみ true、単勝・複勝・ワイド・馬連・馬単は false
+    const checkTriple = (title: string) => title.startsWith("【3連複") || title.startsWith("【3連単")
+    const shouldShow = ["【3連複軸2頭流し】", "【3連複フォーメーション】", "【3連単フォーメーション】", "【3連単】"]
+    const shouldHide = ["【単勝】", "【複勝】", "【ワイド】", "【馬連】", "【馬単】"]
+    for (const t of shouldShow) {
+      if (!checkTriple(t)) c50Failures.push(`3連系見出し ${t} が乾坤一擲バッジ対象外になっている`)
+    }
+    for (const t of shouldHide) {
+      if (checkTriple(t)) c50Failures.push(`単複・2連系見出し ${t} に乾坤一擲バッジが誤表示される`)
+    }
+
+    if (c50Failures.length === 0) {
+      c50Details.push("旧乾坤一擲デッドコード・誤表示分岐0件 ＆ 確実性ガード3連系（3連複・3連単）買い目上部限定「乾坤一擲」バッジ表示ロックOK")
+    }
+  }
+  results.push({
+    id: "50",
+    title: "【ロック追加6】新「乾坤一擲」3連系限定バッジ表示 ＆ 旧乾坤一擲デッドコード除去ロック",
+    passed: c50Failures.length === 0,
+    details: c50Details,
+    failures: c50Failures,
   })
 
   // --- 結果出力 ---

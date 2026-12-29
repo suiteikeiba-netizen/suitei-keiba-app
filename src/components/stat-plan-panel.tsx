@@ -76,39 +76,11 @@ function parseBetLine(line: string): ParsedBetLine | null {
 function formatRuleNoteToReadableReason(note: string): string {
   const trimmed = note.trim()
   if (!trimmed) return ""
-  if (trimmed === "重賞単勝1点") {
-    return "重賞 × 妙味本命◎（単勝4.0〜15.0倍前後）に合致したため単勝1点を出力"
-  }
-  if (trimmed === "中穴ワイド1点") {
-    return "中穴本命◎（単勝8.0〜30.0倍）× 前走逃げ・先行またはAI勝率1位に合致したためワイド1点（◎－○）を出力"
-  }
-  if (trimmed === "芝短距離波乱ワイド2点") {
-    return "芝短距離（1400m以下）× 1・2番人気とも不安条件に合致したためワイド2点（◎－▲☆）を出力"
-  }
-  if (trimmed === "重賞馬連3点") {
-    return "重賞 × 中穴本命◎またはハンデ戦・牝馬限定戦・ローカル6場の波乱条件に合致したため馬連3点（◎－○▲☆）を出力"
-  }
-  if (trimmed === "重賞馬単1着固定3点") {
-    return "重賞 × 中穴本命◎（単勝5.0〜20.0倍）に合致したため馬単1着固定3点（◎ → ○▲☆）を出力"
-  }
-  if (trimmed === "トップ14騎手替わり馬単3点") {
-    return "中穴本命◎（単勝8.0〜30.0倍）× トップ騎手強化乗り替わりに合致したため馬単1着固定3点（◎ → ○▲☆）を出力"
-  }
-  if (trimmed === "お宝3連複3点圧縮") {
-    return "中穴本命◎（単勝5.0〜20.0倍）× 新お宝サイン該当に合致したため3連複3点圧縮（◎－○－▲☆△）を出力"
-  }
-  if (trimmed.startsWith("乾坤一擲3連複12点")) {
-    const detail = /\(([^)]+)\)/.exec(trimmed)?.[1]
-    return detail
-      ? `1・2番人気不安 × 荒れ場条件（${detail}）に合致したため乾坤一擲3連複12点を出力`
-      : "1・2番人気不安 × 荒れ場条件に合致したため乾坤一擲3連複12点を出力"
-  }
   return trimmed
 }
 
 function resolveBetSelectionReasons(
   summary: string | undefined,
-  kenkonReasons: string[] | undefined,
   isLegacyLocked2026: boolean
 ): string[] {
   const raw = (summary ?? "").trim()
@@ -116,7 +88,10 @@ function resolveBetSelectionReasons(
     if (raw) return [raw]
     return ["2026年12月開催当時の旧ロジック確定ロック買い目です。"]
   }
-  const stripped = raw.replace(/^【回収率100%超え限定出力】\s*/, "").trim()
+  const stripped = raw
+    .replace(/^【確実性ガード通過[^】]*】\s*/, "")
+    .replace(/^【回収率100%超え限定出力】\s*/, "")
+    .trim()
   if (stripped) {
     const parts = stripped
       .split(/\s*／\s*/)
@@ -124,10 +99,7 @@ function resolveBetSelectionReasons(
       .filter(Boolean)
     if (parts.length > 0) return parts
   }
-  if (kenkonReasons && kenkonReasons.length > 0) {
-    return [`1・2番人気不安 × 荒れ場条件（${kenkonReasons.join("・")}）に合致したため乾坤一擲3連複12点を出力`]
-  }
-  return ["過去5年統計で回収率100%超えが実証された厳選条件に合致したため買い目を出力"]
+  return ["過去5年実測および直近2年（OOS）で回収率102%以上・トリム回収率98%以上を満たした確実性条件に合致したため買い目を出力"]
 }
 
 export function StatPlanPanel({
@@ -182,12 +154,13 @@ export function StatPlanPanel({
   const isDataPass = isCompletePassSelection(selected)
   const isGradedPass = selected.mode === "graded-pass"
   const isGraded = selected.mode === "graded"
-  const isKenkon12 = !isDataPass && !isGradedPass && !isGraded && Boolean(board.kenkonTrio12?.active)
-  const isKenkon = isKenkon12 || (!isDataPass && !isGradedPass && !isGraded && Boolean(board.upsetSwitch?.active))
   const isFullEvalPass = !isDataPass && !isGradedPass && !selected.plan.active
   const isLegacyLocked2026 = Boolean(lockStatus?.locked && raceDate && raceDate <= "2026-12-31")
+  const isCertaintyPlan =
+    !isLegacyLocked2026 &&
+    Boolean(selected.plan.active && selected.plan.summary.includes("【確実性ガード通過"))
   const selectionReasons = !isDataPass && !isGradedPass && selected.plan.active
-    ? resolveBetSelectionReasons(selected.plan.summary, board.kenkonTrio12?.reasons, isLegacyLocked2026)
+    ? resolveBetSelectionReasons(selected.plan.summary, isLegacyLocked2026)
     : []
 
   const headingTitle = isDataPass
@@ -198,13 +171,9 @@ export function StatPlanPanel({
         ? isGraded
           ? "【重賞・全頭評価・見送り】"
           : "【全頭評価・見送り】"
-        : isKenkon12
-          ? "【AI推奨・乾坤一擲3連複12点】"
-          : isKenkon
-            ? "【AI推奨・乾坤一擲】"
-            : isGraded
-              ? "【重賞専用プラン】"
-              : "【AI推奨】"
+        : isGraded
+          ? "【重賞専用プラン】"
+          : "【AI推奨】"
 
   return (
     <section
@@ -216,11 +185,9 @@ export function StatPlanPanel({
           "overflow-hidden rounded-xl border",
           isDataPass || isGradedPass
             ? "border-[#CBD5CE] bg-[#F8FAFC]"
-            : isKenkon
-              ? "border-[#C9A3A3] bg-[#FDFBFB]"
-              : isGraded
-                ? "border-[#1B4332]/40 bg-[#F4F8F5]"
-                : "border-[#B7791F]/30 bg-[#F8F9F6]",
+            : isGraded
+              ? "border-[#1B4332]/40 bg-[#F4F8F5]"
+              : "border-[#B7791F]/30 bg-[#F8F9F6]",
         )}
       >
         <div
@@ -230,11 +197,9 @@ export function StatPlanPanel({
               ? "border-b border-[#CBD5CE] bg-[#334155] text-white"
               : isGradedPass
                 ? "border-b border-[#1B4332]/30 bg-[#1E293B] text-[#FEF3C7]"
-                : isKenkon
-                  ? "border-b border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
-                  : isGraded
-                    ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
-                    : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
+                : isGraded
+                  ? "border-b border-[#1B4332]/20 bg-[#1B4332] text-[#FEF3C7]"
+                  : "border-b border-[#E2E8E4] bg-[#FDF6E7] text-[#975A16]",
           )}
         >
           <p className="w-full text-base leading-snug font-bold tracking-[0.04em] sm:text-lg">{headingTitle}</p>
@@ -281,28 +246,15 @@ export function StatPlanPanel({
                     </li>
                   )
                 }
-                const isSanrenpuku = parsed.title.startsWith("【3連複")
-                const trioBadgeLabel =
-                  !isGraded && isSanrenpuku
-                    ? isKenkon12
-                      ? "【乾坤一擲・1・2人気切り3連複12点】"
-                      : isKenkon
-                        ? "【乾坤一擲・中穴軸3連複】"
-                        : "【本命軸・王道3連複】"
-                    : null
+                const isTripleTicket =
+                  parsed.title.startsWith("【3連複") || parsed.title.startsWith("【3連単")
+                const showKenkonBadge = isCertaintyPlan && isTripleTicket
                 return (
                   <li key={line}>
-                    {trioBadgeLabel ? (
+                    {showKenkonBadge ? (
                       <div className="mb-1">
-                        <span
-                          className={cn(
-                            "inline-block rounded px-1.5 py-0.5 text-[10px] leading-none font-bold",
-                            isKenkon
-                              ? "border border-[#C9A3A3] bg-[#6E2C2C] text-[#FEF3C7]"
-                              : "border border-[#1B4332]/25 bg-[#E8F1EC] text-[#1B4332]",
-                          )}
-                        >
-                          {trioBadgeLabel}
+                        <span className="inline-block rounded border border-[#C9A3A3] bg-[#6E2C2C] px-2 py-0.5 text-[11px] leading-none font-bold tracking-[0.04em] text-[#FEF3C7]">
+                          乾坤一擲
                         </span>
                       </div>
                     ) : null}
@@ -340,7 +292,7 @@ export function StatPlanPanel({
             </p>
           ) : (
             <p className="mt-2.5 border-t border-[#E2E8E4]/80 pt-2 text-[11px] leading-5 text-[#64748B]">
-              【回収率100%超え限定ルール】過去5年検証（未知期間含む）で回収率100%超えが実証された条件（重賞単勝1点・中穴ワイド1〜2点・馬連3点・馬単3点・お宝3連複3点・1・2人気切り乾坤一擲3連複12点）のみ買い目を自動出力します。3連単は資金効率とリスク管理のため自動出力から除外しています。
+              【確実性ガード限定ルール】8舞台ゼロベースモデルと新波乱度判定に基づき、過去5年実測および直近2年（OOS）の双方で回収率102%以上・上位1%配当除外トリム回収率98%以上を満たした該当券種（単勝・複勝・ワイド・馬連・馬単・3連複・3連単）のみをすべて自動出力します。根拠ある3連系（3連複・3連単）買い目には「乾坤一擲」バッジを表示し、非該当レースは見送りとなります。
             </p>
           )}
         </div>

@@ -77,7 +77,7 @@ function planGroupsForCategory(category: PlanRoiCategory): PlanGroup[] {
     {
       id: "trio",
       label: "3連複",
-      tickets: [{ name: "3連複", tone: "place", betLabel: "3連複3点・乾坤一擲12点（1点100円）" }],
+      tickets: [{ name: "3連複", tone: "place", betLabel: "確実性ガード3連複・乾坤一擲（1点100円）" }],
     },
   ]
 }
@@ -251,11 +251,11 @@ export function TicketRoiChart({
               <dl className="mt-1 divide-y divide-[#E2E8E4]">
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【AI推奨】</dt>
-                  <dd>平場・特別における回収率100%超え限定買い目（ワイド1〜2点・馬単3点・3連複3点／乾坤一擲12点）の回収率</dd>
+                  <dd>平場・特別における確実性ガード通過買い目（単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
                 </div>
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                  <dd>重賞（G1・G2・G3）専用の回収率100%超え限定買い目（単勝1点・ワイド1〜2点・馬連3点・馬単3点・3連複3点）の回収率</dd>
+                  <dd>重賞（G1・G2・G3）専用の確実性ガード通過買い目（単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
                 </div>
               </dl>
             </div>

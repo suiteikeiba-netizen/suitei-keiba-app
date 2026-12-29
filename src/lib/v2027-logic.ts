@@ -16,9 +16,6 @@ export const V2027_TRIO_F3_MAX_POINTS = 7
 export const V2027_TRIO_BOX5_MAX_POINTS = 10
 export const V2027_TRIO_DIRT_BAD_GOLD_MAX_POINTS = 7
 export const V2027_EXACTA_BOTH_FAV_MIN_SCORE = 65
-export const V2027_KENKON_TRIO_MAX_POINTS = 12
-export const V2027_KENKON_MIN_FIELD_SIZE = 14
-export const V2027_KENKON_MIN_FAV1_ODDS = 3.5
 
 const FILLY_KIGO_CODES = new Set(["020", "023", "024", "A20", "A23", "A24", "N21", "N24"])
 const SMALL_TURF_VENUES = new Set(["中山", "福島", "小倉", "函館", "札幌"])

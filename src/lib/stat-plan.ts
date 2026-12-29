@@ -6,7 +6,7 @@ import {
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
 } from "@/lib/zero-base-engine"
-import { isRideStreakGe4, isTarget5TopJockeyUpgrade, rideFamiliarity, TARGET5_TOP_JOCKEY_CANONICAL_KEYS } from "@/lib/card"
+import { isRideStreakGe4, isTarget5TopJockeyUpgrade, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
 import type { FirstTimeTreasureSummary } from "@/lib/first-time-treasure"
@@ -47,13 +47,7 @@ import { pciBand } from "@/lib/time"
 import { distanceBand, type PciBand } from "@/lib/types"
 import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import {
-  inferIsMixedRace,
-  isTurfHeavyFullPassRace,
-  LOCAL_SIX_VENUES,
   V2027_EXACTA_BOTH_FAV_MIN_SCORE,
-  V2027_KENKON_MIN_FAV1_ODDS,
-  V2027_KENKON_MIN_FIELD_SIZE,
-  V2027_KENKON_TRIO_MAX_POINTS,
   type V2027EvaluationSummary,
 } from "@/lib/v2027-logic"
 
@@ -213,8 +207,6 @@ export type StatBoard = {
   battleReasons?: string[]
   /** 根拠付き波乱スイッチ（上位人気不安根拠＋中穴好走根拠の両立で発動・▲☆軸逆転フォーメーション） */
   upsetSwitch?: UpsetSwitchResult
-  /** 【乾坤一擲】1・2番人気切り・3連複12点発動情報 */
-  kenkonTrio12?: { active: boolean; reasons: string[] }
 }
 
 export type HorseStartSnap = {
@@ -1318,364 +1310,7 @@ function guardStatBoardOutput(
     graded: expectedGraded,
     aiPlan,
   }
-  if (aiPlan.active && aiPlan.summary.includes("【確実性ガード通過")) {
-    return guardedBoard
-  }
-  return applyV2027FinalExitGate(guardedBoard, signals, race)
-}
-
-/**
- * 2027統合最終案・最終見送りゲート（出口ロック）。
- * 一度見送りとなった券種・レースが後続処理で復活しないよう、guardStatBoardOutputの最終出口で厳格適用する。
- */
-function isNonTop14Tennori(horse: UpcomingHorse): boolean {
-  const curKey = jockeyCanonicalKey(horse.jockey)
-  if (!curKey || TARGET5_TOP_JOCKEY_CANONICAL_KEYS.has(curKey)) return false
-  if (horse.rideStreak === "テン乗り") return true
-  if (Array.isArray(horse.priorJockeys) && horse.priorJockeys.length > 0) {
-    return !horse.priorJockeys.some((j) => jockeyCanonicalKey(j) === curKey)
-  }
-  return false
-}
-
-function isKenkonFavUnstable(sig: Signal): boolean {
-  return (
-    sig.modalColdCount >= 2 ||
-    sig.dangerPopular ||
-    sig.completeMinefield ||
-    sig.measuredDanger ||
-    isNonTop14Tennori(sig.horse)
-  )
-}
-
-/**
- * 【乾坤一擲】1・2番人気切り・3連複12点（1,200円）の判定およびフォーメーション生成。
- * 発動条件（すべて必須）：
- * 1. 平地（芝・ダート）かつ新馬・障害以外
- * 2. 14頭立て以上
- * 3. 1番人気単勝オッズ 3.5倍以上
- * 4. 1番人気・2番人気がともに「危険人気馬（注意2軸以上）」または「非トップ14名へのテン乗り」
- * 5. 「ハンデ戦・牝馬限定戦・ローカル6場（札幌・函館・福島・新潟・中京・小倉）」のいずれか
- * 買い目構成（計12点）：
- * ・1列目：3〜6人気の評価最上位1頭
- * ・2列目：1列目を除く3〜8人気の評価上位3頭
- * ・3列目：2列目の3頭＋9〜13人気の評価上位3頭（計6頭）
- */
-function buildKenkon12TrioPlan(
-  race: UpcomingRace,
-  signals: Signal[]
-): { active: boolean; reasons: string[]; tickets: StatTicket[] } {
-  if (isMaidenOrJumpRace(race) || (race.surface !== "芝" && race.surface !== "ダート")) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  const activeHorses = race.horses.filter((h) => !h.scratched)
-  if (activeHorses.length < V2027_KENKON_MIN_FIELD_SIZE) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  const fav1 = signals.find((s) => s.horse.popularity === 1)
-  const fav2 = signals.find((s) => s.horse.popularity === 2)
-  if (!fav1 || !fav2) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  if (!Number.isFinite(fav1.horse.winOdds) || fav1.horse.winOdds < V2027_KENKON_MIN_FAV1_ODDS) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  if (!isKenkonFavUnstable(fav1) || !isKenkonFavUnstable(fav2)) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-
-  const condText = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`
-  const isHandicap = condText.includes("ハンデ")
-  const isFillyOnly = !inferIsMixedRace(race, race.kigoCode)
-  const isLocalSix = LOCAL_SIX_VENUES.has(race.venue)
-  const stageReasons: string[] = []
-  if (isHandicap) stageReasons.push("ハンデ戦")
-  if (isFillyOnly) stageReasons.push("牝馬限定戦")
-  if (isLocalSix) stageReasons.push(`ローカル6場(${race.venue})`)
-  if (stageReasons.length === 0) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-
-  const ranked = [...signals]
-    .filter((s) => s.horse.number > 0 && s.horse.popularity >= 3)
-    .sort((a, b) => (b.markScore ?? -1) - (a.markScore ?? -1) || b.aiProb - a.aiProb || a.horse.number - b.horse.number)
-
-  const col1 = ranked.find((s) => s.horse.popularity >= 3 && s.horse.popularity <= 6) ?? null
-  if (!col1) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  const col2 = ranked
-    .filter((s) => s.horse.number !== col1.horse.number && s.horse.popularity >= 3 && s.horse.popularity <= 8)
-    .slice(0, 3)
-  if (col2.length < 2) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-  const col2Set = new Set(col2.map((s) => s.horse.number))
-  const longshots = ranked
-    .filter(
-      (s) =>
-        s.horse.number !== col1.horse.number &&
-        !col2Set.has(s.horse.number) &&
-        s.horse.popularity >= 9 &&
-        s.horse.popularity <= 13
-    )
-    .slice(0, 3)
-  const col3 = [...col2, ...longshots]
-
-  const tickets: StatTicket[] = []
-  const seen = new Set<string>()
-  for (const b of col2) {
-    for (const c of col3) {
-      if (tickets.length >= V2027_KENKON_TRIO_MAX_POINTS) break
-      const n1 = col1.horse.number
-      const n2 = b.horse.number
-      const n3 = c.horse.number
-      if (n1 === n2 || n1 === n3 || n2 === n3) continue
-      const sorted = [n1, n2, n3].sort((x, y) => x - y)
-      const key = `${sorted[0]}-${sorted[1]}-${sorted[2]}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      tickets.push({
-        kind: "3連複",
-        horses: [n1, n2, n3],
-        text: `3連複 ${col1.label}-${b.label}-${c.label}`,
-      })
-    }
-  }
-
-  if (tickets.length === 0) {
-    return { active: false, reasons: [], tickets: [] }
-  }
-
-  const reasons = [
-    `${activeHorses.length}頭立て・1人気${fav1.horse.winOdds.toFixed(1)}倍`,
-    "1・2人気ともに不安定（注意2軸以上／非トップ14テン乗り）",
-    stageReasons.join("・"),
-  ]
-  return { active: true, reasons, tickets }
-}
-
-function isTop14JockeySwitch(sig: Signal): boolean {
-  if (sig.isTopJockeyAxisBoost) return true
-  const curKey = jockeyCanonicalKey(sig.horse.jockey)
-  if (!curKey || !TARGET5_TOP_JOCKEY_CANONICAL_KEYS.has(curKey)) return false
-  const prevJockey =
-    sig.horse.prevJockey ??
-    sig.horse.careerHistory?.prev?.jockey ??
-    (Array.isArray(sig.horse.priorJockeys) && sig.horse.priorJockeys.length > 0 ? sig.horse.priorJockeys[0] : null)
-  if (prevJockey) {
-    return isTarget5TopJockeyUpgrade(sig.horse.jockey, prevJockey)
-  }
-  return sig.horse.rideStreak === "テン乗り"
-}
-
-/**
- * 2027年開幕最終ロジック・過去5年検証回収率100%超え全券種限定 出口ゲート。
- * 1. 単勝（1点）：重賞 × ◎単勝4.0倍以上（4.0〜15.0倍・5.0倍以上） → ◎ 単勝1点
- * 2. ワイド（1〜2点）：
- *    ・◎単勝8.0〜30.0倍 ×（◎前走逃げ先行 または ◎AI勝率1位） → ◎－○（1点）
- *    ・芝短距離（1400m以下） × 1・2人気とも不安（危険人気馬または非トップ14名テン乗り） → ◎－▲☆（2点）
- * 3. 馬連（3点）：重賞 ×（◎単勝5.0〜20.0倍 または ハンデ戦・牝馬限定戦・ローカル6場） → ◎－○▲☆（3点）
- * 4. 馬単（1着固定3点）：
- *    ・重賞 × ◎単勝5.0〜20.0倍 → ◎ → ○▲☆（3点）
- *    ・平場・特別含む：◎単勝8.0〜30.0倍 × ◎トップ14騎手乗り替わり → ◎ → ○▲☆（3点）
- * 5. 3連複（12点・3点）：
- *    ・乾坤一擲12点（平場・特別 × 14頭以上 × 1人気3.5倍以上 × 1・2人気とも不安 × ハンデ／牝馬限定／ローカル6場）
- *    ・3点圧縮（◎単勝5.0〜20.0倍 × ◎新ファクター該当） → ◎－○－▲☆△（3点）
- * 6. 3連単：自動買い目は出力しない。
- */
-function applyV2027FinalExitGate(board: StatBoard, signals: Signal[], race: UpcomingRace): StatBoard {
-  if (board.dataPass?.on || board.gradedStatPass?.on) {
-    return board
-  }
-
-  if (board.graded && isTurfHeavyFullPassRace(race)) {
-    return {
-      ...board,
-      kenkonTrio12: { active: false, reasons: [] },
-      aiPlan: emptyPlan("ai", board.aiPlan.title, "芝・重不良のため全頭評価・見送り"),
-    }
-  }
-
-  const axis = selectAiAxis(signals)
-  const slots = axis ? resolveRoleFormationSlots(axis, signals) : null
-  const head = slots?.honmei ?? null
-  const taikou = slots?.taikou ?? null
-  const sankaku = slots?.sankaku ?? null
-  const hoshi = slots?.hoshi ?? null
-  const delta = slots?.delta ?? null
-  const headOdds = head && Number.isFinite(head.horse.winOdds) ? head.horse.winOdds : 0
-  const maxAiProb = signals.reduce((m, s) => (Number.isFinite(s.aiProb) && s.aiProb > m ? s.aiProb : m), 0)
-  const headIsAiRank1 = Boolean(head && maxAiProb > 0 && head.aiProb >= maxAiProb - 1e-9)
-  const headIsFront = Boolean(head && (head.horse.runningStyle === "逃げ" || head.horse.runningStyle === "先行"))
-
-  const fav1 = signals.find((s) => s.horse.popularity === 1) ?? null
-  const fav2 = signals.find((s) => s.horse.popularity === 2) ?? null
-  const bothFavUnstable = Boolean(fav1 && fav2 && isKenkonFavUnstable(fav1) && isKenkonFavUnstable(fav2))
-
-  const condText = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`
-  const isHandicap = condText.includes("ハンデ")
-  const isFillyOnly = !inferIsMixedRace(race, race.kigoCode)
-  const isLocalSix = LOCAL_SIX_VENUES.has(race.venue)
-  const isSpecialStage = isHandicap || isFillyOnly || isLocalSix
-
-  const tickets: StatTicket[] = []
-  const ruleNotes: string[] = []
-  const seenKeys = new Set<string>()
-  const pushUnique = (ticket: StatTicket) => {
-    if (ticket.horses.length === 0 || ticket.horses.some((n) => n <= 0)) return
-    const ordered = ticket.kind === "馬単" || ticket.kind === "3連単"
-    const keyNums = ordered ? ticket.horses.join(">") : [...ticket.horses].sort((a, b) => a - b).join("-")
-    const key = `${ticket.kind}:${keyNums}`
-    if (seenKeys.has(key)) return
-    seenKeys.add(key)
-    tickets.push(ticket)
-  }
-
-  const top3Partners = [taikou, sankaku, hoshi].filter(
-    (s): s is Signal => s !== null && s.horse.number > 0 && (!head || s.horse.number !== head.horse.number)
-  )
-
-  // 1. 単勝（1点）：重賞 × ◎単勝4.0倍以上（4.0〜15.0倍・5.0倍以上）
-  if (board.graded && head && head.horse.number > 0 && headOdds >= 4.0) {
-    pushUnique({
-      kind: "単勝",
-      horses: [head.horse.number],
-      text: `単勝 ${head.label}`,
-    })
-    ruleNotes.push("重賞単勝1点")
-  }
-
-  // 2. ワイド（1〜2点）
-  if (head && head.horse.number > 0) {
-    // 2A. ◎単勝8.0〜30.0倍 ×（◎前走逃げ先行 または ◎AI勝率1位） → ◎－○（1点）
-    if (taikou && headOdds >= 8.0 && headOdds <= 30.0 && (headIsFront || headIsAiRank1)) {
-      pushUnique({
-        kind: "ワイド",
-        horses: [head.horse.number, taikou.horse.number],
-        text: `ワイド ${head.label}-${taikou.label}`,
-      })
-      ruleNotes.push("中穴ワイド1点")
-    }
-    // 2B. 芝短距離（1400m以下） × 1・2人気とも不安 → ◎－▲☆（2点）
-    if (race.surface === "芝" && race.distance <= 1400 && bothFavUnstable) {
-      const targets = [sankaku, hoshi].filter(
-        (s): s is Signal => s !== null && s.horse.number > 0 && s.horse.number !== head.horse.number
-      )
-      if (targets.length > 0) {
-        for (const t of targets) {
-          pushUnique({
-            kind: "ワイド",
-            horses: [head.horse.number, t.horse.number],
-            text: `ワイド ${head.label}-${t.label}`,
-          })
-        }
-        ruleNotes.push("芝短距離波乱ワイド2点")
-      }
-    }
-  }
-
-  // 3. 馬連（3点）：重賞 ×（◎単勝5.0〜20.0倍 または ハンデ戦・牝馬限定戦・ローカル6場） → ◎－○▲☆（3点）
-  if (board.graded && head && head.horse.number > 0 && top3Partners.length > 0) {
-    if ((headOdds >= 5.0 && headOdds <= 20.0) || isSpecialStage) {
-      for (const p of top3Partners) {
-        pushUnique({
-          kind: "馬連",
-          horses: [head.horse.number, p.horse.number],
-          text: `馬連 ${head.label}-${p.label}`,
-        })
-      }
-      ruleNotes.push("重賞馬連3点")
-    }
-  }
-
-  // 4. 馬単（1着固定3点）
-  if (head && head.horse.number > 0 && top3Partners.length > 0) {
-    const hitGradedExacta = board.graded && headOdds >= 5.0 && headOdds <= 20.0
-    const hitTop14SwitchExacta = headOdds >= 8.0 && headOdds <= 30.0 && isTop14JockeySwitch(head)
-    if (hitGradedExacta || hitTop14SwitchExacta) {
-      for (const p of top3Partners) {
-        pushUnique({
-          kind: "馬単",
-          horses: [head.horse.number, p.horse.number],
-          text: `馬単 ${head.label}→${p.label}`,
-        })
-      }
-      ruleNotes.push(hitGradedExacta ? "重賞馬単1着固定3点" : "トップ14騎手替わり馬単3点")
-    }
-  }
-
-  // 5. 3連複（12点・3点）
-  let kenkonResult: { active: boolean; reasons: string[]; tickets: StatTicket[] } = {
-    active: false,
-    reasons: [],
-    tickets: [],
-  }
-  // 5A. 乾坤一擲12点（平場・特別）
-  if (!board.graded) {
-    kenkonResult = buildKenkon12TrioPlan(race, signals)
-    if (kenkonResult.active && kenkonResult.tickets.length > 0) {
-      for (const kt of kenkonResult.tickets) {
-        pushUnique(kt)
-      }
-      ruleNotes.push(`乾坤一擲3連複12点(${kenkonResult.reasons.join("・")})`)
-    }
-  }
-  // 5B. 3点圧縮（◎単勝5.0〜20.0倍 × ◎新ファクター該当） → ◎－○－▲☆△（3点）
-  if (head && taikou && headOdds >= 5.0 && headOdds <= 20.0 && Boolean(head.v2027?.hasAnyNewFactor100)) {
-    const thirdTargets = [sankaku, hoshi, delta].filter(
-      (s): s is Signal =>
-        s !== null &&
-        s.horse.number > 0 &&
-        s.horse.number !== head.horse.number &&
-        s.horse.number !== taikou.horse.number
-    )
-    if (thirdTargets.length > 0) {
-      for (const t of thirdTargets) {
-        pushUnique({
-          kind: "3連複",
-          horses: [head.horse.number, taikou.horse.number, t.horse.number],
-          text: `3連複 ${head.label}-${taikou.label}-${t.label}`,
-        })
-      }
-      ruleNotes.push("お宝3連複3点圧縮")
-    }
-  }
-
-  // 6. 3連単は自動出力しない（念のため最終フィルタ）
-  const safeTickets = tickets.filter((t) => t.kind !== "3連単")
-  const finalLines = planLines(safeTickets)
-
-  if (safeTickets.length === 0 || finalLines.length === 0) {
-    return {
-      ...board,
-      kenkonTrio12: { active: false, reasons: [] },
-      aiPlan: emptyPlan(
-        "ai",
-        board.aiPlan.title,
-        "全頭評価・見送り（過去5年統計の期待値100%超え買い目条件に未達のため買い目なし）"
-      ),
-    }
-  }
-
-  const finalTitle =
-    !board.graded && kenkonResult.active && safeTickets.every((t) => t.kind === "3連複")
-      ? "【AI推奨・乾坤一擲3連複12点】"
-      : board.aiPlan.title
-
-  return {
-    ...board,
-    kenkonTrio12: kenkonResult.active ? { active: true, reasons: kenkonResult.reasons } : { active: false, reasons: [] },
-    aiPlan: {
-      ...board.aiPlan,
-      title: finalTitle,
-      active: true,
-      summary: `【回収率100%超え限定出力】${ruleNotes.join(" ／ ")}`,
-      tickets: safeTickets,
-      lines: finalLines,
-      pointCount: safeTickets.length,
-    },
-  }
+  return guardedBoard
 }
 
 function expectedRoi(prob: number, odds: number) {
@@ -2276,25 +1911,7 @@ export function buildStatBoard(
     midHoleAxes,
   }
 
-  // 見送り条件の強化（新馬・障害は完全見送り。平場・特別で100%超え買い目条件発動時はデータ見送り対象外）
-  const kenkonPreview = !maidenOrJump && !graded ? buildKenkon12TrioPlan(race, signals) : { active: false, reasons: [], tickets: [] }
-  const fav1ForPass = signals.find((s) => s.horse.popularity === 1) ?? null
-  const fav2ForPass = signals.find((s) => s.horse.popularity === 2) ?? null
-  const headOddsForPass = head && Number.isFinite(head.horse.winOdds) ? head.horse.winOdds : 0
-  const hasFlat100RuleHit = Boolean(
-    !maidenOrJump &&
-      !graded &&
-      (kenkonPreview.active ||
-        (head &&
-          race.surface === "芝" &&
-          race.distance <= 1400 &&
-          fav1ForPass &&
-          fav2ForPass &&
-          isKenkonFavUnstable(fav1ForPass) &&
-          isKenkonFavUnstable(fav2ForPass)) ||
-        (head && headOddsForPass >= 8.0 && headOddsForPass <= 30.0 && isTop14JockeySwitch(head)) ||
-        (head && headOddsForPass >= 5.0 && headOddsForPass <= 20.0 && Boolean(head.v2027?.hasAnyNewFactor100)))
-  )
+  // 新馬・障害は完全見送り
   let dataPass: { on: boolean; reason: string } = { on: false, reason: "" }
   let gradedStatPass: { on: boolean; reason: string } = { on: false, reason: "" }
   if (maidenOrJump) {
@@ -2306,7 +1923,6 @@ export function buildStatBoard(
         : "新馬戦（過去走データ不足のため完全見送り）",
     }
   }
-  void hasFlat100RuleHit
   void isSummer
   void isMajorFour
   void isHeavyGoing
@@ -2589,9 +2205,7 @@ export function isStatBoardConsistentWithMarks(
 
   const wideAxes = new Set<number>()
   const mainAxes = new Set<number>()
-  const isKenkon12 = Boolean(board.kenkonTrio12?.active)
   for (const ticket of board.aiPlan.tickets) {
-    if (isKenkon12 && ticket.kind === "3連複") continue
     for (const num of ticket.horses) {
       if (num > 0 && !allowedPartners.has(num)) return false
     }
