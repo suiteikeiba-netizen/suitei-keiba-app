@@ -1,6 +1,6 @@
 /**
  * 京都・中山・小倉 個別距離別ベース印最適化（5コース）＆専用バッジ30個（Ver.52）
- * 阪神・中京専用バッジ20個（Ver.54）
+ * 阪神・中京専用バッジ20個（Ver.54）／新規5場バッジ50・ハイブリッド27（Ver.60）
  * 発走前特徴量のみ・当走脚質・place_odds 不使用（前走脚質はPIT渡し）
  */
 import { TRAINER_CENTER, type Center, type CourseCode, type CourseLoop, type RunningStyle } from "@/lib/types"
@@ -82,7 +82,7 @@ export const VENUE_DISTANCE_MARK_PROFILES: Record<
 export type VenueDistanceBadgeDef = {
   id: string
   segmentId: string
-  venue: "京都" | "中山" | "小倉" | "阪神" | "中京"
+  venue: "京都" | "中山" | "小倉" | "阪神" | "中京" | "福島" | "東京" | "新潟" | "函館" | "札幌"
   kind: "狙い目" | "危険注意"
   label: string
   atomId: string
@@ -141,6 +141,56 @@ export const VENUE_DISTANCE_BADGES: VenueDistanceBadgeDef[] = [
   { id: "CKY_S1600_D_age4p", segmentId: "CKY_S1600", venue: "中京", kind: "危険注意", label: "1-2人気×4歳以上", atomId: "age4p", displayName: "中京芝1600・1-2人気4歳上" },
   { id: "CKY_D1900_D_pop_2", segmentId: "CKY_D1900", venue: "中京", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "中京ダ1900・1-2人気2番人気帯" },
   { id: "CKY_D1400TS_D_dist_short", segmentId: "CKY_D1400TS", venue: "中京", kind: "危険注意", label: "1-2人気×距離短縮", atomId: "dist_short", displayName: "中京ダ1400芝スタ・1-2人気距離短縮" },
+  { id: "FUK_S2600_surf_turf_in", segmentId: "FUK_S2600", venue: "福島", kind: "狙い目", label: "芝替わり（前走ダート）", atomId: "surf_turf_in", displayName: "福島芝2600・芝替わり" },
+  { id: "FUK_S2600_bw_light", segmentId: "FUK_S2600", venue: "福島", kind: "狙い目", label: "馬体重440kg未満", atomId: "bw_light", displayName: "福島芝2600・馬体重軽" },
+  { id: "FUK_S2600_class_maiden", segmentId: "FUK_S2600", venue: "福島", kind: "狙い目", label: "未勝利", atomId: "class_maiden", displayName: "福島芝2600・未勝利" },
+  { id: "FUK_S1800_pop_11", segmentId: "FUK_S1800", venue: "福島", kind: "狙い目", label: "11番人気", atomId: "pop_11", displayName: "福島芝1800・11人気" },
+  { id: "FUK_S2600_odds_50.0+", segmentId: "FUK_S2600", venue: "福島", kind: "狙い目", label: "単勝50.0+倍", atomId: "odds_50.0+", displayName: "福島芝2600・大穴帯" },
+  { id: "FUK_S1200_D_pci_high", segmentId: "FUK_S1200", venue: "福島", kind: "危険注意", label: "1-2人気×前走PCI 52以上", atomId: "pci_high", displayName: "福島芝1200・1-2人気PCI高" },
+  { id: "FUK_S1200_D_style_差し", segmentId: "FUK_S1200", venue: "福島", kind: "危険注意", label: "1-2人気×前走脚質差し", atomId: "style_差し", displayName: "福島芝1200・1-2人気前走差し" },
+  { id: "FUK_S1800_D_horse_out", segmentId: "FUK_S1800", venue: "福島", kind: "危険注意", label: "1-2人気×馬番12以上（大外）", atomId: "horse_out", displayName: "福島芝1800・1-2人気大外" },
+  { id: "FUK_S1200_D_spidx_hi", segmentId: "FUK_S1200", venue: "福島", kind: "危険注意", label: "1-2人気×前走スピード指数72以上", atomId: "spidx_hi", displayName: "福島芝1200・1-2人気SI高" },
+  { id: "FUK_S1200_D_pci3_high", segmentId: "FUK_S1200", venue: "福島", kind: "危険注意", label: "1-2人気×前走PCI3 52以上", atomId: "pci3_high", displayName: "福島芝1200・1-2人気PCI3高" },
+  { id: "TKY_D1300_meet_final", segmentId: "TKY_D1300", venue: "東京", kind: "狙い目", label: "最終週（10日目以降）", atomId: "meet_final", displayName: "東京ダ1300・最終週" },
+  { id: "TKY_D1300_pci_low", segmentId: "TKY_D1300", venue: "東京", kind: "狙い目", label: "前走PCI 48未満", atomId: "pci_low", displayName: "東京ダ1300・PCI低" },
+  { id: "TKY_D1300_style_先行", segmentId: "TKY_D1300", venue: "東京", kind: "狙い目", label: "前走脚質先行", atomId: "style_先行", displayName: "東京ダ1300・前走先行" },
+  { id: "TKY_S2400_pop_11", segmentId: "TKY_S2400", venue: "東京", kind: "狙い目", label: "11番人気", atomId: "pop_11", displayName: "東京芝2400・11人気" },
+  { id: "TKY_S1400_prev_win", segmentId: "TKY_S1400", venue: "東京", kind: "狙い目", label: "前走1着", atomId: "prev_win", displayName: "東京芝1400・前走1着" },
+  { id: "TKY_S1400_D_class_3win", segmentId: "TKY_S1400", venue: "東京", kind: "危険注意", label: "1-2人気×3勝クラス", atomId: "class_3win", displayName: "東京芝1400・1-2人気3勝" },
+  { id: "TKY_D1300_D_pop_2", segmentId: "TKY_D1300", venue: "東京", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "東京ダ1300・1-2人気2番" },
+  { id: "TKY_S1800_D_class_open", segmentId: "TKY_S1800", venue: "東京", kind: "危険注意", label: "1-2人気×OP以上", atomId: "class_open", displayName: "東京芝1800・1-2人気OP" },
+  { id: "TKY_S1400_D_pop_2", segmentId: "TKY_S1400", venue: "東京", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "東京芝1400・1-2人気2番" },
+  { id: "TKY_D1300_D_odds_3.0-6.9", segmentId: "TKY_D1300", venue: "東京", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "東京ダ1300・1-2人気中オッズ" },
+  { id: "NII_S1200_gate_out", segmentId: "NII_S1200", venue: "新潟", kind: "狙い目", label: "枠7-8（外枠）", atomId: "gate_out", displayName: "新潟芝1200・外枠" },
+  { id: "NII_D1200TS_weight_minus", segmentId: "NII_D1200TS", venue: "新潟", kind: "狙い目", label: "馬体重-10kg以下", atomId: "weight_minus", displayName: "新潟ダ1200芝スタ・馬体重減" },
+  { id: "NII_S1000_pop_10", segmentId: "NII_S1000", venue: "新潟", kind: "狙い目", label: "10番人気", atomId: "pop_10", displayName: "新潟芝1000・10人気" },
+  { id: "NII_S1600O_pop_11", segmentId: "NII_S1600O", venue: "新潟", kind: "狙い目", label: "11番人気", atomId: "pop_11", displayName: "新潟芝1600外・11人気" },
+  { id: "NII_D1200TS_interval_streak", segmentId: "NII_D1200TS", venue: "新潟", kind: "狙い目", label: "連闘", atomId: "interval_streak", displayName: "新潟ダ1200芝スタ・連闘" },
+  { id: "NII_S2200_D_odds_3.0-6.9", segmentId: "NII_S2200", venue: "新潟", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "新潟芝2200・1-2人気中オッズ" },
+  { id: "NII_S1600O_D_gate_out", segmentId: "NII_S1600O", venue: "新潟", kind: "危険注意", label: "1-2人気×枠7-8（外枠）", atomId: "gate_out", displayName: "新潟芝1600外・1-2人気外枠" },
+  { id: "NII_S2000I_D_pop_2", segmentId: "NII_S2000I", venue: "新潟", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "新潟芝2000内・1-2人気2番" },
+  { id: "NII_S1000_D_pop_2", segmentId: "NII_S1000", venue: "新潟", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "新潟芝1000・1-2人気2番" },
+  { id: "NII_S1800O_D_prev_49", segmentId: "NII_S1800O", venue: "新潟", kind: "危険注意", label: "1-2人気×前走4-9着", atomId: "prev_49", displayName: "新潟芝1800外・1-2人気前走4-9着" },
+  { id: "HAK_S2000_odds_50.0+", segmentId: "HAK_S2000", venue: "函館", kind: "狙い目", label: "単勝50.0+倍", atomId: "odds_50.0+", displayName: "函館芝2000・大穴帯" },
+  { id: "HAK_D1700_pop_12", segmentId: "HAK_D1700", venue: "函館", kind: "狙い目", label: "12番人気", atomId: "pop_12", displayName: "函館ダ1700・12人気" },
+  { id: "HAK_S2600_meet_final", segmentId: "HAK_S2600", venue: "函館", kind: "狙い目", label: "最終週（10日目以降）", atomId: "meet_final", displayName: "函館芝2600・最終週" },
+  { id: "HAK_D1700_pci_low", segmentId: "HAK_D1700", venue: "函館", kind: "狙い目", label: "前走PCI 48未満", atomId: "pci_low", displayName: "函館ダ1700・PCI低" },
+  { id: "HAK_S1800_odds_30.0-49.9", segmentId: "HAK_S1800", venue: "函館", kind: "狙い目", label: "単勝30.0-49.9倍", atomId: "odds_30.0-49.9", displayName: "函館芝1800・中穴帯" },
+  { id: "HAK_S1200_D_style_差し", segmentId: "HAK_S1200", venue: "函館", kind: "危険注意", label: "1-2人気×前走脚質差し", atomId: "style_差し", displayName: "函館芝1200・1-2人気前走差し" },
+  { id: "HAK_S1200_D_prev_win", segmentId: "HAK_S1200", venue: "函館", kind: "危険注意", label: "1-2人気×前走1着", atomId: "prev_win", displayName: "函館芝1200・1-2人気前走1着" },
+  { id: "HAK_S1800_D_field_large", segmentId: "HAK_S1800", venue: "函館", kind: "危険注意", label: "1-2人気×多頭数14頭以上", atomId: "field_large", displayName: "函館芝1800・1-2人気多頭数" },
+  { id: "HAK_D1700_D_odds_3.0-6.9", segmentId: "HAK_D1700", venue: "函館", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "函館ダ1700・1-2人気中オッズ" },
+  { id: "HAK_S1800_D_odds_3.0-6.9", segmentId: "HAK_S1800", venue: "函館", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "函館芝1800・1-2人気中オッズ" },
+  { id: "SAP_S2000_prev_win", segmentId: "SAP_S2000", venue: "札幌", kind: "狙い目", label: "前走1着", atomId: "prev_win", displayName: "札幌芝2000・前走1着" },
+  { id: "SAP_S2000_pop_10", segmentId: "SAP_S2000", venue: "札幌", kind: "狙い目", label: "10番人気", atomId: "pop_10", displayName: "札幌芝2000・10人気" },
+  { id: "SAP_D1000_best_time_ok", segmentId: "SAP_D1000", venue: "札幌", kind: "狙い目", label: "持ちタイムあり（基準比較可）", atomId: "best_time_ok", displayName: "札幌ダ1000・持ちタイム" },
+  { id: "SAP_D1000_pci_low", segmentId: "SAP_D1000", venue: "札幌", kind: "狙い目", label: "前走PCI 48未満", atomId: "pci_low", displayName: "札幌ダ1000・PCI低" },
+  { id: "SAP_S1500_pci_high", segmentId: "SAP_S1500", venue: "札幌", kind: "狙い目", label: "前走PCI 52以上", atomId: "pci_high", displayName: "札幌芝1500・PCI高" },
+  { id: "SAP_D1000_D_odds_3.0-6.9", segmentId: "SAP_D1000", venue: "札幌", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "札幌ダ1000・1-2人気中オッズ" },
+  { id: "SAP_S1200_D_interval_mid", segmentId: "SAP_S1200", venue: "札幌", kind: "危険注意", label: "1-2人気×中1-3週", atomId: "interval_mid", displayName: "札幌芝1200・1-2人気中1-3週" },
+  { id: "SAP_S1800_D_odds_3.0-6.9", segmentId: "SAP_S1800", venue: "札幌", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "札幌芝1800・1-2人気中オッズ" },
+  { id: "SAP_S1200_D_class_1win", segmentId: "SAP_S1200", venue: "札幌", kind: "危険注意", label: "1-2人気×1勝クラス", atomId: "class_1win", displayName: "札幌芝1200・1-2人気1勝" },
+  { id: "SAP_D1700_D_style_逃げ", segmentId: "SAP_D1700", venue: "札幌", kind: "危険注意", label: "1-2人気×前走脚質逃げ", atomId: "style_逃げ", displayName: "札幌ダ1700・1-2人気前走逃げ" },
 ]
 
 export type VenueDistanceCtx = {
@@ -199,8 +249,25 @@ function turfStartChukyo(surface: string, distance: number) {
   return surface === "ダート" && distance === 1400
 }
 
+function turfStartFukushima(surface: string, distance: number) {
+  return surface === "ダート" && distance === 1150
+}
+
+function turfStartNiigata(surface: string, distance: number) {
+  return surface === "ダート" && distance === 1200
+}
+
+function niigataLoop(race: UpcomingRace): "内" | "外" | null {
+  if (race.venue !== "新潟" || race.surface !== "芝") return null
+  if (race.courseLoop === "内" || race.courseLoop === "外") return race.courseLoop
+  const d = race.distance
+  if (d === 2000) return "内"
+  if (d === 1600 || d === 1800) return "外"
+  return null
+}
+
 function effectiveLoop(race: UpcomingRace): "内" | "外" | null {
-  return kyotoLoop(race) ?? nakayamaLoop(race) ?? hanshinLoop(race)
+  return kyotoLoop(race) ?? nakayamaLoop(race) ?? hanshinLoop(race) ?? niigataLoop(race)
 }
 
 function parseCourseCode(label: string): CourseCode | null {
@@ -268,6 +335,40 @@ const SEGMENT_MATCH: Record<string, (race: UpcomingRace) => boolean> = {
   CKY_D1400TS: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1400 && turfStartChukyo(r.surface, r.distance),
   CKY_D1800: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1800,
   CKY_D1900: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1900,
+  FUK_S1200: (r) => r.venue === "福島" && r.surface === "芝" && r.distance === 1200,
+  FUK_S1800: (r) => r.venue === "福島" && r.surface === "芝" && r.distance === 1800,
+  FUK_S2600: (r) => r.venue === "福島" && r.surface === "芝" && r.distance === 2600,
+  FUK_D1150TS: (r) => r.venue === "福島" && r.surface === "ダート" && r.distance === 1150 && turfStartFukushima(r.surface, r.distance),
+  FUK_D1700: (r) => r.venue === "福島" && r.surface === "ダート" && r.distance === 1700,
+  TKY_S1400: (r) => r.venue === "東京" && r.surface === "芝" && r.distance === 1400,
+  TKY_S1600: (r) => r.venue === "東京" && r.surface === "芝" && r.distance === 1600,
+  TKY_S1800: (r) => r.venue === "東京" && r.surface === "芝" && r.distance === 1800,
+  TKY_S2000: (r) => r.venue === "東京" && r.surface === "芝" && r.distance === 2000,
+  TKY_S2400: (r) => r.venue === "東京" && r.surface === "芝" && r.distance === 2400,
+  TKY_D1300: (r) => r.venue === "東京" && r.surface === "ダート" && r.distance === 1300,
+  TKY_D1400: (r) => r.venue === "東京" && r.surface === "ダート" && r.distance === 1400,
+  TKY_D1600: (r) => r.venue === "東京" && r.surface === "ダート" && r.distance === 1600,
+  TKY_D2100: (r) => r.venue === "東京" && r.surface === "ダート" && r.distance === 2100,
+  NII_S1000: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 1000,
+  NII_S1200: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 1200,
+  NII_S1400: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 1400,
+  NII_S1600O: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 1600 && niigataLoop(r) === "外",
+  NII_S1800O: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 1800 && niigataLoop(r) === "外",
+  NII_S2000I: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 2000 && niigataLoop(r) === "内",
+  NII_S2200: (r) => r.venue === "新潟" && r.surface === "芝" && r.distance === 2200,
+  NII_D1200TS: (r) => r.venue === "新潟" && r.surface === "ダート" && r.distance === 1200 && turfStartNiigata(r.surface, r.distance),
+  HAK_S1200: (r) => r.venue === "函館" && r.surface === "芝" && r.distance === 1200,
+  HAK_S1800: (r) => r.venue === "函館" && r.surface === "芝" && r.distance === 1800,
+  HAK_S2000: (r) => r.venue === "函館" && r.surface === "芝" && r.distance === 2000,
+  HAK_S2600: (r) => r.venue === "函館" && r.surface === "芝" && r.distance === 2600,
+  HAK_D1000: (r) => r.venue === "函館" && r.surface === "ダート" && r.distance === 1000,
+  HAK_D1700: (r) => r.venue === "函館" && r.surface === "ダート" && r.distance === 1700,
+  SAP_S1200: (r) => r.venue === "札幌" && r.surface === "芝" && r.distance === 1200,
+  SAP_S1500: (r) => r.venue === "札幌" && r.surface === "芝" && r.distance === 1500,
+  SAP_S1800: (r) => r.venue === "札幌" && r.surface === "芝" && r.distance === 1800,
+  SAP_S2000: (r) => r.venue === "札幌" && r.surface === "芝" && r.distance === 2000,
+  SAP_D1000: (r) => r.venue === "札幌" && r.surface === "ダート" && r.distance === 1000,
+  SAP_D1700: (r) => r.venue === "札幌" && r.surface === "ダート" && r.distance === 1700,
 }
 
 export function resolveVenueDistanceSegmentId(race: UpcomingRace): string | null {
@@ -399,8 +500,36 @@ export function evaluateVenueDistanceAtom(atomId: string, ctx: VenueDistanceCtx)
       return pitPrevRunningStyle === "逃げ"
     case "loop_in_out":
       return loop === "内" && ctx.pitPrevLoop === "外"
-    case "prev_win":
-      return horse.prevFinish === 1
+    case "horse_out":
+      return horse.number >= 12
+    case "gate_out":
+      return horse.gate === 7 || horse.gate === 8
+    case "meet_final":
+      return (race.meetingDay ?? 0) >= 10
+    case "spidx_hi":
+      return typeof horse.prevSpeedIndex === "number" && horse.prevSpeedIndex >= 72
+    case "weight_minus":
+      return (horse.bodyWeightDiff ?? 0) <= -10
+    case "interval_streak":
+      return horse.interval === "連闘"
+    case "interval_mid":
+      return horse.interval === "中1週" || horse.interval === "中2週" || horse.interval === "中3週"
+    case "bw_light":
+      return (horse.bodyWeight ?? 0) > 0 && (horse.bodyWeight ?? 0) < 440
+    case "class_1win":
+      return cls.includes("1勝")
+    case "class_3win":
+      return cls.includes("3勝")
+    case "class_open":
+      return cls.includes("OP") || cls.includes("重賞") || cls.includes("G")
+    case "style_追込":
+      return pitStyle === "追込"
+    case "odds_15.0-29.9":
+      return oddsBand(odds) === "15.0-29.9"
+    case "odds_7.0-14.9":
+      return oddsBand(odds) === "7.0-14.9"
+    case "prev_23":
+      return horse.prevFinish !== null && horse.prevFinish >= 2 && horse.prevFinish <= 3
     default:
       return false
   }

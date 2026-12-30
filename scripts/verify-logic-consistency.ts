@@ -10220,6 +10220,106 @@ async function main() {
     failures: c65Failures,
   })
 
+  // --- チェック66（ロック追加22）：Ver.60 新規5場ハイブリッド印27・専用バッジ50・お宝129不変・lv=60 ---
+  const c66Failures: string[] = []
+  const c66Details: string[] = []
+  {
+    const zbSrc66 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const hmSrc66 = readFileSync(resolve(root, "src/lib/venue-distance-hybrid-marks.ts"), "utf8")
+    const vdSrc66 = readFileSync(resolve(root, "src/lib/venue-distance-integration.ts"), "utf8")
+    const prof54Src66 = readFileSync(resolve(root, "src/lib/venue-distance-mark-profiles-ver54.ts"), "utf8")
+    const prof60Src66 = readFileSync(resolve(root, "src/lib/venue-distance-mark-profiles-ver60.ts"), "utf8")
+    const cacheVer66 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const audit66 = JSON.parse(
+      readFileSync(resolve(root, "scripts/output/ver60-5venues-marks-badges-audit.json"), "utf8")
+    ) as {
+      adoptCandidateCount: number
+      badgePick50Count: number
+      ver60BadgePick50: { badgeId: string; venue: string }[]
+      adoptCandidates: { segmentId: string; hybridMode: string }[]
+      certaintyTreasureCheck: { certaintyPlanRoiDelta5yPct: number; certaintyPlanRoiDeltaOosPct: number }
+    }
+    const countHybridProfiles = (src: string) => (src.match(/^  "[A-Z0-9_]+": \{/gm) ?? []).length
+    const v54HybridCount = countHybridProfiles(prof54Src66)
+    const v60HybridCount = countHybridProfiles(prof60Src66)
+    if (v54HybridCount !== 29) {
+      c66Failures.push(`Ver.54ハイブリッドコースが29ではない (${v54HybridCount})`)
+    }
+    if (v60HybridCount !== 27) {
+      c66Failures.push(`Ver.60ハイブリッドコースが27ではない (${v60HybridCount})`)
+    }
+    if (v54HybridCount + v60HybridCount !== 56) {
+      c66Failures.push(`中央10場ハイブリッド合計が56ではない (${v54HybridCount + v60HybridCount})`)
+    }
+    if (!hmSrc66.includes("VENUE_DISTANCE_MARK_PROFILES_V60")) {
+      c66Failures.push("venue-distance-hybrid-marks.ts に Ver.60 プロファイル未統合")
+    }
+    if (audit66.adoptCandidateCount !== 27) {
+      c66Failures.push(`ver60監査JSON adopt候補が27ではない (${audit66.adoptCandidateCount})`)
+    }
+    for (const c of audit66.adoptCandidates) {
+      if (!prof60Src66.includes(`"${c.segmentId}"`)) {
+        c66Failures.push(`Ver.60プロファイル欠落: ${c.segmentId}`)
+      }
+      if (!hmSrc66.includes(`"${c.segmentId}"`)) {
+        c66Failures.push(`hybrid segment未登録: ${c.segmentId}`)
+      }
+    }
+    if (audit66.badgePick50Count !== 50) {
+      c66Failures.push(`ver60監査JSON バッジ厳選が50ではない (${audit66.badgePick50Count})`)
+    }
+    for (const b of audit66.ver60BadgePick50) {
+      if (!vdSrc66.includes(`id: "${b.badgeId}"`)) {
+        c66Failures.push(`専用バッジ未登録: ${b.badgeId}`)
+      }
+    }
+    for (const v of ["福島", "東京", "新潟", "函館", "札幌"] as const) {
+      const n = (vdSrc66.match(new RegExp(`venue: "${v}"`, "g")) ?? []).length
+      if (n !== 10) {
+        c66Failures.push(`${v}専用バッジ数が10ではない (${n})`)
+      }
+    }
+    const badgeBlock = vdSrc66.slice(
+      vdSrc66.indexOf("export const VENUE_DISTANCE_BADGES"),
+      vdSrc66.indexOf("export type VenueDistanceCtx")
+    )
+    const badgeTotal = (badgeBlock.match(/\{ id: "/g) ?? []).length
+    if (badgeTotal !== 100) {
+      c66Failures.push(`専用バッジ総数が100ではない (${badgeTotal})`)
+    }
+    if (
+      audit66.certaintyTreasureCheck.certaintyPlanRoiDelta5yPct !== 0 ||
+      audit66.certaintyTreasureCheck.certaintyPlanRoiDeltaOosPct !== 0
+    ) {
+      c66Failures.push("お宝129条件 certaintyPlan 回収率差分が0.0%でない（監査定義違反）")
+    }
+    if (Number(cacheVer66) < 60) {
+      c66Failures.push(`キャッシュバージョンが60未満 (${cacheVer66})`)
+    }
+    const certStart = zbSrc66.indexOf("export function buildCertaintyGuardedSelection")
+    if (certStart >= 0) {
+      const certSlice = zbSrc66.slice(certStart, certStart + 16000)
+      if (certSlice.includes("applyVenueDistanceSixMarkHybrid")) {
+        c66Failures.push("buildCertaintyGuardedSelection 内にハイブリッド印適用が混入している")
+      }
+    }
+    if (!hmSrc66.includes("お宝経路とは独立")) {
+      c66Failures.push("ハイブリッド印がお宝経路独立である旨のガードコメントが無い")
+    }
+    if (c66Failures.length === 0) {
+      c66Details.push(
+        `Ver.60新規5場ハイブリッド27（full6/himoOnly）+既存29=56コース ／ 専用バッジ100（新規50+既存50） ／ お宝129条件certaintyPlan差分0.0% ／ lv=${cacheVer66}`
+      )
+    }
+  }
+  results.push({
+    id: "66",
+    title: "【ロック追加22】Ver.60 新規5場ハイブリッド印27・専用バッジ50・全10場56コース100バッジ・lv=60",
+    passed: c66Failures.length === 0,
+    details: c66Details,
+    failures: c66Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

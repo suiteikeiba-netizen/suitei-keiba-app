@@ -1,11 +1,13 @@
 /**
- * Ver.54 全6印ハイブリッド（29コース）・8舞台本命防衛
+ * Ver.60 全6印ハイブリッド（中央10場56コース）・8舞台本命防衛
  */
 import type { MarkPick, ForecastMark } from "@/lib/forecast"
 import { MARKS } from "@/lib/forecast"
 import type { CourseLoop, RaceEntry, RunningStyle } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { resolveNiigataEffectiveLoop } from "@/lib/zero-base-engine"
 import { VENUE_DISTANCE_MARK_PROFILES_V54 } from "@/lib/venue-distance-mark-profiles-ver54"
+import { VENUE_DISTANCE_MARK_PROFILES_V60 } from "@/lib/venue-distance-mark-profiles-ver60"
 import {
   buildTarget32AtomsPreRace,
   type AtomCtx,
@@ -37,6 +39,12 @@ function turfStartHanshin(surface: string, distance: number) {
 function turfStartChukyo(surface: string, distance: number) {
   return surface === "ダート" && distance === 1400
 }
+function turfStartFukushima(surface: string, distance: number) {
+  return surface === "ダート" && distance === 1150
+}
+function turfStartNiigata(surface: string, distance: number) {
+  return surface === "ダート" && distance === 1200
+}
 
 function kyotoLoop(race: UpcomingRace): "内" | "外" | null {
   if (race.venue !== "京都" || race.surface !== "芝") return null
@@ -65,8 +73,18 @@ function hanshinLoopTurf(race: UpcomingRace): "内" | "外" | null {
   return null
 }
 
+function niigataLoopTurf(race: UpcomingRace): "内" | "外" | null {
+  if (race.venue !== "新潟" || race.surface !== "芝") return null
+  return resolveNiigataEffectiveLoop(race)
+}
+
+const VENUE_DISTANCE_MARK_PROFILES = {
+  ...VENUE_DISTANCE_MARK_PROFILES_V54,
+  ...VENUE_DISTANCE_MARK_PROFILES_V60,
+}
+
 function effectiveLoop(race: UpcomingRace): "内" | "外" | null {
-  return kyotoLoop(race) ?? nakayamaLoop(race) ?? hanshinLoopTurf(race)
+  return kyotoLoop(race) ?? nakayamaLoop(race) ?? hanshinLoopTurf(race) ?? niigataLoopTurf(race)
 }
 
 export function resolveVer54SegmentId(race: UpcomingRace): string | null {
@@ -104,9 +122,36 @@ export function resolveVer54SegmentId(race: UpcomingRace): string | null {
     ["CKY_S2200", v === "中京" && s === "芝" && d === 2200],
     ["CKY_D1800", v === "中京" && s === "ダート" && d === 1800],
     ["CKY_D1900", v === "中京" && s === "ダート" && d === 1900],
+    ["FUK_S1200", v === "福島" && s === "芝" && d === 1200],
+    ["FUK_S1800", v === "福島" && s === "芝" && d === 1800],
+    ["FUK_D1150TS", v === "福島" && s === "ダート" && d === 1150 && turfStartFukushima(s, d)],
+    ["FUK_D1700", v === "福島" && s === "ダート" && d === 1700],
+    ["TKY_S1400", v === "東京" && s === "芝" && d === 1400],
+    ["TKY_S1600", v === "東京" && s === "芝" && d === 1600],
+    ["TKY_S1800", v === "東京" && s === "芝" && d === 1800],
+    ["TKY_S2000", v === "東京" && s === "芝" && d === 2000],
+    ["TKY_S2400", v === "東京" && s === "芝" && d === 2400],
+    ["TKY_D1300", v === "東京" && s === "ダート" && d === 1300],
+    ["TKY_D1400", v === "東京" && s === "ダート" && d === 1400],
+    ["TKY_D1600", v === "東京" && s === "ダート" && d === 1600],
+    ["TKY_D2100", v === "東京" && s === "ダート" && d === 2100],
+    ["NII_S1000", v === "新潟" && s === "芝" && d === 1000],
+    ["NII_S1400", v === "新潟" && s === "芝" && d === 1400],
+    ["NII_S1600O", v === "新潟" && s === "芝" && d === 1600 && niigataLoopTurf(race) === "外"],
+    ["NII_S1800O", v === "新潟" && s === "芝" && d === 1800 && niigataLoopTurf(race) === "外"],
+    ["NII_D1200TS", v === "新潟" && s === "ダート" && d === 1200 && turfStartNiigata(s, d)],
+    ["HAK_S1200", v === "函館" && s === "芝" && d === 1200],
+    ["HAK_S1800", v === "函館" && s === "芝" && d === 1800],
+    ["HAK_D1000", v === "函館" && s === "ダート" && d === 1000],
+    ["HAK_D1700", v === "函館" && s === "ダート" && d === 1700],
+    ["SAP_S1200", v === "札幌" && s === "芝" && d === 1200],
+    ["SAP_S1500", v === "札幌" && s === "芝" && d === 1500],
+    ["SAP_S1800", v === "札幌" && s === "芝" && d === 1800],
+    ["SAP_S2000", v === "札幌" && s === "芝" && d === 2000],
+    ["SAP_D1700", v === "札幌" && s === "ダート" && d === 1700],
   ]
   for (const [id, ok] of checks) {
-    if (ok && id in VENUE_DISTANCE_MARK_PROFILES_V54) return id
+    if (ok && id in VENUE_DISTANCE_MARK_PROFILES) return id
   }
   return null
 }
@@ -157,7 +202,7 @@ function pitForHorse(horse: UpcomingHorse, pit?: HybridMarkPit): PrevPitFull {
 }
 
 function distanceScore(race: UpcomingRace, horse: UpcomingHorse, segmentId: string, pit?: HybridMarkPit): number {
-  const profile = VENUE_DISTANCE_MARK_PROFILES_V54[segmentId]
+  const profile = VENUE_DISTANCE_MARK_PROFILES[segmentId]
   if (!profile) return 0
   const ctx: AtomCtx = {
     entry: asRaceEntry(race, horse),
@@ -187,7 +232,7 @@ function buildMarkPick(mark: ForecastMark, horse: UpcomingHorse, template: MarkP
     mark,
     number: horse.number,
     name: horse.name,
-    reason: template?.reason ?? "個別距離ベース印最適化Ver54",
+    reason: template?.reason ?? "個別距離ベース印最適化Ver60",
     score: template?.score ?? score,
     pureModalScore: template?.pureModalScore ?? null,
     modalHotCount: template?.modalHotCount ?? null,
@@ -209,7 +254,7 @@ export function applyVenueDistanceSixMarkHybrid(
 ): MarkPick[] {
   const segmentId = resolveVer54SegmentId(race)
   if (!segmentId) return marks
-  const profile = VENUE_DISTANCE_MARK_PROFILES_V54[segmentId]
+  const profile = VENUE_DISTANCE_MARK_PROFILES[segmentId]
   if (!profile) return marks
 
   const active = rows.filter((r) => !r.horse.scratched && r.horse.number > 0)
