@@ -712,9 +712,14 @@ async function fetchRecentRealRaces(): Promise<{
         const isFavCutCertainty =
           board.aiPlan.summary.includes("【確実性ガード通過") &&
           (board.aiPlan.summary.includes("1・2人気省き") || board.aiPlan.summary.includes("2人気消し・1人気残し"))
+        const isVenueDistanceCertainty =
+          board.aiPlan.summary.includes("【確実性ガード通過") &&
+          (board.aiPlan.summary.includes("京都個別距離厳選含む") ||
+            board.aiPlan.summary.includes("中山個別距離厳選含む") ||
+            board.aiPlan.summary.includes("京都・中山個別距離厳選含む"))
         const allAxesMarked = axes.length >= 1 && axes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
         const allWinMarked = winAxes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
-        if (!isFavCutCertainty && (!allAxesMarked || !allWinMarked)) {
+        if (!isFavCutCertainty && !isVenueDistanceCertainty && (!allAxesMarked || !allWinMarked)) {
           unmarkedAxisCount += 1
           failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(${isMultiAxisFormation ? "◎〜△" : "◎〜☆"})に一致しない`)
         }
@@ -8517,6 +8522,154 @@ async function main() {
     passed: c54Failures.length === 0,
     details: c54Details,
     failures: c54Failures,
+  })
+
+  // --- チェック55（ロック追加11）：中山個別距離厳選12条件・未来リーク除外・lv=50ロック ---
+  const c55Failures: string[] = []
+  const c55Details: string[] = []
+  {
+    const zbSrc55 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc55 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer55 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const nakayamaRuleIds = [
+      "NAKAYAMA_D2400_TRIO1",
+      "NAKAYAMA_S2000I_QUINELLA1",
+      "NAKAYAMA_D2400_EXACTA1",
+      "NAKAYAMA_S2500I_QUINELLA1",
+      "NAKAYAMA_D1800_QUINELLA1",
+      "NAKAYAMA_D1800_PLACE1",
+      "NAKAYAMA_D1200_PLACE1",
+      "NAKAYAMA_S2000I_PLACE1",
+      "NAKAYAMA_S1800I_PLACE1",
+      "NAKAYAMA_S1800I_WIN1",
+      "NAKAYAMA_D1200_WIN1",
+      "NAKAYAMA_S1600_WIN1",
+    ]
+    for (const rid of nakayamaRuleIds) {
+      if (!zbSrc55.includes(`"${rid}"`)) {
+        c55Failures.push(`zero-base-engine.ts に中山厳選ルール ${rid} が欠落している`)
+      }
+    }
+    if (!zbSrc55.includes("resolveNakayamaEffectiveLoop")) {
+      c55Failures.push("resolveNakayamaEffectiveLoop が欠落している")
+    }
+    if (zbSrc55.includes("place_odds_hi") || zbSrc55.includes("place_odds_lo")) {
+      c55Failures.push("中山お宝ブロックに place_odds 参照が混入している")
+    }
+    if (!spSrc55.includes("中山個別距離厳選")) {
+      c55Failures.push("stat-plan.ts に中山個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer55) < 50) {
+      c55Failures.push(`キャッシュバージョンが50未満 (${cacheVer55})`)
+    }
+
+    const hNyDirt = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `中ダ-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 2,
+        runningStyle: i >= 4 && i <= 8 ? "先行" : "差し",
+        interval: i === 6 ? "中2週" : "休み明け",
+      })
+    )
+    const rNyDirt = makeRace(hNyDirt, {
+      id: "2027-12-10|中山|7",
+      venue: "中山",
+      surface: "ダート",
+      distance: 2400,
+      raceCondition: "2勝クラス",
+      label: "15:00 検証 || 2勝 ||  || 晴 ||  || B",
+    })
+    const allNyDirt = hNyDirt.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 95,
+      evPlace: 102,
+      pWin: 0.07,
+      pPlace: 0.28,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resNyDirt = buildCertaintyGuardedSelection({
+      race: rNyDirt,
+      upsetTier: "中波乱",
+      markHorses: allNyDirt.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allNyDirt,
+    })
+    const trioNy = resNyDirt.rulesHit.find((h) => h.ruleId === "NAKAYAMA_D2400_TRIO1")
+    if (!trioNy || trioNy.tickets.length < 1 || trioNy.tickets.length > 10) {
+      c55Failures.push("中山ダ2400・3連複（NAKAYAMA_D2400_TRIO1）の実動作検証に失敗")
+    }
+    const hNyTurf = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `中芝18-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 5 + i,
+        runningStyle: "先行",
+        gate: i === 5 ? 5 : Math.min(8, Math.max(1, Math.ceil((i + 1) / 2))),
+        prevPci: i === 5 ? 54 : 48,
+      })
+    )
+    const rNyTurf = makeRace(hNyTurf, {
+      id: "2027-12-11|中山|5",
+      venue: "中山",
+      surface: "ダート",
+      distance: 1800,
+      raceCondition: "未勝利",
+      label: "14:20 検証 || 未勝利 ||  || 晴 ||  || A",
+    })
+    const allNyTurf = hNyTurf.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 94,
+      evPlace: 101,
+      pWin: 0.06,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resNyPlace = buildCertaintyGuardedSelection({
+      race: rNyTurf,
+      upsetTier: "中波乱",
+      markHorses: allNyTurf.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allNyTurf,
+    })
+    const placeNy = resNyPlace.rulesHit.find((h) => h.ruleId === "NAKAYAMA_D1800_PLACE1")
+    if (!placeNy || placeNy.tickets.length !== 1) {
+      c55Failures.push("中山ダ1800複勝（NAKAYAMA_D1800_PLACE1）の実動作検証に失敗")
+    }
+    if (resNyPlace.tickets.length > 25) {
+      c55Failures.push("中山統合レースで買い目が25点を超過している")
+    }
+
+    if (c55Failures.length === 0) {
+      c55Details.push(
+        `中山個別距離厳選12条件実装OK（place_odds不使用） ／ 乾坤一擲は3連複でstat-planパネル自動連動 ／ 参照 scripts/output/nakayama-ver50-integration-sim.md ／ lv=${cacheVer55}`
+      )
+    }
+  }
+  results.push({
+    id: "55",
+    title: "【ロック追加11】中山個別距離厳選12条件・未来リーク除外・lv=50ロック",
+    passed: c55Failures.length === 0,
+    details: c55Details,
+    failures: c55Failures,
   })
 
   // --- 結果出力 ---

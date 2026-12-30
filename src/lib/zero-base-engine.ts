@@ -670,6 +670,28 @@ function winOddsBand7_15(odds: number) {
   return Number.isFinite(odds) && odds >= 7.0 && odds < 15.0
 }
 
+function winOddsBand3_7(odds: number) {
+  return Number.isFinite(odds) && odds >= 3.0 && odds < 7.0
+}
+
+function winOddsBand1_3(odds: number) {
+  return Number.isFinite(odds) && odds >= 1.0 && odds < 3.0
+}
+
+function isMaidenClassRaceOnly(race: Pick<UpcomingRace, "raceName" | "raceCondition">): boolean {
+  const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
+  return text.includes("未勝利") && !text.includes("新馬")
+}
+
+function nakayamaActiveFieldSize(race: UpcomingRace) {
+  return race.horses.filter((h) => !h.scratched && h.number > 0).length
+}
+
+/** 前走脚質逃げ相当（発走前DBの脚質列＝厳密PIT前走脚質と同系統。place_odds不使用） */
+function isNakayamaPrevEscapeStyle(horse: UpcomingHorse) {
+  return horse.runningStyle === "逃げ"
+}
+
 function parseCourseCodeFromRaceLabel(label: string): CourseCode | null {
   const parts = label.split("||").map((p) => p.trim())
   const code = (parts[5] ?? "").toUpperCase()
@@ -692,6 +714,16 @@ export function resolveKyotoEffectiveLoop(race: Pick<UpcomingRace, "venue" | "su
   if (d === 1400 || d === 1600) return "内"
   if (d === 1800 || d === 2200 || d === 2400 || d >= 3000) return "外"
   return null
+}
+
+/** 中山芝の実効回り（TARGET32調査・part2と同一・発走前情報のみ） */
+export function resolveNakayamaEffectiveLoop(race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "courseLoop">): "内" | "外" | null {
+  if (race.venue !== "中山" || race.surface !== "芝") return null
+  if (race.courseLoop === "内" || race.courseLoop === "外") return race.courseLoop
+  const d = race.distance
+  if (d === 1200 || d === 1600 || d === 2200) return "外"
+  if (d === 1800 || d === 2000 || d === 2500 || d === 3600) return "内"
+  return "内"
 }
 
 function pitSpeedRankInField(horse: UpcomingHorse, peers: readonly UpcomingHorse[]): number | null {
@@ -1916,6 +1948,296 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 10. 中山競馬場（場コード06）個別距離厳選お宝12条件（5年・OOS実績・発走前特徴量のみ） ---
+  if (race.venue === "中山" && allHorses && allHorses.length >= 1) {
+    const nyRefs = allHorses.filter((h) => h.number > 0)
+    const nyHorseMap = horseByNumberMap(race.horses)
+    const nyLoop = resolveNakayamaEffectiveLoop(race)
+    const courseCode = parseCourseCodeFromRaceLabel(race.label)
+    const nyField = nakayamaActiveFieldSize(race)
+    const going = race.trackCondition
+
+    const addNakayamaPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    const isDirtLong = race.surface === "ダート" && (race.distance === 2400 || race.distance === 2500)
+
+    if (isDirtLong) {
+      const axisT = pickKyotoAxisByPopularity(nyRefs, nyHorseMap, (_ref, horse) => kyotoIntervalMid(horse))
+      if (axisT) {
+        const partnersT = pickKyotoPartners(
+          nyRefs,
+          nyHorseMap,
+          axisT.ref.number,
+          (_ref, horse) => horse.runningStyle === "先行" && !horse.scratched,
+          5
+        )
+        const trioTickets = kyotoTrioTickets(axisT, partnersT, 10)
+        if (trioTickets.length > 0) {
+          addHit(
+            "NAKAYAMA_D2400_TRIO1",
+            "3連複",
+            "中山・ダ2400/2500／中1-3週軸×当走先行相手（3連複最大10点）",
+            108.6,
+            82,
+            trioTickets
+          )
+        }
+      }
+
+      const axisE = pickKyotoAxisByPopularity(nyRefs, nyHorseMap, () => isTwoWinClassRace(race))
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          nyRefs,
+          nyHorseMap,
+          axisE.ref.number,
+          (ref, horse) => ref.popularity >= 4 && ref.popularity <= 6 && !horse.scratched,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "NAKAYAMA_D2400_EXACTA1",
+            "馬単",
+            "中山・ダ2400/2500／2勝クラス軸×4-6番人気相手（馬単最大5点）",
+            174.5,
+            88,
+            eTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000 && nyLoop === "内") {
+      const cushion = race.cushionValue
+      const axisQ = pickKyotoAxisByPopularity(
+        nyRefs,
+        nyHorseMap,
+        () => typeof cushion === "number" && Number.isFinite(cushion) && cushion < 10.0
+      )
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          nyRefs,
+          nyHorseMap,
+          axisQ.ref.number,
+          (_ref, horse) => isNakayamaPrevEscapeStyle(horse),
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "NAKAYAMA_S2000I_QUINELLA1",
+            "馬連",
+            "中山・芝2000内／クッション10.0未満軸×前走逃げ相手（馬連最大5点）",
+            246.4,
+            90,
+            qTickets
+          )
+        }
+      }
+
+      const pickP1 = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) =>
+          horse.runningStyle === "先行" &&
+          winOddsBand1_3(ref.odds) &&
+          isMaidenClassRaceOnly(race)
+      )
+      if (pickP1) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_S2000I_PLACE1",
+          "複勝",
+          "中山・芝2000内／先行×単勝1.0-2.9倍×未勝利（複勝1点）",
+          270.8,
+          96,
+          pickP1
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2500 && nyLoop === "内") {
+      const axisQ = pickKyotoAxisByPopularity(nyRefs, nyHorseMap, (_ref, horse) => horse.distanceChange === "距離延長")
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          nyRefs,
+          nyHorseMap,
+          axisQ.ref.number,
+          (ref, horse) => winOddsBand7_15(ref.odds) && !horse.scratched,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "NAKAYAMA_S2500I_QUINELLA1",
+            "馬連",
+            "中山・芝2500内／距離延長軸×単勝7.0-14.9倍相手（馬連最大5点）",
+            165.9,
+            87,
+            qTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1800 && isMaidenClassRaceOnly(race)) {
+      const axisQ = pickKyotoAxisByPopularity(nyRefs, nyHorseMap, () => true)
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          nyRefs,
+          nyHorseMap,
+          axisQ.ref.number,
+          (ref, horse) => winOddsBand3_7(ref.odds) && !horse.scratched,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "NAKAYAMA_D1800_QUINELLA1",
+            "馬連",
+            "中山・ダ1800／未勝利軸×単勝3.0-6.9倍相手（馬連最大5点）",
+            111.6,
+            89,
+            qTickets
+          )
+        }
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) => {
+          const pci = horse.prevPci
+          return (
+            horse.gate >= 4 &&
+            horse.gate <= 6 &&
+            horse.runningStyle === "先行" &&
+            typeof pci === "number" &&
+            Number.isFinite(pci) &&
+            pci >= 52.0
+          )
+        }
+      )
+      if (pickP) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_D1800_PLACE1",
+          "複勝",
+          "中山・ダ1800／枠4-6×先行×前走PCI52+（複勝1点）",
+          244.3,
+          97,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1200 && isTurfStartDirtCourse("中山", race.surface, race.distance)) {
+      const pickW = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) =>
+          horse.runningStyle === "先行" && horse.distanceChange === "距離短縮" && horse.age >= 4,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_D1200_WIN1",
+          "単勝",
+          "中山・ダ1200芝スタ／先行×距離短縮×4歳以上（単勝1点）",
+          466.4,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) =>
+          horse.runningStyle === "先行" && horse.distanceChange === "距離短縮" && going === "稍重"
+      )
+      if (pickP) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_D1200_PLACE1",
+          "複勝",
+          "中山・ダ1200芝スタ／先行×距離短縮×稍重（複勝1点）",
+          245.5,
+          96,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800 && nyLoop === "内") {
+      const pickP = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return horse.runningStyle === "逃げ" && center === "美浦" && courseCode === "A"
+        }
+      )
+      if (pickP) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_S1800I_PLACE1",
+          "複勝",
+          "中山・芝1800内／逃げ×美浦×Aコース（複勝1点）",
+          229.4,
+          95,
+          pickP
+        )
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return horse.runningStyle === "逃げ" && center === "美浦" && nyField >= 14
+        },
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_S1800I_WIN1",
+          "単勝",
+          "中山・芝1800内／逃げ×美浦×多頭数14+（単勝1点）",
+          382.1,
+          85,
+          pickW
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1600 && nyLoop === "外") {
+      const pickW = pickBestKyotoCandidate(
+        nyRefs,
+        nyHorseMap,
+        (ref, horse) => horse.runningStyle === "逃げ" && courseCode === "A" && nyField >= 14,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addNakayamaPlaceWin(
+          "NAKAYAMA_S1600_WIN1",
+          "単勝",
+          "中山・芝1600外／逃げ×Aコース×多頭数14+（単勝1点）",
+          121.6,
+          84,
+          pickW
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -1965,10 +2287,18 @@ export function buildCertaintyGuardedSelection(args: {
   selectedRules = capResult.selectedRules
 
   const hasKyotoTreasure = selectedRules.some((r) => r.ruleId.startsWith("KYOTO_"))
-  const kyotoTag = hasKyotoTreasure ? "・京都個別距離厳選含む" : ""
+  const hasNakayamaTreasure = selectedRules.some((r) => r.ruleId.startsWith("NAKAYAMA_"))
+  const venueTreasureTag =
+    hasKyotoTreasure && hasNakayamaTreasure
+      ? "・京都・中山個別距離厳選含む"
+      : hasKyotoTreasure
+        ? "・京都個別距離厳選含む"
+        : hasNakayamaTreasure
+          ? "・中山個別距離厳選含む"
+          : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
   const kindsText = selectedRules.map((r) => `${r.kind}${r.tickets.length}点`).join("・")
-  const summary = `【確実性ガード通過・全${selectedRules.length}券種提示${kyotoTag}${capTag}】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
+  const summary = `【確実性ガード通過・全${selectedRules.length}券種提示${venueTreasureTag}${capTag}】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
 
   return {
     active: true,

@@ -1277,6 +1277,7 @@ function guardStatBoardOutput(
       isCertaintyGuarded &&
       (aiPlan.summary.includes("1・2人気省き") || aiPlan.summary.includes("2人気消し・1人気残し"))
     const isKyotoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("京都個別距離厳選")
+    const isNakayamaDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("中山個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
@@ -1284,6 +1285,7 @@ function guardStatBoardOutput(
         const markAllowed =
           isFavCutCertainty ||
           isKyotoDistanceCertainty ||
+          isNakayamaDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))
