@@ -9039,6 +9039,169 @@ async function main() {
     failures: c58Failures,
   })
 
+  // --- チェック59（ロック追加15）：中京個別距離厳選9条件・未来リーク除外・lv=53ロック ---
+  const c59Failures: string[] = []
+  const c59Details: string[] = []
+  {
+    const zbSrc59 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc59 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer59 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const chukyoRuleIds = [
+      "CHUKYO_D1900_EXACTA3_1",
+      "CHUKYO_S2000_WIN1",
+      "CHUKYO_S2000_WIN2",
+      "CHUKYO_S2000_WIN3",
+      "CHUKYO_D1800_WIN1",
+      "CHUKYO_S2000_PLACE1",
+      "CHUKYO_S1600_PLACE1",
+      "CHUKYO_S1600_PLACE2",
+      "CHUKYO_S2000_PLACE2",
+    ]
+    for (const rid of chukyoRuleIds) {
+      if (!zbSrc59.includes(`"${rid}"`)) {
+        c59Failures.push(`zero-base-engine.ts に中京厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const ckBlockStart = zbSrc59.indexOf("中京競馬場（場コード07）")
+    if (ckBlockStart >= 0) {
+      const ckBlock = zbSrc59.slice(ckBlockStart, ckBlockStart + 12000)
+      if (ckBlock.includes("horse.runningStyle") || ckBlock.includes("cur_style")) {
+        c59Failures.push("中京お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (ckBlock.includes("place_odds")) {
+        c59Failures.push("中京お宝ブロックに place_odds 参照が混入している")
+      }
+    } else {
+      c59Failures.push("中京お宝ブロックが見つからない")
+    }
+    if (!spSrc59.includes("isChukyoDistanceCertainty") || !spSrc59.includes("中京個別距離厳選")) {
+      c59Failures.push("stat-plan.ts に中京個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer59) < 53) {
+      c59Failures.push(`キャッシュバージョンが53未満 (${cacheVer59})`)
+    }
+
+    const hCkS2000 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `中京芝20-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 3.5 + i * 0.4,
+        gate: i < 3 ? 1 : 4,
+        interval: i === 2 || i === 5 ? "休み明け" : "中2週",
+        prevFinish: i === 4 ? 6 : 3,
+        trainer: i === 1 ? "友道康夫" : "堀宣行",
+        bestCourseTimeSec: i === 1 ? 118.5 : null,
+        age: 3,
+        sex: "牡",
+      })
+    )
+    const rCkS2000 = makeRace(hCkS2000, {
+      id: "2027-03-07|中京|11",
+      venue: "中京",
+      surface: "芝",
+      distance: 2000,
+      raceCondition: "未勝利",
+      cushionValue: 9.2,
+      label: "15:10 検証 || 未勝利 ||  || 晴 ||  || A",
+    })
+    const allCkS2000 = hCkS2000.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 93,
+      evPlace: 100,
+      pWin: 0.08,
+      pPlace: 0.32,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resCkS2000 = buildCertaintyGuardedSelection({
+      race: rCkS2000,
+      upsetTier: "中波乱",
+      markHorses: allCkS2000.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allCkS2000,
+    })
+    const winCk1 = resCkS2000.rulesHit.find((h) => h.ruleId === "CHUKYO_S2000_WIN1")
+    if (!winCk1 || winCk1.tickets.length !== 1) {
+      c59Failures.push("中京芝2000・単勝（CHUKYO_S2000_WIN1）の実動作検証に失敗")
+    }
+    const placeCk1 = resCkS2000.rulesHit.find((h) => h.ruleId === "CHUKYO_S2000_PLACE1")
+    if (!placeCk1 || placeCk1.tickets.length !== 1) {
+      c59Failures.push("中京芝2000・複勝（CHUKYO_S2000_PLACE1）の実動作検証に失敗")
+    }
+
+    const hCkD1900 = Array.from({ length: 8 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `中京ダ19-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i,
+        interval: i === 1 || i === 3 ? "休み明け" : "中2週",
+      })
+    )
+    const rCkD1900 = makeRace(hCkD1900, {
+      id: "2027-03-07|中京|7",
+      venue: "中京",
+      surface: "ダート",
+      distance: 1900,
+      trackCondition: "稍重",
+      label: "14:20 検証 || 1勝 ||  || 曇 ||  || B",
+    })
+    const allCkD1900 = hCkD1900.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 99,
+      pWin: 0.07,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resCkD1900 = buildCertaintyGuardedSelection({
+      race: rCkD1900,
+      upsetTier: "中波乱",
+      markHorses: allCkD1900.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allCkD1900,
+    })
+    const tfCk = resCkD1900.rulesHit.find((h) => h.ruleId === "CHUKYO_D1900_EXACTA3_1")
+    if (!tfCk || tfCk.tickets.length < 1 || tfCk.tickets.length > 10) {
+      c59Failures.push("中京ダ1900・3連単（CHUKYO_D1900_EXACTA3_1）の実動作検証に失敗")
+    }
+  if (!resCkS2000.summary.includes("中京個別距離厳選") && resCkS2000.active) {
+      c59Failures.push("中京統合summaryに中京個別距離厳選タグが無い")
+    }
+    if (resCkS2000.tickets.length > 25 || resCkD1900.tickets.length > 25) {
+      c59Failures.push("中京統合レースで買い目が25点を超過している")
+    }
+
+    if (c59Failures.length === 0) {
+      c59Details.push(
+        `中京個別距離厳選9条件実装OK（place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連単でstat-planパネル自動連動 ／ 参照 scripts/output/chukyo-ver53-integration-sim.md ／ lv=${cacheVer59}`
+      )
+    }
+  }
+  results.push({
+    id: "59",
+    title: "【ロック追加15】中京個別距離厳選9条件・未来リーク除外・lv=53ロック",
+    passed: c59Failures.length === 0,
+    details: c59Details,
+    failures: c59Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

@@ -2846,6 +2846,224 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 13. 中京競馬場（場コード07）個別距離厳選お宝9条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "中京" && allHorses && allHorses.length >= 1) {
+    const ckRefs = allHorses.filter((h) => h.number > 0)
+    const ckHorseMap = horseByNumberMap(race.horses)
+    const cushion = race.cushionValue
+
+    const addChukyoPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+  if (race.surface === "ダート" && race.distance === 1900) {
+      if (race.trackCondition === "稍重") {
+        const axisTf = pickKyotoAxisByPopularity(ckRefs, ckHorseMap, (_ref, horse) => !horse.scratched)
+        if (axisTf) {
+          const partnersTf = pickKyotoPartners(
+            ckRefs,
+            ckHorseMap,
+            axisTf.ref.number,
+            (_ref, horse) => horse.interval === "休み明け" && !horse.scratched,
+            5
+          )
+          const tfTickets = kokuraTrifectaTickets(axisTf, partnersTf, 10)
+          if (tfTickets.length > 0) {
+            addHit(
+              "CHUKYO_D1900_EXACTA3_1",
+              "3連単",
+              "中京・ダ1900／稍重レース・休み明け相手（3連単最大10点・パターンB）",
+              116.8,
+              84,
+              tfTickets
+            )
+          }
+        }
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1800) {
+      const pickW180 = pickBestKyotoCandidate(
+        ckRefs,
+        ckHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return (
+            horse.number <= 2 &&
+            center === "栗東" &&
+            horse.age === 3 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pWin
+      )
+      if (pickW180) {
+        addChukyoPlaceWin(
+          "CHUKYO_D1800_WIN1",
+          "単勝",
+          "中京・ダ1800／馬番1-2×栗東×3歳（単勝1点）",
+          226.3,
+          101,
+          pickW180
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      if (isMaidenClassRaceOnly(race)) {
+        if (typeof cushion === "number" && Number.isFinite(cushion) && cushion < 10.0) {
+          const pickW1 = pickBestKyotoCandidate(
+            ckRefs,
+            ckHorseMap,
+            (ref, horse) => winOddsBand3_7(ref.odds) && !ref.measuredDanger && !ref.completeMinefield,
+            (r) => r.pWin
+          )
+          if (pickW1) {
+            addChukyoPlaceWin(
+              "CHUKYO_S2000_WIN1",
+              "単勝",
+              "中京・芝2000／クッション10.0未満×単勝3.0-6.9倍×未勝利戦（単勝1点）",
+              187.0,
+              92,
+              pickW1
+            )
+          }
+        }
+
+        const pickW3 = pickBestKyotoCandidate(
+          ckRefs,
+          ckHorseMap,
+          (ref, horse) => ref.popularity === 3 && !ref.measuredDanger && !ref.completeMinefield,
+          (r) => r.pWin
+        )
+        if (pickW3) {
+          addChukyoPlaceWin(
+            "CHUKYO_S2000_WIN3",
+            "単勝",
+            "中京・芝2000／3番人気×未勝利戦（単勝1点）",
+            197.1,
+            90,
+            pickW3
+          )
+        }
+
+        const pickP1 = pickBestKyotoCandidate(ckRefs, ckHorseMap, (ref, horse) =>
+          horse.interval === "休み明け" && winOddsBand3_7(ref.odds)
+        )
+        if (pickP1) {
+          addChukyoPlaceWin(
+            "CHUKYO_S2000_PLACE1",
+            "複勝",
+            "中京・芝2000／休み明け×単勝3.0-6.9倍×未勝利戦（複勝1点）",
+            105.7,
+            95,
+            pickP1
+          )
+        }
+      }
+
+      const pickW2 = pickBestKyotoCandidate(
+        ckRefs,
+        ckHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          const hasBest =
+            typeof horse.bestCourseTimeSec === "number" &&
+            Number.isFinite(horse.bestCourseTimeSec) &&
+            horse.bestCourseTimeSec > 0
+          return center === "栗東" && winOddsBand3_7(ref.odds) && hasBest && !ref.measuredDanger && !ref.completeMinefield
+        },
+        (r) => r.pWin
+      )
+      if (pickW2) {
+        addChukyoPlaceWin(
+          "CHUKYO_S2000_WIN2",
+          "単勝",
+          "中京・芝2000／栗東×単勝3.0-6.9倍×持ちタイムあり（単勝1点）",
+          155.2,
+          88,
+          pickW2
+        )
+      }
+
+      const pickP2 = pickBestKyotoCandidate(
+        ckRefs,
+        ckHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 4 &&
+          horse.prevFinish <= 9 &&
+          horse.interval === "休み明け" &&
+          winOddsBand3_7(ref.odds)
+      )
+      if (pickP2) {
+        addChukyoPlaceWin(
+          "CHUKYO_S2000_PLACE2",
+          "複勝",
+          "中京・芝2000／前走4-9着×休み明け×単勝3.0-6.9倍（複勝1点）",
+          104.8,
+          93,
+          pickP2
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1600) {
+      const pickP1 = pickBestKyotoCandidate(
+        ckRefs,
+        ckHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return (
+            horse.gate >= 1 &&
+            horse.gate <= 3 &&
+            center === "栗東" &&
+            winOddsBand3_7(ref.odds) &&
+            horse.sex === "牡"
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP1) {
+        addChukyoPlaceWin(
+          "CHUKYO_S1600_PLACE1",
+          "複勝",
+          "中京・芝1600／枠1-3×栗東×単勝3.0-6.9倍×牡馬（複勝1点）",
+          110.9,
+          94,
+          pickP1
+        )
+      }
+
+      const pickP2 = pickBestKyotoCandidate(
+        ckRefs,
+        ckHorseMap,
+        (ref, horse) => horse.gate >= 1 && horse.gate <= 3 && winOddsBand3_7(ref.odds) && horse.age === 3,
+        (r) => r.pPlace
+      )
+      if (pickP2) {
+        addChukyoPlaceWin(
+          "CHUKYO_S1600_PLACE2",
+          "複勝",
+          "中京・芝1600／枠1-3×単勝3.0-6.9倍×3歳（複勝1点）",
+          106.1,
+          91,
+          pickP2
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -2898,11 +3116,13 @@ export function buildCertaintyGuardedSelection(args: {
   const hasNakayamaTreasure = selectedRules.some((r) => r.ruleId.startsWith("NAKAYAMA_"))
   const hasKokuraTreasure = selectedRules.some((r) => r.ruleId.startsWith("KOKURA_"))
   const hasHanshinTreasure = selectedRules.some((r) => r.ruleId.startsWith("HANSHIN_"))
+  const hasChukyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("CHUKYO_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
   if (hasKokuraTreasure) venueTreasureParts.push("小倉")
   if (hasHanshinTreasure) venueTreasureParts.push("阪神")
+  if (hasChukyoTreasure) venueTreasureParts.push("中京")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
