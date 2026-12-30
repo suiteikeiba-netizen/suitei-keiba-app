@@ -30,5 +30,11 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "scripts/_tmp*.ts"]
+  "exclude": [
+    "node_modules",
+    "scripts/_tmp*.ts",
+    "scripts/research-kyoto-distance-treasure.ts",
+    "scripts/research-kyoto-part2-combinations.ts",
+    "scripts/research-kyoto-final-s-rank.ts"
+  ]
 }

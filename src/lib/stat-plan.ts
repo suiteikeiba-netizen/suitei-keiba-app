@@ -1276,12 +1276,14 @@ function guardStatBoardOutput(
     const isFavCutCertainty =
       isCertaintyGuarded &&
       (aiPlan.summary.includes("1・2人気省き") || aiPlan.summary.includes("2人気消し・1人気残し"))
+    const isKyotoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("京都個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
         const sig = byNumber.get(num)
         const markAllowed =
           isFavCutCertainty ||
+          isKyotoDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))

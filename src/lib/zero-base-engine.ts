@@ -5,6 +5,8 @@
  * 発走前確定特徴量のみ使用（確定place_odds等の未来リーク厳禁）。
  */
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
+import { TRAINER_CENTER } from "@/lib/types"
+import type { Center, CourseCode } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
 export type StageSegmentId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8"
@@ -78,6 +80,9 @@ export const VERIFIED_MODAL15_COLD_AXES = new Set<string>([
 const STEEP_VENUES = new Set(["中山", "阪神", "中京", "東京"])
 const FLAT_VENUES = new Set(["京都", "新潟", "小倉", "福島", "札幌", "函館"])
 const BIG_BOX_VENUES = new Set(["東京", "中京"])
+
+/** 1レースあたりの確率順買い目上限（全競馬場共通） */
+export const CERTAINTY_MAX_POINTS_PER_RACE = 25
 
 function isTurfStartDirtCourse(venue: string, surface: string, distance: number): boolean {
   if (surface !== "ダート") return false
@@ -655,6 +660,143 @@ export type CertaintyHorseRef = {
   mark: "◎" | "○" | "▲" | "☆" | "△" | "×" | null
   favRiskCount: number
   midBoostCount: number
+}
+
+function winOddsBand15_30(odds: number) {
+  return Number.isFinite(odds) && odds >= 15.0 && odds < 30.0
+}
+
+function winOddsBand7_15(odds: number) {
+  return Number.isFinite(odds) && odds >= 7.0 && odds < 15.0
+}
+
+function parseCourseCodeFromRaceLabel(label: string): CourseCode | null {
+  const parts = label.split("||").map((p) => p.trim())
+  const code = (parts[5] ?? "").toUpperCase()
+  return code === "A" || code === "B" || code === "C" || code === "D" ? code : null
+}
+
+function resolveTrainerCenter(trainer: string): Center | null {
+  const key = trainer.trim()
+  if (!key) return null
+  const hit = (TRAINER_CENTER as Record<string, Center>)[key]
+  return hit ?? null
+}
+
+/** 京都芝の実効回り（研究第2弾テーマ1と同一・発走前情報のみ） */
+export function resolveKyotoEffectiveLoop(race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "courseLoop">): "内" | "外" | null {
+  if (race.venue !== "京都" || race.surface !== "芝") return null
+  if (race.courseLoop === "内" || race.courseLoop === "外") return race.courseLoop
+  const d = race.distance
+  if (d === 1200 || d === 2000) return "内"
+  if (d === 1400 || d === 1600) return "内"
+  if (d === 1800 || d === 2200 || d === 2400 || d >= 3000) return "外"
+  return null
+}
+
+function pitSpeedRankInField(horse: UpcomingHorse, peers: readonly UpcomingHorse[]): number | null {
+  const mine = horse.prevSpeedIndex
+  if (mine === null || !Number.isFinite(mine)) return null
+  const higher = peers.filter((p) => p.prevSpeedIndex !== null && Number.isFinite(p.prevSpeedIndex!) && p.prevSpeedIndex! > mine).length
+  return higher + 1
+}
+
+function horseByNumberMap(horses: readonly UpcomingHorse[]) {
+  const m = new Map<number, UpcomingHorse>()
+  for (const h of horses) {
+    if (h.number > 0 && !h.scratched) m.set(h.number, h)
+  }
+  return m
+}
+
+function certaintyTicketKey(ticket: CertaintyTicketLine) {
+  const nums = [...ticket.horses].sort((a, b) => a - b).join("-")
+  return `${ticket.kind}|${nums}`
+}
+
+/** 買い目1点の的中確率（ゼロベースP_win / P_place / 組み合わせ合成） */
+export function estimateCertaintyTicketProbability(
+  ticket: CertaintyTicketLine,
+  probByNumber: ReadonlyMap<number, { pWin: number; pPlace: number }>
+): number {
+  const pick = (n: number, mode: "win" | "place") => {
+    const p = probByNumber.get(n)
+    if (!p) return 0
+    const v = mode === "win" ? p.pWin : p.pPlace
+    return Number.isFinite(v) && v > 0 ? v : 0
+  }
+  const hs = ticket.horses
+  if (hs.length === 0) return 0
+  if (ticket.kind === "単勝") return pick(hs[0]!, "win")
+  if (ticket.kind === "複勝") return pick(hs[0]!, "place")
+  if (ticket.kind === "ワイド") {
+    return hs.length >= 2 ? pick(hs[0]!, "place") * pick(hs[1]!, "place") : 0
+  }
+  if (ticket.kind === "馬連" || ticket.kind === "3連複") {
+    return hs.reduce((acc, n) => acc * pick(n, "win"), 1)
+  }
+  if (ticket.kind === "馬単" || ticket.kind === "3連単") {
+    return hs.reduce((acc, n) => acc * pick(n, "win"), 1)
+  }
+  return hs.reduce((acc, n) => acc * pick(n, "win"), 1)
+}
+
+export function applyCertaintyProbabilityCap(args: {
+  tickets: CertaintyTicketLine[]
+  selectedRules: CertaintyRuleHit[]
+  probByNumber: ReadonlyMap<number, { pWin: number; pPlace: number }>
+  maxPoints?: number
+}): { tickets: CertaintyTicketLine[]; selectedRules: CertaintyRuleHit[]; capped: boolean } {
+  const maxPoints = args.maxPoints ?? CERTAINTY_MAX_POINTS_PER_RACE
+  if (args.tickets.length <= maxPoints) {
+    return { tickets: args.tickets, selectedRules: args.selectedRules, capped: false }
+  }
+  const ranked = [...args.tickets]
+    .map((ticket, index) => ({
+      ticket,
+      index,
+      prob: estimateCertaintyTicketProbability(ticket, args.probByNumber),
+    }))
+    .sort((a, b) => b.prob - a.prob || a.index - b.index)
+  const kept = new Set(ranked.slice(0, maxPoints).map((x) => certaintyTicketKey(x.ticket)))
+  const tickets = ranked
+    .filter((x) => kept.has(certaintyTicketKey(x.ticket)))
+    .sort((a, b) => a.index - b.index)
+    .map((x) => x.ticket)
+  const selectedRules = args.selectedRules
+    .map((rule) => ({
+      ...rule,
+      tickets: rule.tickets.filter((t) => kept.has(certaintyTicketKey(t))),
+    }))
+    .filter((rule) => rule.tickets.length > 0)
+  return { tickets, selectedRules, capped: true }
+}
+
+type KyotoCandidatePick = {
+  ref: CertaintyHorseRef
+  horse: UpcomingHorse
+}
+
+function pickBestKyotoCandidate(
+  refs: readonly CertaintyHorseRef[],
+  horseMap: Map<number, UpcomingHorse>,
+  test: (ref: CertaintyHorseRef, horse: UpcomingHorse) => boolean,
+  score: (ref: CertaintyHorseRef) => number = (r) => r.pPlace
+): KyotoCandidatePick | null {
+  let best: KyotoCandidatePick | null = null
+  let bestScore = -1
+  for (const ref of refs) {
+    if (ref.measuredDanger || ref.completeMinefield || ref.number <= 0) continue
+    const horse = horseMap.get(ref.number)
+    if (!horse || horse.scratched) continue
+    if (!test(ref, horse)) continue
+    const s = score(ref)
+    if (s > bestScore || (s === bestScore && best && ref.number < best.ref.number)) {
+      bestScore = s
+      best = { ref, horse }
+    }
+  }
+  return best
 }
 
 /**
@@ -1288,6 +1430,219 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 9. 京都競馬場（場コード08相当）個別距離厳選お宝条件（5年・OOS実績・発走前特徴量のみ） ---
+  if (race.venue === "京都" && allHorses && allHorses.length >= 1) {
+    const kyotoRefs = allHorses.filter((h) => h.number > 0)
+    const kyotoHorseMap = horseByNumberMap(race.horses)
+    const kyotoLoop = resolveKyotoEffectiveLoop(race)
+    const courseCode = parseCourseCodeFromRaceLabel(race.label)
+    const peers = race.horses.filter((h) => !h.scratched && h.number > 0)
+
+    const addKyotoHit = (
+      ruleId: string,
+      kind: CertaintyTicketKind,
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    // 統合グループ1：複勝（7条件）
+    if (race.surface === "芝" && race.distance === 1200 && kyotoLoop === "内") {
+      const pick = pickBestKyotoCandidate(kyotoRefs, kyotoHorseMap, (_ref, horse) => {
+        const center = resolveTrainerCenter(horse.trainer)
+        return horse.runningStyle === "逃げ" && center === "栗東"
+      })
+      if (pick) {
+        addKyotoHit(
+          "KYOTO_S1200I_PLACE1",
+          "複勝",
+          "京都・芝1200内／逃げ×栗東（複勝Ultra S）",
+          118.3,
+          97,
+          pick
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1400 && kyotoLoop === "内") {
+      const pick1 = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.rideStreak === "継続2戦目" && ref.popularity >= 4 && ref.popularity <= 6
+      )
+      if (pick1) {
+        addKyotoHit(
+          "KYOTO_S1400I_PLACE1",
+          "複勝",
+          "京都・芝1400内／継続2戦目×4〜6人気（複勝S）",
+          113.6,
+          96,
+          pick1
+        )
+      }
+      const pick2 = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.interval === "休み明け" && ref.popularity >= 4 && ref.popularity <= 6
+      )
+      if (pick2) {
+        addKyotoHit(
+          "KYOTO_S1400I_PLACE2",
+          "複勝",
+          "京都・芝1400内／休み明け×4〜6人気（複勝S）",
+          104.8,
+          95,
+          pick2
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1400 && kyotoLoop === "外") {
+      const pick = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.rideStreak === "テン乗り" && winOddsBand15_30(ref.odds)
+      )
+      if (pick) {
+        addKyotoHit(
+          "KYOTO_S1400O_PLACE1",
+          "複勝",
+          "京都・芝1400外／テン×15〜29.9倍（複勝S）",
+          101.9,
+          94,
+          pick
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1400 && isTurfStartDirtCourse("京都", race.surface, race.distance)) {
+      const pick = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) =>
+          horse.gate >= 1 &&
+          horse.gate <= 3 &&
+          horse.prevSpeedIndex !== null &&
+          Number.isFinite(horse.prevSpeedIndex) &&
+          horse.prevSpeedIndex >= 70
+      )
+      if (pick) {
+        addKyotoHit(
+          "KYOTO_D1400_PLACE1",
+          "複勝",
+          "京都・D1400芝スタ／内枠×前走CSI70+（複勝S）",
+          104.2,
+          96,
+          pick
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1800) {
+      const pick = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.distanceChange === "距離短縮" && winOddsBand15_30(ref.odds)
+      )
+      if (pick) {
+        addKyotoHit(
+          "KYOTO_D1800_PLACE1",
+          "複勝",
+          "京都・ダ1800／距離短縮×15〜29.9倍（複勝S）",
+          110.9,
+          95,
+          pick
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1900) {
+      const going = race.trackCondition
+      const pick = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => {
+          const rpci = horse.prevRpci
+          return going === "良" && typeof rpci === "number" && Number.isFinite(rpci) && rpci < 50
+        }
+      )
+      if (pick) {
+        addKyotoHit(
+          "KYOTO_D1900_PLACE1",
+          "複勝",
+          "京都・ダ1900／良馬場×前走RPCI50未満（複勝S）",
+          98.6,
+          94,
+          pick
+        )
+      }
+    }
+
+    // 統合グループ2：単勝Ultra S 上位3（OOS連敗最小・単勝的中率優先）
+    if (race.surface === "芝" && race.distance === 2200 && kyotoLoop === "外") {
+      const win1 = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.interval === "休み明け" && ref.popularity >= 4 && ref.popularity <= 6,
+        (r) => r.pWin
+      )
+      if (win1) {
+        addKyotoHit(
+          "KYOTO_S2200O_WIN1",
+          "単勝",
+          "京都・芝2200外／休み明け×4〜6人気（単勝Ultra厳選）",
+          115.8,
+          88,
+          win1
+        )
+      }
+      const win2 = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => {
+          const rank = pitSpeedRankInField(horse, peers)
+          const bcd = courseCode === "B" || courseCode === "C" || courseCode === "D"
+          return bcd && rank !== null && rank <= 3
+        },
+        (r) => r.pWin
+      )
+      if (win2) {
+        addKyotoHit(
+          "KYOTO_S2200O_WIN2",
+          "単勝",
+          "京都・芝2200外／BCDコース×前走CSI順位3位以内（単勝Ultra厳選）",
+          105.4,
+          86,
+          win2
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1400 && kyotoLoop === "外") {
+      const win3 = pickBestKyotoCandidate(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.prevFinish === 1 && horse.interval === "休み明け",
+        (r) => r.pWin
+      )
+      if (win3) {
+        addKyotoHit(
+          "KYOTO_S1400O_WIN1",
+          "単勝",
+          "京都・芝1400外／前走1着×休み明け（単勝Ultra厳選）",
+          105.8,
+          87,
+          win3
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -1315,10 +1670,32 @@ export function buildCertaintyGuardedSelection(args: {
       b.trimmedRoi * 0.6 + b.stabilityScore * 0.4 - (a.trimmedRoi * 0.6 + a.stabilityScore * 0.4) ||
       b.trimmedRoi - a.trimmedRoi
   )
-  const selectedRules = ranked
-  const tickets = selectedRules.flatMap((r) => r.tickets)
+  let selectedRules = ranked
+  let tickets = selectedRules.flatMap((r) => r.tickets)
+
+  const probByNumber = new Map<number, { pWin: number; pPlace: number }>()
+  for (const ref of allHorses ?? []) {
+    if (ref.number > 0) probByNumber.set(ref.number, { pWin: ref.pWin, pPlace: ref.pPlace })
+  }
+  for (const ref of markHorses) {
+    if (ref.number > 0 && !probByNumber.has(ref.number)) {
+      probByNumber.set(ref.number, { pWin: ref.pWin, pPlace: ref.pPlace })
+    }
+  }
+  const capResult = applyCertaintyProbabilityCap({
+    tickets,
+    selectedRules,
+    probByNumber,
+    maxPoints: CERTAINTY_MAX_POINTS_PER_RACE,
+  })
+  tickets = capResult.tickets
+  selectedRules = capResult.selectedRules
+
+  const hasKyotoTreasure = selectedRules.some((r) => r.ruleId.startsWith("KYOTO_"))
+  const kyotoTag = hasKyotoTreasure ? "・京都個別距離厳選含む" : ""
+  const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
   const kindsText = selectedRules.map((r) => `${r.kind}${r.tickets.length}点`).join("・")
-  const summary = `【確実性ガード通過・全${selectedRules.length}券種提示】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
+  const summary = `【確実性ガード通過・全${selectedRules.length}券種提示${kyotoTag}${capTag}】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`
 
   return {
     active: true,

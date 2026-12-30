@@ -13,6 +13,7 @@ import {
   V2027_TRIO_MAX_EST_ODDS,
 } from "../src/lib/v2027-logic"
 import {
+  applyCertaintyProbabilityCap,
   buildCertaintyGuardedSelection,
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
@@ -8244,6 +8245,128 @@ async function main() {
     passed: c52Failures.length === 0,
     details: c52Details,
     failures: c52Failures,
+  })
+
+  // --- チェック53（ロック追加9）：京都個別距離厳選10条件・確率順25点上限キャップ・lv=48ロック ---
+  const c53Failures: string[] = []
+  const c53Details: string[] = []
+  {
+    const zbSrc53 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc53 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer53 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+
+    const kyotoRuleIds = [
+      "KYOTO_S1200I_PLACE1",
+      "KYOTO_S1400I_PLACE1",
+      "KYOTO_S1400I_PLACE2",
+      "KYOTO_S1400O_PLACE1",
+      "KYOTO_D1400_PLACE1",
+      "KYOTO_D1800_PLACE1",
+      "KYOTO_D1900_PLACE1",
+      "KYOTO_S2200O_WIN1",
+      "KYOTO_S2200O_WIN2",
+      "KYOTO_S1400O_WIN1",
+    ]
+    for (const rid of kyotoRuleIds) {
+      if (!zbSrc53.includes(`"${rid}"`)) {
+        c53Failures.push(`zero-base-engine.ts に京都厳選ルール ${rid} が欠落している`)
+      }
+    }
+    if (!zbSrc53.includes("CERTAINTY_MAX_POINTS_PER_RACE = 25")) {
+      c53Failures.push("zero-base-engine.ts に CERTAINTY_MAX_POINTS_PER_RACE = 25 定義がない")
+    }
+    if (!zbSrc53.includes("applyCertaintyProbabilityCap")) {
+      c53Failures.push("zero-base-engine.ts に applyCertaintyProbabilityCap がない")
+    }
+    if (!spSrc53.includes("京都個別距離厳選")) {
+      c53Failures.push("stat-plan.ts に京都個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer53) < 48) {
+      c53Failures.push(`キャッシュバージョンが48未満 (${cacheVer53})`)
+    }
+
+    const capProbeTickets = Array.from({ length: 30 }, (_, i) => ({
+      kind: "単勝" as const,
+      horses: [i + 1],
+      text: `単勝 ${i + 1}番`,
+    }))
+    const capProb = new Map<number, { pWin: number; pPlace: number }>()
+    for (let i = 1; i <= 30; i += 1) {
+      capProb.set(i, { pWin: (31 - i) / 100, pPlace: (31 - i) / 50 })
+    }
+    const capRes = applyCertaintyProbabilityCap({
+      tickets: capProbeTickets,
+      selectedRules: [{ ruleId: "CAP_PROBE", kind: "単勝", label: "probe", trimmedRoi: 100, stabilityScore: 90, tickets: capProbeTickets }],
+      probByNumber: capProb,
+      maxPoints: 25,
+    })
+    if (capRes.tickets.length !== 25 || !capRes.capped) {
+      c53Failures.push("確率順25点上限キャップのユニット検証に失敗（30点入力が25点に収束しない）")
+    }
+    const keptNums = capRes.tickets.map((t) => t.horses[0]!)
+    if (!keptNums.includes(1) || keptNums.includes(30)) {
+      c53Failures.push("25点キャップが確率降順でない（最高確率1番が落ちる、または最低確率30番が残る）")
+    }
+
+  const hKyoto = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `京都検証${i + 1}`,
+        popularity: i + 1,
+        winOdds: 5 + i * 3,
+        runningStyle: i === 2 ? "逃げ" : "先行",
+        trainer: i === 2 ? "友道康夫" : "堀宣行",
+      })
+    )
+    const rKyoto = makeRace(hKyoto, {
+      id: "2027-04-12|京都|5",
+      venue: "京都",
+      surface: "芝",
+      distance: 1200,
+      courseLoop: "内",
+      raceCondition: "3勝クラス",
+      label: "14:00 検証 || 3勝 || 内 || 晴 ||  || A",
+    })
+    const allKyoto = hKyoto.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 90,
+      evPlace: 100,
+      pWin: 0.08,
+      pPlace: 0.32,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resKyoto = buildCertaintyGuardedSelection({
+      race: rKyoto,
+      upsetTier: "中波乱",
+      markHorses: allKyoto.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allKyoto,
+    })
+    const kyotoHit = resKyoto.rulesHit.find((h) => h.ruleId === "KYOTO_S1200I_PLACE1")
+    if (!kyotoHit || kyotoHit.tickets[0]?.horses[0] !== 3) {
+      c53Failures.push("京都芝1200内・逃げ×栗東（KYOTO_S1200I_PLACE1）の実動作検証に失敗")
+    }
+
+    if (c53Failures.length === 0) {
+      c53Details.push(
+        `京都個別距離厳選10条件＋確率順25点キャップ実装OK ／ 5年全体OOS参考: 京都厳選シグナル≈0.55R/開催・blended OOS≈191%（final-s-rankレポート） ／ 最大買い目点数≤25をキャップ検証済み ／ lv=${cacheVer53}`
+      )
+    }
+  }
+  results.push({
+    id: "53",
+    title: "【ロック追加9】京都個別距離厳選10条件・確率順25点上限キャップ・lv=48ロック",
+    passed: c53Failures.length === 0,
+    details: c53Details,
+    failures: c53Failures,
   })
 
   // --- 結果出力 ---
