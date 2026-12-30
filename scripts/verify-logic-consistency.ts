@@ -15,6 +15,7 @@ import {
 import {
   applyCertaintyProbabilityCap,
   buildCertaintyGuardedSelection,
+  CERTAINTY_MAX_POINTS_PER_RACE,
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
   resolveNiigataEffectiveLoop,
@@ -26,7 +27,19 @@ import {
 } from "../src/lib/zero-base-engine"
 import { diagnoseField } from "../src/lib/chaos"
 import { computeFreezeRouteAPipeline } from "./freeze-marks"
-import { isHybridTop10Complete, topExpectancy, topExpectancyByRace } from "../src/lib/expectancy"
+import {
+  EXPECTANCY_MAX_PICKS,
+  isHybridTop10Complete,
+  topExpectancy,
+  topExpectancyByRace,
+} from "../src/lib/expectancy"
+import {
+  applyVenueDistanceSixMarkHybrid,
+  resolveVer54SegmentId,
+} from "../src/lib/venue-distance-hybrid-marks"
+import { VENUE_DISTANCE_BADGES } from "../src/lib/venue-distance-integration"
+import { VENUE_DISTANCE_MARK_PROFILES_V54 } from "../src/lib/venue-distance-mark-profiles-ver54"
+import { VENUE_DISTANCE_MARK_PROFILES_V60 } from "../src/lib/venue-distance-mark-profiles-ver60"
 import { hasPopularityData, isPreDrawRace, raceMeta } from "../src/lib/upcoming"
 import { addIsoDays, todayInTokyo } from "../src/lib/window"
 import { ROI_STATS_START, TICKET_START, retainedRoiFrom } from "../src/lib/expectancy-roi"
@@ -10318,6 +10331,215 @@ async function main() {
     passed: c66Failures.length === 0,
     details: c66Details,
     failures: c66Failures,
+  })
+
+  // --- チェック67（ロック追加23）：Ver.61 新旧印排他・バッジ一意・全10場通しスモーク・注目馬・lv=61 ---
+  const c67Failures: string[] = []
+  const c67Details: string[] = []
+  {
+    const cacheVer67 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const forecastSrc67 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const cardRouteSrc67 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    const cardBoardSrc67 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+    const expSrc67 = readFileSync(resolve(root, "src/lib/expectancy.ts"), "utf8")
+    const panelSrc67 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+  const selectMarksStart67 = forecastSrc67.indexOf("export function selectMarks")
+    const selectMarksEnd67 = forecastSrc67.indexOf("function courseCharacterNote")
+    if (selectMarksStart67 < 0 || selectMarksEnd67 < 0) {
+      c67Failures.push("selectMarks 関数境界の静的解析に失敗")
+    } else {
+      const selectBody67 = forecastSrc67.slice(selectMarksStart67, selectMarksEnd67)
+      if (selectBody67.includes("applyVenueDistanceSixMarkHybrid")) {
+        c67Failures.push("selectMarks 内にハイブリッド印適用が混入（8舞台との二重経路リスク）")
+      }
+    }
+    if (!forecastSrc67.includes("applyVenueDistanceSixMarkHybrid")) {
+      c67Failures.push("forecast.ts にハイブリッド印の後段適用がない")
+    }
+    if (!expSrc67.includes("applyVenueDistanceSixMarkHybrid")) {
+      c67Failures.push("expectancy.ts にハイブリッド印の後段適用がない")
+    }
+    if (!cardRouteSrc67.includes("applyVenueDistanceSixMarkHybrid")) {
+      c67Failures.push("api/card/route.ts にハイブリッド印の後段適用がない")
+    }
+    if (!cardBoardSrc67.includes("applyVenueDistanceSixMarkHybrid")) {
+      c67Failures.push("card-board.tsx にハイブリッド印の後段適用がない")
+    }
+    if (
+      !panelSrc67.includes("parsed.title.startsWith(\"【3連複\")") ||
+      !panelSrc67.includes("parsed.title.startsWith(\"【3連単\")") ||
+      !panelSrc67.includes("showKenkonBadge = isCertaintyPlan && isTripleTicket")
+    ) {
+      c67Failures.push("乾坤一擲バッジが3連複・3連単限定のUIガードが欠落")
+    }
+    if (EXPECTANCY_MAX_PICKS !== 10) {
+      c67Failures.push(`EXPECTANCY_MAX_PICKS が10ではない (${EXPECTANCY_MAX_PICKS})`)
+    }
+    if (CERTAINTY_MAX_POINTS_PER_RACE !== 25) {
+      c67Failures.push(`CERTAINTY_MAX_POINTS_PER_RACE が25ではない (${CERTAINTY_MAX_POINTS_PER_RACE})`)
+    }
+  const badgeIds67 = VENUE_DISTANCE_BADGES.map((b) => b.id)
+    const badgeSeen67 = new Set<string>()
+    for (const id of badgeIds67) {
+      if (badgeSeen67.has(id)) c67Failures.push(`専用バッジID重複: ${id}`)
+      badgeSeen67.add(id)
+    }
+    if (badgeIds67.length !== 100) {
+      c67Failures.push(`専用バッジ登録数が100ではない (${badgeIds67.length})`)
+    }
+    const hybridProfileCount67 =
+      Object.keys(VENUE_DISTANCE_MARK_PROFILES_V54).length + Object.keys(VENUE_DISTANCE_MARK_PROFILES_V60).length
+    if (hybridProfileCount67 !== 56) {
+      c67Failures.push(`ハイブリッドプロファイル合計が56ではない (${hybridProfileCount67})`)
+    }
+    const venueSamples67: Partial<UpcomingRace>[] = [
+      { venue: "京都", surface: "芝", distance: 1600, courseLoop: "内" },
+      { venue: "中山", surface: "芝", distance: 1200, courseLoop: "外" },
+      { venue: "小倉", surface: "芝", distance: 1200 },
+      { venue: "阪神", surface: "芝", distance: 1200, courseLoop: "内" },
+      { venue: "中京", surface: "芝", distance: 1200 },
+      { venue: "福島", surface: "芝", distance: 1200 },
+      { venue: "東京", surface: "芝", distance: 1400 },
+      { venue: "新潟", surface: "芝", distance: 1600 },
+      { venue: "函館", surface: "芝", distance: 1200 },
+      { venue: "札幌", surface: "芝", distance: 1200 },
+    ]
+    for (const sample of venueSamples67) {
+      const horses67 = Array.from({ length: 12 }, (_, i) =>
+        makeHorse({ number: i + 1, name: `検証${sample.venue}-${i + 1}`, popularity: i + 1, winOdds: 4 + i * 0.7 })
+      )
+      const race67 = makeRace(horses67, {
+        id: `2027-08-01|${sample.venue}|5`,
+        meetingDate: "2027-08-01",
+        venue: sample.venue!,
+        surface: sample.surface ?? "芝",
+        distance: sample.distance ?? 1600,
+        courseLoop: sample.courseLoop ?? null,
+      })
+      const seg67 = resolveVer54SegmentId(race67)
+      if (!seg67) {
+        c67Failures.push(`${sample.venue} ハイブリッド検証レースで segment 未解決`)
+        continue
+      }
+      const evaluated67 = evaluateRace(race67, [], null)
+      const rows67 = evaluated67.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+      const baseMarks67 = selectMarks(evaluated67, null, {
+        surface: race67.surface,
+        distance: race67.distance,
+        venue: race67.venue,
+        trackCondition: race67.trackCondition,
+        meetingDate: race67.meetingDate,
+      })
+      const hybridMarks67 = applyVenueDistanceSixMarkHybrid(race67, baseMarks67, rows67)
+      const hybridAgain67 = applyVenueDistanceSixMarkHybrid(race67, hybridMarks67, rows67)
+      const nums67 = hybridMarks67.map((m) => m.number).join(",")
+      const numsAgain67 = hybridAgain67.map((m) => m.number).join(",")
+      if (nums67 !== numsAgain67) {
+        c67Failures.push(`${sample.venue} ハイブリッド印の二重適用で序列が変化（排他ガード要確認）`)
+      }
+      if (hybridMarks67.length > 6) {
+        c67Failures.push(`${sample.venue} ハイブリッド印が6印を超過 (${hybridMarks67.length})`)
+      }
+    }
+    const horsesNoOdds67 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({ number: i + 1, name: `無オッズ-${i + 1}`, popularity: 0, winOdds: 0 })
+    )
+    const raceNoOdds67 = makeRace(horsesNoOdds67, {
+      id: "2027-08-02|中山|6",
+      meetingDate: "2027-08-02",
+      venue: "中山",
+    })
+    if (hasPopularityData(raceNoOdds67.horses)) {
+      c67Failures.push("無オッズ検証レースで hasPopularityData が true（注目馬公開ガード破綻）")
+    }
+    const expPicks67 = topExpectancyByRace([raceNoOdds67], new Map([[raceNoOdds67.id, []]]))
+    if (expPicks67.length > 0) {
+      c67Failures.push("オッズ未発表レースから注目馬が選出された")
+    }
+    const lockStatus67 = buildRaceLockStatus({
+      meetingDate: "2027-08-03",
+      postTime: "12:00",
+      hasVerifiedSnapshot: true,
+      lockedFromDb: true,
+      lockedAt: "2027-08-03T11:45:00+09:00",
+      updatedAt: "2027-08-03T11:45:00+09:00",
+      nowMs: Date.parse("2027-08-03T11:50:00+09:00"),
+    })
+    if (!lockStatus67.locked || LOCK_MINUTES_BEFORE_POST !== 10) {
+      c67Failures.push("発走10分前ロック判定が期待どおり発動しない")
+    }
+    const treasureVenueRaces67: Partial<UpcomingRace>[] = [
+      { venue: "福島", surface: "芝", distance: 1200 },
+      { venue: "東京", surface: "芝", distance: 1600 },
+      { venue: "新潟", surface: "芝", distance: 1400 },
+      { venue: "函館", surface: "芝", distance: 1200 },
+      { venue: "札幌", surface: "芝", distance: 1200 },
+      { venue: "京都", surface: "ダート", distance: 1400 },
+      { venue: "中山", surface: "芝", distance: 1200, courseLoop: "外" },
+      { venue: "小倉", surface: "芝", distance: 1200 },
+      { venue: "阪神", surface: "芝", distance: 1200, courseLoop: "内" },
+      { venue: "中京", surface: "芝", distance: 1200 },
+    ]
+    for (const sampleT of treasureVenueRaces67) {
+      const hT67 = Array.from({ length: 12 }, (_, i) =>
+        makeHorse({
+          number: i + 1,
+          name: `宝-${sampleT.venue}-${i + 1}`,
+          popularity: i + 1,
+          winOdds: i === 0 ? 2.8 : 5 + i * 0.6,
+        })
+      )
+      const rT67 = makeRace(hT67, {
+        id: `2027-08-04|${sampleT.venue}|1`,
+        meetingDate: "2027-08-04",
+        venue: sampleT.venue!,
+        surface: sampleT.surface ?? "芝",
+        distance: sampleT.distance ?? 1600,
+        courseLoop: sampleT.courseLoop ?? null,
+      })
+      const allT67 = hT67.map((h, i) => ({
+        number: h.number,
+        label: `${h.number}番`,
+        popularity: i + 1,
+        odds: h.winOdds,
+        evWin: 110,
+        evPlace: 105,
+        pWin: 0.12,
+        pPlace: 0.35,
+        coldCount: 0,
+        hotCount: 0,
+        measuredDanger: false,
+        completeMinefield: false,
+        mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+        favRiskCount: 0,
+        midBoostCount: 0,
+      }))
+      const resT67 = buildCertaintyGuardedSelection({
+        race: rT67,
+        upsetTier: "中波乱",
+        markHorses: allT67.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+        allHorses: allT67,
+        pitPrevRunningStyleByNumber: new Map(),
+      })
+      if (resT67.tickets.length > CERTAINTY_MAX_POINTS_PER_RACE) {
+        c67Failures.push(`${sampleT.venue} お宝通しスモークで買い目が25点超過 (${resT67.tickets.length})`)
+      }
+    }
+    if (Number(cacheVer67) < 61) {
+      c67Failures.push(`キャッシュバージョンが61未満 (${cacheVer67})`)
+    }
+    if (c67Failures.length === 0) {
+      c67Details.push(
+        `新旧印排他（selectMarks後段1回・冪等）OK ／ 専用バッジ100 ID一意 ／ 全10場ハイブリッドsegment解決 ／ 注目馬オッズ未発表0件・10頭上限・10分前ロック ／ お宝10場スモーク25点以内 ／ lv=${cacheVer67}`
+      )
+    }
+  }
+  results.push({
+    id: "67",
+    title: "【ロック追加23】Ver.61 新旧ロジック衝突排除・残骸監査・全10場通しスモーク・lv=61",
+    passed: c67Failures.length === 0,
+    details: c67Details,
+    failures: c67Failures,
   })
 
   // --- 結果出力 ---

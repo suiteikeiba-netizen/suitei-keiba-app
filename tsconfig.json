@@ -42,6 +42,27 @@
     "scripts/research-nakayama-part2-combinations.ts",
     "scripts/research-nakayama-strict-audit.ts",
     "scripts/research-kokura-target32-full-102.ts",
-    "scripts/research-venue-distance-marks-badges-audit.ts"
+    "scripts/research-venue-distance-marks-badges-audit.ts",
+    "scripts/research-*.ts",
+    "scripts/_*.ts",
+    "scripts/*-target32-inventory.ts",
+    "scripts/*-ver*-candidates.ts",
+    "scripts/fukushima-audit-final-list.ts",
+    "scripts/fukushima-ver55-candidates.ts",
+    "scripts/generate-venue-distance-atoms-src.ts",
+    "scripts/emit-*.ts",
+    "scripts/generate-ver60-*.ts",
+    "scripts/venue-distance-audit-segments*.ts",
+    "scripts/research-ver60-*.ts",
+    "scripts/chukyo-target32-inventory.ts",
+    "scripts/hakodate-target32-inventory.ts",
+    "scripts/niigata-target32-inventory.ts",
+    "scripts/sapporo-target32-inventory.ts",
+    "scripts/tokyo-target32-inventory.ts",
+    "scripts/kokura-target32-inventory.ts",
+    "scripts/kyoto-target32-inventory.ts",
+    "scripts/nakayama-target32-inventory.ts",
+    "scripts/hanshin-target32-inventory.ts",
+    "scripts/fukushima-target32-inventory.ts"
   ]
 }
