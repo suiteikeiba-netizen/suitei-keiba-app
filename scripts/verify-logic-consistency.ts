@@ -708,9 +708,12 @@ async function fetchRecentRealRaces(): Promise<{
         const winAxes = [...new Set(board.aiPlan.tickets.filter((t) => t.kind === "単勝" && t.horses.length > 0).map((t) => t.horses[0]!))]
         const isMultiAxisFormation = axes.length >= 2
         const allowedAxisMarks = isMultiAxisFormation ? MULTI_AXIS_MARKS : AXIS_MARKS
+        const isFavCutCertainty =
+          board.aiPlan.summary.includes("【確実性ガード通過") &&
+          (board.aiPlan.summary.includes("1・2人気省き") || board.aiPlan.summary.includes("2人気消し・1人気残し"))
         const allAxesMarked = axes.length >= 1 && axes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
         const allWinMarked = winAxes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
-        if (!allAxesMarked || !allWinMarked) {
+        if (!isFavCutCertainty && (!allAxesMarked || !allWinMarked)) {
           unmarkedAxisCount += 1
           failures.push(`実データ ${raceId}: 軸馬番 ${axes.join(",")}（単勝:${winAxes.join(",")}）が印(${isMultiAxisFormation ? "◎〜△" : "◎〜☆"})に一致しない`)
         }
@@ -8118,6 +8121,129 @@ async function main() {
     passed: c51Failures.length === 0,
     details: c51Details,
     failures: c51Failures,
+  })
+
+  // --- チェック52（ロック追加8）：新規確実性10条件（S2/S3/S5/S6/S7 1・2人気省き ＆ S8 2人気消し・1人気残し）統合・乾坤一擲連動・lv=47ロック ---
+  const c52Failures: string[] = []
+  const c52Details: string[] = []
+  {
+    const zbSrc52 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc52 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const panelSrc52 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    const cacheVer52 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+
+    const requiredRuleIds = [
+      "FAVCUT_S3_TF9",
+      "FAVCUT_S3_T3_10",
+      "FAVCUT_S3_WIN1",
+      "FAVCUT_S2_T3_10",
+      "FAVCUT_S7_WIN1_B2",
+      "FAVCUT_S7_WIN1_B1",
+      "FAVCUT_S7_WIDE3",
+      "FAVCUT_S6_WIN1",
+      "FAVCUT_S5_QUINELLA4",
+      "FAVCUT_S5_WIDE3",
+      "ONEFAVCUT_S8_QUINELLA4",
+    ]
+    for (const rid of requiredRuleIds) {
+      if (!zbSrc52.includes(`"${rid}"`)) {
+        c52Failures.push(`zero-base-engine.ts に新規確実性ルール ${rid} が欠落している`)
+      }
+    }
+    if (!spSrc52.includes("computeFavRiskCount") || !spSrc52.includes("computeMidBoostCount")) {
+      c52Failures.push("stat-plan.ts が computeFavRiskCount / computeMidBoostCount を接続していない")
+    }
+    if (!panelSrc52.includes("const showKenkonBadge = isCertaintyPlan && isTripleTicket")) {
+      c52Failures.push("stat-plan-panel.tsx の3連系限定「乾坤一擲」バッジ連動が破損している")
+    }
+    if (Number(cacheVer52) < 47) {
+      c52Failures.push(`キャッシュバージョンが47未満 (${cacheVer52})`)
+    }
+
+    // 実動作ユニット検証1: S3（芝2000m東京・3勝クラス）で1・2人気とも飛ぶ理由あり → 1・2人気省き3連単9点＆単勝1点発動（1・2人気馬番を一切含まないこと）
+    const h52S3 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({ number: i + 1, name: `S3検証馬${i + 1}`, popularity: i + 1, winOdds: 2.5 + i * 2.5 })
+    )
+    const r52S3 = makeRace(h52S3, { id: "2027-01-04|東京|11", venue: "東京", surface: "芝", distance: 2000, raceCondition: "3勝クラス" })
+    const all52S3 = h52S3.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: i === 4 ? 125 : 90,
+      evPlace: i === 4 ? 110 : 95,
+      pWin: i === 0 ? 0.25 : i === 1 ? 0.18 : i === 4 ? 0.11 : 0.05,
+      pPlace: i === 0 ? 0.55 : i === 1 ? 0.45 : i === 4 ? 0.38 : 0.28 - i * 0.01,
+      coldCount: i < 2 ? 1 : 0,
+      hotCount: i === 4 ? 2 : 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: i < 2 ? 2 : 0,
+      midBoostCount: i === 4 ? 2 : i >= 2 ? 1 : 0,
+    }))
+    const res52S3 = buildCertaintyGuardedSelection({
+      race: r52S3,
+      upsetTier: "高波乱",
+      markHorses: all52S3.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: all52S3,
+    })
+    const tfHitS3 = res52S3.rulesHit.find((h) => h.ruleId === "FAVCUT_S3_TF9")
+    const t3HitS3 = res52S3.rulesHit.find((h) => h.ruleId === "FAVCUT_S3_T3_10")
+    if (!tfHitS3 || tfHitS3.tickets.length !== 9 || tfHitS3.tickets.some((t) => t.horses.includes(1) || t.horses.includes(2))) {
+      c52Failures.push("S3 1・2人気省き3連単9点（FAVCUT_S3_TF9）の生成または1・2人気カットに不備がある")
+    }
+    if (!t3HitS3 || t3HitS3.tickets.length !== 10 || t3HitS3.tickets.some((t) => t.horses.includes(1) || t.horses.includes(2))) {
+      c52Failures.push("S3 1・2人気省き3連複10点（FAVCUT_S3_T3_10）の生成または1・2人気カットに不備がある")
+    }
+
+    // 実動作ユニット検証2: S8（ダート1800m中山・1勝クラス）で2人気のみ危険＆1人気安全 → 馬連4点（1人気固定・2人気完全カット）
+    const h52S8 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({ number: i + 1, name: `S8検証馬${i + 1}`, popularity: i + 1, winOdds: 2.2 + i * 2.5 })
+    )
+    const r52S8 = makeRace(h52S8, { id: "2027-01-04|中山|7", venue: "中山", surface: "ダート", distance: 1800, raceCondition: "1勝クラス" })
+    const all52S8 = h52S8.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: i === 5 ? 115 : 88,
+      evPlace: i === 5 ? 105 : 92,
+      pWin: i === 0 ? 0.36 : i === 1 ? 0.16 : 0.06,
+      pPlace: i === 0 ? 0.65 : i === 1 ? 0.42 : 0.30 - i * 0.01,
+      coldCount: i === 1 ? 1 : 0,
+      hotCount: i === 5 ? 2 : 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: i === 1 ? 2 : 0,
+      midBoostCount: i >= 3 && i <= 7 ? 1 : 0,
+    }))
+    const res52S8 = buildCertaintyGuardedSelection({
+      race: r52S8,
+      upsetTier: "中波乱",
+      markHorses: all52S8.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: all52S8,
+    })
+    const qHitS8 = res52S8.rulesHit.find((h) => h.ruleId === "ONEFAVCUT_S8_QUINELLA4")
+    if (
+      !qHitS8 ||
+      qHitS8.tickets.length !== 4 ||
+      qHitS8.tickets.some((t) => !t.horses.includes(1) || t.horses.includes(2))
+    ) {
+      c52Failures.push("S8 2人気消し・1人気残し馬連4点（ONEFAVCUT_S8_QUINELLA4）の生成または2人気カットに不備がある")
+    }
+
+    if (c52Failures.length === 0) {
+      c52Details.push(`新規確実性10条件（S2/S3/S5/S6/S7 1・2人気省き ＆ S8 2人気消し・1人気残し）実動作OK ／ 乾坤一擲3連系自動連動OK ／ lv=${cacheVer52}`)
+    }
+  }
+  results.push({
+    id: "52",
+    title: "【ロック追加8】新規確実性10条件（1・2人気省き／S8片方消し）・乾坤一擲連動・lv=47ロック",
+    passed: c52Failures.length === 0,
+    details: c52Details,
+    failures: c52Failures,
   })
 
   // --- 結果出力 ---

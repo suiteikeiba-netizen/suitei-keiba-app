@@ -3,8 +3,11 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import {
   approxPreRacePlaceOdds,
   buildCertaintyGuardedSelection,
+  computeFavRiskCount,
+  computeMidBoostCount,
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
+  resolveStageSegment,
 } from "@/lib/zero-base-engine"
 import { isRideStreakGe4, isTarget5TopJockeyUpgrade, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
@@ -1270,13 +1273,18 @@ function guardStatBoardOutput(
       }
     }
 
+    const isFavCutCertainty =
+      isCertaintyGuarded &&
+      (aiPlan.summary.includes("1・2人気省き") || aiPlan.summary.includes("2人気消し・1人気残し"))
+
     if (!needsRebuild) {
       for (const num of allNumbers) {
         const sig = byNumber.get(num)
         const markAllowed =
-          sig !== undefined &&
-          sig.mark !== null &&
-          (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×"))
+          isFavCutCertainty ||
+          (sig !== undefined &&
+            sig.mark !== null &&
+            (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))
         if (!sig || sig.measuredDanger || sig.completeMinefield || !markAllowed) {
           needsRebuild = true
           break
@@ -1940,6 +1948,7 @@ export function buildStatBoard(
       modalColdCount: sig.modalColdCount,
     }))
   )
+  const stageForPlan = resolveStageSegment(race)
   const certaintyPlan = !maidenOrJump
     ? buildCertaintyGuardedSelection({
         race,
@@ -1964,6 +1973,39 @@ export function buildStatBoard(
               completeMinefield: sig.completeMinefield,
             }
           }),
+        allHorses: signals.map((sig) => {
+          const zb = zbProbsForPlan.get(sig.horse.number)
+          const pOdds = approxPreRacePlaceOdds(sig.horse.winOdds)
+          return {
+            number: sig.horse.number,
+            label: sig.label,
+            popularity: Number.isFinite(sig.horse.popularity) ? sig.horse.popularity : 99,
+            odds: Number.isFinite(sig.horse.winOdds) && sig.horse.winOdds > 0 ? sig.horse.winOdds : 0,
+            evWin: zb?.evWin ?? sig.ev,
+            evPlace: zb?.evPlace ?? (pOdds && zb ? Math.round(zb.pPlace * pOdds * 1000) / 10 : null),
+            pWin: zb?.pWin ?? sig.aiProb,
+            pPlace: zb?.pPlace ?? Math.min(0.95, sig.aiProb * 2.5),
+            coldCount: sig.modalColdCount,
+            hotCount: sig.modalHotCount,
+            measuredDanger: sig.measuredDanger,
+            completeMinefield: sig.completeMinefield,
+            mark: sig.mark,
+            favRiskCount: computeFavRiskCount({
+              race,
+              horse: sig.horse,
+              zb,
+              coldCount: sig.modalColdCount,
+            }),
+            midBoostCount: computeMidBoostCount({
+              race,
+              horse: sig.horse,
+              stageId: stageForPlan.id,
+              zb,
+              hotCount: sig.modalHotCount,
+              isTopJockeyUpgrade: sig.isTopJockeyAxisBoost,
+            }),
+          }
+        }),
       })
     : null
 
@@ -2189,6 +2231,12 @@ export function isStatBoardConsistentWithMarks(
   exemptAxisNumbers?: ReadonlySet<number> | null
 ): boolean {
   if (!board || !board.aiPlan?.active || board.dataPass?.on || board.gradedStatPass?.on) return true
+  if (
+    board.aiPlan.summary.includes("【確実性ガード通過") &&
+    (board.aiPlan.summary.includes("1・2人気省き") || board.aiPlan.summary.includes("2人気消し・1人気残し"))
+  ) {
+    return true
+  }
   if (!marks || marks.length === 0) return true
   const allowedPartners = new Set<number>()
   const allowedAxes = new Set<number>()

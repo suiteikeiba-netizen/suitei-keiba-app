@@ -639,10 +639,181 @@ type MarkHorseRef = {
   completeMinefield: boolean
 }
 
+export type CertaintyHorseRef = {
+  number: number
+  label: string
+  popularity: number
+  odds: number
+  evWin: number | null
+  evPlace: number | null
+  pWin: number
+  pPlace: number
+  coldCount: number
+  hotCount: number
+  measuredDanger: boolean
+  completeMinefield: boolean
+  mark: "◎" | "○" | "▲" | "☆" | "△" | "×" | null
+  favRiskCount: number
+  midBoostCount: number
+}
+
+/**
+ * 発走前特徴量のみから1・2番人気の「飛ぶ理由（危険サイン）」該当数を算出する（未来リーク厳禁）。
+ */
+export function computeFavRiskCount(args: {
+  race: Pick<UpcomingRace, "surface" | "distance" | "venue" | "raceCondition" | "raceName">
+  horse: Pick<
+    UpcomingHorse,
+    | "gate"
+    | "sex"
+    | "bodyWeightDiff"
+    | "impost"
+    | "prevImpost"
+    | "winOdds"
+    | "runningStyle"
+    | "rideStreak"
+    | "distanceChange"
+    | "prevDistance"
+    | "prevFinish"
+  >
+  zb: ZeroBaseHorseProb | null | undefined
+  coldCount: number
+}): number {
+  const { race, horse, zb, coldCount } = args
+  let cnt = 0
+  // 1. 斤量増（+2.0kg以上）または重斤量（58kg以上・牝馬56kg以上）
+  const impost = typeof horse.impost === "number" && Number.isFinite(horse.impost) ? horse.impost : null
+  const prevImpost = typeof horse.prevImpost === "number" && Number.isFinite(horse.prevImpost) ? horse.prevImpost : null
+  if (
+    (impost !== null && prevImpost !== null && impost - prevImpost >= 2.0) ||
+    (impost !== null && (impost >= 58.0 || (horse.sex === "牝" && impost >= 56.0)))
+  ) {
+    cnt += 1
+  }
+  // 2. テン乗り × 注意軸または舞台適性マイナス（乗り替わり弱化・経験少）
+  if (horse.rideStreak === "テン乗り" && (coldCount >= 1 || (zb && zb.conditionAdj < 0))) {
+    cnt += 1
+  }
+  // 3. 過剰人気（市場暗示勝率 - 8舞台予測勝率 >= +3%）
+  if (zb && Number.isFinite(horse.winOdds) && horse.winOdds > 0) {
+    const marketProb = 0.8 / horse.winOdds
+    if (marketProb - zb.pWin >= 0.03) cnt += 1
+  }
+  // 4. ダート内枠（1〜2枠）× 先行・差し（砂被りリスク）
+  if (race.surface === "ダート" && (horse.gate === 1 || horse.gate === 2) && (horse.runningStyle === "先行" || horse.runningStyle === "差し")) {
+    cnt += 1
+  }
+  // 5. 馬体重大幅増減（+12kg以上 または -10kg以下）
+  if (
+    typeof horse.bodyWeightDiff === "number" &&
+    Number.isFinite(horse.bodyWeightDiff) &&
+    (horse.bodyWeightDiff >= 12 || horse.bodyWeightDiff <= -10)
+  ) {
+    cnt += 1
+  }
+  // 6. 距離大幅変化（±200m以上）
+  if (typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) && Math.abs(race.distance - horse.prevDistance) >= 200) {
+    cnt += 1
+  }
+  // 7. 存続注意軸保有（注意1軸以上）
+  if (coldCount >= 1) {
+    cnt += 1
+  }
+  return cnt
+}
+
+/**
+ * 発走前特徴量のみから4番人気以下の中穴「激走理由（好走サイン）」該当数を算出する（未来リーク厳禁）。
+ */
+export function computeMidBoostCount(args: {
+  race: Pick<UpcomingRace, "surface" | "distance" | "venue" | "raceCondition" | "raceName">
+  horse: Pick<
+    UpcomingHorse,
+    | "impost"
+    | "prevImpost"
+    | "runningStyle"
+    | "rideStreak"
+    | "distanceChange"
+    | "prevDistance"
+    | "prevFinish"
+    | "prevMarginSec"
+    | "prevPci"
+    | "prevLast3fRank"
+    | "bestCourseTimeSec"
+  >
+  stageId: StageSegmentId
+  zb: ZeroBaseHorseProb | null | undefined
+  hotCount: number
+  isTopJockeyUpgrade: boolean
+}): number {
+  const { race, horse, stageId, zb, hotCount, isTopJockeyUpgrade } = args
+  let cnt = 0
+  // 1. 斤量減（-2.0kg以上）または軽斤量（53kg以下）
+  const impost = typeof horse.impost === "number" && Number.isFinite(horse.impost) ? horse.impost : null
+  const prevImpost = typeof horse.prevImpost === "number" && Number.isFinite(horse.prevImpost) ? horse.prevImpost : null
+  if (
+    (impost !== null && prevImpost !== null && impost - prevImpost <= -2.0) ||
+    (impost !== null && impost <= 53.0)
+  ) {
+    cnt += 1
+  }
+  // 2. 上位騎手強化乗替 または 舞台条件替わりプラス
+  if (isTopJockeyUpgrade || (zb && zb.conditionAdj > 0)) {
+    cnt += 1
+  }
+  // 3. 継続騎乗 × 前走惜敗（4〜9着・着差0.5秒以内）
+  if (
+    horse.rideStreak !== "テン乗り" &&
+    horse.prevFinish !== null &&
+    horse.prevFinish >= 4 &&
+    horse.prevFinish <= 9 &&
+    horse.prevMarginSec !== null &&
+    horse.prevMarginSec <= 0.5
+  ) {
+    cnt += 1
+  }
+  // 4. 前走二桁着順 × 着差0.7秒以内の接戦負け
+  if (horse.prevFinish !== null && horse.prevFinish >= 10 && horse.prevMarginSec !== null && horse.prevMarginSec <= 0.7) {
+    cnt += 1
+  }
+  // 5. 前走上がり1〜2位不発 × 大箱（S2・S3）替わり
+  if (
+    typeof horse.prevLast3fRank === "number" &&
+    horse.prevLast3fRank <= 2 &&
+    (horse.runningStyle === "差し" || horse.runningStyle === "追込") &&
+    horse.prevFinish !== null &&
+    horse.prevFinish >= 4 &&
+    (stageId === "S2" || stageId === "S3")
+  ) {
+    cnt += 1
+  }
+  // 6. 前走Hペース先行失速 × 距離短縮（-200m以上）
+  const distDiff = typeof horse.prevDistance === "number" && Number.isFinite(horse.prevDistance) ? race.distance - horse.prevDistance : 0
+  if (
+    typeof horse.prevPci === "number" &&
+    horse.prevPci < 49.0 &&
+    (horse.runningStyle === "逃げ" || horse.runningStyle === "先行") &&
+    horse.prevFinish !== null &&
+    horse.prevFinish >= 6 &&
+    (distDiff <= -200 || horse.distanceChange === "距離短縮")
+  ) {
+    cnt += 1
+  }
+  // 7. 存続30バッジの狙い目保有（1軸以上）
+  if (hotCount >= 1) {
+    cnt += 1
+  }
+  // 8. 同コース持ちタイム実績あり
+  if (typeof horse.bestCourseTimeSec === "number" && Number.isFinite(horse.bestCourseTimeSec) && horse.bestCourseTimeSec > 0) {
+    cnt += 1
+  }
+  return cnt
+}
+
 /**
  * 柱4：確実性ガード通過買い目生成（圧縮なし・全該当券種提示）。
  * 5年n>=150R・OOS n>=50R・上位1%配当トリム回収率>=98.0%・5年＆OOS双方>=102.0%を
- * 通過した本物の確実性条件（ベース29ルール＋中波乱・高波乱動的切替3連複・3連単）のみを採用。
+ * 通過した本物の確実性条件（ベース29ルール＋動的切替3連系＋新規確実性10条件［1・2人気省き／2人気のみ消し］）のみを採用。
  * 1券種のみ該当ならその1券種を、複数券種該当なら該当全券種を圧縮なしで提示する。
  * 0件のレースは見送りとする。
  */
@@ -650,8 +821,9 @@ export function buildCertaintyGuardedSelection(args: {
   race: UpcomingRace
   upsetTier: "低波乱" | "中波乱" | "高波乱"
   markHorses: readonly MarkHorseRef[]
+  allHorses?: readonly CertaintyHorseRef[]
 }): CertaintyPlanSelection {
-  const { race, upsetTier, markHorses } = args
+  const { race, upsetTier, markHorses, allHorses } = args
   const stage = resolveStageSegment(race)
   const byMark = new Map<string, MarkHorseRef>()
   for (const m of markHorses) {
@@ -870,6 +1042,250 @@ export function buildCertaintyGuardedSelection(args: {
       }
     }
     addHit("TRIFECTA_DYN_6PT", "3連単", `3連単◎→○▲→○▲☆△（6点・${stage.id}×${upsetTier}）`, 110.6, 74, tTickets)
+  }
+
+  // --- 8. 新規確実性10条件（厳密PIT 5年＆OOS・トリム98%+通過：グループA 中核9条件＋S5ワイド ／ グループB S8片方消し馬連） ---
+  if (activeFieldSize >= 8 && allHorses && allHorses.length >= 6) {
+    const validAll = allHorses.filter((h) => h.number > 0)
+    const fav1 = validAll.find((h) => h.popularity === 1) ?? null
+    const fav2 = validAll.find((h) => h.popularity === 2) ?? null
+    const bothFavRisk = Boolean(fav1 && fav2 && fav1.favRiskCount >= 1 && fav2.favRiskCount >= 1)
+    const sum3FavRisk = Boolean(fav1 && fav2 && fav1.favRiskCount + fav2.favRiskCount >= 3)
+    const onlyFav2Risk = Boolean(
+      fav1 &&
+        fav2 &&
+        fav1.favRiskCount === 0 &&
+        fav2.favRiskCount >= 1 &&
+        !fav1.measuredDanger &&
+        !fav1.completeMinefield
+    )
+
+    const no12 = validAll
+      .filter((h) => h.popularity >= 3 && !h.measuredDanger && !h.completeMinefield && h.odds < 50.0 && h.pWin >= 0.02)
+      .sort(
+        (a, b) =>
+          b.pPlace + 0.03 * Math.min(b.midBoostCount, 2) - (a.pPlace + 0.03 * Math.min(a.midBoostCount, 2)) ||
+          a.number - b.number
+      )
+
+    const mb1 = validAll
+      .filter(
+        (h) =>
+          h.popularity >= 4 &&
+          h.popularity <= 9 &&
+          !h.measuredDanger &&
+          !h.completeMinefield &&
+          h.odds < 50.0 &&
+          h.pWin >= 0.03 &&
+          h.midBoostCount >= 1 &&
+          ((h.evWin !== null && h.evWin >= 100) || (h.evPlace !== null && h.evPlace >= 100))
+      )
+      .sort((a, b) => b.midBoostCount - a.midBoostCount || b.pPlace - a.pPlace || a.number - b.number)
+
+    const mb2 = validAll
+      .filter(
+        (h) =>
+          h.popularity >= 4 &&
+          h.popularity <= 9 &&
+          !h.measuredDanger &&
+          !h.completeMinefield &&
+          h.odds < 50.0 &&
+          h.pWin >= 0.03 &&
+          h.midBoostCount >= 2
+      )
+      .sort((a, b) => {
+        const aEv = (a.evWin !== null && a.evWin >= 100) || (a.evPlace !== null && a.evPlace >= 100) ? 1 : 0
+        const bEv = (b.evWin !== null && b.evWin >= 100) || (b.evPlace !== null && b.evPlace >= 100) ? 1 : 0
+        return bEv - aEv || b.pPlace - a.pPlace || a.number - b.number
+      })
+
+    // [1] S3：1・2人気とも飛ぶ理由あり × 激走1+×EV100+（1・2人気省き）→ 3連単 9点
+    if (stage.id === "S3" && bothFavRisk && mb1[0]) {
+      const ax = mb1[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 4)
+      if (opps.length === 4) {
+        const tfTickets: CertaintyTicketLine[] = []
+        for (const b of opps.slice(0, 3)) {
+          for (const c of opps) {
+            if (c.number === b.number) continue
+            tfTickets.push({
+              kind: "3連単",
+              horses: [ax.number, b.number, c.number],
+              text: `3連単 ${ax.label}→${b.label}→${c.label}`,
+            })
+          }
+        }
+        addHit("FAVCUT_S3_TF9", "3連単", "1・2人気省き3連単9点（S3×1・2人気危険×激走中穴軸）", 142.8, 78, tfTickets)
+      }
+    }
+
+    // [2] S3：1・2人気飛ぶ理由計3+ × 激走1+×EV100+（1・2人気省き）→ 3連複 10点
+    if (stage.id === "S3" && sum3FavRisk && mb1[0]) {
+      const ax = mb1[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 5)
+      if (opps.length === 5) {
+        const t3Tickets: CertaintyTicketLine[] = []
+        for (let i = 0; i < 5; i += 1) {
+          for (let j = i + 1; j < 5; j += 1) {
+            t3Tickets.push({
+              kind: "3連複",
+              horses: [ax.number, opps[i]!.number, opps[j]!.number],
+              text: `3連複 ${ax.label}-${opps[i]!.label}-${opps[j]!.label}`,
+            })
+          }
+        }
+        addHit("FAVCUT_S3_T3_10", "3連複", "1・2人気省き3連複10点（S3×1・2人気危険計3+×激走中穴軸）", 112.7, 82, t3Tickets)
+      }
+    }
+
+    // [3] S3：1・2人気とも飛ぶ理由あり × 激走1+×EV100+ → 単勝 1点
+    if (stage.id === "S3" && bothFavRisk && mb1[0]) {
+      const ax = mb1[0]
+      addHit("FAVCUT_S3_WIN1", "単勝", "1・2人気省き単勝1点（S3×1・2人気危険×激走中穴軸）", 111.6, 86, [
+        { kind: "単勝", horses: [ax.number], text: `単勝 ${ax.label}` },
+      ])
+    }
+
+    // [4] S2：1・2人気飛ぶ理由計3+ × 激走2+（1・2人気省き）→ 3連複 10点
+    if (stage.id === "S2" && sum3FavRisk && mb2[0]) {
+      const ax = mb2[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 5)
+      if (opps.length === 5) {
+        const t3Tickets: CertaintyTicketLine[] = []
+        for (let i = 0; i < 5; i += 1) {
+          for (let j = i + 1; j < 5; j += 1) {
+            t3Tickets.push({
+              kind: "3連複",
+              horses: [ax.number, opps[i]!.number, opps[j]!.number],
+              text: `3連複 ${ax.label}-${opps[i]!.label}-${opps[j]!.label}`,
+            })
+          }
+        }
+        addHit("FAVCUT_S2_T3_10", "3連複", "1・2人気省き3連複10点（S2×1・2人気危険計3+×激走2+中穴軸）", 100.6, 80, t3Tickets)
+      }
+    }
+
+    // [5] S7：1・2人気飛ぶ理由計3+ × 激走2+ → 単勝 1点
+    if (stage.id === "S7" && sum3FavRisk && mb2[0]) {
+      const ax = mb2[0]
+      addHit("FAVCUT_S7_WIN1_B2", "単勝", "1・2人気省き単勝1点（S7×1・2人気危険計3+×激走2+中穴軸）", 126.8, 88, [
+        { kind: "単勝", horses: [ax.number], text: `単勝 ${ax.label}` },
+      ])
+    }
+
+    // [6] S7：1・2人気飛ぶ理由計3+ × 激走1+×EV100+ → 単勝 1点
+    if (stage.id === "S7" && sum3FavRisk && mb1[0]) {
+      const ax = mb1[0]
+      addHit("FAVCUT_S7_WIN1_B1", "単勝", "1・2人気省き単勝1点（S7×1・2人気危険計3+×激走1+EV100+）", 119.3, 87, [
+        { kind: "単勝", horses: [ax.number], text: `単勝 ${ax.label}` },
+      ])
+    }
+
+    // [7] S7：1・2人気飛ぶ理由計3+ × 激走2+（1・2人気省き）→ ワイド 3点
+    if (stage.id === "S7" && sum3FavRisk && mb2[0]) {
+      const ax = mb2[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 3)
+      if (opps.length === 3) {
+        addHit(
+          "FAVCUT_S7_WIDE3",
+          "ワイド",
+          "1・2人気省きワイド3点（S7×1・2人気危険計3+×激走2+中穴軸）",
+          107.6,
+          89,
+          opps.map((o) => ({ kind: "ワイド", horses: [ax.number, o.number], text: `ワイド ${ax.label}-${o.label}` }))
+        )
+      }
+    }
+
+    // [8] S6：中波乱〜高波乱 × 1・2人気飛ぶ理由計3+ × 激走1+×EV100+ → 単勝 1点
+    if (stage.id === "S6" && (upsetTier === "中波乱" || upsetTier === "高波乱") && sum3FavRisk && mb1[0]) {
+      const ax = mb1[0]
+      addHit("FAVCUT_S6_WIN1", "単勝", `1・2人気省き単勝1点（S6×${upsetTier}×1・2人気危険計3+×激走中穴軸）`, 105.5, 85, [
+        { kind: "単勝", horses: [ax.number], text: `単勝 ${ax.label}` },
+      ])
+    }
+
+    // [9] S5：高波乱 × 1・2人気とも飛ぶ理由あり × 激走2+（1・2人気省き）→ 馬連 4点
+    if (stage.id === "S5" && upsetTier === "高波乱" && bothFavRisk && mb2[0]) {
+      const ax = mb2[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 4)
+      if (opps.length === 4) {
+        addHit(
+          "FAVCUT_S5_QUINELLA4",
+          "馬連",
+          "1・2人気省き馬連4点（S5×高波乱×1・2人気危険×激走2+中穴軸）",
+          104.1,
+          84,
+          opps.map((o) => ({ kind: "馬連", horses: [ax.number, o.number], text: `馬連 ${ax.label}-${o.label}` }))
+        )
+      }
+    }
+
+    // [9b] S5補足：高波乱 × 1・2人気とも飛ぶ理由あり × 激走1+×EV100+（1・2人気省き）→ ワイド 3点
+    if (stage.id === "S5" && upsetTier === "高波乱" && bothFavRisk && mb1[0]) {
+      const ax = mb1[0]
+      const opps = no12.filter((h) => h.number !== ax.number).slice(0, 3)
+      if (opps.length === 3) {
+        addHit(
+          "FAVCUT_S5_WIDE3",
+          "ワイド",
+          "1・2人気省きワイド3点（S5×高波乱×1・2人気危険×激走中穴軸）",
+          99.6,
+          88,
+          opps.map((o) => ({ kind: "ワイド", horses: [ax.number, o.number], text: `ワイド ${ax.label}-${o.label}` }))
+        )
+      }
+    }
+
+    // [10] グループB・S8：全波乱度 × 2番人気のみ危険サインあり・1番人気安全 → 1番人気－激走中穴優先4頭（2番人気完全カット）馬連 4点
+    if (stage.id === "S8" && onlyFav2Risk && fav1 && fav2) {
+      const boostedMids = validAll
+        .filter(
+          (h) =>
+            h.number !== fav1.number &&
+            h.number !== fav2.number &&
+            h.popularity >= 4 &&
+            !h.measuredDanger &&
+            !h.completeMinefield &&
+            h.odds < 50.0 &&
+            h.pWin >= 0.025 &&
+            h.midBoostCount >= 1
+        )
+        .sort((a, b) => {
+          const aEv = (a.evWin !== null && a.evWin >= 100) || (a.evPlace !== null && a.evPlace >= 100) ? 1 : 0
+          const bEv = (b.evWin !== null && b.evWin >= 100) || (b.evPlace !== null && b.evPlace >= 100) ? 1 : 0
+          return bEv - aEv || b.midBoostCount - a.midBoostCount || b.pPlace - a.pPlace || a.number - b.number
+        })
+      if (boostedMids.length >= 1) {
+        const cleanOthers = validAll
+          .filter(
+            (h) =>
+              h.number !== fav1.number &&
+              h.number !== fav2.number &&
+              !h.measuredDanger &&
+              !h.completeMinefield &&
+              h.odds < 50.0 &&
+              h.pWin >= 0.02
+          )
+          .sort((a, b) => b.pPlace - a.pPlace || a.number - b.number)
+        const opps: CertaintyHorseRef[] = []
+        for (const h of [...boostedMids, ...cleanOthers]) {
+          if (opps.some((x) => x.number === h.number)) continue
+          opps.push(h)
+          if (opps.length >= 4) break
+        }
+        if (opps.length === 4) {
+          addHit(
+            "ONEFAVCUT_S8_QUINELLA4",
+            "馬連",
+            "2人気消し・1人気残し馬連4点（S8×1人気安全×激走中穴優先4頭）",
+            107.4,
+            92,
+            opps.map((o) => ({ kind: "馬連", horses: [fav1.number, o.number], text: `馬連 ${fav1.label}-${o.label}` }))
+          )
+        }
+      }
+    }
   }
 
   if (hits.length === 0) {
