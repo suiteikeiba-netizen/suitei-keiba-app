@@ -8672,6 +8672,176 @@ async function main() {
     failures: c55Failures,
   })
 
+  // --- チェック56（ロック追加12）：小倉個別距離厳選4条件・未来リーク除外・lv=51ロック ---
+  const c56Failures: string[] = []
+  const c56Details: string[] = []
+  {
+    const zbSrc56 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc56 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer56 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const kokuraRuleIds = [
+      "KOKURA_D1700_TRIO1",
+      "KOKURA_D1000_EXACTA3_1",
+      "KOKURA_D1000_TRIO1",
+      "KOKURA_D1700_EXACTA1",
+    ]
+    for (const rid of kokuraRuleIds) {
+      if (!zbSrc56.includes(`"${rid}"`)) {
+        c56Failures.push(`zero-base-engine.ts に小倉厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const kokuraBlockStart = zbSrc56.indexOf("小倉競馬場（場コード10）")
+    if (kokuraBlockStart >= 0) {
+      const kokuraBlock = zbSrc56.slice(kokuraBlockStart, kokuraBlockStart + 4500)
+      if (kokuraBlock.includes("horse.runningStyle") || kokuraBlock.includes("cur_style")) {
+        c56Failures.push("小倉お宝ブロックに当走 running_style 参照が混入している")
+      }
+    }
+    if (zbSrc56.includes("place_odds_hi") || zbSrc56.includes("place_odds_lo")) {
+      c56Failures.push("小倉関連を含む確実性ガードに place_odds 参照が混入している")
+    }
+    if (!zbSrc56.includes("pitPrevRunningStyleByNumber")) {
+      c56Failures.push("pitPrevRunningStyleByNumber（前走脚質PIT）が buildCertaintyGuardedSelection に無い")
+    }
+    if (!spSrc56.includes("isKokuraDistanceCertainty") || !spSrc56.includes("pitPrevRunningStyleByNumber")) {
+      c56Failures.push("stat-plan.ts に小倉個別距離厳選の印免除ガードまたはPIT前走脚質連携がない")
+    }
+    if (Number(cacheVer56) < 51) {
+      c56Failures.push(`キャッシュバージョンが51未満 (${cacheVer56})`)
+    }
+
+    const pitSenko = new Map<number, "先行">([
+      [1, "先行"],
+      [2, "先行"],
+      [4, "先行"],
+      [5, "先行"],
+      [6, "先行"],
+      [7, "先行"],
+      [8, "先行"],
+    ])
+    const hKo1700 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `小ダ17-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 1.5,
+        runningStyle: "差し",
+        distanceChange: i === 3 ? "距離短縮" : "同距離",
+        rideStreak: i === 4 ? "テン乗り" : "継続2戦目",
+        prevFinish: i === 5 ? 2 : 5,
+      })
+    )
+    const rKo1700 = makeRace(hKo1700, {
+      id: "2027-07-10|小倉|8",
+      venue: "小倉",
+      surface: "ダート",
+      distance: 1700,
+      raceCondition: "未勝利",
+      label: "15:10 検証 || 未勝利 ||  || 晴 ||  || A",
+    })
+    const allKo1700 = hKo1700.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 95,
+      evPlace: 102,
+      pWin: 0.07,
+      pPlace: 0.28,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resKoTrio = buildCertaintyGuardedSelection({
+      race: rKo1700,
+      upsetTier: "中波乱",
+      markHorses: allKo1700.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allKo1700,
+      pitPrevRunningStyleByNumber: pitSenko,
+    })
+    const trioKo = resKoTrio.rulesHit.find((h) => h.ruleId === "KOKURA_D1700_TRIO1")
+    if (!trioKo || trioKo.tickets.length < 1 || trioKo.tickets.length > 10) {
+      c56Failures.push("小倉ダ1700・3連複（KOKURA_D1700_TRIO1）の実動作検証に失敗")
+    }
+    const exactaKo = resKoTrio.rulesHit.find((h) => h.ruleId === "KOKURA_D1700_EXACTA1")
+    if (!exactaKo || exactaKo.tickets.length < 1 || exactaKo.tickets.length > 5) {
+      c56Failures.push("小倉ダ1700・馬単（KOKURA_D1700_EXACTA1）の実動作検証に失敗")
+    }
+
+    const hKo1000 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `小ダ10-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 3.5 + i,
+        runningStyle: "差し",
+        distanceChange: i === 2 ? "距離短縮" : "同距離",
+        rideStreak: i === 3 ? "テン乗り" : "継続2戦目",
+        prevFinish: i >= 5 && i <= 7 ? 2 : 6,
+      })
+    )
+    const rKo1000 = makeRace(hKo1000, {
+      id: "2027-08-10|小倉|5",
+      venue: "小倉",
+      surface: "ダート",
+      distance: 1000,
+      raceCondition: "1勝クラス",
+      label: "14:00 検証 || 1勝 ||  || 晴 ||  || B",
+    })
+    const allKo1000 = hKo1000.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 94,
+      evPlace: 101,
+      pWin: 0.06,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resKo1000 = buildCertaintyGuardedSelection({
+      race: rKo1000,
+      upsetTier: "中波乱",
+      markHorses: allKo1000.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allKo1000,
+      pitPrevRunningStyleByNumber: pitSenko,
+    })
+    const trio1000 = resKo1000.rulesHit.find((h) => h.ruleId === "KOKURA_D1000_TRIO1")
+    if (!trio1000 || trio1000.tickets.length < 1 || trio1000.tickets.length > 10) {
+      c56Failures.push("小倉ダ1000・3連複（KOKURA_D1000_TRIO1）の実動作検証に失敗")
+    }
+    const tf1000 = resKo1000.rulesHit.find((h) => h.ruleId === "KOKURA_D1000_EXACTA3_1")
+    if (!tf1000 || tf1000.tickets.length < 1 || tf1000.tickets.length > 10) {
+      c56Failures.push("小倉ダ1000・3連単（KOKURA_D1000_EXACTA3_1）の実動作検証に失敗")
+    }
+    if (resKo1000.tickets.length > 25) {
+      c56Failures.push("小倉統合レースで買い目が25点を超過している")
+    }
+
+    if (c56Failures.length === 0) {
+      c56Details.push(
+        `小倉個別距離厳選4条件実装OK（place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複・3連単でstat-planパネル自動連動 ／ 参照 scripts/output/kokura-ver51-integration-sim.md ／ lv=${cacheVer56}`
+      )
+    }
+  }
+  results.push({
+    id: "56",
+    title: "【ロック追加12】小倉個別距離厳選4条件・未来リーク除外・lv=51ロック",
+    passed: c56Failures.length === 0,
+    details: c56Details,
+    failures: c56Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

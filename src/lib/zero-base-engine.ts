@@ -6,7 +6,7 @@
  */
 import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { TRAINER_CENTER } from "@/lib/types"
-import type { Center, CourseCode } from "@/lib/types"
+import type { Center, CourseCode, RunningStyle } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
 export type StageSegmentId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8"
@@ -902,6 +902,41 @@ function kyotoExactaTickets(axis: KyotoCandidatePick, partners: readonly KyotoCa
   }))
 }
 
+function kokuraTrifectaTickets(axis: KyotoCandidatePick, partners: readonly KyotoCandidatePick[], maxPoints = 10): CertaintyTicketLine[] {
+  const tickets: CertaintyTicketLine[] = []
+  for (let i = 0; i < partners.length; i += 1) {
+    for (let j = 0; j < partners.length; j += 1) {
+      if (i === j) continue
+      if (tickets.length >= maxPoints) return tickets
+      const p1 = partners[i]!
+      const p2 = partners[j]!
+      tickets.push({
+        kind: "3連単",
+        horses: [axis.ref.number, p1.ref.number, p2.ref.number],
+        text: `3連単 ${axis.ref.label}→${p1.ref.label}→${p2.ref.label}`,
+      })
+    }
+  }
+  return tickets
+}
+
+function kokuraPitPrevRunningStyle(
+  horse: UpcomingHorse,
+  pitPrevRunningStyleByNumber: ReadonlyMap<number, RunningStyle | null> | undefined
+): RunningStyle | null {
+  const fromPit = pitPrevRunningStyleByNumber?.get(horse.number) ?? null
+  if (fromPit === "逃げ" || fromPit === "先行" || fromPit === "差し" || fromPit === "追込") return fromPit
+  return null
+}
+
+function kokuraIsPrevSenko(
+  horse: UpcomingHorse,
+  pitPrevRunningStyleByNumber: ReadonlyMap<number, RunningStyle | null> | undefined
+) {
+  const ps = kokuraPitPrevRunningStyle(horse, pitPrevRunningStyleByNumber)
+  return ps === "先行"
+}
+
 function kyotoTrioTickets(axis: KyotoCandidatePick, partners: readonly KyotoCandidatePick[], maxPoints = 10): CertaintyTicketLine[] {
   const tickets: CertaintyTicketLine[] = []
   for (let i = 0; i < partners.length; i += 1) {
@@ -1084,8 +1119,10 @@ export function buildCertaintyGuardedSelection(args: {
   upsetTier: "低波乱" | "中波乱" | "高波乱"
   markHorses: readonly MarkHorseRef[]
   allHorses?: readonly CertaintyHorseRef[]
+  /** 厳密PIT前走脚質（小倉お宝4条件用・当走running_styleは使用しない） */
+  pitPrevRunningStyleByNumber?: ReadonlyMap<number, RunningStyle | null>
 }): CertaintyPlanSelection {
-  const { race, upsetTier, markHorses, allHorses } = args
+  const { race, upsetTier, markHorses, allHorses, pitPrevRunningStyleByNumber } = args
   const stage = resolveStageSegment(race)
   const byMark = new Map<string, MarkHorseRef>()
   for (const m of markHorses) {
@@ -2238,6 +2275,138 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 11. 小倉競馬場（場コード10）個別距離厳選お宝4条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "小倉" && allHorses && allHorses.length >= 1) {
+    const koRefs = allHorses.filter((h) => h.number > 0)
+    const koHorseMap = horseByNumberMap(race.horses)
+
+    if (race.surface === "ダート" && race.distance === 1700) {
+      const dangerFavPrevSenko = koRefs.some((ref) => {
+        if (ref.popularity > 2 || ref.measuredDanger || ref.completeMinefield) return false
+        const horse = koHorseMap.get(ref.number)
+        return Boolean(horse && kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber))
+      })
+      if (dangerFavPrevSenko) {
+        const axisT = pickKyotoAxisByPopularity(
+          koRefs,
+          koHorseMap,
+          (ref, horse) =>
+            kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+            ref.popularity >= 4 &&
+            ref.popularity <= 9 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+        )
+        if (axisT) {
+          const partnersT = pickKyotoPartners(
+            koRefs,
+            koHorseMap,
+            axisT.ref.number,
+            (ref, horse) =>
+              kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 8 &&
+              ref.popularity > 2 &&
+              !horse.scratched,
+            5
+          )
+          const trioTickets = kyotoTrioTickets(axisT, partnersT, 10)
+          if (trioTickets.length > 0) {
+            addHit(
+              "KOKURA_D1700_TRIO1",
+              "3連複",
+              "小倉・ダ1700／危険1-2人気除外×前走先行軸×前走先行相手（3連複最大10点・パターンC）",
+              215.6,
+              81,
+              trioTickets
+            )
+          }
+        }
+      }
+
+      const axisE = pickKyotoAxisByPopularity(
+        koRefs,
+        koHorseMap,
+        (ref, horse) => horse.distanceChange === "距離短縮" && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          koRefs,
+          koHorseMap,
+          axisE.ref.number,
+          (ref, horse) => winOddsBand3_7(ref.odds) && !horse.scratched,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "KOKURA_D1700_EXACTA1",
+            "馬単",
+            "小倉・ダ1700／距離短縮軸×単勝3.0-6.9倍相手（馬単最大5点・パターンB）",
+            198.4,
+            84,
+            eTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1000) {
+      const axisTrio = pickKyotoAxisByPopularity(
+        koRefs,
+        koHorseMap,
+        (ref, horse) => horse.distanceChange === "距離短縮" && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisTrio) {
+        const partnersTrio = pickKyotoPartners(
+          koRefs,
+          koHorseMap,
+          axisTrio.ref.number,
+          (ref, horse) => kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) && !horse.scratched,
+          5
+        )
+        const trioTickets = kyotoTrioTickets(axisTrio, partnersTrio, 10)
+        if (trioTickets.length > 0) {
+          addHit(
+            "KOKURA_D1000_TRIO1",
+            "3連複",
+            "小倉・ダ1000／距離短縮軸×前走先行相手（3連複最大10点・パターンB）",
+            173.7,
+            80,
+            trioTickets
+          )
+        }
+      }
+
+      const axisTf = pickKyotoAxisByPopularity(
+        koRefs,
+        koHorseMap,
+        (ref, horse) => horse.rideStreak === "テン乗り" && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisTf) {
+        const partnersTf = pickKyotoPartners(
+          koRefs,
+          koHorseMap,
+          axisTf.ref.number,
+          (ref, horse) =>
+            horse.prevFinish !== null && horse.prevFinish >= 2 && horse.prevFinish <= 3 && !horse.scratched,
+          5
+        )
+        const tfTickets = kokuraTrifectaTickets(axisTf, partnersTf, 10)
+        if (tfTickets.length > 0) {
+          addHit(
+            "KOKURA_D1000_EXACTA3_1",
+            "3連単",
+            "小倉・ダ1000／テン乗り軸×前走2-3着相手（3連単最大10点・パターンB）",
+            153.9,
+            79,
+            tfTickets
+          )
+        }
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -2288,14 +2457,13 @@ export function buildCertaintyGuardedSelection(args: {
 
   const hasKyotoTreasure = selectedRules.some((r) => r.ruleId.startsWith("KYOTO_"))
   const hasNakayamaTreasure = selectedRules.some((r) => r.ruleId.startsWith("NAKAYAMA_"))
+  const hasKokuraTreasure = selectedRules.some((r) => r.ruleId.startsWith("KOKURA_"))
+  const venueTreasureParts: string[] = []
+  if (hasKyotoTreasure) venueTreasureParts.push("京都")
+  if (hasNakayamaTreasure) venueTreasureParts.push("中山")
+  if (hasKokuraTreasure) venueTreasureParts.push("小倉")
   const venueTreasureTag =
-    hasKyotoTreasure && hasNakayamaTreasure
-      ? "・京都・中山個別距離厳選含む"
-      : hasKyotoTreasure
-        ? "・京都個別距離厳選含む"
-        : hasNakayamaTreasure
-          ? "・中山個別距離厳選含む"
-          : ""
+    venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
   const kindsText = selectedRules.map((r) => `${r.kind}${r.tickets.length}点`).join("・")
   const summary = `【確実性ガード通過・全${selectedRules.length}券種提示${venueTreasureTag}${capTag}】${stage.name}／${upsetTier}（${kindsText}：${selectedRules.map((r) => r.label).join(" ／ ")}）`

@@ -47,7 +47,7 @@ import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { resolveGraded } from "@/lib/race-grade"
 import { formatStatTicketLines } from "@/lib/ticket-lines"
 import { pciBand } from "@/lib/time"
-import { distanceBand, type PciBand } from "@/lib/types"
+import { distanceBand, type PciBand, type RunningStyle } from "@/lib/types"
 import { horseIdentityKey, type ConfirmedPayout, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import {
   V2027_EXACTA_BOTH_FAV_MIN_SCORE,
@@ -1278,6 +1278,7 @@ function guardStatBoardOutput(
       (aiPlan.summary.includes("1・2人気省き") || aiPlan.summary.includes("2人気消し・1人気残し"))
     const isKyotoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("京都個別距離厳選")
     const isNakayamaDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("中山個別距離厳選")
+    const isKokuraDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("小倉個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
@@ -1286,6 +1287,7 @@ function guardStatBoardOutput(
           isFavCutCertainty ||
           isKyotoDistanceCertainty ||
           isNakayamaDistanceCertainty ||
+          isKokuraDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))
@@ -1953,10 +1955,19 @@ export function buildStatBoard(
     }))
   )
   const stageForPlan = resolveStageSegment(race)
+  const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  for (const sig of signals) {
+    const snap = evalByKey[sig.key] ?? evalByKey[String(sig.horse.number)] ?? evalByKey[`name:${sig.horse.name.trim()}`]
+    const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
+    const style: RunningStyle | null =
+      raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
+    pitPrevRunningStyleByNumber.set(sig.horse.number, style)
+  }
   const certaintyPlan = !maidenOrJump
     ? buildCertaintyGuardedSelection({
         race,
         upsetTier: upsetTier ?? "中波乱",
+        pitPrevRunningStyleByNumber,
         markHorses: signals
           .filter((sig): sig is Signal & { mark: ForecastMark } => sig.mark !== null)
           .map((sig) => {
