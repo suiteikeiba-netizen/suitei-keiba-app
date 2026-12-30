@@ -2,6 +2,7 @@
 import type { RaceAiPredictionBundle } from "@/lib/ai-prediction-types"
 import { evaluateRace, type CardRank } from "@/lib/card"
 import { computeCoursePciBaseline, selectMarks } from "@/lib/forecast"
+import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
 import {
   buildCautionRescueContext,
   isCompleteMinefield,
@@ -149,7 +150,7 @@ export function topExpectancyByRace(
     }
 
     const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
-    const raceMarks = selectMarks(evaluated, aiBundle, {
+    const baseMarks = selectMarks(evaluated, aiBundle, {
       surface: race.surface,
       distance: race.distance,
       chaosLevel:
@@ -165,6 +166,11 @@ export function topExpectancyByRace(
       raceCondition: race.raceCondition,
       raceLabel: race.label,
     })
+    const raceMarks = applyVenueDistanceSixMarkHybrid(
+      race,
+      baseMarks,
+      evaluated.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+    )
 
     const markByNumber = new Map<number, string>()
     const markByName = new Map<string, string>()

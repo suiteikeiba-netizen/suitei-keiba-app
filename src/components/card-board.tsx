@@ -29,6 +29,7 @@ import {
   type StatBoard,
 } from "@/lib/stat-plan"
 import { buildForecast, selectMarks } from "@/lib/forecast"
+import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
 import { resolveGraded } from "@/lib/race-grade"
@@ -1699,14 +1700,18 @@ function pushRaceHistory(id: string) {
     const sourceMarks =
       forecast?.marks ??
       (race
-        ? selectMarks(evaluated, currentAiBundle, {
-            surface: race.surface,
-            distance: race.distance,
-            chaosLevel: diagnosis?.level ?? null,
-            venue: race.venue,
-            trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
-            meetingDate: race.meetingDate,
-          })
+        ? applyVenueDistanceSixMarkHybrid(
+            race,
+            selectMarks(evaluated, currentAiBundle, {
+              surface: race.surface,
+              distance: race.distance,
+              chaosLevel: diagnosis?.level ?? null,
+              venue: race.venue,
+              trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
+              meetingDate: race.meetingDate,
+            }),
+            evaluated.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+          )
         : [])
     for (const item of sourceMarks) {
       const picked = asPickedMark(item.mark)
@@ -1718,14 +1723,18 @@ function pushRaceHistory(id: string) {
     if (!statBoard || !race) return statBoard
     const activeMarks =
       forecast?.marks ??
-      selectMarks(evaluated, currentAiBundle, {
-        surface: race.surface,
-        distance: race.distance,
-        chaosLevel: diagnosis?.level ?? null,
-        venue: race.venue,
-        trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
-        meetingDate: race.meetingDate,
-      })
+      applyVenueDistanceSixMarkHybrid(
+        race,
+        selectMarks(evaluated, currentAiBundle, {
+          surface: race.surface,
+          distance: race.distance,
+          chaosLevel: diagnosis?.level ?? null,
+          venue: race.venue,
+          trackCondition: (race.surface === "ダート" ? race.goingDirt : race.goingTurf) ?? race.trackCondition,
+          meetingDate: race.meetingDate,
+        }),
+        evaluated.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+      )
     const exemptAxes = new Set<number>()
     const evalByKey: Parameters<typeof reconcileStatBoardWithMarks>[2] = {}
     for (const row of evaluated) {

@@ -1,8 +1,9 @@
 /**
  * 京都・中山・小倉 個別距離別ベース印最適化（5コース）＆専用バッジ30個（Ver.52）
+ * 阪神・中京専用バッジ20個（Ver.54）
  * 発走前特徴量のみ・当走脚質・place_odds 不使用（前走脚質はPIT渡し）
  */
-import { TRAINER_CENTER, type Center, type CourseCode, type RunningStyle } from "@/lib/types"
+import { TRAINER_CENTER, type Center, type CourseCode, type CourseLoop, type RunningStyle } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
 
 export const VENUE_DISTANCE_MARK_PROFILE_IDS = [
@@ -81,7 +82,7 @@ export const VENUE_DISTANCE_MARK_PROFILES: Record<
 export type VenueDistanceBadgeDef = {
   id: string
   segmentId: string
-  venue: "京都" | "中山" | "小倉"
+  venue: "京都" | "中山" | "小倉" | "阪神" | "中京"
   kind: "狙い目" | "危険注意"
   label: string
   atomId: string
@@ -120,12 +121,33 @@ export const VENUE_DISTANCE_BADGES: VenueDistanceBadgeDef[] = [
   { id: "KOK_S1200_D_class_2win", segmentId: "KOK_S1200", venue: "小倉", kind: "危険注意", label: "1-2人気×2勝クラス", atomId: "class_2win", displayName: "小倉芝1200・1-2人気2勝" },
   { id: "KOK_S1800_D_style_先行", segmentId: "KOK_S1800", venue: "小倉", kind: "危険注意", label: "1-2人気×前走脚質先行", atomId: "style_先行", displayName: "小倉芝1800・1-2人気前走先行" },
   { id: "KOK_S1200_D_age4p", segmentId: "KOK_S1200", venue: "小倉", kind: "危険注意", label: "1-2人気×4歳以上", atomId: "age4p", displayName: "小倉芝1200・1-2人気4歳上" },
+  { id: "HSN_S1200I_pci_low", segmentId: "HSN_S1200I", venue: "阪神", kind: "狙い目", label: "前走PCI 48未満", atomId: "pci_low", displayName: "阪神芝1200内・PCI低" },
+  { id: "HSN_D2000TS_pop_7", segmentId: "HSN_D2000TS", venue: "阪神", kind: "狙い目", label: "7番人気", atomId: "pop_7", displayName: "阪神ダ2000芝スタ・7人気" },
+  { id: "HSN_S1800O_prev_win", segmentId: "HSN_S1800O", venue: "阪神", kind: "狙い目", label: "前走1着", atomId: "prev_win", displayName: "阪神芝1800外・前走1着" },
+  { id: "HSN_S1200I_style_逃げ", segmentId: "HSN_S1200I", venue: "阪神", kind: "狙い目", label: "前走脚質逃げ", atomId: "style_逃げ", displayName: "阪神芝1200内・前走逃げ" },
+  { id: "HSN_D2000TS_prev_win", segmentId: "HSN_D2000TS", venue: "阪神", kind: "狙い目", label: "前走1着", atomId: "prev_win", displayName: "阪神ダ2000芝スタ・前走1着" },
+  { id: "HSN_S2200I_D_odds_3.0-6.9", segmentId: "HSN_S2200I", venue: "阪神", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "阪神芝2200内・1-2人気中オッズ" },
+  { id: "HSN_S1200I_D_field_large", segmentId: "HSN_S1200I", venue: "阪神", kind: "危険注意", label: "1-2人気×多頭数14頭以上", atomId: "field_large", displayName: "阪神芝1200内・1-2人気多頭数" },
+  { id: "HSN_D1400TS_D_style_逃げ", segmentId: "HSN_D1400TS", venue: "阪神", kind: "危険注意", label: "1-2人気×前走脚質逃げ", atomId: "style_逃げ", displayName: "阪神ダ1400芝スタ・1-2人気前走逃げ" },
+  { id: "HSN_S1400I_D_loop_in_out", segmentId: "HSN_S1400I", venue: "阪神", kind: "危険注意", label: "1-2人気×内回り替わり（前走外回り）", atomId: "loop_in_out", displayName: "阪神芝1400内・1-2人気外回替" },
+  { id: "HSN_S2000I_D_field_large", segmentId: "HSN_S2000I", venue: "阪神", kind: "危険注意", label: "1-2人気×多頭数14頭以上", atomId: "field_large", displayName: "阪神芝2000内・1-2人気多頭数" },
+  { id: "CKY_D1200_pop_9", segmentId: "CKY_D1200", venue: "中京", kind: "狙い目", label: "9番人気", atomId: "pop_9", displayName: "中京ダ1200・9人気" },
+  { id: "CKY_S2200_sire_サンデー系", segmentId: "CKY_S2200", venue: "中京", kind: "狙い目", label: "父系統サンデー系", atomId: "sire_サンデー系", displayName: "中京芝2200・父サンデー系" },
+  { id: "CKY_S1200_bw_heavy", segmentId: "CKY_S1200", venue: "中京", kind: "狙い目", label: "馬体重500kg以上", atomId: "bw_heavy", displayName: "中京芝1200・馬体重重" },
+  { id: "CKY_S1200_pop_8", segmentId: "CKY_S1200", venue: "中京", kind: "狙い目", label: "8番人気", atomId: "pop_8", displayName: "中京芝1200・8人気" },
+  { id: "CKY_D1200_field_small", segmentId: "CKY_D1200", venue: "中京", kind: "狙い目", label: "少頭数10頭以下", atomId: "field_small", displayName: "中京ダ1200・少頭数" },
+  { id: "CKY_D1800_D_surf_dirt_in", segmentId: "CKY_D1800", venue: "中京", kind: "危険注意", label: "1-2人気×ダート替わり（前走芝）", atomId: "surf_dirt_in", displayName: "中京ダ1800・1-2人気芝替" },
+  { id: "CKY_S2200_D_odds_3.0-6.9", segmentId: "CKY_S2200", venue: "中京", kind: "危険注意", label: "1-2人気×単勝3.0-6.9倍", atomId: "odds_3.0-6.9", displayName: "中京芝2200・1-2人気中オッズ" },
+  { id: "CKY_S1600_D_age4p", segmentId: "CKY_S1600", venue: "中京", kind: "危険注意", label: "1-2人気×4歳以上", atomId: "age4p", displayName: "中京芝1600・1-2人気4歳上" },
+  { id: "CKY_D1900_D_pop_2", segmentId: "CKY_D1900", venue: "中京", kind: "危険注意", label: "1-2人気×2番人気", atomId: "pop_2", displayName: "中京ダ1900・1-2人気2番人気帯" },
+  { id: "CKY_D1400TS_D_dist_short", segmentId: "CKY_D1400TS", venue: "中京", kind: "危険注意", label: "1-2人気×距離短縮", atomId: "dist_short", displayName: "中京ダ1400芝スタ・1-2人気距離短縮" },
 ]
 
 export type VenueDistanceCtx = {
   race: UpcomingRace
   horse: UpcomingHorse
   pitPrevRunningStyle: RunningStyle | null
+  pitPrevLoop?: CourseLoop | null
   sireLine?: string | null
   farm?: string | null
   prevLapType?: "ハイペース" | "ミドルペース" | "スローペース" | null
@@ -160,8 +182,25 @@ function nakayamaLoop(race: UpcomingRace): "内" | "外" | null {
   return "内"
 }
 
+function hanshinLoop(race: UpcomingRace): "内" | "外" | null {
+  if (race.venue !== "阪神" || race.surface !== "芝") return null
+  if (race.courseLoop === "内" || race.courseLoop === "外") return race.courseLoop
+  const d = race.distance
+  if (d === 1200 || d === 1400 || d === 2000 || d === 2200) return "内"
+  if (d === 1600 || d === 1800 || d === 2400 || d === 2600 || d === 3000 || d === 3200) return "外"
+  return null
+}
+
+function turfStartHanshin(surface: string, distance: number) {
+  return surface === "ダート" && (distance === 1400 || distance === 2000)
+}
+
+function turfStartChukyo(surface: string, distance: number) {
+  return surface === "ダート" && distance === 1400
+}
+
 function effectiveLoop(race: UpcomingRace): "内" | "外" | null {
-  return kyotoLoop(race) ?? nakayamaLoop(race)
+  return kyotoLoop(race) ?? nakayamaLoop(race) ?? hanshinLoop(race)
 }
 
 function parseCourseCode(label: string): CourseCode | null {
@@ -215,6 +254,20 @@ const SEGMENT_MATCH: Record<string, (race: UpcomingRace) => boolean> = {
   KOK_S2000: (r) => r.venue === "小倉" && r.surface === "芝" && r.distance === 2000,
   KOK_D1000: (r) => r.venue === "小倉" && r.surface === "ダート" && r.distance === 1000,
   KOK_D1700: (r) => r.venue === "小倉" && r.surface === "ダート" && r.distance === 1700,
+  HSN_S1200I: (r) => r.venue === "阪神" && r.surface === "芝" && r.distance === 1200 && hanshinLoop(r) === "内",
+  HSN_S1400I: (r) => r.venue === "阪神" && r.surface === "芝" && r.distance === 1400 && hanshinLoop(r) === "内",
+  HSN_S1800O: (r) => r.venue === "阪神" && r.surface === "芝" && r.distance === 1800 && hanshinLoop(r) === "外",
+  HSN_S2000I: (r) => r.venue === "阪神" && r.surface === "芝" && r.distance === 2000 && hanshinLoop(r) === "内",
+  HSN_S2200I: (r) => r.venue === "阪神" && r.surface === "芝" && r.distance === 2200 && hanshinLoop(r) === "内",
+  HSN_D1400TS: (r) => r.venue === "阪神" && r.surface === "ダート" && r.distance === 1400 && turfStartHanshin(r.surface, r.distance),
+  HSN_D2000TS: (r) => r.venue === "阪神" && r.surface === "ダート" && r.distance === 2000 && turfStartHanshin(r.surface, r.distance),
+  CKY_S1200: (r) => r.venue === "中京" && r.surface === "芝" && r.distance === 1200,
+  CKY_S1600: (r) => r.venue === "中京" && r.surface === "芝" && r.distance === 1600,
+  CKY_S2200: (r) => r.venue === "中京" && r.surface === "芝" && r.distance === 2200,
+  CKY_D1200: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1200,
+  CKY_D1400TS: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1400 && turfStartChukyo(r.surface, r.distance),
+  CKY_D1800: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1800,
+  CKY_D1900: (r) => r.venue === "中京" && r.surface === "ダート" && r.distance === 1900,
 }
 
 export function resolveVenueDistanceSegmentId(race: UpcomingRace): string | null {
@@ -332,6 +385,22 @@ export function evaluateVenueDistanceAtom(atomId: string, ctx: VenueDistanceCtx)
       return typeof ctx.prevLast3fSec === "number" && ctx.prevLast3fSec > 35
     case "spidx_lo":
       return typeof horse.prevSpeedIndex === "number" && horse.prevSpeedIndex <= 64
+    case "pci_low":
+      return typeof horse.prevPci === "number" && horse.prevPci < 48
+    case "pop_9":
+      return pop === 9
+    case "pop_5":
+      return pop === 5
+    case "pop_10":
+      return pop === 10
+    case "field_small":
+      return fieldSizeOf(race) <= 10
+    case "style_逃げ":
+      return pitPrevRunningStyle === "逃げ"
+    case "loop_in_out":
+      return loop === "内" && ctx.pitPrevLoop === "外"
+    case "prev_win":
+      return horse.prevFinish === 1
     default:
       return false
   }

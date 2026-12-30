@@ -26,6 +26,7 @@ import { summarize } from "@/lib/stats"
 import type { RaceEntry } from "@/lib/types"
 import { pciValue } from "@/lib/time"
 import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
+import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 export type ForecastMark = (typeof MARKS)[number]
@@ -1859,7 +1860,7 @@ export function buildForecast(
     rows.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
     effectiveUpsetTier(diagnosis, aiPrediction)
   const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
-  const marks = selectMarks(rows, aiPrediction, {
+  const baseMarks = selectMarks(rows, aiPrediction, {
     surface: race.surface,
     distance: race.distance,
     chaosLevel: upsetTier,
@@ -1873,6 +1874,11 @@ export function buildForecast(
     raceCondition: race.raceCondition,
     raceLabel: race.label,
   })
+  const marks = applyVenueDistanceSixMarkHybrid(
+    race,
+    baseMarks,
+    rows.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+  )
   const priced = ticketRois(race, diagnosis.level, entries, upsetTier)
   return {
     marks,

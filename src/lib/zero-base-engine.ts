@@ -15,6 +15,7 @@ export {
   VENUE_DISTANCE_MARK_PROFILE_IDS,
   resolveVenueDistanceSegmentId,
 } from "@/lib/venue-distance-integration"
+export { applyVenueDistanceSixMarkHybrid, resolveVer54SegmentId } from "@/lib/venue-distance-hybrid-marks"
 
 export type StageSegmentId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8"
 
@@ -2891,8 +2892,8 @@ export function buildCertaintyGuardedSelection(args: {
       }
     }
 
-    if (race.surface === "ダート" && race.distance === 1800) {
-      const pickW180 = pickBestKyotoCandidate(
+    if (race.surface === "ダート" && race.distance === 1900) {
+      const pickW1900 = pickBestKyotoCandidate(
         ckRefs,
         ckHorseMap,
         (ref, horse) => {
@@ -2907,14 +2908,14 @@ export function buildCertaintyGuardedSelection(args: {
         },
         (r) => r.pWin
       )
-      if (pickW180) {
+      if (pickW1900) {
         addChukyoPlaceWin(
-          "CHUKYO_D1800_WIN1",
+          "CHUKYO_D1900_WIN1",
           "単勝",
-          "中京・ダ1800／馬番1-2×栗東×3歳（単勝1点）",
+          "中京・ダ1900／馬番1-2×栗東×3歳（単勝1点）",
           226.3,
           101,
-          pickW180
+          pickW1900
         )
       }
     }

@@ -6406,7 +6406,7 @@ async function main() {
         raceNo: 7,
         raceName: "3歳以上1勝クラス",
         surface: "ダート",
-        distance: 1200,
+        distance: 1800,
       }
     )
     const ddFavAi = makeAiBundle(ddFavRace.id, [
@@ -9051,7 +9051,7 @@ async function main() {
       "CHUKYO_S2000_WIN1",
       "CHUKYO_S2000_WIN2",
       "CHUKYO_S2000_WIN3",
-      "CHUKYO_D1800_WIN1",
+      "CHUKYO_D1900_WIN1",
       "CHUKYO_S2000_PLACE1",
       "CHUKYO_S1600_PLACE1",
       "CHUKYO_S1600_PLACE2",
@@ -9181,6 +9181,53 @@ async function main() {
     if (!tfCk || tfCk.tickets.length < 1 || tfCk.tickets.length > 10) {
       c59Failures.push("中京ダ1900・3連単（CHUKYO_D1900_EXACTA3_1）の実動作検証に失敗")
     }
+    const hCkD1900Win = Array.from({ length: 6 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `中京ダ19w-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 0.5,
+        trainer: i <= 1 ? "友道康夫" : "堀宣行",
+        age: 3,
+      })
+    )
+    const rCkD1900Win = makeRace(hCkD1900Win, {
+      id: "2027-03-07|中京|8",
+      venue: "中京",
+      surface: "ダート",
+      distance: 1900,
+      label: "14:50 検証 || 1勝 ||  || 晴 ||  || A",
+    })
+    const allCkD1900Win = hCkD1900Win.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 95,
+      evPlace: 101,
+      pWin: 0.1 - i * 0.01,
+      pPlace: 0.34,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resCkD1900Win = buildCertaintyGuardedSelection({
+      race: rCkD1900Win,
+      upsetTier: "中波乱",
+      markHorses: allCkD1900Win.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allCkD1900Win,
+    })
+    const winCk1900 = resCkD1900Win.rulesHit.find((h) => h.ruleId === "CHUKYO_D1900_WIN1")
+    if (!winCk1900 || winCk1900.tickets.length !== 1) {
+      c59Failures.push("中京ダ1900・単勝（CHUKYO_D1900_WIN1）の実動作検証に失敗")
+    }
+    if (zbSrc59.includes("CHUKYO_D1800_WIN1")) {
+      c59Failures.push("旧ruleId CHUKYO_D1800_WIN1 が残存している")
+    }
   if (!resCkS2000.summary.includes("中京個別距離厳選") && resCkS2000.active) {
       c59Failures.push("中京統合summaryに中京個別距離厳選タグが無い")
     }
@@ -9200,6 +9247,62 @@ async function main() {
     passed: c59Failures.length === 0,
     details: c59Details,
     failures: c59Failures,
+  })
+
+  // --- チェック60（ロック追加16）：Ver.54全6印ハイブリッド・阪神中京バッジ20・お宝55不変・lv=54ロック ---
+  const c60Failures: string[] = []
+  const c60Details: string[] = []
+  {
+    const zbSrc60 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const vdSrc60 = readFileSync(resolve(root, "src/lib/venue-distance-integration.ts"), "utf8")
+    const hmSrc60 = readFileSync(resolve(root, "src/lib/venue-distance-hybrid-marks.ts"), "utf8")
+    const profSrc60 = readFileSync(resolve(root, "src/lib/venue-distance-mark-profiles-ver54.ts"), "utf8")
+    const cacheVer60 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const audit60 = JSON.parse(
+      readFileSync(resolve(root, "scripts/output/all5venues-full6marks-badges-audit.json"), "utf8")
+    ) as { adoptCandidateCount: number; certaintyTreasureCheck: { certaintyPlanRoiDelta5yPct: number } }
+    if (!hmSrc60.includes("applyVenueDistanceSixMarkHybrid")) {
+      c60Failures.push("venue-distance-hybrid-marks.ts に全6印ハイブリッド適用関数が無い")
+    }
+    if (!zbSrc60.includes("applyVenueDistanceSixMarkHybrid")) {
+      c60Failures.push("zero-base-engine.ts から全6印ハイブリッドの再エクスポートが無い")
+    }
+    if (!profSrc60.includes("VENUE_DISTANCE_MARK_PROFILES_V54")) {
+      c60Failures.push("Ver.54 29コースプロファイルが無い")
+    }
+    const profileCount = (profSrc60.match(/hybrid: /g) ?? []).length
+    if (profileCount < 29) {
+      c60Failures.push(`Ver.54 プロファイル数が29未満 (${profileCount})`)
+    }
+    const hsBadge = (vdSrc60.match(/venue: "阪神"/g) ?? []).length
+    const ckBadge = (vdSrc60.match(/venue: "中京"/g) ?? []).length
+    if (hsBadge < 10 || ckBadge < 10) {
+      c60Failures.push(`阪神・中京専用バッジ不足（阪神${hsBadge} 中京${ckBadge}）`)
+    }
+    if (audit60.adoptCandidateCount < 29) {
+      c60Failures.push(`監査JSON adopt候補が29未満 (${audit60.adoptCandidateCount})`)
+    }
+    if (audit60.certaintyTreasureCheck.certaintyPlanRoiDelta5yPct !== 0) {
+      c60Failures.push("お宝55条件の回収率差分が0.0%でない（監査定義違反）")
+    }
+    if (!hmSrc60.includes("お宝経路とは独立")) {
+      c60Failures.push("ハイブリッド印がお宝経路独立である旨のガードコメントが無い")
+    }
+    if (Number(cacheVer60) < 54) {
+      c60Failures.push(`キャッシュバージョンが54未満 (${cacheVer60})`)
+    }
+    if (c60Failures.length === 0) {
+      c60Details.push(
+        `Ver.54全6印ハイブリッド29コース・阪神中京バッジ20統合OK ／ お宝55条件ROI差分0.0%（印のみ上書き） ／ lv=${cacheVer60}`
+      )
+    }
+  }
+  results.push({
+    id: "60",
+    title: "【ロック追加16】Ver.54全6印ハイブリッド・阪神中京バッジ20・中京D1900補正・lv=54",
+    passed: c60Failures.length === 0,
+    details: c60Details,
+    failures: c60Failures,
   })
 
   // --- 結果出力 ---

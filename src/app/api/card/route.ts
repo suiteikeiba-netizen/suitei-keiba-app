@@ -42,6 +42,7 @@ import { cachedSpotlight, type SpotlightBody } from "@/lib/meeting-data"
 import { annotateJockeySamples, applyStatBadgesToEvaluated, jockeySampleNames } from "@/lib/card"
 import { jockeyCanonicalKey } from "@/lib/jockey-name"
 import { selectMarks } from "@/lib/forecast"
+import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
 import { canServeFrozenAnalysis, buildOddsByNumber, computeRaceAnalysis, type ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, isPastLockCutoff } from "@/lib/race-lock"
 import { loadFrozenRaceSnapshot, loadFrozenRaceSnapshotsForDate, type FrozenRaceSnapshot } from "@/lib/race-lock-server"
@@ -392,7 +393,7 @@ function withLiveMarks(payload: RacePayload): RacePayload {
   }
   const race = payload.race
   const ai = payload.aiPrediction ?? payload.analysis.aiPrediction ?? null
-  const marks = selectMarks(rows, ai, {
+  const baseMarks = selectMarks(rows, ai, {
     surface: race.surface,
     distance: race.distance,
     chaosLevel: ai?.racePrediction?.upsetTier ?? payload.analysis.diagnosis?.level ?? null,
@@ -406,6 +407,11 @@ function withLiveMarks(payload: RacePayload): RacePayload {
     raceCondition: race.raceCondition,
     raceLabel: race.label,
   })
+  const marks = applyVenueDistanceSixMarkHybrid(
+    race,
+    baseMarks,
+    rows.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+  )
   return {
     ...payload,
     analysis: {
