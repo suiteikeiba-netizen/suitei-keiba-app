@@ -35,6 +35,11 @@
     "scripts/_tmp*.ts",
     "scripts/research-kyoto-distance-treasure.ts",
     "scripts/research-kyoto-part2-combinations.ts",
-    "scripts/research-kyoto-final-s-rank.ts"
+    "scripts/research-kyoto-final-s-rank.ts",
+    "scripts/research-kyoto-raw-factor-102.ts",
+    "scripts/research-kyoto-target32-full-102.ts",
+    "scripts/research-nakayama-distance-treasure.ts",
+    "scripts/research-nakayama-part2-combinations.ts",
+    "scripts/research-nakayama-strict-audit.ts"
   ]
 }

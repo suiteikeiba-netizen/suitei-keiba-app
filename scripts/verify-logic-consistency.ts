@@ -8369,6 +8369,156 @@ async function main() {
     failures: c53Failures,
   })
 
+  // --- チェック54（ロック追加10）：京都2連・3連6条件・未来リーク除外・lv=49ロック ---
+  const c54Failures: string[] = []
+  const c54Details: string[] = []
+  {
+    const zbSrc54 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const cacheVer54 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const kyotoMultiRuleIds = [
+      "KYOTO_S1400O_TRIO1",
+      "KYOTO_S1600O_TRIO1",
+      "KYOTO_D1200_QUINELLA1",
+      "KYOTO_S2000I_QUINELLA1",
+      "KYOTO_S2000I_EXACTA1",
+      "KYOTO_S2200O_EXACTA1",
+    ]
+    for (const rid of kyotoMultiRuleIds) {
+      if (!zbSrc54.includes(`"${rid}"`)) {
+        c54Failures.push(`zero-base-engine.ts に京都2連・3連ルール ${rid} が欠落している`)
+      }
+    }
+    if (zbSrc54.includes("place_odds_hi") || zbSrc54.includes("place_odds_lo") || zbSrc54.includes("複勝3.1倍")) {
+      c54Failures.push("京都お宝6条件ブロックに複勝オッズ帯（未来リーク）参照が混入している")
+    }
+    if (!zbSrc54.includes("isKyotoPrevSlowPace") || !zbSrc54.includes("kyotoTrioTickets")) {
+      c54Failures.push("京都2連・3連マルチ券種ビルダーまたは前走スローペース判定が欠落している")
+    }
+    if (Number(cacheVer54) < 49) {
+      c54Failures.push(`キャッシュバージョンが49未満 (${cacheVer54})`)
+    }
+
+    const hD1200 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `京ダ12-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 2,
+        prevFinish: i === 4 ? 2 : i === 5 ? 3 : 8,
+        rideStreak: "継続2戦目",
+        gate: i + 1,
+      })
+    )
+    const rD1200 = makeRace(hD1200, {
+      id: "2027-05-10|京都|6",
+      venue: "京都",
+      surface: "ダート",
+      distance: 1200,
+      raceCondition: "1勝クラス",
+      label: "14:30 検証 || 1勝 ||  || 晴 ||  || A",
+    })
+    const allD1200 = hD1200.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 95,
+      evPlace: 102,
+      pWin: 0.07,
+      pPlace: 0.28,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resD1200 = buildCertaintyGuardedSelection({
+      race: rD1200,
+      upsetTier: "中波乱",
+      markHorses: allD1200.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allD1200,
+    })
+  const qHit = resD1200.rulesHit.find((h) => h.ruleId === "KYOTO_D1200_QUINELLA1")
+    if (!qHit || qHit.tickets.length < 1 || qHit.tickets.length > 5) {
+      c54Failures.push("京都ダ1200馬連（KYOTO_D1200_QUINELLA1）の実動作検証に失敗（点数0または6点超）")
+    }
+
+    const hTrio = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `京芝14-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 3 + i * 2,
+        gate: i < 6 ? i + 1 : i + 1,
+        interval: i % 2 === 0 ? "中2週" : "休み明け",
+        distanceChange: i === 6 ? "距離延長" : "同距離",
+        prevFinish: i === 7 ? 2 : 6,
+        prevRpci: i === 8 ? 46 : 52,
+      })
+    )
+    hTrio[0] = makeHorse({ ...hTrio[0]!, number: 1, popularity: 1, gate: 7, winOdds: 2.5 })
+    hTrio[1] = makeHorse({ ...hTrio[1]!, number: 2, popularity: 2, gate: 8, winOdds: 3.1 })
+    hTrio[6] = makeHorse({
+      ...hTrio[6]!,
+      number: 7,
+      popularity: 7,
+      gate: 8,
+      interval: "中2週",
+      winOdds: 12,
+    })
+    const rTrio = makeRace(hTrio, {
+      id: "2027-04-20|京都|8",
+      venue: "京都",
+      surface: "芝",
+      distance: 1400,
+      courseLoop: "外",
+      raceCondition: "3勝クラス",
+      label: "15:10 検証 || 3勝 || 外 || 晴 ||  || A",
+    })
+    const allTrio = hTrio.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 100,
+      pWin: 0.06,
+      pPlace: 0.26,
+      coldCount: i < 2 ? 1 : 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: i < 2 ? 1 : 0,
+      midBoostCount: 0,
+    }))
+    const resTrio = buildCertaintyGuardedSelection({
+      race: rTrio,
+      upsetTier: "中波乱",
+      markHorses: allTrio.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allTrio,
+    })
+    const trioHit = resTrio.rulesHit.find((h) => h.ruleId === "KYOTO_S1400O_TRIO1")
+    if (!trioHit || trioHit.tickets.length < 1 || trioHit.tickets.length > 10) {
+      c54Failures.push("京都芝1400外3連複（KYOTO_S1400O_TRIO1）の実動作検証に失敗")
+    }
+
+    if (c54Failures.length === 0) {
+      c54Details.push(
+        `京都2連・3連お宝6条件実装OK（place_odds不使用） ／ 乾坤一擲バッジは3連複券種でstat-plan自動連動 ／ 最大買い目≤25点はCERTAINTY_MAX維持 ／ lv=${cacheVer54}`
+      )
+    }
+  }
+  results.push({
+    id: "54",
+    title: "【ロック追加10】京都2連・3連6条件・未来リーク除外・lv=49ロック",
+    passed: c54Failures.length === 0,
+    details: c54Details,
+    failures: c54Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

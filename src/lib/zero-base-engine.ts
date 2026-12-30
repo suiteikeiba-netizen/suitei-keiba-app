@@ -799,6 +799,94 @@ function pickBestKyotoCandidate(
   return best
 }
 
+function kyotoIntervalMid(horse: UpcomingHorse): boolean {
+  return horse.interval === "中1週" || horse.interval === "中2週" || horse.interval === "中3週"
+}
+
+/** 前走スローペース相当（発走前PIT・prevRpciのみ。複勝オッズ等は使わない） */
+function isKyotoPrevSlowPace(horse: UpcomingHorse): boolean {
+  const rpci = horse.prevRpci
+  return typeof rpci === "number" && Number.isFinite(rpci) && rpci < 48.0
+}
+
+function pickKyotoAxisByPopularity(
+  refs: readonly CertaintyHorseRef[],
+  horseMap: Map<number, UpcomingHorse>,
+  test: (ref: CertaintyHorseRef, horse: UpcomingHorse) => boolean
+): KyotoCandidatePick | null {
+  let best: KyotoCandidatePick | null = null
+  let bestPop = 999
+  for (const ref of refs) {
+    if (ref.measuredDanger || ref.completeMinefield || ref.number <= 0) continue
+    const horse = horseMap.get(ref.number)
+    if (!horse || horse.scratched) continue
+    if (!test(ref, horse)) continue
+    const pop = ref.popularity > 0 ? ref.popularity : 99
+    if (pop < bestPop || (pop === bestPop && best && ref.number < best.ref.number)) {
+      bestPop = pop
+      best = { ref, horse }
+    }
+  }
+  return best
+}
+
+function pickKyotoPartners(
+  refs: readonly CertaintyHorseRef[],
+  horseMap: Map<number, UpcomingHorse>,
+  excludeNum: number,
+  test: (ref: CertaintyHorseRef, horse: UpcomingHorse) => boolean,
+  max: number
+): KyotoCandidatePick[] {
+  const pool: KyotoCandidatePick[] = []
+  for (const ref of refs) {
+    if (ref.number === excludeNum || ref.measuredDanger || ref.completeMinefield || ref.number <= 0) continue
+    const horse = horseMap.get(ref.number)
+    if (!horse || horse.scratched) continue
+    if (!test(ref, horse)) continue
+    pool.push({ ref, horse })
+  }
+  pool.sort(
+    (a, b) =>
+      (a.ref.popularity > 0 ? a.ref.popularity : 99) - (b.ref.popularity > 0 ? b.ref.popularity : 99) ||
+      b.ref.pPlace - a.ref.pPlace ||
+      a.ref.number - b.ref.number
+  )
+  return pool.slice(0, max)
+}
+
+function kyotoQuinellaTickets(axis: KyotoCandidatePick, partners: readonly KyotoCandidatePick[]): CertaintyTicketLine[] {
+  return partners.map((p) => ({
+    kind: "馬連" as const,
+    horses: [axis.ref.number, p.ref.number],
+    text: `馬連 ${axis.ref.label}-${p.ref.label}`,
+  }))
+}
+
+function kyotoExactaTickets(axis: KyotoCandidatePick, partners: readonly KyotoCandidatePick[]): CertaintyTicketLine[] {
+  return partners.map((p) => ({
+    kind: "馬単" as const,
+    horses: [axis.ref.number, p.ref.number],
+    text: `馬単 ${axis.ref.label}→${p.ref.label}`,
+  }))
+}
+
+function kyotoTrioTickets(axis: KyotoCandidatePick, partners: readonly KyotoCandidatePick[], maxPoints = 10): CertaintyTicketLine[] {
+  const tickets: CertaintyTicketLine[] = []
+  for (let i = 0; i < partners.length; i += 1) {
+    for (let j = i + 1; j < partners.length; j += 1) {
+      if (tickets.length >= maxPoints) return tickets
+      const p1 = partners[i]!
+      const p2 = partners[j]!
+      tickets.push({
+        kind: "3連複",
+        horses: [axis.ref.number, p1.ref.number, p2.ref.number],
+        text: `3連複 ${axis.ref.label}-${p1.ref.label}-${p2.ref.label}`,
+      })
+    }
+  }
+  return tickets
+}
+
 /**
  * 発走前特徴量のみから1・2番人気の「飛ぶ理由（危険サイン）」該当数を算出する（未来リーク厳禁）。
  */
@@ -1639,6 +1727,191 @@ export function buildCertaintyGuardedSelection(args: {
           87,
           win3
         )
+      }
+
+      const fav12DangerGateOut = kyotoRefs.some((ref) => {
+        if (ref.popularity > 2 || ref.measuredDanger || ref.completeMinefield) return false
+        const horse = kyotoHorseMap.get(ref.number)
+        return Boolean(horse && !horse.scratched && horse.gate >= 7 && horse.gate <= 8)
+      })
+      if (fav12DangerGateOut) {
+        const axisT = pickKyotoAxisByPopularity(
+          kyotoRefs,
+          kyotoHorseMap,
+          (ref, horse) =>
+            horse.gate >= 7 &&
+            horse.gate <= 8 &&
+            ref.popularity >= 4 &&
+            ref.popularity <= 9 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+        )
+        if (axisT) {
+          const partnersT = pickKyotoPartners(
+            kyotoRefs,
+            kyotoHorseMap,
+            axisT.ref.number,
+            (ref, horse) =>
+              kyotoIntervalMid(horse) &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 8 &&
+              !horse.scratched,
+            5
+          )
+          const trioTickets = kyotoTrioTickets(axisT, partnersT, 10)
+          if (trioTickets.length > 0) {
+            addHit(
+              "KYOTO_S1400O_TRIO1",
+              "3連複",
+              "京都・芝1400外／危険1-2人気除外×枠7-8軸×中1-3週（3連複最大10点）",
+              402.1,
+              82,
+              trioTickets
+            )
+          }
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1600 && kyotoLoop === "外") {
+      const axisT = pickKyotoAxisByPopularity(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) => horse.distanceChange === "距離延長" && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisT) {
+        const partnersT = pickKyotoPartners(
+          kyotoRefs,
+          kyotoHorseMap,
+          axisT.ref.number,
+          (ref, horse) =>
+            horse.prevFinish !== null &&
+            horse.prevFinish >= 1 &&
+            horse.prevFinish <= 2 &&
+            ref.popularity >= 3 &&
+            ref.popularity <= 12,
+          5
+        )
+        const trioTickets = kyotoTrioTickets(axisT, partnersT, 10)
+        if (trioTickets.length > 0) {
+          addHit(
+            "KYOTO_S1600O_TRIO1",
+            "3連複",
+            "京都・芝1600外／距離延長軸×前走2着以内相手（3連複最大10点）",
+            362.8,
+            81,
+            trioTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1200) {
+      const axisQ = pickKyotoAxisByPopularity(
+        kyotoRefs,
+        kyotoHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 2 &&
+          horse.prevFinish <= 3 &&
+          ref.popularity >= 3 &&
+          ref.popularity <= 12
+      )
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          kyotoRefs,
+          kyotoHorseMap,
+          axisQ.ref.number,
+          (ref, horse) =>
+            ref.popularity >= 4 && ref.popularity <= 9 && horse.winOdds >= 3.0 && horse.winOdds < 30.0,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "KYOTO_D1200_QUINELLA1",
+            "馬連",
+            "京都・ダ1200／前走2-3着軸×4-9番人気相手（馬連最大5点・パターンB）",
+            476.8,
+            90,
+            qTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000 && kyotoLoop === "内") {
+      const axisQ = pickKyotoAxisByPopularity(kyotoRefs, kyotoHorseMap, (ref, horse) => horse.rideStreak === "継続2戦目")
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          kyotoRefs,
+          kyotoHorseMap,
+          axisQ.ref.number,
+          (ref, horse) =>
+            horse.prevFinish !== null &&
+            horse.prevFinish >= 1 &&
+            horse.prevFinish <= 3 &&
+            ref.popularity >= 3 &&
+            ref.popularity <= 10,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "KYOTO_S2000I_QUINELLA1",
+            "馬連",
+            "京都・芝2000内／継続2戦目軸×前走1-3着相手（馬連最大5点・パターンB）",
+            1770.6,
+            89,
+            qTickets
+          )
+        }
+      }
+
+      const axisE = pickKyotoAxisByPopularity(kyotoRefs, kyotoHorseMap, (ref, horse) => isKyotoPrevSlowPace(horse))
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          kyotoRefs,
+          kyotoHorseMap,
+          axisE.ref.number,
+          (ref, horse) => ref.popularity >= 3 && ref.popularity <= 12 && ref.pPlace >= 0.08 && horse.winOdds < 50.0,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "KYOTO_S2000I_EXACTA1",
+            "馬単",
+            "京都・芝2000内／前走スローペース軸×相手上位5頭流し（馬単最大5点）",
+            1024.1,
+            84,
+            eTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2200 && kyotoLoop === "外") {
+      const axisE = pickKyotoAxisByPopularity(kyotoRefs, kyotoHorseMap, (ref, horse) => isKyotoPrevSlowPace(horse))
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          kyotoRefs,
+          kyotoHorseMap,
+          axisE.ref.number,
+          (ref, horse) => ref.popularity >= 3 && ref.popularity <= 12 && ref.pPlace >= 0.08 && horse.winOdds < 50.0,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "KYOTO_S2200O_EXACTA1",
+            "馬単",
+            "京都・芝2200外／前走スローペース軸×相手上位5頭流し（馬単最大5点）",
+            871.5,
+            85,
+            eTickets
+          )
+        }
       }
     }
   }
