@@ -23,10 +23,18 @@ import {
 } from "@/lib/recovery-judgment"
 import type { ChaosDiagnosis, ChaosLevel } from "@/lib/chaos"
 import { summarize } from "@/lib/stats"
-import type { RaceEntry } from "@/lib/types"
+import type { RaceEntry, RunningStyle } from "@/lib/types"
 import { pciValue } from "@/lib/time"
 import { hasPopularityData, isPreDrawRace, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
-import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
+import { applyVenueDistanceSixMarkHybrid, resolveVer54SegmentId } from "@/lib/venue-distance-hybrid-marks"
+import {
+  collectVenueDistanceStatBadges,
+  computeVenueDistanceMarkScore,
+  evaluateVenueDistanceAtom,
+  VENUE_DISTANCE_MARK_PROFILES,
+} from "@/lib/venue-distance-integration"
+import { VENUE_DISTANCE_MARK_PROFILES_V54 } from "@/lib/venue-distance-mark-profiles-ver54"
+import { VENUE_DISTANCE_MARK_PROFILES_V60 } from "@/lib/venue-distance-mark-profiles-ver60"
 
 export const MARKS = ["◎", "○", "▲", "☆", "△", "×"] as const
 export type ForecastMark = (typeof MARKS)[number]
@@ -48,6 +56,12 @@ export type MarkPick = {
   winOdds?: number | null
   popularity?: number | null
   valueSpecial?: boolean
+}
+
+export type ForecastCommentaryHints = {
+  certaintyPlanActive?: boolean
+  certaintyPointCount?: number
+  statPlanMode?: "graded" | "graded-pass" | "data-pass" | "ai-normal" | null
 }
 
 export type TicketRoi = {
@@ -1528,8 +1542,131 @@ function courseCharacterNote(race: UpcomingRace, entries: RaceEntry[]): string {
     insights.push("稍重馬場で通常より持続力が求められるコンディション")
   }
 
+  const loop =
+    race.courseLoop === "内" || race.courseLoop === "外"
+      ? race.courseLoop
+      : race.venue === "京都" || race.venue === "中山" || race.venue === "阪神" || race.venue === "新潟"
+        ? race.courseLoop
+        : null
+  if (loop === "内" || loop === "外") {
+    insights.unshift(`${loop === "内" ? "内回り" : "外回り"}でコーナー半径と直線までの距離感が決まるコース形態`)
+  }
+
   if (insights.length === 0) return ""
   return `${race.venue}${race.surface}${race.distance}mは${insights.join("。")}。`
+}
+
+const HYBRID_PROFILES_MERGED = { ...VENUE_DISTANCE_MARK_PROFILES_V54, ...VENUE_DISTANCE_MARK_PROFILES_V60 }
+
+const ATOM_COMMENT_LABELS: Record<string, string> = {
+  pci_high: "PCI高水準",
+  pci_low: "ハイペース消耗型",
+  pci3_high: "道中PCI高め",
+  lap_slow: "スロー逃げ残り筋",
+  lap_fast: "ハイペース捲り",
+  weight_plus: "馬体重増勢",
+  weight_minus: "馬体重減勢",
+  style_差し: "前傾差し脚",
+  style_追込: "迫力ある追込脚",
+  jockey_ten: "騎手10%超勝率",
+  "odds_7.0-14.9": "中穴帯妙味",
+  "odds_15.0-29.9": "穴馬帯条件",
+  prev_23: "前走着順2〜3着",
+  prev_49: "前走着順4〜9着",
+  interval_rest: "休み明け初戦",
+  meet_open: "オープン・重賞クラス",
+}
+
+function venueDistanceCtxOf(row: ScoredHorse, race: UpcomingRace) {
+  const pitStyleRaw = (row.evaluation.reboundFrontRunner?.prev1Style ?? "").trim()
+  const pitPrevRunningStyle: RunningStyle | null =
+    pitStyleRaw === "逃げ" || pitStyleRaw === "先行" || pitStyleRaw === "差し" || pitStyleRaw === "追込" ? pitStyleRaw : null
+  return {
+    race,
+    horse: row.horse,
+    pitPrevRunningStyle,
+    sireLine: null,
+    farm: null,
+  }
+}
+
+function hybridCoursePreface(race: UpcomingRace): string {
+  const seg = resolveVer54SegmentId(race)
+  if (!seg) return ""
+  const profile = HYBRID_PROFILES_MERGED[seg as keyof typeof HYBRID_PROFILES_MERGED]
+  if (!profile) return ""
+  const modeNote = profile.hybrid === "full6" ? "6印フル連動" : "ヒモ逆転特化連動"
+  return `本レースは${profile.label}のハイブリッド印（${modeNote}）対象で、コース別最適化と8舞台基盤を合成した評価です。`
+}
+
+function topHybridAtomPhrases(race: UpcomingRace, ctx: ReturnType<typeof venueDistanceCtxOf>, limit = 2): string[] {
+  const hit = computeVenueDistanceMarkScore(race, ctx)
+  if (!hit) return []
+  const profile = VENUE_DISTANCE_MARK_PROFILES[hit.segmentId]
+  if (!profile) return []
+  const out: string[] = []
+  const sorted = [...profile.weights].sort((a, b) => b.weight - a.weight)
+  for (const w of sorted) {
+    if (!evaluateVenueDistanceAtom(w.atomId, ctx)) continue
+    out.push(ATOM_COMMENT_LABELS[w.atomId] ?? `コース重点因子（${w.atomId}）`)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
+function gateFormationNote(active: ScoredHorse[], nigeLeadRows: ScoredHorse[], preDraw: boolean): string {
+  if (preDraw) return ""
+  const fronts = active.filter((r) => {
+    const s = r.horse.runningStyle
+    return s === "逃げ" || s === "先行"
+  })
+  if (fronts.length === 0) return ""
+  const inner = fronts.filter((r) => r.horse.gate >= 1 && r.horse.gate <= 4)
+  const outer = fronts.filter((r) => r.horse.gate >= 5)
+  const nigeInner = nigeLeadRows.filter((r) => r.horse.gate >= 1 && r.horse.gate <= 4)
+  const parts: string[] = []
+
+  if (nigeLeadRows.length === 1) {
+    const solo = nigeLeadRows[0]!
+    const ref = horseRef(solo.horse.number, solo.horse.name)
+    if (solo.horse.gate >= 1 && solo.horse.gate <= 3) {
+      parts.push(`${ref}が内枠から単騎逃げを演じれば隊列は五分一途`)
+    } else if (solo.horse.gate >= 6) {
+      parts.push(`${ref}の外枠単騎逃げにより道中タメの効いた流れになりやすい`)
+    } else {
+      parts.push(`${ref}の単騎逃げ濃厚で、他先行は番手を選ぶ見立て`)
+    }
+  } else if (nigeLeadRows.length >= 2) {
+    if (nigeInner.length >= 2) {
+      parts.push("内枠複数から逃げ・先行がぶつかりハナ争いが激化しやすい配置")
+    } else {
+      parts.push(`逃げ実績馬${nigeLeadRows.length}頭が並び、序盤の脚取りが展開の分岐点`)
+    }
+  } else if (inner.length >= 4 && outer.length <= 1) {
+    parts.push(`内枠に先行${inner.length}頭が集中し、内前の粘り込みが意識される枠順`)
+  } else if (outer.length >= 3 && inner.length <= 2) {
+    parts.push(`外枠から先行${outer.length}頭が並び、道中のロスと横跋涉が課題になりやすい`)
+  } else if (inner.length >= 2 && outer.length >= 2) {
+    parts.push(`内枠先行${inner.length}頭・外枠先行${outer.length}頭で隊列の緩急が分かれる`)
+  }
+
+  if (parts.length === 0) return ""
+  return `枠順面では${parts[0]}。`
+}
+
+function fieldTenQualityNote(active: ScoredHorse[]): string {
+  const f3 = active
+    .map((r) => r.horse.prevFirst3f)
+    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 30 && v < 50)
+  if (f3.length < 4) return ""
+  const mean = Math.round((f3.reduce((sum, v) => sum + v, 0) / f3.length) * 10) / 10
+  if (mean <= 34.8) {
+    return `テン面ではメンバー前走の前半3F平均が${mean}秒付近と鋭く、序盤から脚を競う展開になりやすい。`
+  }
+  if (mean >= 36.5) {
+    return `テン面では前半3F平均${mean}秒前後とそこまで鋭くなく、位置取りと上がりの兼ね合いが勝負の焦点になりやすい。`
+  }
+  return ""
 }
 
 const PACE_MIN_VALID_PCI_HORSES = 4
@@ -1553,7 +1690,7 @@ function paceAnalysisNote(
   race: UpcomingRace,
   active: ScoredHorse[],
   entries: RaceEntry[]
-): { text: string; pace: "fast" | "middle" | "slow" } {
+): { text: string; pace: "fast" | "middle" | "slow"; nige3Horses: ScoredHorse[] } {
   const total = active.length || 1
   const cutoffDate = (race.meetingDate ?? "").slice(0, 10)
   const activeNameSet = new Set(active.map((r) => compactHorseName(r.horse.name)).filter(Boolean))
@@ -1640,6 +1777,7 @@ function paceAnalysisNote(
           : `先行勢も${frontCount}頭と多く、`
       return {
         pace: "fast",
+        nige3Horses,
         text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と低く（ハイペース型揃い）、${leadNote}前半から締まったハイペース想定。消耗戦になれば差し・追込勢（${backCount}頭）の台頭に警戒したい。`,
       }
     }
@@ -1647,17 +1785,20 @@ function paceAnalysisNote(
       if (nige3Count === 1) {
         return {
           pace: "slow",
+          nige3Horses,
           text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で、${nige3Names}の単騎逃げ濃厚。序盤はマイペースのスロー寄りから直線での瞬発力勝負になりやすく、前残りと好位抜け出しに注意したい。`,
         }
       }
       if (nige3Count === 0) {
         return {
           pace: "slow",
+          nige3Horses,
           text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で近3走の逃げ実績馬も不在。前半はスローペースが濃厚で、位置取りの利を活かせる先行勢（${frontCount}頭）と上がり性能に優れた馬の決め手比べを想定したい。`,
         }
       }
       return {
         pace: "slow",
+        nige3Horses,
         text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と高め（スロー型中心）で序盤は落ち着きやすい構図。無理な競り合いがなければ直線勝負になりやすく、好位からの抜け出しと瞬発力型を重視したい。`,
       }
     }
@@ -1667,6 +1808,7 @@ function paceAnalysisNote(
         : `先行勢（${frontCount}頭）が無理なく隊列を作り、`
     return {
       pace: "middle",
+      nige3Horses,
       text: `展開面はメンバー全体の持ちPCI平均が${fieldMeanPci.toFixed(1)}と標準域。${midLeadNote}淀みないミドルペースで流れる見立てのため、道中の立ち回りと直線の持続力を兼ね備えた先行〜差しタイプに向きやすい。`,
     }
   }
@@ -1675,69 +1817,101 @@ function paceAnalysisNote(
   if (nige3Count >= 4 || (nige3Count >= 3 && frontRatio >= 0.5)) {
     return {
       pace: "fast",
+      nige3Horses,
       text: `展開面は過去PCIデータが限られるものの、${nige3Names}ら逃げ実績馬が${nige3Count}頭揃い前半から速めの流れを想定。先行争いが激化すれば差し・追込勢（${backCount}頭）の浮上に注意したい。`,
     }
   }
   if (nige3Count <= 1 && frontRatio <= 0.4) {
     return {
       pace: "slow",
+      nige3Horses,
       text: `展開面は過去PCIデータが限られるメンバー構成ながら先行勢が少なく（${frontCount}頭）、序盤は落ち着いたスローペース想定。位置取りの利を活かせる先行タイプと瞬発力勝負に警戒したい。`,
     }
   }
   return {
     pace: "middle",
+    nige3Horses,
     text: "展開面は初出走馬を含むなど過去PCIデータが限られるため、当日の隊列と立ち回りを重視した標準ペース想定で組み立てたい。",
   }
 }
 
-function honmeiEvidenceNote(
+function markRoleInsightNote(
   race: UpcomingRace,
-  top: MarkPick,
-  topRow: ScoredHorse | undefined,
-  rival: MarkPick | undefined,
+  pick: MarkPick,
+  row: ScoredHorse | undefined,
+  pace: "fast" | "middle" | "slow",
+  preDraw: boolean,
+  role: "honmei" | "rival" | "ana"
+): string {
+  const ref = horseRef(pick.number, pick.name)
+  const roleLabel =
+    role === "honmei" ? (preDraw ? "暫定本命" : "本命") : role === "rival" ? "対抗" : "穴"
+  const markChar = role === "honmei" ? "◎" : role === "rival" ? "○" : "▲"
+  const strengths: string[] = []
+
+  if (row) {
+    const ctx = venueDistanceCtxOf(row, race)
+    const atoms = topHybridAtomPhrases(race, ctx)
+    if (atoms.length > 0) strengths.push(`コース重み指標の${atoms.join("・")}が合致`)
+    for (const badge of collectVenueDistanceStatBadges(ctx)) {
+      if (badge.tone === "hot") strengths.push(`専用バッジ「${badge.label}」(${badge.detail})`)
+      else strengths.push(`危険注意「${badge.label}」に留意`)
+    }
+    const pillars = [
+      { key: "コース適性", item: row.evaluation.course },
+      { key: "騎手適性", item: row.evaluation.jockey },
+      { key: "血統背景", item: row.evaluation.blood },
+      { key: "ローテ・近走", item: row.evaluation.rotation },
+    ].sort((a, b) => b.item.score - a.item.score)
+
+    if (pillars[0] && pillars[0].item.score >= 60) {
+      strengths.push(`${pillars[0].key}（${pillars[0].item.score}点）`)
+    }
+    if (row.horse.rideStreak && row.horse.rideStreak !== "テン乗り") {
+      strengths.push(`${row.horse.rideStreak}コンビ`)
+    }
+    if (row.horse.prevSpeedIndex !== null && row.horse.prevSpeedIndex >= 58) {
+      strengths.push(`前走スピード指数${row.horse.prevSpeedIndex}`)
+    }
+  }
+
+  const style = row?.horse.runningStyle
+  if (
+    style &&
+    ((pace === "fast" && (style === "差し" || style === "追込")) ||
+      (pace === "slow" && (style === "逃げ" || style === "先行")))
+  ) {
+    strengths.push(`想定ペースに合う${style}型`)
+  }
+
+  if (pick.expectedRoi && pick.expectedRoi >= 100 && role !== "honmei") {
+    strengths.push(`期待回収${pick.expectedRoi.toFixed(0)}%`)
+  }
+  const evidence = [...new Set(strengths)].slice(0, 3).join("・") || pick.reason
+  const probBit = pick.winProb && role === "honmei" ? `AI勝率${(pick.winProb * 100).toFixed(1)}%・` : ""
+  return `${roleLabel}${markChar}${ref}は${probBit}${evidence}を根拠に評価。`
+}
+
+function marksInsightParagraph(
+  race: UpcomingRace,
+  marks: MarkPick[],
+  active: ScoredHorse[],
   pace: "fast" | "middle" | "slow",
   preDraw: boolean
 ): string {
-  const ref = horseRef(top.number, top.name)
-  const strengths: string[] = []
-
-  if (topRow) {
-    const pillars = [
-      { key: "コース適性", item: topRow.evaluation.course },
-      { key: "騎手適性", item: topRow.evaluation.jockey },
-      { key: "血統背景", item: topRow.evaluation.blood },
-      { key: "ローテ・近走", item: topRow.evaluation.rotation },
-    ].sort((a, b) => b.item.score - a.item.score)
-
-    if (pillars[0] && pillars[0].item.score >= 62) {
-      strengths.push(`${pillars[0].key}（${pillars[0].item.score}点）の裏付け`)
-    }
-    if (pillars[1] && pillars[1].item.score >= 60) {
-      strengths.push(`${pillars[1].key}の安定感`)
-    }
-
-    if (topRow.horse.rideStreak && topRow.horse.rideStreak !== "テン乗り") {
-      strengths.push(`${topRow.horse.rideStreak}のコンビ継続`)
-    }
-    if (topRow.horse.prevSpeedIndex !== null && topRow.horse.prevSpeedIndex >= 60) {
-      strengths.push(`前走スピード指数${topRow.horse.prevSpeedIndex}の時計裏付け`)
-    }
-    const style = topRow.horse.runningStyle
-    if (
-      (pace === "fast" && (style === "差し" || style === "追込")) ||
-      (pace === "slow" && (style === "逃げ" || style === "先行"))
-    ) {
-      strengths.push(`想定ペースに噛み合う${style}脚質`)
-    }
+  const roles: Array<{ idx: number; role: "honmei" | "rival" | "ana" }> = [
+    { idx: 0, role: "honmei" },
+    { idx: 1, role: "rival" },
+    { idx: 2, role: "ana" },
+  ]
+  const parts: string[] = []
+  for (const { idx, role } of roles) {
+    const pick = marks[idx]
+    if (!pick) continue
+    const row = active.find((r) => (pick.number > 0 ? r.horse.number === pick.number : r.horse.name === pick.name))
+    parts.push(markRoleInsightNote(race, pick, row, pace, preDraw, role))
   }
-
-  if (top.expectedRoi && top.expectedRoi >= 100) {
-    strengths.push(`期待回収率${top.expectedRoi.toFixed(0)}%の妙味`)
-  }
-  const topEvidence = strengths.slice(0, 3).join("・") || top.reason
-  const probBit = top.winProb ? `AI勝率${(top.winProb * 100).toFixed(1)}%・` : ""
-  const rivalBit = rival ? `相手筆頭には○${horseRef(rival.number, rival.name)}を据える。` : ""
-  return `${preDraw ? "暫定本命" : "本命"}◎${ref}は${probBit}${topEvidence}を高評価。${rivalBit}`
+  return parts.join("")
 }
 
 function commentary(
@@ -1746,22 +1920,27 @@ function commentary(
   diagnosis: ChaosDiagnosis,
   marks: MarkPick[],
   entries: RaceEntry[],
-  aiPrediction?: RaceAiPredictionBundle | null
+  aiPrediction?: RaceAiPredictionBundle | null,
+  hints?: ForecastCommentaryHints
 ) {
   const active = rows.filter((row) => !row.horse.scratched)
   const preDraw = isPreDrawRace(race)
-  const { text: paceText, pace } = paceAnalysisNote(race, active, entries)
+  const paceResult = paceAnalysisNote(race, active, entries)
+  const pace = paceResult.pace
+  const paceText = [
+    paceResult.text,
+    gateFormationNote(active, paceResult.nige3Horses, preDraw),
+    fieldTenQualityNote(active),
+  ]
+    .filter(Boolean)
+    .join("")
   const courseText = courseCharacterNote(race, entries)
-
-  const top = marks[0]
-  const rival = marks[1]
-  const topRow = top
-    ? active.find((r) => (top.number > 0 ? r.horse.number === top.number : r.horse.name === top.name))
-    : undefined
-  const honmeiText = top ? honmeiEvidenceNote(race, top, topRow, rival, pace, preDraw) : ""
+  const hybridPreface = hybridCoursePreface(race)
+  const marksText = marksInsightParagraph(race, marks, active, pace, preDraw)
 
   const aiFor = buildAiLookup(aiPrediction)
-  const chaosTier = resolveTop2ChaosTier(effectiveUpsetTier(diagnosis, aiPrediction), aiPrediction)
+  const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
+  const chaosTier = resolveTop2ChaosTier(upsetTier, aiPrediction)
   const rankedByScore = [...active].sort((a, b) => b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number)
   const scoreTop2 = new Set(rankedByScore.slice(0, 2))
   const winTop2 = new Set(
@@ -1786,11 +1965,25 @@ function commentary(
     : []
 
   let closing = ""
+  const passModes = hints?.statPlanMode === "data-pass" || hints?.statPlanMode === "graded-pass"
   if (preDraw) {
     closing =
       "枠順確定前の暫定見解のため、金曜の枠順発表後にゲート傾向と最新オッズを織り込んで最終見解へ自動更新される。"
   } else if (!hasPopularity) {
     closing = "オッズ・人気順の確定後に、期待値バランスと最新の買い目プラン判定が自動反映される。"
+  } else if (passModes) {
+    closing =
+      "確実性ガード129条件の該当券種がなく見送り推奨の一戦。堅め決着を想定し、資金温存が合理的な立ち回り。"
+  } else if (hints?.certaintyPlanActive && (hints.certaintyPointCount ?? 0) > 0) {
+    closing = `確実性ガード通過の勝負買い目（${hints.certaintyPointCount}点）が提示されている一戦。公開印の軸・ヒモと買い目プランの整合を取り、${
+      upsetTier === "高波乱" ? "波乱備えも込めた" : "期待値重視の"
+    }仕掛けが実戦的。`
+  } else if (upsetTier === "高波乱" || diagnosis.level === "波乱含み" || diagnosis.level === "大警戒") {
+    closing =
+      "波乱度が高めで上位が拮抗しやすく、ヒモ荒れと人気崩れに警戒したい一戦。3着内の厚みと配当妙味のバランスで組むのが得策。"
+  } else if (upsetTier === "低波乱" && dangers.length === 0 && demotedTopNotes.length === 0) {
+    closing =
+      "堅め想定で本命サイドが機能しやすい構図。過剰分散より、信頼できる上位印への集中が立ち回りとして妥当。"
   } else if (demotedTopNotes.length > 0) {
     closing = `なお、上位評価の${demotedTopNotes.join("・")}は地雷条件に該当するため◎・○軸から割引評価としている。`
   } else if (dangers.length > 0) {
@@ -1798,10 +1991,10 @@ function commentary(
       .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
       .join("・")}は低回収条件に抵触しており過剰人気の懸念あり。軸には据えず相手評価に留めるのが得策。`
   } else {
-    closing = `${diagnosis.level}の傾向を踏まえ、展開利が見込める上位印を軸に期待値重視で組み立てたい一戦。`
+    closing = `${diagnosis.level}（AI波乱度：${upsetTier}）の傾向を踏まえ、展開利が見込める上位印を軸に期待値重視で組み立てたい一戦。`
   }
 
-  return [paceText, courseText, honmeiText, closing].filter(Boolean).join("")
+  return [paceText, courseText, hybridPreface, marksText, closing].filter(Boolean).join("")
 }
 
 function ticketRois(
@@ -1854,7 +2047,8 @@ export function buildForecast(
   rows: ScoredHorse[],
   diagnosis: ChaosDiagnosis,
   entries: RaceEntry[],
-  aiPrediction?: RaceAiPredictionBundle | null
+  aiPrediction?: RaceAiPredictionBundle | null,
+  commentaryHints?: ForecastCommentaryHints
 ): RaceForecast {
   const upsetTier =
     rows.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
@@ -1882,7 +2076,7 @@ export function buildForecast(
   const priced = ticketRois(race, diagnosis.level, entries, upsetTier)
   return {
     marks,
-    commentary: commentary(race, rows, diagnosis, marks, entries, aiPrediction),
+    commentary: commentary(race, rows, diagnosis, marks, entries, aiPrediction, commentaryHints),
     tickets: priced.tickets,
     best: priced.best,
     plan: "",

@@ -1020,7 +1020,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                       {isTop10Open ? "本日の高期待値・厳選注目馬（最大10頭）を閉じる ▲" : "本日の高期待値・厳選注目馬（最大10頭）"}
                     </span>
                   </button>
-                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">8舞台ゼロベースモデル連動の高期待値馬（◎3.5倍以上・○▲☆）を最大10頭厳選（水増しなし）</p>
+                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）を最大10頭厳選（水増しなし）</p>
                 </div>
               </div>
               {!isTop10Open ? (
@@ -1029,7 +1029,7 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                     ※ AIスコア・自動更新について
                   </summary>
                   <p className="mt-2 text-sm leading-relaxed text-[#4A5568]">
-                    8舞台セグメント別ゼロベースモデルと新波乱度判定により、発走前の馬体重・馬場・オッズ・騎手変更を反映して予測勝率・3着内率・印（◎○▲☆△×）と確実性ガード通過買い目を自動算出し、発走10分前に確定ロックします。
+                    中央全10場の競馬場・距離別ハイブリッドAI（56コース個別最適化＋8舞台基盤）と新波乱度判定により、発走前の馬場状態・オッズ・騎手変更を反映して予測勝率・3着内率・印（◎○▲☆△×）と確実性ガード通過買い目（全10場129条件）を自動算出し、発走10分前に確定ロックします。
                   </p>
                 </details>
               ) : null}

@@ -1682,8 +1682,23 @@ function pushRaceHistory(id: string) {
   const forecast = useMemo(() => {
     if (!race || !diagnosis) return null
     if (!shouldRecomputeEvaluated && currentAnalysis?.forecast) return currentAnalysis.forecast
-    return buildForecast(race, evaluated, diagnosis, recent, currentAiBundle)
-  }, [currentAiBundle, currentAnalysis, diagnosis, evaluated, race, recent, shouldRecomputeEvaluated])
+    const dataPass =
+      isMaidenOrJumpRace(race) || (selectedStatPlan ? isCompletePassSelection(selectedStatPlan) : false)
+    return buildForecast(race, evaluated, diagnosis, recent, currentAiBundle, {
+      certaintyPlanActive: Boolean(selectedStatPlan?.plan.active && !dataPass),
+      certaintyPointCount: dataPass ? 0 : selectedStatPlan?.plan.pointCount ?? 0,
+      statPlanMode: selectedStatPlan?.mode ?? null,
+    })
+  }, [
+    currentAiBundle,
+    currentAnalysis,
+    diagnosis,
+    evaluated,
+    race,
+    recent,
+    selectedStatPlan,
+    shouldRecomputeEvaluated,
+  ])
   const isDataPassRace = Boolean(
     race && (isMaidenOrJumpRace(race) || isCompletePassSelection(selectedStatPlan))
   )

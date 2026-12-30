@@ -8127,12 +8127,19 @@ async function main() {
         c51Failures.push(`src/components/ticket-roi-chart.tsx の4タブ構成ラベル ${lbl} が欠落している`)
       }
     }
-    if (!explorerSrc51.includes("8舞台セグメント別ゼロベースモデルと新波乱度判定により")) {
-      c51Failures.push("src/components/race-explorer.tsx のAIスコア・自動更新説明文が最新8舞台モデル表記になっていない")
+    if (
+      !explorerSrc51.includes(
+        "中央全10場の競馬場・距離別ハイブリッドAI（56コース個別最適化＋8舞台基盤）と新波乱度判定により"
+      ) ||
+      !explorerSrc51.includes("全10場129条件")
+    ) {
+      c51Failures.push("src/components/race-explorer.tsx のAIスコア・自動更新説明文がVer.62ハイブリッド表記になっていない")
     }
 
     if (c51Failures.length === 0) {
-      c51Details.push("expectancy.ts 廃止jockeyGateDanger・旧条件A〜E除去＆8舞台モデル連動OK ／ ticket-roi-chart.tsx 全7券種（複勝・3連単含む）4タブ表示OK")
+      c51Details.push(
+        "expectancy.ts 廃止jockeyGateDanger・旧条件A〜E除去＆8舞台モデル連動OK ／ race-explorer Ver.62表記 ／ ticket-roi-chart.tsx 全7券種（複勝・3連単含む）4タブ表示OK"
+      )
     }
   }
   results.push({
@@ -10540,6 +10547,87 @@ async function main() {
     passed: c67Failures.length === 0,
     details: c67Details,
     failures: c67Failures,
+  })
+
+  // --- チェック68（ロック追加24）：Ver.62 トップ旧文言除去・AI展開見解プロ仕様・未来リーク語彙遮断・lv=62 ---
+  const c68Failures: string[] = []
+  const c68Details: string[] = []
+  {
+    const cacheVer68 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const explorerSrc68 = readFileSync(resolve(root, "src/components/race-explorer.tsx"), "utf8")
+    const forecastSrc68 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const cardBoardSrc68 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
+
+    const spotlightNoteOld = "8舞台ゼロベースモデル連動の高期待値馬"
+    const spotlightNoteNew = "中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）"
+    const aiAboutOld = "8舞台セグメント別ゼロベースモデルと新波乱度判定により"
+    const aiAboutNew =
+      "中央全10場の競馬場・距離別ハイブリッドAI（56コース個別最適化＋8舞台基盤）と新波乱度判定により"
+
+    if (explorerSrc68.includes(spotlightNoteOld)) {
+      c68Failures.push("race-explorer に旧『8舞台ゼロベースモデル連動』注目馬注釈が残存")
+    }
+    if (!explorerSrc68.includes(spotlightNoteNew)) {
+      c68Failures.push("race-explorer に Ver.62 注目馬注釈（中央全10場・コース別最適化）が未反映")
+    }
+    if (explorerSrc68.includes(aiAboutOld)) {
+      c68Failures.push("race-explorer に旧『8舞台セグメント別ゼロベースモデル』AI説明が残存")
+    }
+    if (!explorerSrc68.includes(aiAboutNew) || !explorerSrc68.includes("全10場129条件")) {
+      c68Failures.push("race-explorer に Ver.62 AI自動更新説明（56コース・129条件）が未反映")
+    }
+
+    const commentaryStart68 = forecastSrc68.indexOf("function paceAnalysisNote")
+    const commentaryEnd68 = forecastSrc68.indexOf("function ticketRois")
+    if (commentaryStart68 < 0 || commentaryEnd68 < 0 || commentaryEnd68 <= commentaryStart68) {
+      c68Failures.push("forecast.ts 展開見解ブロック境界の静的解析に失敗")
+    } else {
+      const commentaryBlock68 = forecastSrc68.slice(commentaryStart68, commentaryEnd68)
+      const leakPatterns68 = [
+        /\bplace_odds\b/,
+        /\bplaceOdds\b/,
+        /当走脚質/,
+        /当走通過/,
+        /確定複勝/,
+        /\bcur_style\b/,
+      ]
+      for (const pat of leakPatterns68) {
+        if (pat.test(commentaryBlock68)) {
+          c68Failures.push(`展開見解ブロックに未来リーク用語検出 (${pat.source})`)
+        }
+      }
+      if (!commentaryBlock68.includes("collectVenueDistanceStatBadges")) {
+        c68Failures.push("展開見解に専用バッジ連動解説（collectVenueDistanceStatBadges）が未実装")
+      }
+      if (!commentaryBlock68.includes("gateFormationNote")) {
+        c68Failures.push("展開見解に枠順・隊列立体分析（gateFormationNote）が未実装")
+      }
+      if (!commentaryBlock68.includes("hybridCoursePreface")) {
+        c68Failures.push("展開見解に56コースハイブリッド連動（hybridCoursePreface）が未実装")
+      }
+      if (!forecastSrc68.includes("ForecastCommentaryHints")) {
+        c68Failures.push("buildForecast に買い目連動コメント用 ForecastCommentaryHints が未追加")
+      }
+    }
+    if (!cardBoardSrc68.includes("ForecastCommentaryHints") && !cardBoardSrc68.includes("certaintyPlanActive")) {
+      c68Failures.push("card-board が ForecastCommentaryHints を buildForecast に渡していない")
+    }
+
+    if (Number(cacheVer68) < 62) {
+      c68Failures.push(`キャッシュバージョンが62未満 (${cacheVer68})`)
+    }
+    if (c68Failures.length === 0) {
+      c68Details.push(
+        `トップ旧8舞台ゼロベース連動表記除去OK ／ AI展開見解（枠順・テン・ハイブリッド・バッジ・買い目結び） ／ 未来リーク語彙0件 ／ lv=${cacheVer68}`
+      )
+    }
+  }
+  results.push({
+    id: "68",
+    title: "【ロック追加24】Ver.62 トップ文言刷新・AI展開見解プロ仕様・未来リーク遮断・lv=62",
+    passed: c68Failures.length === 0,
+    details: c68Details,
+    failures: c68Failures,
   })
 
   // --- 結果出力 ---
