@@ -1,0 +1,402 @@
+{
+  "asOf": "2026-12-30",
+  "targetCount": "12-16",
+  "finalCount": 16,
+  "task1ThreeLegExpanded": {
+    "passCount": 38,
+    "passCountTrio": 31,
+    "passCountTrifecta": 7,
+    "conclusion": "3連複厳格基準クリア 31件（3連単クリア7件）",
+    "auditPassThreeLeg": 39,
+    "adoptedThreeLeg": 2,
+    "trioStrictPass": 31
+  },
+  "task2TwoLeg": {
+    "round1Pass": 21,
+    "auditPassAfterMechanical": 21,
+    "afterDedupe": 2,
+    "adoptedInVer57": 2,
+    "dropped": [
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:美浦所属",
+        "reason": "同一コース・同一軸相手で馬単は馬連に劣る（trim/連敗/ROI）"
+      },
+      {
+        "condition": "軸:3歳 ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース・同一軸相手で馬連は馬単に劣る（trim/連敗/ROI）"
+      },
+      {
+        "condition": "軸:クッション10.0未満 ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:クッション10.0未満 ／ 相手:新潟開催月（主に8月・9月）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:左回り ／ 相手:新潟開催月（主に8月・9月）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:Aコース",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:クッション10.0未満",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:4-9番人気",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:左回り",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:新潟開催月（主に8月・9月） ／ 相手:美浦所属",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:3歳 ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:開幕週（1-3日目） ／ 相手:4-9番人気",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:開幕週（1-3日目） ／ 相手:左回り",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:単勝1.0-2.9倍 ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:左回り ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:Aコース ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:開幕週（1-3日目） ／ 相手:Aコース",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:馬場良 ／ 相手:開幕週（1-3日目）",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      },
+      {
+        "condition": "軸:開幕週（1-3日目） ／ 相手:馬場良",
+        "reason": "同一コース2連系は1券種・1条件に限定（コース分散）"
+      }
+    ]
+  },
+  "shiba1000Straight": {
+    "eliteWinPlaceCount": 37,
+    "anyMechanicalPass": true,
+    "adoptedInVer57": [
+      "NIIGATA_S1000ST_WIN1",
+      "NIIGATA_S1000ST_PLACE1"
+    ]
+  },
+  "selectionRules": {
+    "perCourseTicketMax": 2,
+    "winPlace": "n5>=80 & nOos>=30 OR min(trim,noMax1)>=200; OOS連敗 単<=12 複<=8",
+    "twoLeg": "同一軸相手で馬単/馬連は1券種のみ・全体3〜5件",
+    "threeLeg": "3連複拡大合格を最優先・なければ第1回3連単等を精査"
+  },
+  "candidates": [
+    {
+      "conditionId": "NIIGATA_D1200_TRIO31",
+      "course": "新潟・ダート1200m",
+      "courseFull": "新潟・ダート1200m（右回り・芝スタート・外枠有利傾向）",
+      "ticket": "3連複",
+      "preRaceFeatures": "軸:休み明け ／ 相手:枠4-6（中枠） ／ 相手人気3-6・最大6頭 ／ R1_p3-6_k6_t15_f12 ／ 危険1-2人気除外 [軸=interval_rest] [相手=gate_mid]",
+      "n5": 83,
+      "roi5": 628.8,
+      "hit5": 4.8,
+      "nOos": 43,
+      "roiOos": 974.4,
+      "trimOos": 527.1,
+      "noMax1Oos": 527.1,
+      "hitOos": 7,
+      "oosMaxLose": 17,
+      "avgPoints": 15,
+      "pattern": "C"
+    },
+    {
+      "conditionId": "NIIGATA_D1200_WIN1",
+      "course": "新潟・ダート1200m",
+      "courseFull": "新潟・ダート1200m（右回り・芝スタート・外枠有利傾向）",
+      "ticket": "単勝",
+      "preRaceFeatures": "前走2-3着 ／ 継続騎乗2戦目 ／ 3歳",
+      "n5": 179,
+      "roi5": 117.3,
+      "hit5": 20.1,
+      "nOos": 66,
+      "roiOos": 133.8,
+      "trimOos": 114.8,
+      "noMax1Oos": 114.8,
+      "hitOos": 25.8,
+      "oosMaxLose": 6,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_D1800_WIN1",
+      "course": "新潟・ダート1800m",
+      "courseFull": "新潟・ダート1800m（右回り・オールダート）",
+      "ticket": "単勝",
+      "preRaceFeatures": "前走4-9着 ／ 単勝3.0-6.9倍 ／ 前走上がり3F 35.0秒超",
+      "n5": 108,
+      "roi5": 118,
+      "hit5": 25,
+      "nOos": 44,
+      "roiOos": 184.5,
+      "trimOos": 174.9,
+      "noMax1Oos": 174.9,
+      "hitOos": 38.6,
+      "oosMaxLose": 4,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1000ST_WIN1",
+      "course": "新潟・芝1000m",
+      "courseFull": "新潟・芝1000m（直線コース・超短距離）",
+      "ticket": "単勝",
+      "preRaceFeatures": "継続騎乗2戦目 ／ 4-6番人気 ／ 単勝7.0-14.9倍",
+      "n5": 88,
+      "roi5": 175.3,
+      "hit5": 18.2,
+      "nOos": 39,
+      "roiOos": 226.9,
+      "trimOos": 202.4,
+      "noMax1Oos": 202.4,
+      "hitOos": 25.6,
+      "oosMaxLose": 5,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1000ST_PLACE1",
+      "course": "新潟・芝1000m",
+      "courseFull": "新潟・芝1000m（直線コース・超短距離）",
+      "ticket": "複勝",
+      "preRaceFeatures": "継続騎乗2戦目 ／ 馬場良 ／ 4-6番人気",
+      "n5": 88,
+      "roi5": 112.5,
+      "hit5": 37.5,
+      "nOos": 38,
+      "roiOos": 119.5,
+      "trimOos": 109.7,
+      "noMax1Oos": 109.7,
+      "hitOos": 39.5,
+      "oosMaxLose": 4,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1200_QUINELLA1",
+      "course": "新潟・芝1200m",
+      "courseFull": "新潟・芝1200m（右回り・小回り平坦）",
+      "ticket": "馬連",
+      "preRaceFeatures": "軸:Aコース ／ 相手:新潟開催月（主に8月・9月） [軸=course_A] [相手=month_niigata_meet]",
+      "n5": 100,
+      "roi5": 236,
+      "hit5": 10,
+      "nOos": 30,
+      "roiOos": 313,
+      "trimOos": 221,
+      "noMax1Oos": 221,
+      "hitOos": 13.3,
+      "oosMaxLose": 8,
+      "avgPoints": 5,
+      "pattern": "B"
+    },
+    {
+      "conditionId": "NIIGATA_S1400_WIN1",
+      "course": "新潟・芝1400m",
+      "courseFull": "新潟・芝1400m（右回り・ワンターン）",
+      "ticket": "単勝",
+      "preRaceFeatures": "距離短縮 ／ 4-9番人気 ／ 牝馬",
+      "n5": 83,
+      "roi5": 138.4,
+      "hit5": 12,
+      "nOos": 33,
+      "roiOos": 238.8,
+      "trimOos": 174.7,
+      "noMax1Oos": 174.7,
+      "hitOos": 18.2,
+      "oosMaxLose": 10,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1400_PLACE1",
+      "course": "新潟・芝1400m",
+      "courseFull": "新潟・芝1400m（右回り・ワンターン）",
+      "ticket": "複勝",
+      "preRaceFeatures": "枠1-3（内枠） ／ 4-9番人気 ／ 牡馬",
+      "n5": 82,
+      "roi5": 148.7,
+      "hit5": 32.9,
+      "nOos": 30,
+      "roiOos": 193.3,
+      "trimOos": 154.1,
+      "noMax1Oos": 154.1,
+      "hitOos": 33.3,
+      "oosMaxLose": 5,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1600O_WIN1",
+      "course": "新潟・芝1600m",
+      "courseFull": "新潟・芝1600m（外回り・フォーク・長い直線・大外枠有利傾向）",
+      "ticket": "単勝",
+      "preRaceFeatures": "馬番1-2（最内） ／ 前走4-9着",
+      "n5": 96,
+      "roi5": 255.1,
+      "hit5": 11.5,
+      "nOos": 30,
+      "roiOos": 538,
+      "trimOos": 122.4,
+      "noMax1Oos": 122.4,
+      "hitOos": 16.7,
+      "oosMaxLose": 9,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1600O_PLACE1",
+      "course": "新潟・芝1600m",
+      "courseFull": "新潟・芝1600m（外回り・フォーク・長い直線・大外枠有利傾向）",
+      "ticket": "複勝",
+      "preRaceFeatures": "枠4-6（中枠） ／ 馬場良 ／ 単勝3.0-6.9倍",
+      "n5": 89,
+      "roi5": 108.2,
+      "hit5": 59.6,
+      "nOos": 35,
+      "roiOos": 132.3,
+      "trimOos": 114.4,
+      "noMax1Oos": 114.4,
+      "hitOos": 65.7,
+      "oosMaxLose": 3,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1800O_WIN1",
+      "course": "新潟・芝1800m",
+      "courseFull": "新潟・芝1800m（外回り・ワンターン・マイルコース）",
+      "ticket": "単勝",
+      "preRaceFeatures": "開幕週（1-3日目） ／ 単勝7.0-14.9倍 ／ 多頭数14頭以上",
+      "n5": 87,
+      "roi5": 124.7,
+      "hit5": 13.8,
+      "nOos": 35,
+      "roiOos": 184,
+      "trimOos": 152.4,
+      "noMax1Oos": 152.4,
+      "hitOos": 20,
+      "oosMaxLose": 5,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S1800O_PLACE1",
+      "course": "新潟・芝1800m",
+      "courseFull": "新潟・芝1800m（外回り・ワンターン・マイルコース）",
+      "ticket": "複勝",
+      "preRaceFeatures": "中1-3週 ／ 未勝利 ／ 新潟開催月（主に8月・9月）",
+      "n5": 120,
+      "roi5": 148,
+      "hit5": 30,
+      "nOos": 50,
+      "roiOos": 250.8,
+      "trimOos": 145.1,
+      "noMax1Oos": 145.1,
+      "hitOos": 34,
+      "oosMaxLose": 6,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S2000O_TRIFECTA1",
+      "course": "新潟・芝2000m",
+      "courseFull": "新潟・芝2000m（外回り・コーナー4回・中距離）",
+      "ticket": "3連単",
+      "preRaceFeatures": "軸:馬場稍重 ／ 相手:前走4-9着 [軸=going_稍重] [相手=prev_49]",
+      "n5": 72,
+      "roi5": 1145.1,
+      "hit5": 2.8,
+      "nOos": 49,
+      "roiOos": 1682.7,
+      "trimOos": 585.8,
+      "noMax1Oos": 585.8,
+      "hitOos": 4.1,
+      "oosMaxLose": 19,
+      "avgPoints": 10,
+      "pattern": "B"
+    },
+    {
+      "conditionId": "NIIGATA_S2000I_WIN1",
+      "course": "新潟・芝2000m",
+      "courseFull": "新潟・芝2000m（内回り・コーナー4回・直線ロングラン）",
+      "ticket": "単勝",
+      "preRaceFeatures": "馬番12以上（大外） ／ B/C/Dコース",
+      "n5": 84,
+      "roi5": 189.9,
+      "hit5": 14.3,
+      "nOos": 40,
+      "roiOos": 223.7,
+      "trimOos": 117.2,
+      "noMax1Oos": 117.2,
+      "hitOos": 17.5,
+      "oosMaxLose": 8,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S2000I_PLACE1",
+      "course": "新潟・芝2000m",
+      "courseFull": "新潟・芝2000m（内回り・コーナー4回・直線ロングラン）",
+      "ticket": "複勝",
+      "preRaceFeatures": "4-6番人気 ／ 未勝利 ／ 牡馬",
+      "n5": 87,
+      "roi5": 117.8,
+      "hit5": 37.9,
+      "nOos": 39,
+      "roiOos": 143.6,
+      "trimOos": 124.2,
+      "noMax1Oos": 124.2,
+      "hitOos": 38.5,
+      "oosMaxLose": 5,
+      "avgPoints": 1,
+      "pattern": "A"
+    },
+    {
+      "conditionId": "NIIGATA_S2200_EXACTA1",
+      "course": "新潟・芝2200m",
+      "courseFull": "新潟・芝2200m（右回り・中長距離）",
+      "ticket": "馬単",
+      "preRaceFeatures": "軸:開幕週（1-3日目） ／ 相手:クッション10.0未満 [軸=meet_open] [相手=cush_soft]",
+      "n5": 105,
+      "roi5": 224.9,
+      "hit5": 8.6,
+      "nOos": 50,
+      "roiOos": 335.8,
+      "trimOos": 242.7,
+      "noMax1Oos": 242.7,
+      "hitOos": 12,
+      "oosMaxLose": 10,
+      "avgPoints": 5,
+      "pattern": "B"
+    }
+  ]
+}

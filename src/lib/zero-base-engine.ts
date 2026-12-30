@@ -771,6 +771,18 @@ export function resolveHanshinEffectiveLoop(
   return null
 }
 
+/** 新潟芝の実効回り（TARGET32調査・第3回統合と同一・発走前情報のみ） */
+export function resolveNiigataEffectiveLoop(
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "courseLoop">
+): "内" | "外" | null {
+  if (race.venue !== "新潟" || race.surface !== "芝") return null
+  if (race.courseLoop === "内" || race.courseLoop === "外") return race.courseLoop
+  const d = race.distance
+  if (d === 2000) return "内"
+  if (d === 1600 || d === 1800) return "外"
+  return null
+}
+
 function pitSpeedRankInField(horse: UpcomingHorse, peers: readonly UpcomingHorse[]): number | null {
   const mine = horse.prevSpeedIndex
   if (mine === null || !Number.isFinite(mine)) return null
@@ -901,6 +913,15 @@ function fukushimaMonthAutumn(race: Pick<UpcomingRace, "meetingDate" | "id">) {
 function fukushimaMonthSpring(race: Pick<UpcomingRace, "meetingDate" | "id">) {
   const m = fukushimaRaceMonth(race)
   return m !== null && m >= 4 && m <= 6
+}
+
+function niigataMonthMeet(race: Pick<UpcomingRace, "meetingDate" | "id">) {
+  const m = fukushimaRaceMonth(race)
+  return m === 8 || m === 9
+}
+
+function niigataMeetOpen(race: Pick<UpcomingRace, "meetingDay">) {
+  return (race.meetingDay ?? 99) <= 3
 }
 
 /** 前走PCI3相当（厳密PIT prevPci・当走pciは不使用） */
@@ -3843,6 +3864,459 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 16. 新潟競馬場（場コード04）個別距離厳選お宝16条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "新潟" && allHorses && allHorses.length >= 1) {
+    const niRefs = allHorses.filter((h) => h.number > 0)
+    const niHorseMap = horseByNumberMap(race.horses)
+    const courseCodeNi = parseCourseCodeFromRaceLabel(race.label)
+    const fieldNi = nakayamaActiveFieldSize(race)
+    const niLoop = resolveNiigataEffectiveLoop(race)
+  const pitPrevL3Ni = (horse: UpcomingHorse): number | null => {
+    const fromMap = pitPrevLast3fSecByNumber?.get(horse.number)
+    if (fromMap !== undefined && fromMap !== null && Number.isFinite(fromMap)) return fromMap
+    return null
+  }
+
+    const addNiigataPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    if (race.surface === "ダート" && race.distance === 1200) {
+      if (fieldNi >= 12) {
+        const dangerFavRest = niRefs.some((ref) => {
+          if (ref.popularity > 2 || ref.measuredDanger || ref.completeMinefield) return false
+          const horse = niHorseMap.get(ref.number)
+          return Boolean(horse && horse.interval === "休み明け")
+        })
+        if (dangerFavRest) {
+          const axisT = pickKyotoAxisByPopularity(
+            niRefs,
+            niHorseMap,
+            (ref, horse) =>
+              horse.interval === "休み明け" &&
+              ref.popularity >= 4 &&
+              ref.popularity <= 9 &&
+              !ref.measuredDanger &&
+              !ref.completeMinefield
+          )
+          if (axisT) {
+            const partnersT = pickKyotoPartners(
+              niRefs,
+              niHorseMap,
+              axisT.ref.number,
+              (ref, horse) =>
+                horse.gate >= 4 &&
+                horse.gate <= 6 &&
+                ref.popularity >= 3 &&
+                ref.popularity <= 6 &&
+                ref.popularity > 2 &&
+                !horse.scratched,
+              6
+            )
+            const trioTickets = kyotoTrioTickets(axisT, partnersT, 15)
+            if (trioTickets.length > 0) {
+              addHit(
+                "NIIGATA_D1200_TRIO31",
+                "3連複",
+                "新潟・ダ1200芝スタ／危険1-2人気除外×休み明け軸×枠4-6相手（3連複最大15点・パターンC）",
+                527.1,
+                83,
+                trioTickets
+              )
+            }
+          }
+        }
+      }
+
+      const pickWD = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 2 &&
+          horse.prevFinish <= 3 &&
+          horse.rideStreak === "継続2戦目" &&
+          horse.age === 3 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickWD) {
+        addNiigataPlaceWin(
+          "NIIGATA_D1200_WIN1",
+          "単勝",
+          "新潟・ダ1200芝スタ／前走2-3着×継続2戦目×3歳（単勝1点）",
+          114.8,
+          85,
+          pickWD
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1800) {
+      const pickW18 = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) => {
+          const l3 = pitPrevL3Ni(horse)
+          return (
+            horse.prevFinish !== null &&
+            horse.prevFinish >= 4 &&
+            horse.prevFinish <= 9 &&
+            winOddsBand3_7(ref.odds) &&
+            l3 !== null &&
+            l3 > 35.0 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pWin
+      )
+      if (pickW18) {
+        addNiigataPlaceWin(
+          "NIIGATA_D1800_WIN1",
+          "単勝",
+          "新潟・ダ1800／前走4-9着×単勝3.0-6.9倍×前走上がり3F35秒超（単勝1点）",
+          174.9,
+          88,
+          pickW18
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1000) {
+      const pickW1k = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.rideStreak === "継続2戦目" &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 6 &&
+          winOddsBand7_15(ref.odds) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW1k) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1000ST_WIN1",
+          "単勝",
+          "新潟・芝1000直線／継続2戦目×4-6番人気×単勝7.0-14.9倍（単勝1点）",
+          202.4,
+          90,
+          pickW1k
+        )
+      }
+
+      const pickP1k = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.rideStreak === "継続2戦目" &&
+          race.trackCondition === "良" &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 6,
+        (r) => r.pPlace
+      )
+      if (pickP1k) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1000ST_PLACE1",
+          "複勝",
+          "新潟・芝1000直線／継続2戦目×馬場良×4-6番人気（複勝1点）",
+          109.7,
+          91,
+          pickP1k
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1200 && niigataMonthMeet(race)) {
+      const axisQ = pickKyotoAxisByPopularity(niRefs, niHorseMap, (ref, horse) => {
+        const cc = courseCodeNi ?? parseCourseCodeFromRaceLabel(race.label)
+        return cc === "A" && !horse.scratched && !ref.measuredDanger && !ref.completeMinefield
+      })
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          niRefs,
+          niHorseMap,
+          axisQ.ref.number,
+          (_ref, horse) => !horse.scratched,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "NIIGATA_S1200_QUINELLA1",
+            "馬連",
+            "新潟・芝1200／Aコース軸×新潟開催月相手（馬連・パターンB）",
+            221.0,
+            90,
+            qTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1400) {
+      const pickW14 = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.distanceChange === "距離短縮" &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          horse.sex === "牝" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW14) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1400_WIN1",
+          "単勝",
+          "新潟・芝1400／距離短縮×4-9番人気×牝馬（単勝1点）",
+          174.7,
+          86,
+          pickW14
+        )
+      }
+
+      const pickP14 = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.gate >= 1 &&
+          horse.gate <= 3 &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          horse.sex === "牡",
+        (r) => r.pPlace
+      )
+      if (pickP14) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1400_PLACE1",
+          "複勝",
+          "新潟・芝1400／枠1-3×4-9番人気×牡馬（複勝1点）",
+          154.1,
+          85,
+          pickP14
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1600 && niLoop === "外") {
+      const pickW16o = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.number <= 2 &&
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 4 &&
+          horse.prevFinish <= 9 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW16o) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1600O_WIN1",
+          "単勝",
+          "新潟・芝1600外／馬番1-2×前走4-9着（単勝1点）",
+          122.4,
+          88,
+          pickW16o
+        )
+      }
+
+      const pickP16o = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          race.trackCondition === "良" &&
+          winOddsBand3_7(ref.odds),
+        (r) => r.pPlace
+      )
+      if (pickP16o) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1600O_PLACE1",
+          "複勝",
+          "新潟・芝1600外／枠4-6×馬場良×単勝3.0-6.9倍（複勝1点）",
+          114.4,
+          91,
+          pickP16o
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800 && niLoop === "外") {
+      const pickW18o = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          niigataMeetOpen(race) &&
+          winOddsBand7_15(ref.odds) &&
+          fieldNi >= 14 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW18o) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1800O_WIN1",
+          "単勝",
+          "新潟・芝1800外／開幕週×単勝7.0-14.9倍×14頭以上（単勝1点）",
+          152.4,
+          87,
+          pickW18o
+        )
+      }
+
+      const pickP18o = pickBestKyotoCandidate(
+        niRefs,
+        niHorseMap,
+        (ref, horse) =>
+          kyotoIntervalMid(horse) && isMaidenClassRaceOnly(race) && niigataMonthMeet(race) && horse.sex === "牡",
+        (r) => r.pPlace
+      )
+      if (pickP18o) {
+        addNiigataPlaceWin(
+          "NIIGATA_S1800O_PLACE1",
+          "複勝",
+          "新潟・芝1800外／中1-3週×未勝利×新潟開催月×牡馬（複勝1点）",
+          145.1,
+          92,
+          pickP18o
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      if (niLoop === "外" && race.trackCondition === "稍重") {
+        const axisTf = pickKyotoAxisByPopularity(
+          niRefs,
+          niHorseMap,
+          (ref, horse) => race.trackCondition === "稍重" && !horse.scratched && !ref.measuredDanger && !ref.completeMinefield
+        )
+        if (axisTf) {
+          const partnersTf = pickKyotoPartners(
+            niRefs,
+            niHorseMap,
+            axisTf.ref.number,
+            (ref, horse) =>
+              horse.prevFinish !== null &&
+              horse.prevFinish >= 4 &&
+              horse.prevFinish <= 9 &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 12 &&
+              !horse.scratched,
+            5
+          )
+          const tfTickets = kokuraTrifectaTickets(axisTf, partnersTf, 10)
+          if (tfTickets.length > 0) {
+            addHit(
+              "NIIGATA_S2000O_TRIFECTA1",
+              "3連単",
+              "新潟・芝2000外／稍重レース・前走4-9着相手（3連単最大10点・パターンB）",
+              585.8,
+              82,
+              tfTickets
+            )
+          }
+        }
+      }
+
+      if (niLoop === "内") {
+        const pickW20i = pickBestKyotoCandidate(
+          niRefs,
+          niHorseMap,
+          (ref, horse) => {
+            const cc = courseCodeNi ?? parseCourseCodeFromRaceLabel(race.label)
+            return (
+              horse.number >= 12 &&
+              (cc === "B" || cc === "C" || cc === "D") &&
+              !ref.measuredDanger &&
+              !ref.completeMinefield
+            )
+          },
+          (r) => r.pWin
+        )
+        if (pickW20i) {
+          addNiigataPlaceWin(
+            "NIIGATA_S2000I_WIN1",
+            "単勝",
+            "新潟・芝2000内／馬番12以上×B/C/Dコース（単勝1点）",
+            117.2,
+            86,
+            pickW20i
+          )
+        }
+
+        const pickP20i = pickBestKyotoCandidate(
+          niRefs,
+          niHorseMap,
+          (ref, horse) =>
+            ref.popularity >= 4 &&
+            ref.popularity <= 6 &&
+            isMaidenClassRaceOnly(race) &&
+            horse.sex === "牡",
+          (r) => r.pPlace
+        )
+        if (pickP20i) {
+          addNiigataPlaceWin(
+            "NIIGATA_S2000I_PLACE1",
+            "複勝",
+            "新潟・芝2000内／4-6番人気×未勝利×牡馬（複勝1点）",
+            124.2,
+            89,
+            pickP20i
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2200) {
+      if (niigataMeetOpen(race)) {
+        const axisE = pickKyotoAxisByPopularity(niRefs, niHorseMap, () => niigataMeetOpen(race))
+        if (axisE) {
+          const partnersE = pickKyotoPartners(
+            niRefs,
+            niHorseMap,
+            axisE.ref.number,
+            (_ref, horse) => {
+              const cushion = race.cushionValue
+              return (
+                typeof cushion === "number" && Number.isFinite(cushion) && cushion < 10.0 && !horse.scratched
+              )
+            },
+            5
+          )
+          const eTickets = kyotoExactaTickets(axisE, partnersE)
+          if (eTickets.length > 0) {
+            addHit(
+              "NIIGATA_S2200_EXACTA1",
+              "馬単",
+              "新潟・芝2200／開幕週軸×クッション10.0未満相手（馬単・パターンB）",
+              242.7,
+              90,
+              eTickets
+            )
+          }
+        }
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -3898,6 +4372,7 @@ export function buildCertaintyGuardedSelection(args: {
   const hasChukyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("CHUKYO_"))
   const hasFukushimaTreasure = selectedRules.some((r) => r.ruleId.startsWith("FUKUSHIMA_"))
   const hasTokyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("TOKYO_"))
+  const hasNiigataTreasure = selectedRules.some((r) => r.ruleId.startsWith("NIIGATA_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
@@ -3906,6 +4381,7 @@ export function buildCertaintyGuardedSelection(args: {
   if (hasChukyoTreasure) venueTreasureParts.push("中京")
   if (hasFukushimaTreasure) venueTreasureParts.push("福島")
   if (hasTokyoTreasure) venueTreasureParts.push("東京")
+  if (hasNiigataTreasure) venueTreasureParts.push("新潟")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""

@@ -17,6 +17,7 @@ import {
   buildCertaintyGuardedSelection,
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
+  resolveNiigataEffectiveLoop,
   resolveStageSegment,
   resolveVenueDistanceSegmentId,
   VERIFIED_MODAL15_COLD_AXES,
@@ -9551,6 +9552,204 @@ async function main() {
     passed: c62Failures.length === 0,
     details: c62Details,
     failures: c62Failures,
+  })
+
+  // --- チェック63（ロック追加19）：新潟個別距離厳選16条件・内外回り/直線判定・未来リーク除外・lv=57ロック ---
+  const c63Failures: string[] = []
+  const c63Details: string[] = []
+  {
+    const zbSrc63 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc63 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer63 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const ver57Path = resolve(root, "scripts/output/niigata-ver57-candidates.json")
+    const ver57 = JSON.parse(readFileSync(ver57Path, "utf8")) as {
+      candidates: { conditionId: string }[]
+    }
+    const niigataRuleIds = ver57.candidates.map((c) => c.conditionId).sort()
+    if (niigataRuleIds.length !== 16) {
+      c63Failures.push(`niigata-ver57-candidates.json の候補数が16ではない (${niigataRuleIds.length})`)
+    }
+    for (const rid of niigataRuleIds) {
+      if (!zbSrc63.includes(`"${rid}"`)) {
+        c63Failures.push(`zero-base-engine.ts に新潟厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const niBlockStart = zbSrc63.indexOf("新潟競馬場（場コード04）")
+    if (niBlockStart < 0) {
+      c63Failures.push("新潟お宝ブロックが見つからない")
+    } else {
+      const niBlock = zbSrc63.slice(niBlockStart, niBlockStart + 22000)
+      if (niBlock.includes("horse.runningStyle") || niBlock.includes("cur_style")) {
+        c63Failures.push("新潟お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (niBlock.includes("place_odds")) {
+        c63Failures.push("新潟お宝ブロックに place_odds 参照が混入している")
+      }
+      if (!zbSrc63.includes("resolveNiigataEffectiveLoop")) {
+        c63Failures.push("resolveNiigataEffectiveLoop が未実装")
+      }
+    }
+    if (!spSrc63.includes("isNiigataDistanceCertainty") || !spSrc63.includes("新潟個別距離厳選")) {
+      c63Failures.push("stat-plan.ts に新潟個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer63) < 57) {
+      c63Failures.push(`キャッシュバージョンが57未満 (${cacheVer63})`)
+    }
+    const zbNiIds = [...zbSrc63.matchAll(/"(NIIGATA_[A-Z0-9_]+)"/g)].map((m) => m[1]!)
+    const uniqNi = [...new Set(zbNiIds)].sort()
+    for (const rid of niigataRuleIds) {
+      if (!uniqNi.includes(rid)) {
+        c63Failures.push(`エンジン登録IDと候補JSONが不一致 (${rid})`)
+      }
+    }
+    if (uniqNi.length !== 16) {
+      c63Failures.push(`エンジン内NIIGATA_ルール数が16ではない (${uniqNi.length})`)
+    }
+
+    const loop2000Null = resolveNiigataEffectiveLoop({
+      venue: "新潟",
+      surface: "芝",
+      distance: 2000,
+      courseLoop: null,
+    })
+    const loop2000Out = resolveNiigataEffectiveLoop({
+      venue: "新潟",
+      surface: "芝",
+      distance: 2000,
+      courseLoop: "外",
+    })
+    const loop1600Null = resolveNiigataEffectiveLoop({
+      venue: "新潟",
+      surface: "芝",
+      distance: 1600,
+      courseLoop: null,
+    })
+    const loop1000 = resolveNiigataEffectiveLoop({
+      venue: "新潟",
+      surface: "芝",
+      distance: 1000,
+      courseLoop: null,
+    })
+    if (loop2000Null !== "内" || loop2000Out !== "外" || loop1600Null !== "外" || loop1000 !== null) {
+      c63Failures.push(
+        `新潟内外回り判定不一致 (2000null=${loop2000Null} 2000外=${loop2000Out} 1600null=${loop1600Null} 1000=${loop1000})`
+      )
+    }
+
+    const hNiD1200 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `新潟ダ12-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 0.5,
+        gate: i >= 3 && i <= 5 ? 5 : i >= 6 && i <= 8 ? 4 : i + 1,
+        interval: i === 0 ? "休み明け" : i === 4 || i === 5 || i === 6 ? "休み明け" : "中2週",
+        rideStreak: "継続2戦目",
+      })
+    )
+    const rNiD1200 = makeRace(hNiD1200, {
+      id: "2026-08-10|新潟|11",
+      meetingDate: "2026-08-10",
+      venue: "新潟",
+      surface: "ダート",
+      distance: 1200,
+      label: "15:40 検証 || 3歳未勝利 ||  || 晴 ||  || A",
+    })
+    const allNiD1200 = hNiD1200.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resNiD1200 = buildCertaintyGuardedSelection({
+      race: rNiD1200,
+      upsetTier: "中波乱",
+      markHorses: allNiD1200.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allNiD1200,
+    })
+    const trioNi = resNiD1200.rulesHit.find((h) => h.ruleId === "NIIGATA_D1200_TRIO31")
+    if (!trioNi || trioNi.tickets.length < 1 || trioNi.tickets.length > 15) {
+      c63Failures.push("新潟ダ1200・3連複（NIIGATA_D1200_TRIO31）の実動作検証に失敗")
+    }
+
+    const hNiS2000o = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `新潟芝20外-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 5 + i * 0.6,
+        prevFinish: i >= 3 && i <= 7 ? 5 : 10,
+        interval: "中2週",
+      })
+    )
+    const rNiS2000o = makeRace(hNiS2000o, {
+      id: "2026-08-17|新潟|12",
+      meetingDate: "2026-08-17",
+      venue: "新潟",
+      surface: "芝",
+      distance: 2000,
+      courseLoop: "外",
+      trackCondition: "稍重",
+      label: "15:50 検証 || 3歳未勝利 ||  || 曇 ||  || B",
+    })
+    const allNiS2000o = hNiS2000o.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resNiS2000o = buildCertaintyGuardedSelection({
+      race: rNiS2000o,
+      upsetTier: "中波乱",
+      markHorses: allNiS2000o.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allNiS2000o,
+    })
+    const tfNi = resNiS2000o.rulesHit.find((h) => h.ruleId === "NIIGATA_S2000O_TRIFECTA1")
+    if (!tfNi || tfNi.tickets.length < 1 || tfNi.tickets.length > 10) {
+      c63Failures.push("新潟芝2000外・3連単（NIIGATA_S2000O_TRIFECTA1）の実動作検証に失敗")
+    }
+    const mergedTickets = [...resNiD1200.tickets, ...resNiS2000o.tickets]
+    if (mergedTickets.length > 25) {
+      c63Failures.push("新潟統合スモークで買い目が25点を超過している")
+    }
+    if (resNiD1200.active && trioNi && !resNiD1200.summary.includes("新潟個別距離厳選")) {
+      c63Failures.push("新潟ダ1200統合summaryに新潟個別距離厳選タグが無い")
+    }
+
+    if (c63Failures.length === 0) {
+      c63Details.push(
+        `新潟個別距離厳選16条件実装OK（全8場計99条件・place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複/3連単でstat-plan連動 ／ IDs=${niigataRuleIds.join(",")} ／ lv=${cacheVer63}`
+      )
+    }
+  }
+  results.push({
+    id: "63",
+    title: "【ロック追加19】新潟個別距離厳選16条件・候補JSON完全一致・内外回り整合・lv=57",
+    passed: c63Failures.length === 0,
+    details: c63Details,
+    failures: c63Failures,
   })
 
   // --- 結果出力 ---
