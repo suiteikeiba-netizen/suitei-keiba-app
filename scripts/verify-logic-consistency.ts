@@ -9426,6 +9426,133 @@ async function main() {
     failures: c61Failures,
   })
 
+  // --- チェック62（ロック追加18）：東京個別距離厳選16条件・未来リーク除外・lv=56ロック ---
+  const c62Failures: string[] = []
+  const c62Details: string[] = []
+  {
+    const zbSrc62 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc62 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer62 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const ver56Path = resolve(root, "scripts/output/tokyo-ver56-candidates.json")
+    const ver56 = JSON.parse(readFileSync(ver56Path, "utf8")) as {
+      candidates: { conditionId: string }[]
+    }
+    const tokyoRuleIds = ver56.candidates.map((c) => c.conditionId).sort()
+    if (tokyoRuleIds.length !== 16) {
+      c62Failures.push(`tokyo-ver56-candidates.json の候補数が16ではない (${tokyoRuleIds.length})`)
+    }
+    for (const rid of tokyoRuleIds) {
+      if (!zbSrc62.includes(`"${rid}"`)) {
+        c62Failures.push(`zero-base-engine.ts に東京厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const tkBlockStart = zbSrc62.indexOf("東京競馬場（場コード05）")
+    if (tkBlockStart < 0) {
+      c62Failures.push("東京お宝ブロックが見つからない")
+    } else {
+      const tkBlock = zbSrc62.slice(tkBlockStart, tkBlockStart + 18000)
+      if (tkBlock.includes("horse.runningStyle") || tkBlock.includes("cur_style")) {
+        c62Failures.push("東京お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (tkBlock.includes("place_odds")) {
+        c62Failures.push("東京お宝ブロックに place_odds 参照が混入している")
+      }
+    }
+    if (!spSrc62.includes("isTokyoDistanceCertainty") || !spSrc62.includes("東京個別距離厳選")) {
+      c62Failures.push("stat-plan.ts に東京個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer62) < 56) {
+      c62Failures.push(`キャッシュバージョンが56未満 (${cacheVer62})`)
+    }
+    const zbTokyoIds = [...zbSrc62.matchAll(/"(TOKYO_[A-Z0-9_]+)"/g)].map((m) => m[1]!)
+    const uniqTk = [...new Set(zbTokyoIds)].sort()
+    for (const rid of tokyoRuleIds) {
+      if (!uniqTk.includes(rid)) {
+        c62Failures.push(`エンジン登録IDと候補JSONが不一致 (${rid})`)
+      }
+    }
+    if (uniqTk.length !== 16) {
+      c62Failures.push(`エンジン内TOKYO_ルール数が16ではない (${uniqTk.length})`)
+    }
+
+    const hTkS1600 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `東京芝16-${i + 1}`,
+        popularity: i + 1,
+        winOdds: i === 2 ? 4.5 : 3 + i * 0.4,
+        gate: i === 4 ? 5 : i === 5 ? 6 : i + 1,
+        rideStreak: i === 3 ? "継続2戦目" : "テン乗り",
+        interval: "中2週",
+        sex: i === 6 ? "牝" : "牡",
+      })
+    )
+    const rTkS1600 = makeRace(hTkS1600, {
+      id: "2027-05-24|東京|11",
+      meetingDate: "2027-05-24",
+      venue: "東京",
+      surface: "芝",
+      distance: 1600,
+      label: "15:40 検証 || 3歳未勝利 ||  || 晴 ||  || B",
+    })
+    const allTkS1600 = hTkS1600.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const pitTk = new Map<number, "先行">([
+      [3, "先行"],
+      [4, "先行"],
+      [5, "先行"],
+    ])
+    const resTkS1600 = buildCertaintyGuardedSelection({
+      race: rTkS1600,
+      upsetTier: "中波乱",
+      markHorses: allTkS1600.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allTkS1600,
+      pitPrevRunningStyleByNumber: pitTk,
+    })
+    const tfTk = resTkS1600.rulesHit.find((h) => h.ruleId === "TOKYO_S1600_TRIFECTA1")
+    if (!tfTk || tfTk.tickets.length < 1 || tfTk.tickets.length > 12) {
+      c62Failures.push("東京芝1600・3連単（TOKYO_S1600_TRIFECTA1）の実動作検証に失敗")
+    }
+  const exTk = resTkS1600.rulesHit.find((h) => h.ruleId === "TOKYO_S1600_EXACTA1")
+  if (!exTk || exTk.tickets.length < 1 || exTk.tickets.length > 5) {
+    c62Failures.push("東京芝1600・馬単（TOKYO_S1600_EXACTA1）の実動作検証に失敗")
+  }
+    if (resTkS1600.tickets.length > 25) {
+      c62Failures.push("東京統合レースで買い目が25点を超過している")
+    }
+    if (resTkS1600.active && !resTkS1600.summary.includes("東京個別距離厳選")) {
+      c62Failures.push("東京統合summaryに東京個別距離厳選タグが無い")
+    }
+
+    if (c62Failures.length === 0) {
+      c62Details.push(
+        `東京個別距離厳選16条件実装OK（全7場計83条件・place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連単でstat-plan連動 ／ IDs=${tokyoRuleIds.join(",")} ／ lv=${cacheVer62}`
+      )
+    }
+  }
+  results.push({
+    id: "62",
+    title: "【ロック追加18】東京個別距離厳選16条件・候補JSON完全一致・lv=56",
+    passed: c62Failures.length === 0,
+    details: c62Details,
+    failures: c62Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

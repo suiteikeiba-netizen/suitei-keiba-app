@@ -127,6 +127,11 @@ function isTwoWinClassRace(race: Pick<UpcomingRace, "raceName" | "raceCondition"
   return text.includes("2勝") || text.includes("1000万")
 }
 
+function isOneWinClassRace(race: Pick<UpcomingRace, "raceName" | "raceCondition">): boolean {
+  const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
+  return text.includes("1勝") || text.includes("500万")
+}
+
 function isMaidenOrUnracedClass(race: Pick<UpcomingRace, "raceName" | "raceCondition">): boolean {
   const text = `${race.raceCondition ?? ""} ${race.raceName ?? ""}`.normalize("NFKC")
   return text.includes("未勝利") || text.includes("新馬")
@@ -3433,6 +3438,411 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 15. 東京競馬場（場コード05）個別距離厳選お宝16条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "東京" && allHorses && allHorses.length >= 1) {
+    const tkRefs = allHorses.filter((h) => h.number > 0)
+    const tkHorseMap = horseByNumberMap(race.horses)
+    const courseCodeTk = parseCourseCodeFromRaceLabel(race.label)
+    const fieldTk = nakayamaActiveFieldSize(race)
+
+    const addTokyoPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    if (race.surface === "ダート" && race.distance === 1300) {
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 1 &&
+          horse.gate <= 3 &&
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 4 &&
+          horse.prevFinish <= 9 &&
+          kyotoIntervalMid(horse),
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_D1300_PLACE1",
+          "複勝",
+          "東京・ダ1300／枠1-3×前走4-9着×中1-3週（複勝1点）",
+          100.9,
+          91,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1400) {
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) => horse.distanceChange === "距離短縮" && ref.popularity === 6,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_D1400_PLACE1",
+          "複勝",
+          "東京・ダ1400／距離短縮×6番人気（複勝1点）",
+          155.4,
+          90,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1600) {
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          horse.prevFinish === 1 &&
+          horse.rideStreak === "継続2戦目" &&
+          isOneWinClassRace(race),
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_D1600_PLACE1",
+          "複勝",
+          "東京・ダ1600／前走1着×継続2戦目×1勝クラス（複勝1点）",
+          180.2,
+          94,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 2100 && isOneWinClassRace(race)) {
+      const axisQ = pickKyotoAxisByPopularity(tkRefs, tkHorseMap, (_ref, horse) => !horse.scratched)
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          tkRefs,
+          tkHorseMap,
+          axisQ.ref.number,
+          (ref, horse) => ref.popularity >= 4 && ref.popularity <= 6 && !horse.scratched,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "TOKYO_D2100_QUINELLA1",
+            "馬連",
+            "東京・ダ2100／1勝クラス軸×4-6番人気相手（馬連最大5点・パターンB）",
+            129.8,
+            88,
+            qTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1400) {
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 7 &&
+          horse.gate <= 8 &&
+          horse.rideStreak === "継続2戦目" &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 6,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_S1400_PLACE1",
+          "複勝",
+          "東京・芝1400／枠7-8×継続2戦目×4-6番人気（複勝1点）",
+          133.9,
+          93,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1600) {
+      const cc = courseCodeTk ?? parseCourseCodeFromRaceLabel(race.label)
+      const axisTf = pickKyotoAxisByPopularity(
+        tkRefs,
+        tkHorseMap,
+        (_ref, horse) => {
+          const code = cc ?? parseCourseCodeFromRaceLabel(race.label)
+          return (code === "B" || code === "C" || code === "D") && !horse.scratched
+        }
+      )
+      if (axisTf) {
+        const partnersTf = pickKyotoPartners(
+          tkRefs,
+          tkHorseMap,
+          axisTf.ref.number,
+          (ref, horse) =>
+            kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+            ref.popularity >= 3 &&
+            ref.popularity <= 6 &&
+            !horse.scratched,
+          6
+        )
+        const tfTickets = kokuraTrifectaTickets(axisTf, partnersTf, 12)
+        if (tfTickets.length > 0) {
+          addHit(
+            "TOKYO_S1600_TRIFECTA1",
+            "3連単",
+            "東京・芝1600／B/C/D軸×前走先行相手3-6番人気（3連単最大12点・パターンB）",
+            855.2,
+            82,
+            tfTickets
+          )
+        }
+      }
+
+      const axisE = pickKyotoAxisByPopularity(tkRefs, tkHorseMap, (_ref, horse) => {
+        const code = cc ?? parseCourseCodeFromRaceLabel(race.label)
+        return (code === "B" || code === "C" || code === "D") && !horse.scratched
+      })
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          tkRefs,
+          tkHorseMap,
+          axisE.ref.number,
+          (ref, horse) => winOddsBand3_7(ref.odds) && !horse.scratched,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "TOKYO_S1600_EXACTA1",
+            "馬単",
+            "東京・芝1600／B/C/D軸×単勝3.0-6.9倍相手（馬単最大5点・パターンB）",
+            132.4,
+            86,
+            eTickets
+          )
+        }
+      }
+
+      const axisQ = pickKyotoAxisByPopularity(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) => horse.gate >= 4 && horse.gate <= 6 && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          tkRefs,
+          tkHorseMap,
+          axisQ.ref.number,
+          (ref, horse) => winOddsBand3_7(ref.odds) && !horse.scratched,
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "TOKYO_S1600_QUINELLA1",
+            "馬連",
+            "東京・芝1600／枠4-6軸×単勝3.0-6.9倍相手（馬連最大5点・パターンB）",
+            107.8,
+            85,
+            qTickets
+          )
+        }
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          horse.sex === "牝",
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_S1600_PLACE1",
+          "複勝",
+          "東京・芝1600／前走先行×4-9番人気×牝馬（複勝1点）",
+          159.8,
+          95,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800) {
+      const pickW = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 7 &&
+          horse.gate <= 8 &&
+          isKyotoPrevSlowPace(horse) &&
+          isTwoWinClassRace(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addTokyoPlaceWin(
+          "TOKYO_S1800_WIN1",
+          "単勝",
+          "東京・芝1800／枠7-8×前走スローペース×2勝クラス（単勝1点）",
+          266.3,
+          84,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) => {
+          const code = courseCodeTk ?? parseCourseCodeFromRaceLabel(race.label)
+          return (
+            kyotoIntervalMid(horse) &&
+            (code === "B" || code === "C" || code === "D") &&
+            winOddsBand3_7(ref.odds)
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_S1800_PLACE1",
+          "複勝",
+          "東京・芝1800／中1-3週×B/C/D×単勝3.0-6.9倍（複勝1点）",
+          102.1,
+          96,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      const pickW = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          horse.interval === "休み明け" &&
+          winOddsBand7_15(ref.odds) &&
+          fieldTk <= 10 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addTokyoPlaceWin(
+          "TOKYO_S2000_WIN1",
+          "単勝",
+          "東京・芝2000／休み明け×単勝7.0-14.9倍×少頭数10以下（単勝1点）",
+          178.0,
+          87,
+          pickW
+        )
+      }
+
+      if (isMaidenClassRaceOnly(race)) {
+        const axisE = pickKyotoAxisByPopularity(tkRefs, tkHorseMap, (_ref, horse) => !horse.scratched)
+        if (axisE) {
+          const partnersE = pickKyotoPartners(
+            tkRefs,
+            tkHorseMap,
+            axisE.ref.number,
+            (ref, horse) => winOddsBand7_15(ref.odds) && !horse.scratched,
+            5
+          )
+          const eTickets = kyotoExactaTickets(axisE, partnersE)
+          if (eTickets.length > 0) {
+            addHit(
+              "TOKYO_S2000_EXACTA1",
+              "馬単",
+              "東京・芝2000未勝利／未勝利戦軸×単勝7.0-14.9倍相手（馬単最大5点・パターンB）",
+              121.3,
+              83,
+              eTickets
+            )
+          }
+        }
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) => {
+          const code = courseCodeTk ?? parseCourseCodeFromRaceLabel(race.label)
+          return (
+            kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+            horse.interval === "休み明け" &&
+            code === "A"
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_S2000_PLACE1",
+          "複勝",
+          "東京・芝2000／前走先行×休み明け×Aコース（複勝1点）",
+          127.4,
+          92,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2400) {
+      const pickW = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) =>
+          winOddsBand7_15(ref.odds) &&
+          fukushimaMonthSpring(race) &&
+          fieldTk >= 14 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addTokyoPlaceWin(
+          "TOKYO_S2400_WIN1",
+          "単勝",
+          "東京・芝2400／単勝7.0-14.9倍×4-6月×多頭数14以上（単勝1点）",
+          202.6,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        tkRefs,
+        tkHorseMap,
+        (ref, horse) => ref.popularity === 2 && isKyotoPrevSlowPace(horse),
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addTokyoPlaceWin(
+          "TOKYO_S2400_PLACE1",
+          "複勝",
+          "東京・芝2400／2番人気×前走スローペース（複勝1点）",
+          107.8,
+          97,
+          pickP
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -3487,6 +3897,7 @@ export function buildCertaintyGuardedSelection(args: {
   const hasHanshinTreasure = selectedRules.some((r) => r.ruleId.startsWith("HANSHIN_"))
   const hasChukyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("CHUKYO_"))
   const hasFukushimaTreasure = selectedRules.some((r) => r.ruleId.startsWith("FUKUSHIMA_"))
+  const hasTokyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("TOKYO_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
@@ -3494,6 +3905,7 @@ export function buildCertaintyGuardedSelection(args: {
   if (hasHanshinTreasure) venueTreasureParts.push("阪神")
   if (hasChukyoTreasure) venueTreasureParts.push("中京")
   if (hasFukushimaTreasure) venueTreasureParts.push("福島")
+  if (hasTokyoTreasure) venueTreasureParts.push("東京")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
