@@ -80,12 +80,18 @@ export function resolveEffectiveUpsetTierForStatPlan(
   }
   const snapOf = (h: UpcomingHorse) => evalByKey[String(h.number)] ?? evalByKey[`name:${h.name.trim()}`]
   const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  const pitPrevLast3fSecByNumber = new Map<number, number | null>()
   for (const h of active) {
     const snap = snapOf(h)
     const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
     const style: RunningStyle | null =
       raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
     pitPrevRunningStyleByNumber.set(h.number, style)
+    const l3 = snap?.reboundFrontRunner?.prev1Last3f
+    pitPrevLast3fSecByNumber.set(
+      h.number,
+      typeof l3 === "number" && Number.isFinite(l3) ? l3 : null
+    )
   }
   const probs = computeZeroBaseHorseProbabilities(
     race,
@@ -1289,6 +1295,7 @@ function guardStatBoardOutput(
     const isKyotoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("京都個別距離厳選")
     const isNakayamaDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("中山個別距離厳選")
     const isKokuraDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("小倉個別距離厳選")
+    const isHanshinDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("阪神個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
@@ -1298,6 +1305,7 @@ function guardStatBoardOutput(
           isKyotoDistanceCertainty ||
           isNakayamaDistanceCertainty ||
           isKokuraDistanceCertainty ||
+          isHanshinDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))
@@ -1965,12 +1973,18 @@ export function buildStatBoard(
   void raceGoing
 
   const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  const pitPrevLast3fSecByNumber = new Map<number, number | null>()
   for (const sig of signals) {
     const snap = evalByKey[sig.key] ?? evalByKey[String(sig.horse.number)] ?? evalByKey[`name:${sig.horse.name.trim()}`]
     const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
     const style: RunningStyle | null =
       raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
     pitPrevRunningStyleByNumber.set(sig.horse.number, style)
+    const l3 = snap?.reboundFrontRunner?.prev1Last3f
+    pitPrevLast3fSecByNumber.set(
+      sig.horse.number,
+      typeof l3 === "number" && Number.isFinite(l3) ? l3 : null
+    )
   }
   // 柱4：確実性ガード通過買い目生成（圧縮なし・全該当券種提示、0件見送り）
   const zbProbsForPlan = computeZeroBaseHorseProbabilities(
@@ -1991,6 +2005,7 @@ export function buildStatBoard(
         race,
         upsetTier: upsetTier ?? "中波乱",
         pitPrevRunningStyleByNumber,
+        pitPrevLast3fSecByNumber,
         markHorses: signals
           .filter((sig): sig is Signal & { mark: ForecastMark } => sig.mark !== null)
           .map((sig) => {

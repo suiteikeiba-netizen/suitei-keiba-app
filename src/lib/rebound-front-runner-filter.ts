@@ -29,6 +29,8 @@ export type ReboundFrontRunnerSummary = {
   prev1Style: string
   /** 前走着順（厳密PIT） */
   prev1Finish: number | null
+  /** 前走上がり3F（秒・厳密PIT） */
+  prev1Last3f: number | null
   /** 2走前脚質（厳密PIT） */
   prev2Style: string
   /** 3走前脚質（厳密PIT） */
@@ -79,6 +81,7 @@ export function evaluateReboundFrontRunnerFilter(
       eligible: false,
       prev1Style: "",
       prev1Finish: null,
+      prev1Last3f: null,
       prev2Style: "",
       prev3Style: "",
       isMatch: false,
@@ -92,6 +95,7 @@ export function evaluateReboundFrontRunnerFilter(
       eligible: true,
       prev1Style: "",
       prev1Finish: null,
+      prev1Last3f: null,
       prev2Style: "",
       prev3Style: "",
       isMatch: false,
@@ -100,18 +104,23 @@ export function evaluateReboundFrontRunnerFilter(
   }
 
   const cutoffDate = (race.meetingDate ?? "").slice(0, 10)
-  const past: Array<{ date: string; id: string; style: string; finish: number; dedupeKey: string }> = []
+  const past: Array<{ date: string; id: string; style: string; finish: number; last3f: number | null; dedupeKey: string }> = []
 
   for (const entry of entries) {
     if (!entry || entry.finish <= 0) continue
     if (compactHorseKey(entry.horse) !== targetKey) continue
     const eDate = (entry.date ?? "").slice(0, 10)
     if (cutoffDate.length === 10 && eDate.length === 10 && eDate >= cutoffDate) continue
+    const l3 =
+      typeof entry.last3f === "number" && Number.isFinite(entry.last3f) && entry.last3f > 20 && entry.last3f < 60
+        ? entry.last3f
+        : null
     past.push({
       date: eDate,
       id: entry.id ?? "",
       style: (entry.runningStyle ?? "").trim(),
       finish: entry.finish,
+      last3f: l3,
       dedupeKey: `${eDate}|${entry.venue}|${entry.distance}|${entry.finish}`,
     })
   }
@@ -132,6 +141,7 @@ export function evaluateReboundFrontRunnerFilter(
       eligible: true,
       prev1Style: recent3[0]?.style ?? "",
       prev1Finish: recent3[0]?.finish ?? null,
+      prev1Last3f: past[0]?.last3f ?? null,
       prev2Style: recent3[1]?.style ?? "",
       prev3Style: "",
       isMatch: false,
@@ -158,6 +168,7 @@ export function evaluateReboundFrontRunnerFilter(
     eligible: true,
     prev1Style: p1.style,
     prev1Finish: p1.finish,
+    prev1Last3f: past[0]?.last3f ?? null,
     prev2Style: p2.style,
     prev3Style: p3.style,
     isMatch,

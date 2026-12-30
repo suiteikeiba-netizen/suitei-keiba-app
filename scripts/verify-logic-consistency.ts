@@ -715,8 +715,7 @@ async function fetchRecentRealRaces(): Promise<{
           (board.aiPlan.summary.includes("1・2人気省き") || board.aiPlan.summary.includes("2人気消し・1人気残し"))
         const isVenueDistanceCertainty =
           board.aiPlan.summary.includes("【確実性ガード通過") &&
-          (board.aiPlan.summary.includes("京都個別距離厳選含む") ||
-            board.aiPlan.summary.includes("中山個別距離厳選含む") ||
+          (board.aiPlan.summary.includes("個別距離厳選含む") ||
             board.aiPlan.summary.includes("京都・中山個別距離厳選含む"))
         const allAxesMarked = axes.length >= 1 && axes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
         const allWinMarked = winAxes.every((num) => allowedAxisMarks.has(markByNumber.get(num) as ForecastMark))
@@ -8898,6 +8897,146 @@ async function main() {
     passed: c57Failures.length === 0,
     details: c57Details,
     failures: c57Failures,
+  })
+
+  // --- チェック58（ロック追加14）：阪神個別距離厳選14条件・未来リーク除外・lv=52ロック ---
+  const c58Failures: string[] = []
+  const c58Details: string[] = []
+  {
+    const zbSrc58 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc58 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer58 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const hanshinRuleIds = [
+      "HANSHIN_D1400_TRIO1",
+      "HANSHIN_S1400I_TRIO1",
+      "HANSHIN_S2600O_EXACTA3_1",
+      "HANSHIN_S2600O_EXACTA3_2",
+      "HANSHIN_D1800_EXACTA1",
+      "HANSHIN_D1800_EXACTA2",
+      "HANSHIN_S1600O_QUINELLA1",
+      "HANSHIN_D1800_QUINELLA1",
+      "HANSHIN_S2000I_PLACE1",
+      "HANSHIN_S2000I_PLACE2",
+      "HANSHIN_S2000I_PLACE3",
+      "HANSHIN_D1400_WIN1",
+      "HANSHIN_S2000I_WIN1",
+      "HANSHIN_S1600O_WIN1",
+    ]
+    for (const rid of hanshinRuleIds) {
+      if (!zbSrc58.includes(`"${rid}"`)) {
+        c58Failures.push(`zero-base-engine.ts に阪神厳選ルール ${rid} が欠落している`)
+      }
+    }
+  if (!zbSrc58.includes("resolveHanshinEffectiveLoop")) {
+      c58Failures.push("resolveHanshinEffectiveLoop が未実装")
+    }
+    const hsBlockStart = zbSrc58.indexOf("阪神競馬場（場コード09）")
+    if (hsBlockStart >= 0) {
+      const hsBlock = zbSrc58.slice(hsBlockStart, hsBlockStart + 12000)
+      if (hsBlock.includes("horse.runningStyle") || hsBlock.includes("cur_style")) {
+        c58Failures.push("阪神お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (hsBlock.includes("place_odds")) {
+        c58Failures.push("阪神お宝ブロックに place_odds 参照が混入している")
+      }
+    } else {
+      c58Failures.push("阪神お宝ブロックが見つからない")
+    }
+    if (!zbSrc58.includes("pitPrevLast3fSecByNumber")) {
+      c58Failures.push("pitPrevLast3fSecByNumber が buildCertaintyGuardedSelection に無い")
+    }
+    if (!spSrc58.includes("isHanshinDistanceCertainty") || !spSrc58.includes("pitPrevLast3fSecByNumber")) {
+      c58Failures.push("stat-plan.ts に阪神個別距離厳選の印免除ガードまたはPIT前走3F連携がない")
+    }
+    if (!spSrc58.includes("阪神個別距離厳選")) {
+      c58Failures.push("summary タグに阪神個別距離厳選が無い")
+    }
+    if (Number(cacheVer58) < 52) {
+      c58Failures.push(`キャッシュバージョンが52未満 (${cacheVer58})`)
+    }
+
+    const pitSenkoHs = new Map<number, "先行">([
+      [3, "先行"],
+      [4, "先行"],
+      [5, "先行"],
+      [6, "先行"],
+      [7, "先行"],
+      [8, "先行"],
+      [9, "先行"],
+    ])
+    const pitL3 = new Map<number, number | null>([[7, 35.8]])
+    const hHsD1400 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `阪ダ14-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 3 + i,
+        gate: i >= 6 ? 7 + (i - 6) : 3,
+        interval: i === 0 || i === 1 ? "休み明け" : i === 4 ? "休み明け" : "連闘",
+        prevFinish: i === 6 ? 1 : 6,
+        runningStyle: "差し",
+      })
+    )
+    const rHsD1400 = makeRace(hHsD1400, {
+      id: "2027-04-10|阪神|6",
+      venue: "阪神",
+      surface: "ダート",
+      distance: 1400,
+      raceCondition: "1勝クラス",
+      label: "14:50 検証 || 1勝 ||  || 晴 ||  || A",
+    })
+    const allHsD1400 = hHsD1400.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 95,
+      evPlace: 102,
+      pWin: 0.07,
+      pPlace: 0.28,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resHsD1400 = buildCertaintyGuardedSelection({
+      race: rHsD1400,
+      upsetTier: "中波乱",
+      markHorses: allHsD1400.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allHsD1400,
+      pitPrevRunningStyleByNumber: pitSenkoHs,
+      pitPrevLast3fSecByNumber: pitL3,
+    })
+    const trioHs = resHsD1400.rulesHit.find((h) => h.ruleId === "HANSHIN_D1400_TRIO1")
+    if (!trioHs || trioHs.tickets.length < 1 || trioHs.tickets.length > 10) {
+      c58Failures.push("阪神ダ1400芝スタ・3連複（HANSHIN_D1400_TRIO1）の実動作検証に失敗")
+    }
+    const winHs = resHsD1400.rulesHit.find((h) => h.ruleId === "HANSHIN_D1400_WIN1")
+    if (!winHs || winHs.tickets.length !== 1) {
+      c58Failures.push("阪神ダ1400芝スタ・単勝（HANSHIN_D1400_WIN1）の実動作検証に失敗")
+    }
+    if (!resHsD1400.summary.includes("阪神個別距離厳選") && resHsD1400.active) {
+      c58Failures.push("阪神統合summaryに阪神個別距離厳選タグが無い")
+    }
+    if (resHsD1400.tickets.length > 25) {
+      c58Failures.push("阪神統合レースで買い目が25点を超過している")
+    }
+
+    if (c58Failures.length === 0) {
+      c58Details.push(
+        `阪神個別距離厳選14条件実装OK（place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複・3連単でstat-planパネル自動連動 ／ 参照 scripts/output/hanshin-ver52-integration-sim.md ／ lv=${cacheVer58}`
+      )
+    }
+  }
+  results.push({
+    id: "58",
+    title: "【ロック追加14】阪神個別距離厳選14条件・未来リーク除外・lv=52ロック",
+    passed: c58Failures.length === 0,
+    details: c58Details,
+    failures: c58Failures,
   })
 
   // --- 結果出力 ---
