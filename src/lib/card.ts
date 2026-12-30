@@ -44,7 +44,7 @@ import {
   prevMarginBand,
   speedIndexFromClock,
 } from "@/lib/time"
-import { canonicalGoing, TRACK_CONDITIONS, type RaceEntry, type Surface } from "@/lib/types"
+import { canonicalGoing, TRACK_CONDITIONS, type RaceEntry, type RunningStyle, type Surface } from "@/lib/types"
 import { hasPopularityData, horseIdentityKey, type UpcomingHorse, type UpcomingRace } from "@/lib/upcoming"
 import {
   inferIsMixedRace,
@@ -3353,6 +3353,14 @@ export function evaluateRace(
   )
 
   // 柱1＆柱2：8舞台ゼロベース予測(P_win / P_place)およびゼロベース新波乱度判定を一括算出
+  const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  for (const row of rows) {
+    if (row.horse.scratched || row.horse.number <= 0) continue
+    const raw = (row.evaluation.reboundFrontRunner?.prev1Style ?? "").trim()
+    const style: RunningStyle | null =
+      raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
+    pitPrevRunningStyleByNumber.set(row.horse.number, style)
+  }
   const zeroBaseProbs = computeZeroBaseHorseProbabilities(
     race,
     rows.map((row) => ({
@@ -3363,7 +3371,8 @@ export function evaluateRace(
       speedTrainScore: row.evaluation.speedTrain?.score ?? row.evaluation.rotation.score,
       modalHotCount: row.evaluation.modal15?.hotCount ?? 0,
       modalColdCount: row.evaluation.modal15?.coldCount ?? 0,
-    }))
+    })),
+    { pitPrevRunningStyleByNumber }
   )
   const zeroBaseChaos = computeZeroBaseChaosTier(race, zeroBaseProbs, aiPrediction)
 

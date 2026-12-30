@@ -40,6 +40,8 @@
     "scripts/research-kyoto-target32-full-102.ts",
     "scripts/research-nakayama-distance-treasure.ts",
     "scripts/research-nakayama-part2-combinations.ts",
-    "scripts/research-nakayama-strict-audit.ts"
+    "scripts/research-nakayama-strict-audit.ts",
+    "scripts/research-kokura-target32-full-102.ts",
+    "scripts/research-venue-distance-marks-badges-audit.ts"
   ]
 }

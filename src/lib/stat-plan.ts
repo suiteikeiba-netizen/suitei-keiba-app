@@ -9,6 +9,7 @@ import {
   computeZeroBaseHorseProbabilities,
   resolveStageSegment,
 } from "@/lib/zero-base-engine"
+import { collectVenueDistanceStatBadges } from "@/lib/venue-distance-integration"
 import { isRideStreakGe4, isTarget5TopJockeyUpgrade, rideFamiliarity } from "@/lib/card"
 import type { PedigreeTurfSummary } from "@/lib/pedigree-turf-filter"
 import type { CushionPedigreeSummary } from "@/lib/cushion-pedigree-filter"
@@ -78,6 +79,14 @@ export function resolveEffectiveUpsetTierForStatPlan(
     if (h.horseNumber > 0) aiByNum.set(h.horseNumber, h)
   }
   const snapOf = (h: UpcomingHorse) => evalByKey[String(h.number)] ?? evalByKey[`name:${h.name.trim()}`]
+  const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  for (const h of active) {
+    const snap = snapOf(h)
+    const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
+    const style: RunningStyle | null =
+      raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
+    pitPrevRunningStyleByNumber.set(h.number, style)
+  }
   const probs = computeZeroBaseHorseProbabilities(
     race,
     active.map((h) => {
@@ -89,7 +98,8 @@ export function resolveEffectiveUpsetTierForStatPlan(
         modalHotCount: snap?.modalHotCount ?? snap?.highRoiCount ?? 0,
         modalColdCount: snap?.modalColdCount ?? snap?.lowRoiCount ?? 0,
       }
-    })
+    }),
+    { pitPrevRunningStyleByNumber }
   )
   return computeZeroBaseChaosTier(race, probs, ai).tier
 }
@@ -1561,6 +1571,18 @@ export function buildStatBoard(
         detail: `調教師×コース${trainerRoi.starts}走、単複平均${trainerRoi.avg.toFixed(0)}%`,
       })
     }
+    const pitStyleRaw = (evalSnap?.reboundFrontRunner?.prev1Style ?? "").trim()
+    const pitPrevStyle: RunningStyle | null =
+      pitStyleRaw === "逃げ" || pitStyleRaw === "先行" || pitStyleRaw === "差し" || pitStyleRaw === "追込" ? pitStyleRaw : null
+    for (const vb of collectVenueDistanceStatBadges({
+      race,
+      horse,
+      pitPrevRunningStyle: pitPrevStyle,
+      sireLine: null,
+      farm: null,
+    })) {
+      badges.push({ id: vb.id, label: vb.label, tone: vb.tone, detail: vb.detail })
+    }
     void pciFit
     void expectedBand
     void youngBlood
@@ -1942,6 +1964,14 @@ export function buildStatBoard(
   void isHeavyGoing
   void raceGoing
 
+  const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
+  for (const sig of signals) {
+    const snap = evalByKey[sig.key] ?? evalByKey[String(sig.horse.number)] ?? evalByKey[`name:${sig.horse.name.trim()}`]
+    const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
+    const style: RunningStyle | null =
+      raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
+    pitPrevRunningStyleByNumber.set(sig.horse.number, style)
+  }
   // 柱4：確実性ガード通過買い目生成（圧縮なし・全該当券種提示、0件見送り）
   const zbProbsForPlan = computeZeroBaseHorseProbabilities(
     race,
@@ -1952,17 +1982,10 @@ export function buildStatBoard(
       trainingBonus: sig.trainingBonus,
       modalHotCount: sig.modalHotCount,
       modalColdCount: sig.modalColdCount,
-    }))
+    })),
+    { pitPrevRunningStyleByNumber }
   )
   const stageForPlan = resolveStageSegment(race)
-  const pitPrevRunningStyleByNumber = new Map<number, RunningStyle | null>()
-  for (const sig of signals) {
-    const snap = evalByKey[sig.key] ?? evalByKey[String(sig.horse.number)] ?? evalByKey[`name:${sig.horse.name.trim()}`]
-    const raw = (snap?.reboundFrontRunner?.prev1Style ?? "").trim()
-    const style: RunningStyle | null =
-      raw === "逃げ" || raw === "先行" || raw === "差し" || raw === "追込" ? raw : null
-    pitPrevRunningStyleByNumber.set(sig.horse.number, style)
-  }
   const certaintyPlan = !maidenOrJump
     ? buildCertaintyGuardedSelection({
         race,

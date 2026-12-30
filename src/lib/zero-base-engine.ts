@@ -8,6 +8,13 @@ import type { AiHorsePredictionRecord, RaceAiPredictionBundle } from "@/lib/ai-p
 import { TRAINER_CENTER } from "@/lib/types"
 import type { Center, CourseCode, RunningStyle } from "@/lib/types"
 import type { UpcomingHorse, UpcomingRace } from "@/lib/upcoming"
+import { venueDistanceMarkLogitBoost } from "@/lib/venue-distance-integration"
+
+export {
+  VENUE_DISTANCE_BADGES,
+  VENUE_DISTANCE_MARK_PROFILE_IDS,
+  resolveVenueDistanceSegmentId,
+} from "@/lib/venue-distance-integration"
 
 export type StageSegmentId = "S1" | "S2" | "S3" | "S4" | "S5" | "S6" | "S7" | "S8"
 
@@ -301,9 +308,14 @@ function clampNum(v: number, lo: number, hi: number): number {
  * 柱1：8舞台セグメント別のゼロベース予測勝率(P_win)・予測3着内率(P_place)算出。
  * 発走前特徴量のみ使用（確定place_odds不使用）。
  */
+export type ComputeZeroBaseHorseProbabilitiesOpts = {
+  pitPrevRunningStyleByNumber?: ReadonlyMap<number, RunningStyle | null>
+}
+
 export function computeZeroBaseHorseProbabilities(
   race: UpcomingRace,
-  inputs: readonly ZeroBaseHorseInput[]
+  inputs: readonly ZeroBaseHorseInput[],
+  opts?: ComputeZeroBaseHorseProbabilitiesOpts
 ): Map<number, ZeroBaseHorseProb> {
   const result = new Map<number, ZeroBaseHorseProb>()
   const active = inputs.filter((item) => !item.horse.scratched && item.horse.number > 0)
@@ -457,6 +469,16 @@ export function computeZeroBaseHorseProbabilities(
     // 馬体重大幅減（-10kg以下）
     if (h.bodyWeightDiff !== null && Number.isFinite(h.bodyWeightDiff) && h.bodyWeightDiff <= -10) {
       condAdj -= 0.12
+    }
+
+    const distMarkBoost = venueDistanceMarkLogitBoost(race, {
+      race,
+      horse: h,
+      pitPrevRunningStyle: opts?.pitPrevRunningStyleByNumber?.get(h.number) ?? null,
+    })
+    if (distMarkBoost > 0) {
+      condAdj += distMarkBoost
+      reasons.push("個別距離ベース印最適化Ver52")
     }
 
     winLogit += factorShift + condAdj

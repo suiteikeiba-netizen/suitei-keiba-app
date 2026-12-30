@@ -18,6 +18,7 @@ import {
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
   resolveStageSegment,
+  resolveVenueDistanceSegmentId,
   VERIFIED_MODAL15_COLD_AXES,
   VERIFIED_MODAL15_HOT_AXES,
   ZERO_BASE_CHAOS_HIGH_MIN,
@@ -8840,6 +8841,63 @@ async function main() {
     passed: c56Failures.length === 0,
     details: c56Details,
     failures: c56Failures,
+  })
+
+  // --- チェック57（ロック追加13）：5コースベース印最適化・専用バッジ30・lv=52ロック ---
+  const c57Failures: string[] = []
+  const c57Details: string[] = []
+  {
+    const zbSrc57 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const vdSrc57 = readFileSync(resolve(root, "src/lib/venue-distance-integration.ts"), "utf8")
+    const spSrc57 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer57 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const markIds = ["KYO_D1400TS", "NY_S1200O", "NY_D1200TS", "KOK_S1200", "KOK_S1800"]
+    for (const mid of markIds) {
+      if (!vdSrc57.includes(`"${mid}"`)) {
+        c57Failures.push(`venue-distance-integration.ts に5コースプロファイル ${mid} が無い`)
+      }
+    }
+    if (!zbSrc57.includes("venueDistanceMarkLogitBoost") || !zbSrc57.includes("個別距離ベース印最適化Ver52")) {
+      c57Failures.push("zero-base-engine.ts に5コースベース印logit最適化が無い")
+    }
+    if (!vdSrc57.includes("VENUE_DISTANCE_BADGES") || (vdSrc57.match(/kind: "狙い目"/g) ?? []).length < 15) {
+      c57Failures.push("専用バッジ30個（狙い目15+危険15）の定義が不足")
+    }
+    if ((vdSrc57.match(/kind: "危険注意"/g) ?? []).length < 15) {
+      c57Failures.push("危険注意専用バッジ15個の定義が不足")
+    }
+    if (!spSrc57.includes("collectVenueDistanceStatBadges")) {
+      c57Failures.push("stat-plan.ts に競馬場専用バッジ表示連携が無い")
+    }
+    if (vdSrc57.includes("cur_style") || vdSrc57.includes("place_odds_hi") || vdSrc57.includes("placeOdds")) {
+      c57Failures.push("venue-distance-integration に未来リーク参照が混入")
+    }
+    if (Number(cacheVer57) < 52) {
+      c57Failures.push(`キャッシュバージョンが52未満 (${cacheVer57})`)
+    }
+    const rKyoD = makeRace(Array.from({ length: 8 }, (_, i) => makeHorse({ number: i + 1, name: `検証${i + 1}`, popularity: i + 1 })), {
+      venue: "京都",
+      surface: "ダート",
+      distance: 1400,
+      label: "12:00 検証 || 未勝利 ||  || 晴 ||  || A",
+    })
+  const segHit = resolveVenueDistanceSegmentId(rKyoD)
+    if (segHit !== "KYO_D1400TS") {
+      c57Failures.push(`京都ダ1400芝スタートの距離セグメント解決が不正 (${String(segHit)})`)
+    }
+
+    if (c57Failures.length === 0) {
+      c57Details.push(
+        `5コースベース印最適化・専用バッジ30個統合OK ／ 参照 scripts/output/venue-distance-marks-badges-audit.json ／ lv=${cacheVer57}`
+      )
+    }
+  }
+  results.push({
+    id: "57",
+    title: "【ロック追加13】5コースベース印最適化・競馬場専用バッジ30・lv=52ロック",
+    passed: c57Failures.length === 0,
+    details: c57Details,
+    failures: c57Failures,
   })
 
   // --- 結果出力 ---
