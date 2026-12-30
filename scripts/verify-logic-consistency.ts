@@ -62,7 +62,7 @@ import {
 import { buildRaceLockStatus, LOCK_MINUTES_BEFORE_POST } from "../src/lib/race-lock"
 import { isEdgeCachedLockExpired } from "../src/lib/suitei-edge-cache"
 import { resolveGraded } from "../src/lib/race-grade"
-import type { RaceEntry } from "../src/lib/types"
+import type { RaceEntry, RunningStyle } from "../src/lib/types"
 import {
   evaluateHeavyTurfPciFilter,
   HEAVY_TURF_PCI_BADGE_LABEL,
@@ -9972,6 +9972,252 @@ async function main() {
     passed: c64Failures.length === 0,
     details: c64Details,
     failures: c64Failures,
+  })
+
+  // --- チェック65（ロック追加21）：札幌個別距離厳選16条件・全10場129条件完遂・lv=59ロック ---
+  const c65Failures: string[] = []
+  const c65Details: string[] = []
+  {
+    const zbSrc65 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc65 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer65 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const ver59Path = resolve(root, "scripts/output/sapporo-ver59-candidates.json")
+    const ver59 = JSON.parse(readFileSync(ver59Path, "utf8")) as {
+      candidates: { conditionId: string }[]
+    }
+    const sapporoRuleIds = ver59.candidates.map((c) => c.conditionId).sort()
+    if (sapporoRuleIds.length !== 16) {
+      c65Failures.push(`sapporo-ver59-candidates.json の候補数が16ではない (${sapporoRuleIds.length})`)
+    }
+    for (const rid of sapporoRuleIds) {
+      if (!zbSrc65.includes(`"${rid}"`)) {
+        c65Failures.push(`zero-base-engine.ts に札幌厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const spBlockStart = zbSrc65.indexOf("札幌競馬場（場コード01）")
+    if (spBlockStart < 0) {
+      c65Failures.push("札幌お宝ブロックが見つからない")
+    } else {
+      const spBlock = zbSrc65.slice(spBlockStart, spBlockStart + 16000)
+      if (spBlock.includes("horse.runningStyle") || spBlock.includes("cur_style")) {
+        c65Failures.push("札幌お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (spBlock.includes("place_odds")) {
+        c65Failures.push("札幌お宝ブロックに place_odds 参照が混入している")
+      }
+    }
+    if (!spSrc65.includes("isSapporoDistanceCertainty") || !spSrc65.includes("札幌個別距離厳選")) {
+      c65Failures.push("stat-plan.ts に札幌個別距離厳選の印免除ガードがない")
+    }
+    if (!zbSrc65.includes("hasSapporoTreasure") || !zbSrc65.includes('venueTreasureParts.push("札幌")')) {
+      c65Failures.push("zero-base-engine.ts に札幌個別距離厳選サマリ連動（hasSapporoTreasure）がない")
+    }
+    if (Number(cacheVer65) < 59) {
+      c65Failures.push(`キャッシュバージョンが59未満 (${cacheVer65})`)
+    }
+    const zbSpIds = [...zbSrc65.matchAll(/"(SAPPORO_[A-Z0-9_]+)"/g)].map((m) => m[1]!)
+    const uniqSp = [...new Set(zbSpIds)].sort()
+    for (const rid of sapporoRuleIds) {
+      if (!uniqSp.includes(rid)) {
+        c65Failures.push(`エンジン登録IDと候補JSONが不一致 (${rid})`)
+      }
+    }
+    if (uniqSp.length !== 16) {
+      c65Failures.push(`エンジン内SAPPORO_ルール数が16ではない (${uniqSp.length})`)
+    }
+
+    const treasurePrefixes = [
+      "KYOTO_",
+      "NAKAYAMA_",
+      "KOKURA_",
+      "HANSHIN_",
+      "CHUKYO_",
+      "FUKUSHIMA_",
+      "TOKYO_",
+      "NIIGATA_",
+      "HAKODATE_",
+      "SAPPORO_",
+    ] as const
+    const allTreasureIds = new Set<string>()
+    for (const prefix of treasurePrefixes) {
+      const re = new RegExp(`"(${prefix}[A-Z0-9_]+)"`, "g")
+      for (const m of zbSrc65.matchAll(re)) {
+        allTreasureIds.add(m[1]!)
+      }
+    }
+    if (allTreasureIds.size !== 129) {
+      c65Failures.push(`中央10場お宝ルール総数が129ではない (${allTreasureIds.size})`)
+    }
+
+    const hSpS1200 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `札芝12-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 0.6,
+        gate: i < 6 ? 2 : 7,
+        rideStreak: i === 3 || i === 4 ? "テン乗り" : "継続2戦目",
+      })
+    )
+    const rSpS1200 = makeRace(hSpS1200, {
+      id: "2026-07-20|札幌|11",
+      meetingDate: "2026-07-20",
+      meetingDay: 2,
+      venue: "札幌",
+      surface: "芝",
+      distance: 1200,
+      label: "15:40 検証 || 3歳未勝利 ||  || 晴 ||  || B",
+    })
+    const allSpS1200 = hSpS1200.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const pitStyleSp = new Map<number, RunningStyle | null>([[4, "差し"]])
+    const resSpS1200 = buildCertaintyGuardedSelection({
+      race: rSpS1200,
+      upsetTier: "中波乱",
+      markHorses: allSpS1200.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allSpS1200,
+      pitPrevRunningStyleByNumber: pitStyleSp,
+    })
+    const trioSp1200 = resSpS1200.rulesHit.find((h) => h.ruleId === "SAPPORO_S1200_TRIO1")
+    if (!trioSp1200 || trioSp1200.tickets.length < 1 || trioSp1200.tickets.length > 15) {
+      c65Failures.push("札幌芝1200・3連複（SAPPORO_S1200_TRIO1）の実動作検証に失敗")
+    }
+    const trioSp1200b = resSpS1200.rulesHit.find((h) => h.ruleId === "SAPPORO_S1200_TRIO2")
+    if (!trioSp1200b || trioSp1200b.tickets.length < 1 || trioSp1200b.tickets.length > 15) {
+      c65Failures.push("札幌芝1200・3連複（SAPPORO_S1200_TRIO2）の実動作検証に失敗")
+    }
+
+    const hSpS1800 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `札芝18-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4.5 + i * 0.5,
+        rideStreak: i === 2 || i === 4 ? "テン乗り" : "継続2戦目",
+      })
+    )
+    const rSpS1800 = makeRace(hSpS1800, {
+      id: "2026-08-03|札幌|10",
+      meetingDate: "2026-08-03",
+      meetingDay: 3,
+      venue: "札幌",
+      surface: "芝",
+      distance: 1800,
+      label: "15:30 検証 || 3歳未勝利 ||  || 晴 ||  || A",
+    })
+    const allSpS1800 = hSpS1800.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resSpS1800 = buildCertaintyGuardedSelection({
+      race: rSpS1800,
+      upsetTier: "中波乱",
+      markHorses: allSpS1800.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allSpS1800,
+    })
+    const trioSp1800 = resSpS1800.rulesHit.find((h) => h.ruleId === "SAPPORO_S1800_TRIO1")
+    if (!trioSp1800 || trioSp1800.tickets.length < 1 || trioSp1800.tickets.length > 15) {
+      c65Failures.push("札幌芝1800・3連複（SAPPORO_S1800_TRIO1）の実動作検証に失敗")
+    }
+
+    const hSpS2000 = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `札芝20-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 5 + i * 0.5,
+        prevFinish: i === 0 ? 1 : i + 3,
+      })
+    )
+    const rSpS2000 = makeRace(hSpS2000, {
+      id: "2026-08-10|札幌|12",
+      meetingDate: "2026-08-10",
+      meetingDay: 4,
+      venue: "札幌",
+      surface: "芝",
+      distance: 2000,
+      label: "16:00 検証 || 3歳未勝利 ||  || 晴 ||  || C",
+    })
+    const allSpS2000 = hSpS2000.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const pitStyleSp2000 = new Map<number, RunningStyle | null>(
+      hSpS2000.map((h) => [h.number, h.number >= 3 && h.number <= 8 ? "差し" : null])
+    )
+    const resSpS2000 = buildCertaintyGuardedSelection({
+      race: rSpS2000,
+      upsetTier: "中波乱",
+      markHorses: allSpS2000.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allSpS2000,
+      pitPrevRunningStyleByNumber: pitStyleSp2000,
+    })
+    const trioSp2000 = resSpS2000.rulesHit.find((h) => h.ruleId === "SAPPORO_S2000_TRIO1")
+    if (!trioSp2000 || trioSp2000.tickets.length < 1 || trioSp2000.tickets.length > 12) {
+      c65Failures.push("札幌芝2000・3連複（SAPPORO_S2000_TRIO1）の実動作検証に失敗")
+    }
+
+    const mergedSpTickets = [...resSpS1200.tickets, ...resSpS1800.tickets, ...resSpS2000.tickets]
+    if (mergedSpTickets.length > 25) {
+      c65Failures.push("札幌統合スモークで買い目が25点を超過している")
+    }
+    if (resSpS1200.active && trioSp1200 && !resSpS1200.summary.includes("札幌個別距離厳選")) {
+      c65Failures.push("札幌芝1200統合summaryに札幌個別距離厳選タグが無い")
+    }
+
+  if (c65Failures.length === 0) {
+      c65Details.push(
+        `札幌個別距離厳選16条件実装OK（中央10場計129条件・place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複4件（S1200_TRIO1/2・S1800_TRIO1・S2000_TRIO1） ／ IDs=${sapporoRuleIds.join(",")} ／ lv=${cacheVer65}`
+      )
+    }
+  }
+  results.push({
+    id: "65",
+    title: "【ロック追加21】札幌個別距離厳選16条件・全10場129条件完遂・未来リーク除外・lv=59",
+    passed: c65Failures.length === 0,
+    details: c65Details,
+    failures: c65Failures,
   })
 
   // --- 結果出力 ---

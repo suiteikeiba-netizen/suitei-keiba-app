@@ -924,6 +924,23 @@ function niigataMeetOpen(race: Pick<UpcomingRace, "meetingDay">) {
   return (race.meetingDay ?? 99) <= 3
 }
 
+function sapporoMonthMeet(race: Pick<UpcomingRace, "meetingDate" | "id">) {
+  const m = fukushimaRaceMonth(race)
+  return m === 7 || m === 8
+}
+
+function pitPrevRunningStyleIs(
+  horse: UpcomingHorse,
+  pitPrevRunningStyleByNumber: ReadonlyMap<number, RunningStyle | null> | undefined,
+  style: RunningStyle
+) {
+  return kokuraPitPrevRunningStyle(horse, pitPrevRunningStyleByNumber) === style
+}
+
+function isJockeyTen(horse: UpcomingHorse) {
+  return horse.rideStreak === "テン乗り"
+}
+
 /** 前走PCI3相当（厳密PIT prevPci・当走pciは不使用） */
 function fukushimaPrevPci3High(horse: UpcomingHorse) {
   const p = horse.prevPci
@@ -4706,6 +4723,430 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 18. 札幌競馬場（場コード01）個別距離厳選お宝16条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "札幌" && allHorses && allHorses.length >= 1) {
+    const spRefs = allHorses.filter((h) => h.number > 0)
+    const spHorseMap = horseByNumberMap(race.horses)
+    const courseCodeSp = parseCourseCodeFromRaceLabel(race.label)
+    const goingSp = (race.trackCondition ?? "").trim()
+
+    const addSapporoPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    if (race.surface === "ダート" && race.distance === 1000) {
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.gate >= 7 &&
+          horse.gate <= 8 &&
+          winOddsBand3_7(ref.odds) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_D1000_WIN1",
+          "単勝",
+          "札幌・ダ1000／外枠7-8×単勝3.0-6.9倍（単勝1点）",
+          105.2,
+          86,
+          pickW
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1700) {
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          ref.popularity === 1 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_D1700_WIN1",
+          "単勝",
+          "札幌・ダ1700／中枠4-6×1番人気（単勝1点）",
+          130.7,
+          90,
+          pickW
+        )
+      }
+
+      const axisE = pickKyotoAxisByPopularity(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.gate >= 7 && horse.gate <= 8 && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisE) {
+        const partnersE = pickKyotoPartners(
+          spRefs,
+          spHorseMap,
+          axisE.ref.number,
+          (ref) => winOddsBand3_7(ref.odds) && ref.popularity > 2,
+          5
+        )
+        const eTickets = kyotoExactaTickets(axisE, partnersE)
+        if (eTickets.length > 0) {
+          addHit(
+            "SAPPORO_D1700_EXACTA1",
+            "馬単",
+            "札幌・ダ1700／外枠軸×単勝3.0-6.9倍相手（馬単最大5点・パターンB）",
+            170.3,
+            85,
+            eTickets
+          )
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1200) {
+      const cc = courseCodeSp ?? parseCourseCodeFromRaceLabel(race.label)
+      const isBcd = cc === "B" || cc === "C" || cc === "D"
+      if (isBcd && niigataMeetOpen(race)) {
+        const axisT1 = pickKyotoAxisByPopularity(spRefs, spHorseMap, () => true)
+        if (axisT1) {
+          const partnersT1 = pickKyotoPartners(
+            spRefs,
+            spHorseMap,
+            axisT1.ref.number,
+            (ref) => ref.popularity >= 3 && ref.popularity <= 6 && ref.popularity > 2,
+            6
+          )
+          const trioTickets1 = kyotoTrioTickets(axisT1, partnersT1, 15)
+          if (trioTickets1.length > 0) {
+            addHit(
+              "SAPPORO_S1200_TRIO1",
+              "3連複",
+              "札幌・芝1200／B/C/Dコース×開幕週×3-6番人気相手（3連複最大15点・パターンB）",
+              279.7,
+              84,
+              trioTickets1
+            )
+          }
+        }
+      }
+
+      if (niigataMeetOpen(race)) {
+        const axisT2 = pickKyotoAxisByPopularity(spRefs, spHorseMap, () => true)
+        if (axisT2) {
+          const partnersT2 = pickKyotoPartners(
+            spRefs,
+            spHorseMap,
+            axisT2.ref.number,
+            (ref, horse) =>
+              isJockeyTen(horse) &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 6 &&
+              ref.popularity > 2 &&
+              !horse.scratched,
+            6
+          )
+          const trioTickets2 = kyotoTrioTickets(axisT2, partnersT2, 15)
+          if (trioTickets2.length > 0) {
+            addHit(
+              "SAPPORO_S1200_TRIO2",
+              "3連複",
+              "札幌・芝1200／開幕週軸×テン乗り相手×3-6番人気（3連複最大15点・パターンB）",
+              247.6,
+              86,
+              trioTickets2
+            )
+          }
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.rideStreak === "継続2戦目" &&
+          goingSp === "良" &&
+          winOddsBand3_7(ref.odds) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1200_WIN1",
+          "単勝",
+          "札幌・芝1200／継続2戦目×良馬場×単勝3.0-6.9倍（単勝1点）",
+          132.4,
+          88,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.gate >= 7 &&
+          horse.gate <= 8 &&
+          winOddsBand3_7(ref.odds) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1200_PLACE1",
+          "複勝",
+          "札幌・芝1200／外枠7-8×単勝3.0-6.9倍（複勝1点）",
+          116,
+          90,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1500) {
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          kyotoIntervalMid(horse) &&
+          winOddsBand3_7(ref.odds) &&
+          sapporoMonthMeet(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1500_WIN1",
+          "単勝",
+          "札幌・芝1500／中1-3週×単勝3.0-6.9倍×7-8月（単勝1点）",
+          119.7,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 2 &&
+          horse.prevFinish <= 3 &&
+          winOddsBand3_7(ref.odds) &&
+          sapporoMonthMeet(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1500_PLACE1",
+          "複勝",
+          "札幌・芝1500／前走2-3着×単勝3.0-6.9倍×7-8月（複勝1点）",
+          111.9,
+          91,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800) {
+      const cc = courseCodeSp ?? parseCourseCodeFromRaceLabel(race.label)
+      if (cc === "A") {
+        const axisT = pickKyotoAxisByPopularity(spRefs, spHorseMap, () => true)
+        if (axisT) {
+          const partnersT = pickKyotoPartners(
+            spRefs,
+            spHorseMap,
+            axisT.ref.number,
+            (ref, horse) =>
+              isJockeyTen(horse) &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 6 &&
+              ref.popularity > 2 &&
+              !horse.scratched,
+            6
+          )
+          const trioTickets = kyotoTrioTickets(axisT, partnersT, 15)
+          if (trioTickets.length > 0) {
+            addHit(
+              "SAPPORO_S1800_TRIO1",
+              "3連複",
+              "札幌・芝1800／Aコース×テン乗り相手×3-6番人気（3連複最大15点・パターンB）",
+              267.4,
+              84,
+              trioTickets
+            )
+          }
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.interval === "休み明け" &&
+          winOddsBand3_7(ref.odds) &&
+          sapporoMonthMeet(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1800_WIN1",
+          "単勝",
+          "札幌・芝1800／休み明け×単勝3.0-6.9倍×7-8月（単勝1点）",
+          100.3,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          kyotoIntervalMid(horse) &&
+          niigataMeetOpen(race) &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 6 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addSapporoPlaceWin(
+          "SAPPORO_S1800_PLACE1",
+          "複勝",
+          "札幌・芝1800／中1-3週×開幕週×4-6番人気（複勝1点）",
+          112.3,
+          89,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      const axisT = pickKyotoAxisByPopularity(
+        spRefs,
+        spHorseMap,
+        (ref, horse) => horse.prevFinish === 1 && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisT) {
+        const partnersT = pickKyotoPartners(
+          spRefs,
+          spHorseMap,
+          axisT.ref.number,
+          (ref, horse) =>
+            pitPrevRunningStyleIs(horse, pitPrevRunningStyleByNumber, "差し") &&
+            ref.popularity >= 3 &&
+            ref.popularity <= 12 &&
+            ref.popularity > 2 &&
+            !horse.scratched,
+          6
+        )
+        const trioTickets = kyotoTrioTickets(axisT, partnersT, 12)
+        if (trioTickets.length > 0) {
+          addHit(
+            "SAPPORO_S2000_TRIO1",
+            "3連複",
+            "札幌・芝2000／前走1着軸×前走脚質差し相手×3-12番人気（3連複最大12点・パターンB）",
+            123.6,
+            83,
+            trioTickets
+          )
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.rideStreak === "継続2戦目" &&
+          winOddsBand3_7(ref.odds) &&
+          sapporoMonthMeet(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_S2000_WIN1",
+          "単勝",
+          "札幌・芝2000／継続2戦目×単勝3.0-6.9倍×7-8月（単勝1点）",
+          146.7,
+          87,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          niigataMeetOpen(race) &&
+          isKyotoPrevSlowPace(horse) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addSapporoPlaceWin(
+          "SAPPORO_S2000_PLACE1",
+          "複勝",
+          "札幌・芝2000／中枠×開幕週×前走スローペース（複勝1点）",
+          113.8,
+          88,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2600) {
+      const pickW = pickBestKyotoCandidate(
+        spRefs,
+        spHorseMap,
+        (ref, horse) =>
+          horse.distanceChange === "距離延長" &&
+          resolveTrainerCenter(horse.trainer) === "栗東" &&
+          goingSp === "良" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addSapporoPlaceWin(
+          "SAPPORO_S2600_WIN1",
+          "単勝",
+          "札幌・芝2600／距離延長×栗東×良馬場（単勝1点）",
+          119.4,
+          82,
+          pickW
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -4763,6 +5204,7 @@ export function buildCertaintyGuardedSelection(args: {
   const hasTokyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("TOKYO_"))
   const hasNiigataTreasure = selectedRules.some((r) => r.ruleId.startsWith("NIIGATA_"))
   const hasHakodateTreasure = selectedRules.some((r) => r.ruleId.startsWith("HAKODATE_"))
+  const hasSapporoTreasure = selectedRules.some((r) => r.ruleId.startsWith("SAPPORO_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
@@ -4773,6 +5215,7 @@ export function buildCertaintyGuardedSelection(args: {
   if (hasTokyoTreasure) venueTreasureParts.push("東京")
   if (hasNiigataTreasure) venueTreasureParts.push("新潟")
   if (hasHakodateTreasure) venueTreasureParts.push("函館")
+  if (hasSapporoTreasure) venueTreasureParts.push("札幌")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""

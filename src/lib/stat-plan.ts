@@ -1301,6 +1301,7 @@ function guardStatBoardOutput(
     const isTokyoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("東京個別距離厳選")
     const isNiigataDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("新潟個別距離厳選")
     const isHakodateDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("函館個別距離厳選")
+    const isSapporoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("札幌個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
@@ -1316,6 +1317,7 @@ function guardStatBoardOutput(
           isTokyoDistanceCertainty ||
           isNiigataDistanceCertainty ||
           isHakodateDistanceCertainty ||
+          isSapporoDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))
