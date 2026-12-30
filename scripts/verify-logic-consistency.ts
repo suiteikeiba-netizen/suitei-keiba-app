@@ -9752,6 +9752,228 @@ async function main() {
     failures: c63Failures,
   })
 
+  // --- チェック64（ロック追加20）：函館個別距離厳選14条件・未来リーク除外・候補JSON完全一致・lv=58ロック ---
+  const c64Failures: string[] = []
+  const c64Details: string[] = []
+  {
+    const zbSrc64 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc64 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const panelSrc64 = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
+    const cacheVer64 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const ver58Path = resolve(root, "scripts/output/hakodate-ver58-candidates.json")
+    const ver58 = JSON.parse(readFileSync(ver58Path, "utf8")) as {
+      candidates: { conditionId: string }[]
+    }
+    const hakodateRuleIds = ver58.candidates.map((c) => c.conditionId).sort()
+    if (hakodateRuleIds.length !== 14) {
+      c64Failures.push(`hakodate-ver58-candidates.json の候補数が14ではない (${hakodateRuleIds.length})`)
+    }
+    for (const rid of hakodateRuleIds) {
+      if (!zbSrc64.includes(`"${rid}"`)) {
+        c64Failures.push(`zero-base-engine.ts に函館厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const hkBlockStart = zbSrc64.indexOf("函館競馬場（場コード02）")
+    if (hkBlockStart < 0) {
+      c64Failures.push("函館お宝ブロックが見つからない")
+    } else {
+      const hkBlock = zbSrc64.slice(hkBlockStart, hkBlockStart + 14000)
+      if (hkBlock.includes("horse.runningStyle") || hkBlock.includes("cur_style")) {
+        c64Failures.push("函館お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (hkBlock.includes("place_odds")) {
+        c64Failures.push("函館お宝ブロックに place_odds 参照が混入している")
+      }
+    }
+    if (!spSrc64.includes("isHakodateDistanceCertainty") || !spSrc64.includes("函館個別距離厳選")) {
+      c64Failures.push("stat-plan.ts に函館個別距離厳選の印免除ガードがない")
+    }
+    if (!zbSrc64.includes("hasHakodateTreasure") || !zbSrc64.includes('venueTreasureParts.push("函館")')) {
+      c64Failures.push("zero-base-engine.ts に函館個別距離厳選サマリ連動（hasHakodateTreasure）がない")
+    }
+    if (Number(cacheVer64) < 58) {
+      c64Failures.push(`キャッシュバージョンが58未満 (${cacheVer64})`)
+    }
+    const zbHkIds = [...zbSrc64.matchAll(/"(HAKODATE_[A-Z0-9_]+)"/g)].map((m) => m[1]!)
+    const uniqHk = [...new Set(zbHkIds)].sort()
+    for (const rid of hakodateRuleIds) {
+      if (!uniqHk.includes(rid)) {
+        c64Failures.push(`エンジン登録IDと候補JSONが不一致 (${rid})`)
+      }
+    }
+    if (uniqHk.length !== 14) {
+      c64Failures.push(`エンジン内HAKODATE_ルール数が14ではない (${uniqHk.length})`)
+    }
+    if (!panelSrc64.includes("乾坤一擲")) {
+      c64Failures.push("stat-plan-panel.tsx の3連系限定「乾坤一擲」バッジ連動が破損している")
+    }
+
+    const hHkD1700 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `函ダ17-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 3.5 + i * 0.8,
+        interval: i === 2 ? "連闘" : "中2週",
+        gate: i >= 3 && i <= 8 ? i - 2 : i + 1,
+      })
+    )
+    const rHkD1700 = makeRace(hHkD1700, {
+      id: "2026-06-28|函館|11",
+      meetingDate: "2026-06-28",
+      meetingDay: 2,
+      venue: "函館",
+      surface: "ダート",
+      distance: 1700,
+      trackCondition: "稍重",
+      label: "15:40 検証 || 3歳未勝利 ||  || 曇 ||  || A",
+    })
+    const allHkD1700 = hHkD1700.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resHkD1700 = buildCertaintyGuardedSelection({
+      race: rHkD1700,
+      upsetTier: "中波乱",
+      markHorses: allHkD1700.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allHkD1700,
+    })
+    const trioHkD1700 = resHkD1700.rulesHit.find((h) => h.ruleId === "HAKODATE_D1700_TRIO1")
+    if (!trioHkD1700 || trioHkD1700.tickets.length < 1 || trioHkD1700.tickets.length > 15) {
+      c64Failures.push("函館ダ1700・3連複（HAKODATE_D1700_TRIO1）の実動作検証に失敗")
+    }
+    if (trioHkD1700 && trioHkD1700.kind !== "3連複") {
+      c64Failures.push("HAKODATE_D1700_TRIO1 が3連複券種ではない（乾坤一擲連動要件）")
+    }
+
+    const hHkS1800 = Array.from({ length: 12 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `函芝18-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 4 + i * 0.7,
+        gate: i < 6 ? 2 : 7,
+        trainer: i === 1 ? "友道康夫" : "美浦検証",
+      })
+    )
+    const rHkS1800 = makeRace(hHkS1800, {
+      id: "2026-07-05|函館|10",
+      meetingDate: "2026-07-05",
+      meetingDay: 3,
+      venue: "函館",
+      surface: "芝",
+      distance: 1800,
+      label: "15:30 検証 || 3歳未勝利 ||  || 晴 ||  || B",
+    })
+    const allHkS1800 = hHkS1800.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resHkS1800 = buildCertaintyGuardedSelection({
+      race: rHkS1800,
+      upsetTier: "中波乱",
+      markHorses: allHkS1800.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allHkS1800,
+    })
+    const trioHkS1800 = resHkS1800.rulesHit.find((h) => h.ruleId === "HAKODATE_S1800_TRIO1")
+    if (!trioHkS1800 || trioHkS1800.tickets.length < 1 || trioHkS1800.tickets.length > 15) {
+      c64Failures.push("函館芝1800・3連複（HAKODATE_S1800_TRIO1）の実動作検証に失敗")
+    }
+
+    const hHkS2600 = Array.from({ length: 14 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `函芝26-${i + 1}`,
+        popularity: i + 1,
+        winOdds: 5 + i * 0.6,
+        gate: i === 4 ? 5 : i < 4 ? i + 1 : 7,
+      })
+    )
+    const rHkS2600 = makeRace(hHkS2600, {
+      id: "2026-07-12|函館|12",
+      meetingDate: "2026-07-12",
+      meetingDay: 1,
+      venue: "函館",
+      surface: "芝",
+      distance: 2600,
+      label: "16:00 検証 || 3歳未勝利 ||  || 晴 ||  || C",
+    })
+    const allHkS2600 = hHkS2600.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const resHkS2600 = buildCertaintyGuardedSelection({
+      race: rHkS2600,
+      upsetTier: "中波乱",
+      markHorses: allHkS2600.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allHkS2600,
+    })
+    const trioHkS2600 = resHkS2600.rulesHit.find((h) => h.ruleId === "HAKODATE_S2600_TRIO1")
+    if (!trioHkS2600 || trioHkS2600.tickets.length < 1 || trioHkS2600.tickets.length > 12) {
+      c64Failures.push("函館芝2600・3連複（HAKODATE_S2600_TRIO1）の実動作検証に失敗")
+    }
+
+    const mergedHkTickets = [...resHkD1700.tickets, ...resHkS1800.tickets, ...resHkS2600.tickets]
+    if (mergedHkTickets.length > 25) {
+      c64Failures.push("函館統合スモークで買い目が25点を超過している")
+    }
+    if (resHkD1700.active && trioHkD1700 && !resHkD1700.summary.includes("函館個別距離厳選")) {
+      c64Failures.push("函館ダ1700統合summaryに函館個別距離厳選タグが無い")
+    }
+
+    if (c64Failures.length === 0) {
+      c64Details.push(
+        `函館個別距離厳選14条件実装OK（全9場計113条件・place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複でstat-plan連動（D1700/S1800/S2600_TRIO1） ／ IDs=${hakodateRuleIds.join(",")} ／ lv=${cacheVer64}`
+      )
+    }
+  }
+  results.push({
+    id: "64",
+    title: "【ロック追加20】函館個別距離厳選14条件・候補JSON完全一致・未来リーク除外・lv=58",
+    passed: c64Failures.length === 0,
+    details: c64Details,
+    failures: c64Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

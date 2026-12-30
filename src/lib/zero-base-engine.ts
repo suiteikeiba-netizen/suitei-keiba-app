@@ -4317,6 +4317,395 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 17. 函館競馬場（場コード02）個別距離厳選お宝14条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "函館" && allHorses && allHorses.length >= 1) {
+    const hkRefs = allHorses.filter((h) => h.number > 0)
+    const hkHorseMap = horseByNumberMap(race.horses)
+    const courseCodeHk = parseCourseCodeFromRaceLabel(race.label)
+    const goingHk = (race.trackCondition ?? "").trim()
+    const pitPrevL3Hk = (horse: UpcomingHorse): number | null => {
+      const fromMap = pitPrevLast3fSecByNumber?.get(horse.number)
+      if (fromMap !== undefined && fromMap !== null && Number.isFinite(fromMap)) return fromMap
+      return null
+    }
+    const hakodatePrevLast3fSlow = (horse: UpcomingHorse): boolean => {
+      const l3 = pitPrevL3Hk(horse)
+      return l3 !== null && l3 > 35
+    }
+
+    const addHakodatePlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    if (race.surface === "ダート" && race.distance === 1000) {
+      const pickW = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+          hakodatePrevLast3fSlow(horse) &&
+          horse.sex === "牡" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addHakodatePlaceWin(
+          "HAKODATE_D1000_WIN1",
+          "単勝",
+          "函館・ダ1000／前走先行×前走上がり3F35秒超×牡馬（単勝1点）",
+          126.8,
+          84,
+          pickW
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1700) {
+      if (goingHk === "稍重") {
+        const axisT = pickKyotoAxisByPopularity(
+          hkRefs,
+          hkHorseMap,
+          (ref, horse) => horse.interval === "連闘" && !ref.measuredDanger && !ref.completeMinefield
+        )
+        if (axisT) {
+          const partnersT = pickKyotoPartners(
+            hkRefs,
+            hkHorseMap,
+            axisT.ref.number,
+            (ref) => ref.popularity >= 3 && ref.popularity <= 6 && ref.popularity > 2,
+            6
+          )
+          const trioTickets = kyotoTrioTickets(axisT, partnersT, 15)
+          if (trioTickets.length > 0) {
+            addHit(
+              "HAKODATE_D1700_TRIO1",
+              "3連複",
+              "函館・ダ1700／連闘軸×稍重×3-6番人気相手（3連複最大15点・パターンB）",
+              536.2,
+              83,
+              trioTickets
+            )
+          }
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 2 &&
+          horse.prevFinish <= 3 &&
+          winOddsBand3_7(ref.odds) &&
+          horse.age === 3 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addHakodatePlaceWin(
+          "HAKODATE_D1700_WIN1",
+          "単勝",
+          "函館・ダ1700／前走2-3着×単勝3.0-6.9倍×3歳（単勝1点）",
+          118.1,
+          88,
+          pickW
+        )
+      }
+
+      if (isTwoWinClassRace(race)) {
+        const axisE = pickKyotoAxisByPopularity(hkRefs, hkHorseMap, () => isTwoWinClassRace(race))
+        if (axisE) {
+          const partnersE = pickKyotoPartners(
+            hkRefs,
+            hkHorseMap,
+            axisE.ref.number,
+            (ref) => ref.popularity >= 4 && ref.popularity <= 6,
+            5
+          )
+          const eTickets = kyotoExactaTickets(axisE, partnersE)
+          if (eTickets.length > 0) {
+            addHit(
+              "HAKODATE_D1700_EXACTA1",
+              "馬単",
+              "函館・ダ1700／2勝クラス軸×4-6番人気相手（馬単最大5点・パターンB）",
+              102.1,
+              85,
+              eTickets
+            )
+          }
+        }
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1200) {
+      const pickW = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 1 &&
+          horse.gate <= 3 &&
+          winOddsBand3_7(ref.odds) &&
+          horse.sex === "牝" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addHakodatePlaceWin(
+          "HAKODATE_S1200_WIN1",
+          "単勝",
+          "函館・芝1200／枠1-3×単勝3.0-6.9倍×牝馬（単勝1点）",
+          133.9,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+          kyotoIntervalMid(horse) &&
+          horse.rideStreak === "継続2戦目" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addHakodatePlaceWin(
+          "HAKODATE_S1200_PLACE1",
+          "複勝",
+          "函館・芝1200／前走先行×中1-3週×継続2戦目（複勝1点）",
+          102.5,
+          90,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800) {
+      const axisT = pickKyotoAxisByPopularity(hkRefs, hkHorseMap, (ref, horse) => {
+        const center = resolveTrainerCenter(horse.trainer)
+        return center === "栗東" && !ref.measuredDanger && !ref.completeMinefield
+      })
+      if (axisT) {
+        const partnersT = pickKyotoPartners(
+          hkRefs,
+          hkHorseMap,
+          axisT.ref.number,
+          (ref, horse) =>
+            horse.gate >= 1 &&
+            horse.gate <= 3 &&
+            ref.popularity >= 3 &&
+            ref.popularity <= 8 &&
+            ref.popularity > 2 &&
+            !horse.scratched,
+          6
+        )
+        const trioTickets = kyotoTrioTickets(axisT, partnersT, 15)
+        if (trioTickets.length > 0) {
+          addHit(
+            "HAKODATE_S1800_TRIO1",
+            "3連複",
+            "函館・芝1800／栗東軸×枠1-3相手×3-8番人気（3連複最大15点・パターンB）",
+            430,
+            84,
+            trioTickets
+          )
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 1 &&
+          horse.gate <= 3 &&
+          horse.interval === "休み明け" &&
+          horse.sex === "牡" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addHakodatePlaceWin(
+          "HAKODATE_S1800_WIN1",
+          "単勝",
+          "函館・芝1800／枠1-3×休み明け×牡馬（単勝1点）",
+          195.8,
+          82,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) => {
+          const cc = courseCodeHk ?? parseCourseCodeFromRaceLabel(race.label)
+          return (
+            horse.gate >= 1 &&
+            horse.gate <= 3 &&
+            (cc === "B" || cc === "C" || cc === "D") &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addHakodatePlaceWin(
+          "HAKODATE_S1800_PLACE1",
+          "複勝",
+          "函館・芝1800／枠1-3×B/C/Dコース（複勝1点）",
+          115.5,
+          91,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      const pickW = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          isOneWinClassRace(race) &&
+          horse.sex === "牡" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addHakodatePlaceWin(
+          "HAKODATE_S2000_WIN1",
+          "単勝",
+          "函館・芝2000／4-9番人気×1勝クラス×牡馬（単勝1点）",
+          211.2,
+          81,
+          pickW
+        )
+      }
+
+      const axisQ = pickKyotoAxisByPopularity(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) => horse.prevFinish === 1 && !ref.measuredDanger && !ref.completeMinefield
+      )
+      if (axisQ) {
+        const partnersQ = pickKyotoPartners(
+          hkRefs,
+          hkHorseMap,
+          axisQ.ref.number,
+          (ref) => winOddsBand7_15(ref.odds),
+          5
+        )
+        const qTickets = kyotoQuinellaTickets(axisQ, partnersQ)
+        if (qTickets.length > 0) {
+          addHit(
+            "HAKODATE_S2000_QUINELLA1",
+            "馬連",
+            "函館・芝2000／前走1着軸×単勝7.0-14.9倍相手（馬連最大5点・パターンB）",
+            115.4,
+            85,
+            qTickets
+          )
+        }
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addHakodatePlaceWin(
+          "HAKODATE_S2000_PLACE1",
+          "複勝",
+          "函館・芝2000／枠4-6×4-9番人気（複勝1点）",
+          100.5,
+          89,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2600) {
+      const axisT = pickKyotoAxisByPopularity(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield
+      )
+      if (axisT && niigataMeetOpen(race)) {
+        const partnersT = pickKyotoPartners(
+          hkRefs,
+          hkHorseMap,
+          axisT.ref.number,
+          (ref) => ref.popularity >= 3 && ref.popularity <= 12 && ref.popularity > 2,
+          6
+        )
+        const trioTickets = kyotoTrioTickets(axisT, partnersT, 12)
+        if (trioTickets.length > 0) {
+          addHit(
+            "HAKODATE_S2600_TRIO1",
+            "3連複",
+            "函館・芝2600／枠4-6軸×開幕週×3-12番人気相手（3連複最大12点・パターンB）",
+            220.7,
+            83,
+            trioTickets
+          )
+        }
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        hkRefs,
+        hkHorseMap,
+        (ref, horse) =>
+          goingHk === "良" &&
+          isOneWinClassRace(race) &&
+          horse.sex === "牡" &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addHakodatePlaceWin(
+          "HAKODATE_S2600_PLACE1",
+          "複勝",
+          "函館・芝2600／良馬場×1勝クラス×牡馬（複勝1点）",
+          108.5,
+          88,
+          pickP
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -4373,6 +4762,7 @@ export function buildCertaintyGuardedSelection(args: {
   const hasFukushimaTreasure = selectedRules.some((r) => r.ruleId.startsWith("FUKUSHIMA_"))
   const hasTokyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("TOKYO_"))
   const hasNiigataTreasure = selectedRules.some((r) => r.ruleId.startsWith("NIIGATA_"))
+  const hasHakodateTreasure = selectedRules.some((r) => r.ruleId.startsWith("HAKODATE_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
@@ -4382,6 +4772,7 @@ export function buildCertaintyGuardedSelection(args: {
   if (hasFukushimaTreasure) venueTreasureParts.push("福島")
   if (hasTokyoTreasure) venueTreasureParts.push("東京")
   if (hasNiigataTreasure) venueTreasureParts.push("新潟")
+  if (hasHakodateTreasure) venueTreasureParts.push("函館")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
