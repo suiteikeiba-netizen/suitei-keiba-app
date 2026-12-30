@@ -1297,6 +1297,7 @@ function guardStatBoardOutput(
     const isKokuraDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("小倉個別距離厳選")
     const isHanshinDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("阪神個別距離厳選")
     const isChukyoDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("中京個別距離厳選")
+    const isFukushimaDistanceCertainty = isCertaintyGuarded && aiPlan.summary.includes("福島個別距離厳選")
 
     if (!needsRebuild) {
       for (const num of allNumbers) {
@@ -1308,6 +1309,7 @@ function guardStatBoardOutput(
           isKokuraDistanceCertainty ||
           isHanshinDistanceCertainty ||
           isChukyoDistanceCertainty ||
+          isFukushimaDistanceCertainty ||
           (sig !== undefined &&
             sig.mark !== null &&
             (PARTNER_MARKS.includes(sig.mark) || (expectedGraded && sig.mark === "×")))

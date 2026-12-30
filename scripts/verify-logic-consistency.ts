@@ -9305,6 +9305,127 @@ async function main() {
     failures: c60Failures,
   })
 
+  // --- チェック61（ロック追加17）：福島個別距離厳選12条件・未来リーク除外・lv=55ロック ---
+  const c61Failures: string[] = []
+  const c61Details: string[] = []
+  {
+    const zbSrc61 = readFileSync(resolve(root, "src/lib/zero-base-engine.ts"), "utf8")
+    const spSrc61 = readFileSync(resolve(root, "src/lib/stat-plan.ts"), "utf8")
+    const cacheVer61 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const ver55Path = resolve(root, "scripts/output/fukushima-ver55-candidates.json")
+    const ver55 = JSON.parse(readFileSync(ver55Path, "utf8")) as {
+      candidates: { conditionId: string }[]
+    }
+    const fukushimaRuleIds = ver55.candidates.map((c) => c.conditionId).sort()
+    if (fukushimaRuleIds.length !== 12) {
+      c61Failures.push(`fukushima-ver55-candidates.json の候補数が12ではない (${fukushimaRuleIds.length})`)
+    }
+    for (const rid of fukushimaRuleIds) {
+      if (!zbSrc61.includes(`"${rid}"`)) {
+        c61Failures.push(`zero-base-engine.ts に福島厳選ルール ${rid} が欠落している`)
+      }
+    }
+    const fsBlockStart = zbSrc61.indexOf("福島競馬場（場コード03）")
+    if (fsBlockStart < 0) {
+      c61Failures.push("福島お宝ブロックが見つからない")
+    } else {
+      const fsBlock = zbSrc61.slice(fsBlockStart, fsBlockStart + 14000)
+      if (fsBlock.includes("horse.runningStyle") || fsBlock.includes("cur_style")) {
+        c61Failures.push("福島お宝ブロックに当走 running_style 参照が混入している")
+      }
+      if (fsBlock.includes("place_odds")) {
+        c61Failures.push("福島お宝ブロックに place_odds 参照が混入している")
+      }
+    }
+    if (!spSrc61.includes("isFukushimaDistanceCertainty") || !spSrc61.includes("福島個別距離厳選")) {
+      c61Failures.push("stat-plan.ts に福島個別距離厳選の印免除ガードがない")
+    }
+    if (Number(cacheVer61) < 55) {
+      c61Failures.push(`キャッシュバージョンが55未満 (${cacheVer61})`)
+    }
+    const zbFukushimaIds = [...zbSrc61.matchAll(/"(FUKUSHIMA_[A-Z0-9_]+)"/g)].map((m) => m[1]!)
+    const uniqFs = [...new Set(zbFukushimaIds)].sort()
+    for (const rid of fukushimaRuleIds) {
+      if (!uniqFs.includes(rid)) {
+        c61Failures.push(`エンジン登録IDと候補JSONが不一致 (${rid})`)
+      }
+    }
+
+    const hFsS2000 = Array.from({ length: 10 }, (_, i) =>
+      makeHorse({
+        number: i + 1,
+        name: `福島芝20-${i + 1}`,
+        popularity: i + 1,
+        winOdds: i === 4 ? 18.0 : 4 + i * 0.5,
+        gate: i === 4 ? 5 : 2,
+        sex: "牡",
+        age: 3,
+        rideStreak: i === 1 || i === 3 ? "継続2戦目" : i === 4 || i === 5 ? "継続2戦目" : "テン乗り",
+        interval: i === 4 ? "中1週" : i === 5 ? "中2週" : i === 6 ? "中3週" : "休み明け",
+      })
+    )
+    const rFsS2000 = makeRace(hFsS2000, {
+      id: "2027-07-12|福島|11",
+      meetingDate: "2027-07-12",
+      venue: "福島",
+      surface: "芝",
+      distance: 2000,
+      label: "15:40 検証 || 3歳未勝利 ||  || 晴 ||  || A",
+    })
+    const allFsS2000 = hFsS2000.map((h, i) => ({
+      number: h.number,
+      label: `${h.number}番`,
+      popularity: i + 1,
+      odds: h.winOdds,
+      evWin: 92,
+      evPlace: 101,
+      pWin: 0.09,
+      pPlace: 0.3,
+      coldCount: 0,
+      hotCount: 0,
+      measuredDanger: false,
+      completeMinefield: false,
+      mark: (i < 6 ? (["◎", "○", "▲", "☆", "△", "×"] as const)[i] : null),
+      favRiskCount: 0,
+      midBoostCount: 0,
+    }))
+    const pitFs = new Map<number, "先行">([[2, "先行"]])
+    const resFsS2000 = buildCertaintyGuardedSelection({
+      race: rFsS2000,
+      upsetTier: "中波乱",
+      markHorses: allFsS2000.slice(0, 6).map((x) => ({ ...x, mark: x.mark! })),
+      allHorses: allFsS2000,
+      pitPrevRunningStyleByNumber: pitFs,
+    })
+    const trioFs = resFsS2000.rulesHit.find((h) => h.ruleId === "FUKUSHIMA_S2000_TRIO3_1")
+    if (!trioFs || trioFs.tickets.length < 1 || trioFs.tickets.length > 10) {
+      c61Failures.push("福島芝2000・3連複（FUKUSHIMA_S2000_TRIO3_1）の実動作検証に失敗")
+    }
+    const winFs = resFsS2000.rulesHit.find((h) => h.ruleId === "FUKUSHIMA_S2000_WIN1")
+    if (!winFs || winFs.tickets.length !== 1) {
+      c61Failures.push("福島芝2000・単勝（FUKUSHIMA_S2000_WIN1）の実動作検証に失敗")
+    }
+    if (resFsS2000.tickets.length > 25) {
+      c61Failures.push("福島統合レースで買い目が25点を超過している")
+    }
+    if (resFsS2000.active && !resFsS2000.summary.includes("福島個別距離厳選")) {
+      c61Failures.push("福島統合summaryに福島個別距離厳選タグが無い")
+    }
+
+    if (c61Failures.length === 0) {
+      c61Details.push(
+        `福島個別距離厳選12条件実装OK（全6場計67条件・place_odds不使用・当走脚質不使用） ／ 乾坤一擲は3連複でstat-plan連動 ／ IDs=${fukushimaRuleIds.join(",")} ／ lv=${cacheVer61}`
+      )
+    }
+  }
+  results.push({
+    id: "61",
+    title: "【ロック追加17】福島個別距離厳選12条件・候補JSON完全一致・lv=55",
+    passed: c61Failures.length === 0,
+    details: c61Details,
+    failures: c61Failures,
+  })
+
   // --- 結果出力 ---
   let failedCount = 0
   console.log("【自動ロジック整合性チェック結果】")

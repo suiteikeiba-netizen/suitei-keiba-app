@@ -881,6 +881,37 @@ function isKyotoPrevSlowPace(horse: UpcomingHorse): boolean {
   return typeof rpci === "number" && Number.isFinite(rpci) && rpci < 48.0
 }
 
+function fukushimaRaceMonth(race: Pick<UpcomingRace, "meetingDate" | "id">): number | null {
+  const d = race.meetingDate?.length >= 7 ? race.meetingDate : (race.id.split("|")[0] ?? "")
+  if (d.length < 7) return null
+  const m = Number.parseInt(d.slice(5, 7), 10)
+  return Number.isFinite(m) ? m : null
+}
+
+function fukushimaMonthAutumn(race: Pick<UpcomingRace, "meetingDate" | "id">) {
+  const m = fukushimaRaceMonth(race)
+  return m !== null && m >= 10 && m <= 12
+}
+
+function fukushimaMonthSpring(race: Pick<UpcomingRace, "meetingDate" | "id">) {
+  const m = fukushimaRaceMonth(race)
+  return m !== null && m >= 4 && m <= 6
+}
+
+/** 前走PCI3相当（厳密PIT prevPci・当走pciは不使用） */
+function fukushimaPrevPci3High(horse: UpcomingHorse) {
+  const p = horse.prevPci
+  return typeof p === "number" && Number.isFinite(p) && p >= 52
+}
+
+function fukushimaPrevLast3fSlow(
+  horse: UpcomingHorse,
+  pitPrevLast3fSecByNumber: ReadonlyMap<number, number | null> | undefined
+) {
+  const v = pitPrevLast3fSecByNumber?.get(horse.number) ?? null
+  return typeof v === "number" && Number.isFinite(v) && v > 35.0
+}
+
 function pickKyotoAxisByPopularity(
   refs: readonly CertaintyHorseRef[],
   horseMap: Map<number, UpcomingHorse>,
@@ -3065,6 +3096,343 @@ export function buildCertaintyGuardedSelection(args: {
     }
   }
 
+  // --- 14. 福島競馬場（場コード03）個別距離厳選お宝12条件（発走前特徴量のみ・当走脚質不使用） ---
+  if (race.venue === "福島" && allHorses && allHorses.length >= 1) {
+    const fsRefs = allHorses.filter((h) => h.number > 0)
+    const fsHorseMap = horseByNumberMap(race.horses)
+    const courseCodeFs = parseCourseCodeFromRaceLabel(race.label)
+    const goingFs = race.trackCondition
+    const cushionFs = race.cushionValue
+
+    const addFukushimaPlaceWin = (
+      ruleId: string,
+      kind: "単勝" | "複勝",
+      label: string,
+      trimmedRoi: number,
+      stabilityScore: number,
+      pick: KyotoCandidatePick
+    ) => {
+      addHit(ruleId, kind, label, trimmedRoi, stabilityScore, [
+        { kind, horses: [pick.ref.number], text: `${kind} ${pick.ref.label}` },
+      ])
+    }
+
+    if (race.surface === "芝" && race.distance === 2000) {
+      const dangerRideCont2 = fsRefs.some((ref) => {
+        if (ref.popularity > 2 || ref.measuredDanger || ref.completeMinefield) return false
+        const horse = fsHorseMap.get(ref.number)
+        return Boolean(horse && horse.rideStreak === "継続2戦目")
+      })
+      if (dangerRideCont2) {
+        const axisT = pickKyotoAxisByPopularity(
+          fsRefs,
+          fsHorseMap,
+          (ref, horse) =>
+            horse.rideStreak === "継続2戦目" &&
+            ref.popularity >= 4 &&
+            ref.popularity <= 9 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+        )
+        if (axisT) {
+          const partnersT = pickKyotoPartners(
+            fsRefs,
+            fsHorseMap,
+            axisT.ref.number,
+            (ref, horse) =>
+              kyotoIntervalMid(horse) &&
+              ref.popularity >= 3 &&
+              ref.popularity <= 8 &&
+              ref.popularity > 2 &&
+              !horse.scratched,
+            5
+          )
+          const trioTickets = kyotoTrioTickets(axisT, partnersT, 10)
+          if (trioTickets.length > 0) {
+            addHit(
+              "FUKUSHIMA_S2000_TRIO3_1",
+              "3連複",
+              "福島・芝2000／危険1-2人気除外×継続2戦目軸×中1-3週相手（3連複最大10点・パターンC）",
+              342.9,
+              72,
+              trioTickets
+            )
+          }
+        }
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          horse.sex === "牡" &&
+          horse.age === 3 &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S2000_WIN1",
+          "単勝",
+          "福島・芝2000／枠4-6×牡×3歳（単勝1点）",
+          257.4,
+          88,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) => {
+          const cc = courseCodeFs ?? parseCourseCodeFromRaceLabel(race.label)
+          return (
+            cc === "A" &&
+            winOddsBand7_15(ref.odds) &&
+            horse.age >= 4 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S2000_PLACE2",
+          "複勝",
+          "福島・芝2000／Aコース×単勝7.0-14.9倍×4歳以上（複勝1点）",
+          149.0,
+          94,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 2600) {
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          horse.gate >= 4 &&
+          horse.gate <= 6 &&
+          horse.distanceChange === "距離延長" &&
+          fukushimaMonthAutumn(race) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S2600_WIN1",
+          "単勝",
+          "福島・芝2600／枠4-6×距離延長×開催10-12月（単勝1点）",
+          341.9,
+          86,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          typeof cushionFs === "number" &&
+          Number.isFinite(cushionFs) &&
+          cushionFs < 10.0 &&
+          ref.popularity >= 4 &&
+          ref.popularity <= 6 &&
+          horse.age >= 4,
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S2600_PLACE4",
+          "複勝",
+          "福島・芝2600／クッション10.0未満×4-6番人気×4歳以上（複勝1点）",
+          117.3,
+          92,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1800) {
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          ref.popularity >= 4 &&
+          ref.popularity <= 9 &&
+          winOddsBand15_30(ref.odds) &&
+          isKyotoPrevSlowPace(horse) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S1800_WIN1",
+          "単勝",
+          "福島・芝1800／4-9番人気×単勝15.0-29.9倍×前走スローペース（単勝1点）",
+          221.7,
+          84,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) => {
+          const cc = courseCodeFs ?? parseCourseCodeFromRaceLabel(race.label)
+          return (
+            (cc === "B" || cc === "C" || cc === "D") &&
+            winOddsBand7_15(ref.odds) &&
+            horse.sex === "牝" &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S1800_PLACE1",
+          "複勝",
+          "福島・芝1800／B/C/Dコース×単勝7.0-14.9倍×牝馬（複勝1点）",
+          144.1,
+          93,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "芝" && race.distance === 1200) {
+      const pickP = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          horse.rideStreak === "継続2戦目" &&
+          fukushimaPrevLast3fSlow(horse, pitPrevLast3fSecByNumber) &&
+          fukushimaMonthSpring(race),
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S1200_PLACE1",
+          "複勝",
+          "福島・芝1200／継続2戦目×前走上がり3F35秒超×開催4-6月（複勝1点）",
+          167.7,
+          91,
+          pickP
+        )
+      }
+
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return (
+            horse.distanceChange === "距離短縮" &&
+            kyotoIntervalMid(horse) &&
+            center === "栗東" &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_S1200_WIN3",
+          "単勝",
+          "福島・芝1200／距離短縮×中1-3週×栗東（単勝1点）",
+          150.3,
+          83,
+          pickW
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1700) {
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          kokuraIsPrevSenko(horse, pitPrevRunningStyleByNumber) &&
+          goingFs === "良" &&
+          fukushimaPrevPci3High(horse) &&
+          !ref.measuredDanger &&
+          !ref.completeMinefield,
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_D1700_WIN1",
+          "単勝",
+          "福島・ダ1700／前走先行×良×前走PCI3高（単勝1点）",
+          246.9,
+          85,
+          pickW
+        )
+      }
+
+      const pickP = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) =>
+          horse.prevFinish !== null &&
+          horse.prevFinish >= 4 &&
+          horse.prevFinish <= 9 &&
+          horse.rideStreak === "継続2戦目" &&
+          goingFs === "稍重",
+        (r) => r.pPlace
+      )
+      if (pickP) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_D1700_PLACE2",
+          "複勝",
+          "福島・ダ1700／前走4-9着×継続2戦目×稍重（複勝1点）",
+          155.6,
+          90,
+          pickP
+        )
+      }
+    }
+
+    if (race.surface === "ダート" && race.distance === 1150) {
+      const pickW = pickBestKyotoCandidate(
+        fsRefs,
+        fsHorseMap,
+        (ref, horse) => {
+          const center = resolveTrainerCenter(horse.trainer)
+          return (
+            center === "美浦" &&
+            winOddsBand7_15(ref.odds) &&
+            horse.age >= 4 &&
+            !ref.measuredDanger &&
+            !ref.completeMinefield
+          )
+        },
+        (r) => r.pWin
+      )
+      if (pickW) {
+        addFukushimaPlaceWin(
+          "FUKUSHIMA_D1150_WIN1",
+          "単勝",
+          "福島・ダ1150／美浦×単勝7.0-14.9倍×4歳以上（単勝1点）",
+          202.8,
+          82,
+          pickW
+        )
+      }
+    }
+  }
+
   if (hits.length === 0) {
     return {
       active: false,
@@ -3118,12 +3486,14 @@ export function buildCertaintyGuardedSelection(args: {
   const hasKokuraTreasure = selectedRules.some((r) => r.ruleId.startsWith("KOKURA_"))
   const hasHanshinTreasure = selectedRules.some((r) => r.ruleId.startsWith("HANSHIN_"))
   const hasChukyoTreasure = selectedRules.some((r) => r.ruleId.startsWith("CHUKYO_"))
+  const hasFukushimaTreasure = selectedRules.some((r) => r.ruleId.startsWith("FUKUSHIMA_"))
   const venueTreasureParts: string[] = []
   if (hasKyotoTreasure) venueTreasureParts.push("京都")
   if (hasNakayamaTreasure) venueTreasureParts.push("中山")
   if (hasKokuraTreasure) venueTreasureParts.push("小倉")
   if (hasHanshinTreasure) venueTreasureParts.push("阪神")
   if (hasChukyoTreasure) venueTreasureParts.push("中京")
+  if (hasFukushimaTreasure) venueTreasureParts.push("福島")
   const venueTreasureTag =
     venueTreasureParts.length > 0 ? `・${venueTreasureParts.join("・")}個別距離厳選含む` : ""
   const capTag = capResult.capped ? `・確率順${CERTAINTY_MAX_POINTS_PER_RACE}点上限適用` : ""
