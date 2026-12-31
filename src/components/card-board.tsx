@@ -28,7 +28,7 @@ import {
   type PlanRoiRace,
   type StatBoard,
 } from "@/lib/stat-plan"
-import { buildForecast, selectMarks } from "@/lib/forecast"
+import { buildForecast, chaosLevelFromUpsetTier, resolvePublicUpsetTier, selectMarks } from "@/lib/forecast"
 import { applyVenueDistanceSixMarkHybrid } from "@/lib/venue-distance-hybrid-marks"
 import type { ComputedRaceAnalysis } from "@/lib/race-analysis"
 import { buildRaceLockStatus, formatJstTimeHHMM, type RaceLockStatus } from "@/lib/race-lock"
@@ -109,6 +109,8 @@ const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) =
     </div>
   ),
 })
+
+const LIVE_LEGACY_PEDIGREE_UI_CUTOFF = "2027-01-04"
 
 const RANK_CLASS: Record<CardRank, string> = {
   S: "bg-[#f4e4b3] text-[#6d5316]",
@@ -1679,6 +1681,11 @@ function pushRaceHistory(id: string) {
     if (!shouldRecomputeEvaluated && currentAnalysis?.diagnosis) return currentAnalysis.diagnosis
     return diagnoses.get(race.id) ?? diagnoseField(race, evaluated, recent)
   }, [currentAnalysis, diagnoses, evaluated, race, recent, shouldRecomputeEvaluated])
+  const publicChaosLevel = useMemo(() => {
+    if (!race || !diagnosis) return diagnosis?.level ?? null
+    const tier = resolvePublicUpsetTier(evaluated, diagnosis, currentAiBundle)
+    return chaosLevelFromUpsetTier(tier)
+  }, [currentAiBundle, diagnosis, evaluated, race])
   const forecast = useMemo(() => {
     if (!race || !diagnosis) return null
     if (!shouldRecomputeEvaluated && currentAnalysis?.forecast) return currentAnalysis.forecast
@@ -2581,7 +2588,7 @@ function pushRaceHistory(id: string) {
                       波乱度診断
                     </h3>
                     <div className="w-24 shrink-0">
-                      <ChaosBadge level={diagnosis.level} />
+                      <ChaosBadge level={publicChaosLevel ?? diagnosis.level} />
                     </div>
                   </div>
                   <span className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-[#B7791F]/35 bg-[#FDF6E7] px-2.5 py-1 text-xs font-semibold text-[#975A16] transition-colors hover:bg-[#FAF0D7]">
@@ -2604,7 +2611,7 @@ function pushRaceHistory(id: string) {
                   波乱度診断
                 </h3>
                 <div className="w-24 shrink-0">
-                  <ChaosBadge level={diagnosis.level} />
+                  <ChaosBadge level={publicChaosLevel ?? diagnosis.level} />
                 </div>
               </div>
             )}
@@ -2889,7 +2896,10 @@ function pushRaceHistory(id: string) {
                           evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0,
                           mark === "▲" || mark === "☆"
                         )
-                        const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
+                        const pedBadgeText =
+                          !horse.scratched && race.meetingDate < LIVE_LEGACY_PEDIGREE_UI_CUTOFF
+                            ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole)
+                            : ""
                         // 柱5：廃止特注バッジ5種はUI出力を完全停止（存続30項目のみ表示）
                         const firstTimeTreasure = evaluation.firstTimeTreasure
                         const firstTimeBadgeText = null as string | null
@@ -3338,10 +3348,10 @@ function pushRaceHistory(id: string) {
                           const minusSum = bd ? bd.minusItems.reduce((s, item) => s + item.points, 0) : 0
                           const tip = bd
                             ? [
-                                `総合実力スコア: ${bd.total}点（基礎AI勝率点 ${bd.aiBasePoints ?? bd.basePoints}点 ＋ モーダル15軸加減点 ${m15Score >= 0 ? `+${m15Score}` : m15Score}点）`,
+                                `AI予測スコア: ${bd.total}点（基礎AI勝率点 ${bd.aiBasePoints ?? bd.basePoints}点 ＋ 環境＆適性補正 ${m15Score >= 0 ? `+${m15Score}` : m15Score}点）`,
                                 ...(m15
                                   ? [
-                                      `純粋モーダル15軸合計点: ${m15.pureScore >= 0 ? `+${m15.pureScore}` : m15.pureScore}点（狙い目${m15.hotCount}件／注意${m15.coldCount}件）`,
+                                      `環境＆適性補正 合計点: ${m15.pureScore >= 0 ? `+${m15.pureScore}` : m15.pureScore}点（狙い目${m15.hotCount}件／注意${m15.coldCount}件）`,
                                       ...m15.items.map((i) => `${i.points > 0 ? `+${i.points}` : i.points}点：${i.label}`),
                                     ]
                                   : []),
@@ -3423,7 +3433,10 @@ function pushRaceHistory(id: string) {
                               evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0,
                               rowMark === "▲" || rowMark === "☆"
                             )
-                            const pedBadgeText = !horse.scratched ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole) : ""
+                            const pedBadgeText =
+                          !horse.scratched && race.meetingDate < LIVE_LEGACY_PEDIGREE_UI_CUTOFF
+                            ? formatPedigreeTurfBadge(pedTurf, isPedSuperHole)
+                            : ""
                             // 柱5：廃止特注バッジ5種はUI出力を完全停止（存続30項目のみ表示）
                             const firstTimeTreasure = evaluation.firstTimeTreasure
                             const firstTimeBadgeText = null as string | null
@@ -3745,10 +3758,10 @@ function pushRaceHistory(id: string) {
                                   <div className="space-y-1.5">
                                     <div className="flex flex-wrap items-center justify-between gap-2">
                                       <span className="font-bold text-[#1B4332]">
-                                        総合実力スコア：{bd.total}点（基礎AI勝率点 {bd.aiBasePoints ?? bd.basePoints}点 ＋ モーダル15軸加減点 {m15Pts >= 0 ? `+${m15Pts}` : m15Pts}点）
+                                        AI予測スコア：{bd.total}点（基礎AI勝率点 {bd.aiBasePoints ?? bd.basePoints}点 ＋ 環境＆適性補正 {m15Pts >= 0 ? `+${m15Pts}` : m15Pts}点）
                                       </span>
                                       <span className="font-bold tabular-nums text-[#14532D]">
-                                        純粋モーダル15軸合計点：{m15Pts >= 0 ? `+${m15Pts}点` : `${m15Pts}点`}（狙い目100%+該当数 {m15?.hotCount ?? 0}件 ／ 注意50%-該当数 {m15?.coldCount ?? 0}件）
+                                        環境＆適性補正 合計点：{m15Pts >= 0 ? `+${m15Pts}点` : `${m15Pts}点`}（狙い目100%+該当数 {m15?.hotCount ?? 0}件 ／ 注意50%-該当数 {m15?.coldCount ?? 0}件）
                                       </span>
                                     </div>
                                     {m15 && m15.items.length > 0 ? (

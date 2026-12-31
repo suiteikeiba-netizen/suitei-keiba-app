@@ -1266,8 +1266,11 @@ async function main() {
     if (!ev1?.scoreBreakdown || !ev2?.scoreBreakdown) {
       c6Failures.push("scoreBreakdown（スコア算出内訳）が生成されていない")
     } else {
-      const profile = resolveCourseProfile(race)
-      if (!ev2.scoreBreakdown.courseProfileLabel?.includes(profile.segmentName) || (ev2.scoreBreakdown.pillars?.length ?? 0) !== 5) {
+      const stage = resolveStageSegment(race)
+      if (
+        !ev2.scoreBreakdown.courseProfileLabel?.includes(`（${stage.id}）`) ||
+        (ev2.scoreBreakdown.pillars?.length ?? 0) !== 5
+      ) {
         c6Failures.push("コース特性別12セグメント5大柱の内訳(courseProfileLabel/pillars)が正しく生成されていない")
       }
       const hasDangerMinus = ev1.scoreBreakdown.minusItems.some((item) => item.label.includes("騎手枠脚質危険"))
@@ -2828,8 +2831,8 @@ async function main() {
     const cardBoardSrc = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
     const statPanelSrc = readFileSync(resolve(root, "src/components/stat-plan-panel.tsx"), "utf8")
     const expTenSrc = readFileSync(resolve(root, "src/components/expectancy-ten.tsx"), "utf8")
-    if (!modalSrc.includes("純粋モーダル15軸合計点") || !cardBoardSrc.includes("純粋モーダル15軸合計点")) {
-      c13Failures.push("horse-detail-modal.tsx または card-board.tsx に純粋モーダル15軸合計点の内訳UIが未実装")
+    if (!modalSrc.includes("環境＆適性補正 合計点") || !cardBoardSrc.includes("環境＆適性補正 合計点")) {
+      c13Failures.push("horse-detail-modal.tsx または card-board.tsx に環境＆適性補正合計点の内訳UIが未実装")
     }
     if (!statPanelSrc.includes("【重賞・統計見送り（参考印のみ公開）】") || !cardBoardSrc.includes("【重賞・統計見送り（参考印のみ公開）】")) {
       c13Failures.push("stat-plan-panel.tsx または card-board.tsx に重賞ハイブリッド見送り表示が未実装")
@@ -10662,8 +10665,8 @@ async function main() {
     ) {
       c69Failures.push("お宝129条件 certaintyPlan 回収率差分が0.0%でない（監査定義違反）")
     }
-    if (Number(cacheVer69) < 63) {
-      c69Failures.push(`キャッシュバージョンが63未満 (${cacheVer69})`)
+    if (Number(cacheVer69) < 64) {
+      c69Failures.push(`キャッシュバージョンが64未満 (${cacheVer69})`)
     }
     const patternAVenues69: Partial<UpcomingRace>[] = [
       { venue: "京都", surface: "芝", distance: 1600, courseLoop: "内" },
@@ -10711,10 +10714,60 @@ async function main() {
   }
   results.push({
     id: "69",
-    title: "【ロック追加25】Ver.61 印選出パターンA・お宝129不変・キャッシュlv=63",
+    title: "【ロック追加25】Ver.61 印選出パターンA・お宝129不変・キャッシュlv=64",
     passed: c69Failures.length === 0,
     details: c69Details,
     failures: c69Failures,
+  })
+
+  // --- チェック70（ロック追加26）：Ver.62 波乱度表示統一・モーダル文言・スマホタブ・lv=64 ---
+  const c70Failures: string[] = []
+  const c70Details: string[] = []
+  {
+    const cacheVer70 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const forecastSrc70 = readFileSync(resolve(root, "src/lib/forecast.ts"), "utf8")
+    const cardSrc70 = readFileSync(resolve(root, "src/lib/card.ts"), "utf8")
+    const modalSrc70 = readFileSync(resolve(root, "src/components/horse-detail-modal.tsx"), "utf8")
+    const labSrc70 = readFileSync(resolve(root, "src/components/lab-profiles.tsx"), "utf8")
+    if (Number(cacheVer70) < 64) {
+      c70Failures.push(`キャッシュバージョンが64未満 (${cacheVer70})`)
+    }
+    if (!forecastSrc70.includes("export function publicChaosBattleLabel")) {
+      c70Failures.push("forecast.ts に publicChaosBattleLabel が無い")
+    }
+    if (!forecastSrc70.includes("ゼロベース新波乱度")) {
+      c70Failures.push("展開予想・券種別basisにゼロベース新波乱度表記が無い")
+    }
+    if (forecastSrc70.includes("（AI波乱度：")) {
+      c70Failures.push("basis/結び文に旧AI波乱度併記（本命戦×高波乱矛盾）が残存")
+    }
+    if (!forecastSrc70.includes("chaosLevelFromUpsetTier(upsetTier)")) {
+      c70Failures.push("buildForecast が ticketRois にゼロベース由来のChaosLevelを渡していない")
+    }
+    if (!cardSrc70.includes("resolveStageSegment")) {
+      c70Failures.push("card.ts の courseProfileLabel が8舞台（S1〜S8）未連動")
+    }
+    if (!modalSrc70.includes("AI予測スコア・環境＆適性補正 内訳")) {
+      c70Failures.push("horse-detail-modal のスコア見出しが未更新")
+    }
+    if (!modalSrc70.includes("LIVE_LEGACY_PEDIGREE_UI_CUTOFF")) {
+      c70Failures.push("芝厳選血統6軸のライブ非表示ガードが無い")
+    }
+    if (!labSrc70.includes("overflow-x-auto") || !labSrc70.includes("スワイプ")) {
+      c70Failures.push("データラボ横タブのスマホ横スクロール調整が無い")
+    }
+    if (c70Failures.length === 0) {
+      c70Details.push(
+        `波乱度表示をゼロベース新波乱度と本命戦／中波乱戦／波乱戦で統一 ／ モーダル8舞台表記・血統6軸ライブ非表示 ／ データラボタブ横スクロール ／ lv=${cacheVer70}`
+      )
+    }
+  }
+  results.push({
+    id: "70",
+    title: "【ロック追加26】Ver.62 UI文言・波乱度表示統一・スマホ視認性・lv=64",
+    passed: c70Failures.length === 0,
+    details: c70Details,
+    failures: c70Failures,
   })
 
   // --- 結果出力 ---

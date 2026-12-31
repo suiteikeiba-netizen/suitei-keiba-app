@@ -73,6 +73,9 @@ const BADGE_CLASS: Record<ValueBadge, string> = {
   様子見: "bg-muted text-muted-foreground",
 }
 
+/** 2027-01-04開幕以降のライブ表示では廃止済み血統6軸ブロックを出さない（過去frozenは据え置き） */
+const LIVE_LEGACY_PEDIGREE_UI_CUTOFF = "2027-01-04"
+
 const MARK_TONE: Record<string, string> = {
   "◎": "text-red-600",
   "〇": "text-blue-600",
@@ -857,17 +860,17 @@ export function HorseDetailModal({
             )}
           </div>
 
-          {/* AI予測スコア算出内訳（2大エンジン：総合実力スコア＆純粋モーダル15軸スコア完全公開） */}
+          {/* AI予測スコア算出内訳（8舞台ゼロベース＋環境＆適性補正） */}
           {evaluation.scoreBreakdown && !horse.scratched ? (
             <div className="rounded-xl border border-[#DCE4DE] bg-[#F8F9F6] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs font-bold tracking-wide text-[#1B4332]">総合実力スコア・純粋モーダル15軸 採点内訳</p>
+                <p className="text-xs font-bold tracking-wide text-[#1B4332]">AI予測スコア・環境＆適性補正 内訳</p>
                 {(() => {
                   const modal15Delta = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown.modal15Points ?? 0
                   const signedDelta = modal15Delta >= 0 ? `+${modal15Delta}` : `${modal15Delta}`
                   return (
                     <span className="text-xs font-bold tabular-nums text-[#1B4332]">
-                      総合実力スコア {evaluation.scoreBreakdown.total}点（基礎点 {evaluation.scoreBreakdown.basePoints}点 ＋ 15軸加減点 {signedDelta}点）
+                      AI予測スコア {evaluation.scoreBreakdown.total}点（基礎AI勝率点 {evaluation.scoreBreakdown.basePoints}点 ＋ 環境＆適性補正 {signedDelta}点）
                     </span>
                   )
                 })()}
@@ -916,7 +919,7 @@ export function HorseDetailModal({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="font-bold text-[#1B4332]">
-                          純粋モーダル15軸合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
+                          環境＆適性補正 合計点：{pureScore >= 0 ? `+${pureScore}点` : `${pureScore}点`}
                         </span>
                         {modalDangerPop ? (
                           <span
@@ -982,7 +985,7 @@ export function HorseDetailModal({
               })()}
               {(() => {
                 const ped = evaluation.pedigreeTurf
-                if (!ped || !ped.eligible) return null
+                if (!ped || !ped.eligible || race.meetingDate >= LIVE_LEGACY_PEDIGREE_UI_CUTOFF) return null
                 const m15Pure = evaluation.modal15?.pureScore ?? evaluation.scoreBreakdown?.modal15Points ?? 0
                 const pedSuperHole = isPedigreeTurfSuperHole(ped, horse, m15Pure, false)
                 const pedBadge = formatPedigreeTurfBadge(ped, pedSuperHole)

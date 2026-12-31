@@ -1332,31 +1332,34 @@ function DashboardShell({
           {switchLab || headerActions ? (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
               {switchLab ? (
-                <div
-                  role="tablist"
-                  aria-label="データラボ"
-                  className="inline-flex max-w-full items-center gap-0.5 rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-0.5 sm:gap-1 sm:p-1"
-                >
-                  {LAB_TABS.map((tab) => {
-                    const selected = labMode === tab.id
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        role="tab"
-                        aria-selected={selected}
-                        onClick={() => switchLab(tab.id)}
-                        className={cn(
-                          "min-h-8 cursor-pointer rounded-full px-1.5 text-[10px] whitespace-nowrap transition-colors sm:min-h-9 sm:px-3 sm:text-sm",
-                          selected
-                            ? "bg-[#1B4332] font-bold text-white shadow-xs"
-                            : "font-medium text-[#4A5568] hover:text-[#1B4332]"
-                        )}
-                      >
-                        {tab.label}
-                      </button>
-                    )
-                  })}
+                <div className="min-w-0 max-w-full flex-1 sm:flex-none">
+                  <div
+                    role="tablist"
+                    aria-label="データラボ"
+                    className="flex max-w-full items-center gap-1 overflow-x-auto overscroll-x-contain rounded-full border border-[#E2E8E4] bg-[#F4F6F3] p-1 [-webkit-overflow-scrolling:touch] [scrollbar-width:thin]"
+                  >
+                    {LAB_TABS.map((tab) => {
+                      const selected = labMode === tab.id
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={selected}
+                          onClick={() => switchLab(tab.id)}
+                          className={cn(
+                            "shrink-0 cursor-pointer rounded-full px-2.5 py-1.5 text-[11px] whitespace-nowrap transition-colors sm:min-h-9 sm:px-3.5 sm:text-sm",
+                            selected
+                              ? "bg-[#1B4332] font-bold text-white shadow-xs"
+                              : "font-medium text-[#4A5568] hover:text-[#1B4332]"
+                          )}
+                        >
+                          {tab.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className="mt-1 text-[10px] font-medium text-[#64748B] sm:hidden">左右にスワイプしてモードを切替</p>
                 </div>
               ) : null}
               {headerActions ? <div className="flex flex-wrap items-center gap-2">{headerActions}</div> : null}

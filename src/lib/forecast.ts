@@ -202,6 +202,31 @@ function effectiveUpsetTier(
   return "高波乱"
 }
 
+/** 画面表示用：ゼロベース新波乱度を旧来の波乱度ラベル（本命戦／中波乱／波乱含み）へ対応付け */
+export function chaosLevelFromUpsetTier(tier: "低波乱" | "中波乱" | "高波乱"): ChaosLevel {
+  if (tier === "低波乱") return "本命戦"
+  if (tier === "中波乱") return "中波乱"
+  return "波乱含み"
+}
+
+/** 展開予想・券種別回収率の見出し用（本命戦／中波乱戦／波乱戦） */
+export function publicChaosBattleLabel(tier: "低波乱" | "中波乱" | "高波乱"): string {
+  if (tier === "低波乱") return "本命戦"
+  if (tier === "中波乱") return "中波乱戦"
+  return "波乱戦"
+}
+
+export function resolvePublicUpsetTier(
+  rows: ScoredHorse[],
+  diagnosis: ChaosDiagnosis,
+  aiPrediction?: RaceAiPredictionBundle | null
+): "低波乱" | "中波乱" | "高波乱" {
+  return (
+    rows.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
+    effectiveUpsetTier(diagnosis, aiPrediction)
+  )
+}
+
 const TAIL_MIN_WIN_PROB = 0.04
 const TAIL_MIN_EXPECTED_ROI = 100
 const AFFINITY_HONMEI = 5
@@ -1939,7 +1964,7 @@ function commentary(
   const marksText = marksInsightParagraph(race, marks, active, pace, preDraw)
 
   const aiFor = buildAiLookup(aiPrediction)
-  const upsetTier = effectiveUpsetTier(diagnosis, aiPrediction)
+  const upsetTier = resolvePublicUpsetTier(rows, diagnosis, aiPrediction)
   const chaosTier = resolveTop2ChaosTier(upsetTier, aiPrediction)
   const rankedByScore = [...active].sort((a, b) => b.evaluation.score - a.evaluation.score || a.horse.number - b.horse.number)
   const scoreTop2 = new Set(rankedByScore.slice(0, 2))
@@ -1991,7 +2016,7 @@ function commentary(
       .map((row) => `${horseRef(row.horse.number, row.horse.name)}（${row.horse.popularity}番人気）`)
       .join("・")}は低回収条件に抵触しており過剰人気の懸念あり。軸には据えず相手評価に留めるのが得策。`
   } else {
-    closing = `${diagnosis.level}（AI波乱度：${upsetTier}）の傾向を踏まえ、展開利が見込める上位印を軸に期待値重視で組み立てたい一戦。`
+    closing = `${publicChaosBattleLabel(upsetTier)}（ゼロベース新波乱度：${upsetTier}）の傾向を踏まえ、展開利が見込める上位印を軸に期待値重視で組み立てたい一戦。`
   }
 
   return [paceText, courseText, hybridPreface, marksText, closing].filter(Boolean).join("")
@@ -2036,7 +2061,7 @@ function ticketRois(
 
   const bandLabel =
     level === "本命戦" ? "1番人気" : level === "中波乱" ? "1〜3番人気" : level === "波乱含み" ? "2〜6番人気" : "4〜9番人気"
-  const basis = `${level}（AI波乱度：${upsetTier}）の傾向に、${pool.scope} ${pool.rows.length}走のうち${bandLabel} ${base.starts}走の単勝回収${win.toFixed(0)}%・複勝回収${place.toFixed(0)}%と、1番人気の勝率${
+  const basis = `${publicChaosBattleLabel(upsetTier)}（ゼロベース新波乱度：${upsetTier}）の傾向に、${pool.scope} ${pool.rows.length}走のうち${bandLabel} ${base.starts}走の単勝回収${win.toFixed(0)}%・複勝回収${place.toFixed(0)}%と、1番人気の勝率${
     favorite.starts > 0 ? `${favorite.winRate.toFixed(0)}%` : "サンプル不足"
   }を重ねて換算しています。`
   return { tickets, best, basis }
@@ -2050,9 +2075,7 @@ export function buildForecast(
   aiPrediction?: RaceAiPredictionBundle | null,
   commentaryHints?: ForecastCommentaryHints
 ): RaceForecast {
-  const upsetTier =
-    rows.find((r) => r.evaluation.zeroBaseChaos)?.evaluation.zeroBaseChaos?.tier ??
-    effectiveUpsetTier(diagnosis, aiPrediction)
+  const upsetTier = resolvePublicUpsetTier(rows, diagnosis, aiPrediction)
   const { coursePci3, courseRpci } = computeCoursePciBaseline(race, entries)
   const baseMarks = selectMarks(rows, aiPrediction, {
     surface: race.surface,
@@ -2073,7 +2096,7 @@ export function buildForecast(
     baseMarks,
     rows.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
   )
-  const priced = ticketRois(race, diagnosis.level, entries, upsetTier)
+  const priced = ticketRois(race, chaosLevelFromUpsetTier(upsetTier), entries, upsetTier)
   return {
     marks,
     commentary: commentary(race, rows, diagnosis, marks, entries, aiPrediction, commentaryHints),

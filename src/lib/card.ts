@@ -4,6 +4,7 @@ import { jockeyCanonicalKey, sameJockeyName } from "@/lib/jockey-name"
 import {
   computeZeroBaseChaosTier,
   computeZeroBaseHorseProbabilities,
+  resolveStageSegment,
   VERIFIED_MODAL15_COLD_AXES,
   VERIFIED_MODAL15_HOT_AXES,
   type ZeroBaseChaosResult,
@@ -159,7 +160,7 @@ const CENTRAL_FOUR_VENUES = new Set(["東京", "中山", "京都", "阪神"])
  * 12セグメント（芝/ダート × 短距離/マイル/中長距離 × 中央4場/ローカル6場）の5大柱ウェイト定義。
  */
 export function resolveCourseProfile(
-  race: Pick<UpcomingRace, "venue" | "surface" | "distance">
+  race: Pick<UpcomingRace, "venue" | "surface" | "distance" | "direction" | "raceName" | "raceCondition" | "gradeCode">
 ): CourseProfile {
   const isTurf = race.surface !== "ダート"
   const isCentral = CENTRAL_FOUR_VENUES.has(race.venue)
@@ -201,11 +202,14 @@ export function resolveCourseProfile(
     .sort((a, b) => b.pct - a.pct)
     .map((item) => `${item.name}${item.pct}%`)
   const focusText = focusParts.length > 0 ? `${focusParts.join("・")}重視` : `AI勝率${Math.round(weights.ai * 100)}%重視`
+  const stage = resolveStageSegment(race)
+  const stageCore = stage.name.includes(":") ? stage.name.split(":")[1]!.trim() : stage.name.trim()
+  const stageHead = `【${stageCore}（${stage.id}）モデル適用】`
 
   return {
     id: `${isTurf ? "turf" : "dirt"}-${distGroup === "短距離" ? "sprint" : distGroup === "マイル" ? "mile" : "long"}-${isCentral ? "central" : "local"}`,
     segmentName,
-    label: `【${segmentName}モデル適用】${focusText}`,
+    label: `${stageHead}${focusText}`,
     weights,
   }
 }
