@@ -1,6 +1,9 @@
 /**
- * Ver.60 全6印ハイブリッド（中央10場56コース）・8舞台本命防衛
+ * Ver.61 印選出パターンA（8舞台ゼロベース selectMarks のみ）
+ * 56コース上書きプロファイルは参照用に温存。表示印の上書きは VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED で制御（お宝経路とは独立）。
  */
+/** false = パターンA（全コース8舞台モデル印）。true = Ver.60相当の56コースハイブリッド上書き。 */
+export const VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED = false
 import type { MarkPick, ForecastMark } from "@/lib/forecast"
 import { MARKS } from "@/lib/forecast"
 import type { CourseLoop, RaceEntry, RunningStyle } from "@/lib/types"
@@ -252,6 +255,7 @@ export function applyVenueDistanceSixMarkHybrid(
   rows: HybridMarkRow[],
   pit?: HybridMarkPit
 ): MarkPick[] {
+  if (!VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED) return marks
   const segmentId = resolveVer54SegmentId(race)
   if (!segmentId) return marks
   const profile = VENUE_DISTANCE_MARK_PROFILES[segmentId]

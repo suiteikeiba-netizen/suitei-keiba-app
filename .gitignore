@@ -64,6 +64,8 @@ next-env.d.ts
 /scripts/fukushima-audit-final-list.ts
 /scripts/venue-distance-audit-segments*.ts
 /scripts/output/_*
+/scripts/output/dryrun-ver60-dec26-27.json
+/scripts/output/mark-pattern-4way-compare.json
 /scripts/output/*-target32-full-102-report.*
 /scripts/output/*-treasure-report.*
 /scripts/output/*-expanded-report.*

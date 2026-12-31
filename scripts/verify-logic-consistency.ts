@@ -36,6 +36,7 @@ import {
 import {
   applyVenueDistanceSixMarkHybrid,
   resolveVer54SegmentId,
+  VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED,
 } from "../src/lib/venue-distance-hybrid-marks"
 import { VENUE_DISTANCE_BADGES } from "../src/lib/venue-distance-integration"
 import { VENUE_DISTANCE_MARK_PROFILES_V54 } from "../src/lib/venue-distance-mark-profiles-ver54"
@@ -10439,8 +10440,13 @@ async function main() {
       })
       const hybridMarks67 = applyVenueDistanceSixMarkHybrid(race67, baseMarks67, rows67)
       const hybridAgain67 = applyVenueDistanceSixMarkHybrid(race67, hybridMarks67, rows67)
-      const nums67 = hybridMarks67.map((m) => m.number).join(",")
+      const baseSig67 = baseMarks67.map((m) => `${m.mark}${m.number}`).join(",")
+      const hybridSig67 = hybridMarks67.map((m) => `${m.mark}${m.number}`).join(",")
       const numsAgain67 = hybridAgain67.map((m) => m.number).join(",")
+      const nums67 = hybridMarks67.map((m) => m.number).join(",")
+      if (!VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED && baseSig67 !== hybridSig67) {
+        c67Failures.push(`${sample.venue} パターンAでハイブリッド後段が8舞台印と不一致`)
+      }
       if (nums67 !== numsAgain67) {
         c67Failures.push(`${sample.venue} ハイブリッド印の二重適用で序列が変化（排他ガード要確認）`)
       }
@@ -10628,6 +10634,87 @@ async function main() {
     passed: c68Failures.length === 0,
     details: c68Details,
     failures: c68Failures,
+  })
+
+  // --- チェック69（ロック追加25）：Ver.61 印選出パターンA統一・お宝129差分0.0%・lv=63 ---
+  const c69Failures: string[] = []
+  const c69Details: string[] = []
+  {
+    const hmSrc69 = readFileSync(resolve(root, "src/lib/venue-distance-hybrid-marks.ts"), "utf8")
+    const cacheVer69 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const audit69 = JSON.parse(
+      readFileSync(resolve(root, "scripts/output/ver60-5venues-marks-badges-audit.json"), "utf8")
+    ) as {
+      certaintyTreasureCheck: { certaintyPlanRoiDelta5yPct: number; certaintyPlanRoiDeltaOosPct: number }
+    }
+    if (VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED) {
+      c69Failures.push("VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED が true（パターンA未適用）")
+    }
+    if (!hmSrc69.includes("VENUE_DISTANCE_SIX_MARK_HYBRID_ENABLED")) {
+      c69Failures.push("venue-distance-hybrid-marks.ts にハイブリッド有効フラグが無い")
+    }
+    if (!hmSrc69.includes("お宝経路とは独立")) {
+      c69Failures.push("ハイブリッド印がお宝経路独立である旨のガードコメントが無い")
+    }
+    if (
+      audit69.certaintyTreasureCheck.certaintyPlanRoiDelta5yPct !== 0 ||
+      audit69.certaintyTreasureCheck.certaintyPlanRoiDeltaOosPct !== 0
+    ) {
+      c69Failures.push("お宝129条件 certaintyPlan 回収率差分が0.0%でない（監査定義違反）")
+    }
+    if (Number(cacheVer69) < 63) {
+      c69Failures.push(`キャッシュバージョンが63未満 (${cacheVer69})`)
+    }
+    const patternAVenues69: Partial<UpcomingRace>[] = [
+      { venue: "京都", surface: "芝", distance: 1600, courseLoop: "内" },
+      { venue: "阪神", surface: "芝", distance: 1200, courseLoop: "内" },
+      { venue: "福島", surface: "芝", distance: 1200 },
+      { venue: "東京", surface: "芝", distance: 1600 },
+    ]
+    for (const sample of patternAVenues69) {
+      const horses69 = Array.from({ length: 14 }, (_, i) =>
+        makeHorse({ number: i + 1, name: `A-${sample.venue}-${i + 1}`, popularity: i + 1, winOdds: 3 + i * 0.5 })
+      )
+      const race69 = makeRace(horses69, {
+        id: `2027-09-01|${sample.venue}|3`,
+        meetingDate: "2027-09-01",
+        venue: sample.venue!,
+        surface: sample.surface ?? "芝",
+        distance: sample.distance ?? 1600,
+        courseLoop: sample.courseLoop ?? null,
+      })
+      if (!resolveVer54SegmentId(race69)) {
+        c69Failures.push(`${sample.venue} パターンA検証でハイブリッドsegment未解決`)
+        continue
+      }
+      const evaluated69 = evaluateRace(race69, [], null)
+      const rows69 = evaluated69.map((row) => ({ horse: row.horse, evaluation: row.evaluation }))
+      const base69 = selectMarks(evaluated69, null, {
+        surface: race69.surface,
+        distance: race69.distance,
+        venue: race69.venue,
+        trackCondition: race69.trackCondition,
+        meetingDate: race69.meetingDate,
+      })
+      const after69 = applyVenueDistanceSixMarkHybrid(race69, base69, rows69)
+      const sigB = base69.map((m) => `${m.mark}${m.number}`).join(",")
+      const sigA = after69.map((m) => `${m.mark}${m.number}`).join(",")
+      if (sigB !== sigA) {
+        c69Failures.push(`${sample.venue} パターンAで applyVenueDistanceSixMarkHybrid が印を変更した`)
+      }
+    }
+    if (c69Failures.length === 0) {
+      c69Details.push(
+        `印選出パターンA（8舞台のみ・56コース上書き無効） ／ お宝129条件 certaintyPlan差分0.0%（監査JSON） ／ ハイブリッドsegment4場実動一致 ／ lv=${cacheVer69}`
+      )
+    }
+  }
+  results.push({
+    id: "69",
+    title: "【ロック追加25】Ver.61 印選出パターンA・お宝129不変・キャッシュlv=63",
+    passed: c69Failures.length === 0,
+    details: c69Details,
+    failures: c69Failures,
   })
 
   // --- 結果出力 ---
