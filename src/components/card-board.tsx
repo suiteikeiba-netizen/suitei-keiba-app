@@ -97,6 +97,10 @@ const GradedSnsModal = dynamic(
   () => import("@/components/graded-sns-modal").then((mod) => mod.GradedSnsModal),
   { ssr: false }
 )
+const BattleSnsModal = dynamic(
+  () => import("@/components/battle-sns-modal").then((mod) => mod.BattleSnsModal),
+  { ssr: false }
+)
 
 const JockeyLab = dynamic(() => import("@/components/lab-profiles").then((mod) => mod.JockeyLab), {
   loading: () => (
@@ -1944,6 +1948,10 @@ function pushRaceHistory(id: string) {
     }
   }, [currentAnalysis?.lockStatus, preDraw, race, retainRaceCardJson, shouldApplyRacePayload, writeRacePayload])
   const [headerSnsModal, setHeaderSnsModal] = useState<{ mode: "instagram" | "x"; scope: "pre-race" | "result" } | null>(null)
+  const [battleSnsModal, setBattleSnsModal] = useState<{
+    mode: "instagram" | "x"
+    scope: "entry" | "result"
+  } | null>(null)
   const gradeInfo = race ? resolveGraded(race) : null
   const graded = gradeInfo !== null
   const isGradedForSns = Boolean(
@@ -1974,6 +1982,16 @@ function pushRaceHistory(id: string) {
     race,
     statBoard,
   ])
+  const battleSnsSource = useMemo(() => {
+    if (!race || !diagnosis || !statBoard || isDataPassRace || isGradedForSns) return null
+    if (!lockStatus?.locked) return null
+    const picked = resolveStatPlanSelection(statBoard)
+    if (!picked.plan.active || picked.plan.pointCount <= 0) return null
+    return { race, diagnosis, statBoard }
+  }, [diagnosis, isDataPassRace, isGradedForSns, lockStatus?.locked, race, statBoard])
+  const battleRaceHasResult = Boolean(
+    race && ((race.payouts?.length ?? 0) > 0 || (race.results?.length ?? 0) > 0)
+  )
   useEffect(() => {
     if (!race) return
     const params = new URLSearchParams({
@@ -1984,6 +2002,7 @@ function pushRaceHistory(id: string) {
     })
     void cachedJson(`/api/profile?${params.toString()}`, "low").catch(() => {})
     void import("@/components/graded-sns-modal")
+    void import("@/components/battle-sns-modal")
   }, [race])
   const jockeyNamesKey = race
     ? race.horses
@@ -2391,6 +2410,30 @@ function pushRaceHistory(id: string) {
                       <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
                     </svg>
                   </button>
+                </div>
+              ) : null}
+              {battleSnsSource ? (
+                <div className="mt-3 space-y-2 rounded-xl border border-[#1B4332]/25 bg-[#F8FAF9] p-2.5">
+                  <p className="text-[10px] font-bold tracking-wide text-[#1B4332]">
+                    勝負レース SNS画像（確定カード）
+                  </p>
+                  <div className="grid w-full grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setBattleSnsModal({ mode: "instagram", scope: "entry" })}
+                      className="inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2 text-xs font-bold text-white shadow-xs hover:brightness-105"
+                    >
+                      Instagram
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="勝負レース確定 X画像"
+                      onClick={() => setBattleSnsModal({ mode: "x", scope: "entry" })}
+                      className="inline-flex h-9 w-full cursor-pointer items-center justify-center rounded-lg bg-[#0F1419] px-2 text-xs font-bold text-white shadow-xs hover:bg-black"
+                    >
+                      X 縦長
+                    </button>
+                  </div>
                 </div>
               ) : null}
             </div>
@@ -3851,6 +3894,14 @@ function pushRaceHistory(id: string) {
           onClose={() => setHeaderSnsModal(null)}
         />
       ) : null}
+      {battleSnsModal && battleSnsSource ? (
+        <BattleSnsModal
+          source={battleSnsSource}
+          initialMode={battleSnsModal.mode}
+          scope={battleSnsModal.scope}
+          onClose={() => setBattleSnsModal(null)}
+        />
+      ) : null}
       {race ? (
         <ConfirmedPayouts
           tickets={race.payouts}
@@ -3898,6 +3949,37 @@ function pushRaceHistory(id: string) {
                 <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-4.714-6.231-5.401 6.231H2.744l7.727-8.835L1.254 2.25H8.08l4.253 5.622L18.244 2.25zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
               </svg>
               <span>重賞結果報告</span>
+            </button>
+          </div>
+        </section>
+      ) : null}
+      {race && battleSnsSource && battleRaceHasResult ? (
+        <section
+          aria-label="勝負レース結果SNS"
+          className="rounded-2xl border border-[#1B4332]/25 bg-white px-3.5 py-3.5 shadow-[0_2px_12px_rgba(27,67,50,0.06)] sm:px-5"
+        >
+          <div className="mb-2.5 flex flex-wrap items-center justify-between gap-1.5">
+            <h3 className="text-xs font-bold tracking-[0.04em] text-[#1B4332] sm:text-sm">
+              【勝負レース結果】SNS投稿・結果画像（{race.raceName}）
+            </h3>
+            <span className="text-[11px] font-semibold text-[#4A5568]">払戻・収支・残高推移カード</span>
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              aria-label="勝負レース結果（Instagram）"
+              onClick={() => setBattleSnsModal({ mode: "instagram", scope: "result" })}
+              className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-purple-600 via-pink-600 to-orange-500 px-2 text-xs font-bold text-white shadow-xs hover:brightness-105"
+            >
+              Instagram
+            </button>
+            <button
+              type="button"
+              aria-label="勝負レース結果（X）"
+              onClick={() => setBattleSnsModal({ mode: "x", scope: "result" })}
+              className="inline-flex h-10 min-w-0 w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#0F1419] px-2 text-xs font-bold text-white shadow-xs hover:bg-black"
+            >
+              X 縦長
             </button>
           </div>
         </section>
