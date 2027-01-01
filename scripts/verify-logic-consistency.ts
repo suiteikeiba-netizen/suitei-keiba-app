@@ -460,6 +460,7 @@ async function verifyLiveBoardGuard(): Promise<LiveBoardGuardResult> {
   const jstHour = jstNow.getUTCHours()
   // JRA出走表は木曜夕方公開のため、月〜水および木曜16時以前は未公開期間として直近開催データで実データ検証する
   const isPreReleaseWindow = jstDow === 1 || jstDow === 2 || jstDow === 3 || (jstDow === 4 && jstHour < 16)
+  const isPreSeasonGap = today < ROI_STATS_START
   const indexCols =
     "race_id,race_label,venue,race_no,surface,distance,direction,track_condition,horse_number,horse,sex,age,jockey,trainer,sire,prev_finish,running_style,interval,ride_streak,prev_speed_index,distance_change,popularity,win_odds,best_course_time_sec,best_course_going,prev_margin_sec,prev_margin_label,gate"
 
@@ -469,7 +470,7 @@ async function verifyLiveBoardGuard(): Promise<LiveBoardGuardResult> {
     )) as Record<string, unknown>[]
     let races = racesFromRows(rows)
     let meetingDates = [...new Set(races.map((race) => race.meetingDate))].sort()
-    if (races.length === 0 && isPreReleaseWindow) {
+    if (races.length === 0 && (isPreReleaseWindow || isPreSeasonGap)) {
       const recentFrom = addIsoDays(fromDate, -14)
       const recentRows = (await rest(
         `upcoming_races?select=${indexCols}&race_id=gte.${recentFrom}&race_id=lt.${fromDate}&order=race_id.desc,horse_number.asc&limit=2500`
@@ -10568,7 +10569,8 @@ async function main() {
     const cardBoardSrc68 = readFileSync(resolve(root, "src/components/card-board.tsx"), "utf8")
 
     const spotlightNoteOld = "8舞台ゼロベースモデル連動の高期待値馬"
-    const spotlightNoteNew = "中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）"
+    const spotlightNoteRemoved =
+      "中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）を最大10頭厳選（水増しなし）"
     const aiAboutOld = "8舞台セグメント別ゼロベースモデルと新波乱度判定により"
     const aiAboutNew =
       "中央全10場の競馬場・距離別ハイブリッドAI（56コース個別最適化＋8舞台基盤）と新波乱度判定により"
@@ -10576,8 +10578,8 @@ async function main() {
     if (explorerSrc68.includes(spotlightNoteOld)) {
       c68Failures.push("race-explorer に旧『8舞台ゼロベースモデル連動』注目馬注釈が残存")
     }
-    if (!explorerSrc68.includes(spotlightNoteNew)) {
-      c68Failures.push("race-explorer に Ver.62 注目馬注釈（中央全10場・コース別最適化）が未反映")
+    if (explorerSrc68.includes(spotlightNoteRemoved)) {
+      c68Failures.push("race-explorer に削除対象の注目馬ボタン直下注釈が残存")
     }
     if (explorerSrc68.includes(aiAboutOld)) {
       c68Failures.push("race-explorer に旧『8舞台セグメント別ゼロベースモデル』AI説明が残存")
@@ -10768,6 +10770,64 @@ async function main() {
     passed: c70Failures.length === 0,
     details: c70Details,
     failures: c70Failures,
+  })
+
+  // --- チェック71（ロック追加27）：トップ注目馬注釈除去・2区分統計勝負レース限定説明・lv=65 ---
+  const c71Failures: string[] = []
+  const c71Details: string[] = []
+  {
+    const cacheVer71 = JSON.parse(readFileSync(resolve(root, "src/data/card-live-cache-version.json"), "utf8")).version
+    const explorerSrc71 = readFileSync(resolve(root, "src/components/race-explorer.tsx"), "utf8")
+    const ticketRoiSrc71 = readFileSync(resolve(root, "src/components/ticket-roi-chart.tsx"), "utf8")
+
+    const heroSpotlightNoteRemoved =
+      "中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）を最大10頭厳選（水増しなし）"
+    const roiBattleScopeLabel = "集計対象（勝負レース限定）"
+    const roiBattleScopeBody =
+      "確実性ガードを通過し、実際に買い目が提示された勝負レースのみを集計します（条件を満たさない見送りレースはすべて集計対象外です）。"
+    const roiRuleBattle =
+      "発走10分前に確定ロックされた勝負レースの提示買い目を、1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。"
+    const roiAiCategory =
+      "平場・特別の勝負レース（確実性ガード通過買い目：単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率"
+    const roiGradedCategory =
+      "重賞（G1・G2・G3）の勝負レース（確実性ガード通過買い目：単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率"
+    const roiOldAiCategory = "平場・特別における確実性ガード通過買い目"
+    const roiOldGradedCategory = "重賞（G1・G2・G3）専用の確実性ガード通過買い目"
+    const roiOldRule = "発走10分前に確定ロックされた各区分の買い目を1点あたり100円均等購入した場合"
+
+    if (Number(cacheVer71) < 65) {
+      c71Failures.push(`キャッシュバージョンが65未満 (${cacheVer71})`)
+    }
+    if (explorerSrc71.includes(heroSpotlightNoteRemoved)) {
+      c71Failures.push("ヒーロー注目馬ボタン直下の旧注釈が復活または未削除")
+    }
+    if (!ticketRoiSrc71.includes(roiBattleScopeLabel) || !ticketRoiSrc71.includes(roiBattleScopeBody)) {
+      c71Failures.push("ticket-roi-chart に勝負レース限定の集計対象説明が未反映")
+    }
+    if (!ticketRoiSrc71.includes(roiRuleBattle)) {
+      c71Failures.push("ticket-roi-chart に勝負レース限定の集計ルール文言が未反映")
+    }
+    if (!ticketRoiSrc71.includes(roiAiCategory) || !ticketRoiSrc71.includes(roiGradedCategory)) {
+      c71Failures.push("ticket-roi-chart の区分説明が勝負レース限定表記に未更新")
+    }
+    if (ticketRoiSrc71.includes(roiOldAiCategory) || ticketRoiSrc71.includes(roiOldGradedCategory)) {
+      c71Failures.push("ticket-roi-chart に修正前の区分説明が残存")
+    }
+    if (ticketRoiSrc71.includes(roiOldRule)) {
+      c71Failures.push("ticket-roi-chart に修正前の集計ルール（各区分の買い目）が残存")
+    }
+    if (c71Failures.length === 0) {
+      c71Details.push(
+        `トップ注目馬ボタン直下旧注釈0件 ／ 2区分回収率統計が勝負レース限定説明を維持 ／ lv=${cacheVer71}`
+      )
+    }
+  }
+  results.push({
+    id: "71",
+    title: "【ロック追加27】トップUI文言・2区分統計勝負レース限定説明・lv=65",
+    passed: c71Failures.length === 0,
+    details: c71Details,
+    failures: c71Failures,
   })
 
   // --- 結果出力 ---

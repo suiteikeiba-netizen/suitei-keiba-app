@@ -221,19 +221,23 @@ export function TicketRoiChart({
         {descOpen ? (
           <div className="space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] px-3 py-2.5 text-xs leading-5 text-[#1A202C]">
             <p>
+              <span className="font-bold text-[#1B4332]">集計対象（勝負レース限定）：</span>
+              確実性ガードを通過し、実際に買い目が提示された勝負レースのみを集計します（条件を満たさない見送りレースはすべて集計対象外です）。
+            </p>
+            <p>
               <span className="font-bold text-[#1B4332]">集計ルール：</span>
-              {ROI_STATS_PUBLIC_LABEL}より集計（2026年12月以前の旧ロジック成績は集計対象外）。発走10分前に確定ロックされた各区分の買い目を1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。
+              {ROI_STATS_PUBLIC_LABEL}より集計（2026年12月以前の旧ロジック成績は対象外）。発走10分前に確定ロックされた勝負レースの提示買い目を、1点あたり100円均等購入した場合の「総払戻金 ÷ 総投資額 × 100」を自動集計します。
             </p>
             <div>
               <p className="font-bold text-[#1B4332]">各区分の特徴・狙い</p>
               <dl className="mt-1 divide-y divide-[#E2E8E4]">
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【AI推奨】</dt>
-                  <dd>平場・特別における確実性ガード通過買い目（単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
+                  <dd>平場・特別の勝負レース（確実性ガード通過買い目：単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
                 </div>
                 <div className="py-1.5">
                   <dt className="font-semibold text-[#975A16]">【重賞専用】</dt>
-                  <dd>重賞（G1・G2・G3）専用の確実性ガード通過買い目（単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
+                  <dd>重賞（G1・G2・G3）の勝負レース（確実性ガード通過買い目：単勝・複勝・ワイド・馬連・馬単・3連複・3連単／根拠ある3連系には乾坤一擲バッジを表示）の回収率</dd>
                 </div>
               </dl>
             </div>

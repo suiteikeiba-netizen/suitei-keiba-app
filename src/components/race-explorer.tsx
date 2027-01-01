@@ -1020,7 +1020,6 @@ export function RaceExplorer({ loadError }: { loadError: string | null }) {
                       {isTop10Open ? "本日の高期待値・厳選注目馬（最大10頭）を閉じる ▲" : "本日の高期待値・厳選注目馬（最大10頭）"}
                     </span>
                   </button>
-                  <p className="text-xs leading-relaxed text-[#4A5568] sm:text-sm">中央全10場・コース別最適化AI連動の高期待値馬（◎3.5倍以上・▲△☆）を最大10頭厳選（水増しなし）</p>
                 </div>
               </div>
               {!isTop10Open ? (
