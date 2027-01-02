@@ -309,22 +309,37 @@ async function resolveMeetingWindow(): Promise<MeetingWindow | null> {
     const supabase = createSupabase()
     const today = todayInTokyo()
     const fromDate = today < LIVE_CARD_FROM ? LIVE_CARD_FROM : today
-    const nearest = await supabase
-      .from("upcoming_races")
-      .select("race_id")
-      .gte("race_id", fromDate)
-      .lt("race_id", addIsoDays(fromDate, LOOKAHEAD_DAYS))
-      .order("race_id", { ascending: true })
-      .limit(1)
-      .maybeSingle()
+    const lookaheadEnd = addIsoDays(fromDate, LOOKAHEAD_DAYS)
+    const [nearest, latest] = await Promise.all([
+      supabase
+        .from("upcoming_races")
+        .select("race_id")
+        .gte("race_id", fromDate)
+        .lt("race_id", lookaheadEnd)
+        .order("race_id", { ascending: true })
+        .limit(1)
+        .maybeSingle(),
+      supabase
+        .from("upcoming_races")
+        .select("race_id")
+        .gte("race_id", fromDate)
+        .lt("race_id", lookaheadEnd)
+        .order("race_id", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+    ])
     if (!nearest.error && nearest.data?.race_id) {
-      const meetingDate = meetingDateOf(String(nearest.data.race_id))
-      if (meetingDate) {
-        const rawStart = addIsoDays(meetingDate, -3)
+      const firstMeeting = meetingDateOf(String(nearest.data.race_id))
+      const lastMeeting =
+        !latest.error && latest.data?.race_id
+          ? meetingDateOf(String(latest.data.race_id))
+          : firstMeeting
+      if (firstMeeting && lastMeeting) {
+        const rawStart = addIsoDays(firstMeeting, -3)
         const windowStart = rawStart < LIVE_CARD_FROM ? LIVE_CARD_FROM : rawStart
         const window: MeetingWindow = {
           meetingDate: windowStart,
-          weekEnd: addIsoDays(meetingDate, 4),
+          weekEnd: addIsoDays(lastMeeting, 1),
           isFallbackPast: false,
         }
         windowCache = { at: Date.now(), window }

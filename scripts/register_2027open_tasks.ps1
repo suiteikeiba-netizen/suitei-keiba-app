@@ -49,6 +49,7 @@ function Register-OpenJvTask {
 }
 
 # 1/3（日）開催の出馬表は土曜12:05時点ではJV未配信のことが多いため、当日朝と前日夜に再取得する。
+Register-OpenJvTask -Name "Suitei2027Open_0102_OpenCard" -DateYmd "20270102" -TimeHms "12:20" -Arguments "-Mode fixed-card -FromYmd 20270104 -ToYmd 20270105 -OpenFromYmd 20261229"
 Register-OpenJvTask -Name "Suitei2027Open_0102_SunCardRetry" -DateYmd "20270102" -TimeHms "18:30" -Arguments "-Mode fixed-card -FromYmd 20270103 -ToYmd 20270103 -OpenFromYmd 20261227"
 Register-OpenJvTask -Name "Suitei2027Open_0103_SundayCard" -DateYmd "20270103" -TimeHms "07:30" -Arguments "-Mode fixed-card -FromYmd 20270103 -ToYmd 20270103 -OpenFromYmd 20261227"
 Register-OpenJvTask -Name "Suitei2027Open_0103_Card" -DateYmd "20270103" -TimeHms "10:20" -Arguments "-Mode fixed-card -FromYmd 20270104 -ToYmd 20270105 -OpenFromYmd 20261230"
