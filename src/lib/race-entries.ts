@@ -419,6 +419,7 @@ const SCORE_COLUMNS = [
   "win_odds",
   "place_odds",
   "pci",
+  "pci3",
   "rpci",
 ].join(",")
 

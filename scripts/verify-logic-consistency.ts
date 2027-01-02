@@ -5912,7 +5912,8 @@ async function main() {
       freezeSrc38.includes("page.length < 1000") &&
       raceEntriesSrc38.includes("addIsoDays(day, -730)") &&
       raceEntriesSrc38.includes("addIsoDays(day, -480)") &&
-      raceEntriesSrc38.includes("jockeyQueryVariants")
+      raceEntriesSrc38.includes("jockeyQueryVariants") &&
+      /const SCORE_COLUMNS = \[[\s\S]*?"pci3"[\s\S]*?\]\.join/.test(raceEntriesSrc38)
     if (!entriesParityOk) {
       c38Failures.push("scripts/freeze-marks.ts の loadEntries と src/lib/race-entries.ts の loadScoreEntriesForRaces の過去走取得条件が不一致")
       defenseAborts.push({
@@ -7172,6 +7173,12 @@ async function main() {
   const c42Details: string[] = []
   const c42Failures: string[] = []
   {
+    const raceEntriesSrc42 = readFileSync(resolve(root, "src/lib/race-entries.ts"), "utf8")
+    if (!/const SCORE_COLUMNS = \[[\s\S]*?"pci3"[\s\S]*?\]\.join/.test(raceEntriesSrc42)) {
+      c42Failures.push(
+        "loadScoreEntriesForRaces の SCORE_COLUMNS に pci3 がなく、スライス過去走からコースPCI3・前走PCI3が常に null になる"
+      )
+    }
     const pGap = resolvePciPaceBonus({
       race: { surface: "芝", goingTurf: "良", goingDirt: null, trackCondition: "良" },
       horse: { runningStyle: "差し", prevPci: 44.0 },
