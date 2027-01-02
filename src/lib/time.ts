@@ -92,6 +92,54 @@ export function isCloseLoss(finish: number | null, margin: number | null) {
 }
 
 /** TARGET frontier JV の PCI。走破タイムと上がり3Fは秒、距離はメートル。 */
+export type PciRaceMember = {
+  finish: number
+  pci: number | null
+  pci3?: number | null
+  rpci?: number | null
+  finishTimeSec: number | null
+  last3f: number
+  distance: number
+}
+
+function validStoredPci(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > PCI_VALUE_MIN && value < PCI_VALUE_MAX
+    ? value
+    : null
+}
+
+/** 1走の PCI（DB 値が無ければ走破・上がりから算出）。 */
+export function resolveHorsePciFromEntry(member: PciRaceMember): number | null {
+  return validStoredPci(member.pci) ?? pciValue(member.finishTimeSec, member.last3f, member.distance)
+}
+
+/** レース単位の PCI3（1〜3着 PCI 平均）と RPCI（勝ち馬 PCI）。import_jravan.apply_pci と同型。 */
+export function computeRacePci3Rpci(members: readonly PciRaceMember[]): { pci3: number | null; rpci: number | null } {
+  const placed = members
+    .filter((m) => m.finish >= 1 && m.finish <= 3)
+    .map((m) => resolveHorsePciFromEntry(m))
+    .filter((v): v is number => v !== null)
+  const pci3 =
+    placed.length > 0
+      ? Math.round((placed.reduce((sum, value) => sum + value, 0) / placed.length) * 10) / 10
+      : null
+
+  const winners = members.filter((m) => m.finish === 1)
+  let rpci: number | null = null
+  if (winners.length > 0) {
+    let fastest: PciRaceMember | null = null
+    for (const candidate of winners) {
+      const clock = candidate.finishTimeSec
+      if (clock === null || !Number.isFinite(clock)) continue
+      if (!fastest || (fastest.finishTimeSec !== null && clock < fastest.finishTimeSec)) fastest = candidate
+    }
+    const target = fastest ?? winners[0]!
+    const storedRpci = validStoredPci(target.rpci ?? null)
+    rpci = storedRpci ?? resolveHorsePciFromEntry(target)
+  }
+  return { pci3, rpci }
+}
+
 export function pciValue(finishTime: number | null, last3f: number | null, distance: number) {
   if (
     finishTime === null ||

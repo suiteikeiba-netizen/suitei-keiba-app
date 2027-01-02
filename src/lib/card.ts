@@ -41,6 +41,7 @@ import {
   formatFinishTime,
   isCloseLoss,
   isPlausibleClock,
+  computeRacePci3Rpci,
   pciBand,
   prevMarginBand,
   speedIndexFromClock,
@@ -409,7 +410,11 @@ export function resolvePciPaceBonus(args: {
   }
 }
 
-function computeRacePciContext(race: UpcomingRace, entries: readonly RaceEntry[]) {
+function computeRacePciContext(
+  race: UpcomingRace,
+  entries: readonly RaceEntry[],
+  racePciByKey: ReadonlyMap<string, RacePciMetrics>
+) {
   const exact = entries.filter(
     (entry) => entry.venue === race.venue && entry.surface === race.surface && entry.distance === race.distance && entry.finish === 1
   )
@@ -418,11 +423,14 @@ function computeRacePciContext(race: UpcomingRace, entries: readonly RaceEntry[]
       ? exact
       : entries.filter((entry) => entry.venue === race.venue && entry.surface === race.surface && entry.finish === 1)
   const pci3s = pool
-    .map((e) => e.pci3)
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+    .map((e) => effectiveEntryPci3(e, racePciByKey))
+    .filter((v): v is number => v !== null)
   const rpcis = pool
-    .map((e) => e.rpci)
-    .filter((v): v is number => typeof v === "number" && Number.isFinite(v) && v > 20 && v < 85)
+    .map((e) => {
+      const rpci = effectiveEntryRpci(e, racePciByKey)
+      return rpci !== null && rpci > 20 && rpci < 85 ? rpci : null
+    })
+    .filter((v): v is number => v !== null)
   const coursePci3 = pci3s.length > 0 ? pci3s.reduce((a, b) => a + b, 0) / pci3s.length : null
   const courseRpci = rpcis.length > 0 ? rpcis.reduce((a, b) => a + b, 0) / rpcis.length : null
 
@@ -998,6 +1006,41 @@ function splitEntryId(id: string) {
   return { raceKey: match[1], number }
 }
 
+type RacePciMetrics = { pci3: number | null; rpci: number | null }
+
+function buildRacePciMetricsByKey(entries: readonly RaceEntry[]): Map<string, RacePciMetrics> {
+  const grouped = new Map<string, RaceEntry[]>()
+  for (const entry of entries) {
+    const key = splitEntryId(entry.id)?.raceKey
+    if (!key) continue
+    const list = grouped.get(key) ?? []
+    list.push(entry)
+    grouped.set(key, list)
+  }
+  const out = new Map<string, RacePciMetrics>()
+  for (const [key, members] of grouped) {
+    out.set(key, computeRacePci3Rpci(members))
+  }
+  return out
+}
+
+function effectiveEntryPci3(entry: RaceEntry, racePciByKey: ReadonlyMap<string, RacePciMetrics>): number | null {
+  if (finitePciBand(entry.pci3) !== null) return finitePciBand(entry.pci3)
+  const raceKey = splitEntryId(entry.id)?.raceKey
+  if (!raceKey) return null
+  return finitePciBand(racePciByKey.get(raceKey)?.pci3 ?? null)
+}
+
+function effectiveEntryRpci(entry: RaceEntry, racePciByKey: ReadonlyMap<string, RacePciMetrics>): number | null {
+  if (typeof entry.rpci === "number" && Number.isFinite(entry.rpci) && entry.rpci > 15 && entry.rpci < 95) {
+    return entry.rpci
+  }
+  const raceKey = splitEntryId(entry.id)?.raceKey
+  if (!raceKey) return null
+  const rpci = racePciByKey.get(raceKey)?.rpci ?? null
+  return typeof rpci === "number" && Number.isFinite(rpci) && rpci > 15 && rpci < 95 ? rpci : null
+}
+
 function prevFinishBucket(finish: number | null) {
   if (finish === null || finish <= 0) return ""
   if (finish === 1) return "前走1着"
@@ -1066,7 +1109,8 @@ function broodmareSireOf(horse: UpcomingHorse, entries: RaceEntry[]) {
 function previousRacePitMeta(
   entries: RaceEntry[],
   horse: UpcomingHorse,
-  raceDate: string
+  raceDate: string,
+  racePciByKey: ReadonlyMap<string, RacePciMetrics>
 ): {
   prevLast3fRank: number | null
   prevLapType: string | null
@@ -1165,14 +1209,13 @@ function previousRacePitMeta(
     }
   }
   const prevSurface = latest?.surface ?? fallbackPrevSurface
-  const prevRpci =
-    latest && typeof latest.rpci === "number" && Number.isFinite(latest.rpci) && latest.rpci > 15 && latest.rpci < 95
-      ? latest.rpci
-      : fallbackPrevRpci
-  const prevPci3 =
-    latest && typeof latest.pci3 === "number" && Number.isFinite(latest.pci3) && latest.pci3 > 20 && latest.pci3 < 85
-      ? latest.pci3
-      : null
+  const latestRaceKey = latest ? splitEntryId(latest.id)?.raceKey ?? null : null
+  const prevRpciFromRace =
+    latest && latestRaceKey ? effectiveEntryRpci(latest, racePciByKey) : null
+  const prevPci3FromRace =
+    latest && latestRaceKey ? effectiveEntryPci3(latest, racePciByKey) : null
+  const prevRpci = prevRpciFromRace ?? fallbackPrevRpci
+  const prevPci3 = prevPci3FromRace
   const prevFieldSize =
     latest && typeof latest.fieldSize === "number" && Number.isFinite(latest.fieldSize) && latest.fieldSize > 0
       ? latest.fieldSize
@@ -3152,7 +3195,8 @@ export function evaluateRace(
   const speedIndexByKey = evaluateRaceSpeedIndexFilter(entries, race, modal15ByKey, precomputedPitCsi)
   const paceTreasureByKey = evaluateRacePaceTreasureFilter(entries, race, modal15ByKey)
   const gradedPaceByKey = evaluateRaceGradedPaceTreasureFilter(entries, race, gradedPaceModal15ByKey)
-  const racePciCtx = computeRacePciContext(race, entries)
+  const racePciByKey = buildRacePciMetricsByKey(entries)
+  const racePciCtx = computeRacePciContext(race, entries, racePciByKey)
 
   const resolvedPrevSpeedByKey = new Map<string, number | null>()
   const effectivePeers = race.horses.map((horse) => {
@@ -3206,7 +3250,7 @@ export function evaluateRace(
 
     const trainingInfo = resolveTrainingMeta(aiPrediction, horse)
     const bestCourseClass = resolveBestCourseClassFromEntries(horse, race, entries)
-    const pitMeta = previousRacePitMeta(entries, horse, race.meetingDate)
+    const pitMeta = previousRacePitMeta(entries, horse, race.meetingDate, racePciByKey)
     const goodPciRec = racePciCtx.goodPciAgg.get(horse.name.trim())
     const horsePciForBonus =
       typeof horse.prevPci === "number" && Number.isFinite(horse.prevPci) && horse.prevPci > 15 && horse.prevPci < 95
