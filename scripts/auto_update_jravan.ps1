@@ -7,10 +7,14 @@
 # -Mode preview-odds     金曜 18:40 以降は土曜、土曜 19:40 以降は日曜の単勝オッズだけを反映する
 param(
   [Parameter(Mandatory = $true)]
-  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights", "preview-odds")]
+  [ValidateSet("saturday-card", "sunday-card", "saturday-results", "sunday-results", "weights", "preview-odds", "fixed-card", "fixed-weights", "fixed-results")]
   [string]$Mode,
+  [string]$FromYmd = "",
+  [string]$ToYmd = "",
+  [string]$OpenFromYmd = "",
   [switch]$SkipAiInference,
-  [switch]$WarmupOnly
+  [switch]$WarmupOnly,
+  [switch]$CleanupAfterResults
 )
 
 $ErrorActionPreference = "Stop"
@@ -65,9 +69,42 @@ switch ($Mode) {
     }
     $raceTo = $raceFrom
   }
+  "fixed-card" {
+    if ($FromYmd -notmatch "^\d{8}$" -or $ToYmd -notmatch "^\d{8}$") {
+      throw "fixed-card では -FromYmd と -ToYmd（YYYYMMDD）が必須です。"
+    }
+    $raceFrom = [DateTime]::ParseExact($FromYmd, "yyyyMMdd", $null).Date
+    $raceTo = [DateTime]::ParseExact($ToYmd, "yyyyMMdd", $null).Date
+  }
+  "fixed-weights" {
+    if ($FromYmd -notmatch "^\d{8}$") {
+      throw "fixed-weights では -FromYmd（YYYYMMDD）が必須です。"
+    }
+    $raceFrom = [DateTime]::ParseExact($FromYmd, "yyyyMMdd", $null).Date
+    $raceTo = if ($ToYmd -match "^\d{8}$") { [DateTime]::ParseExact($ToYmd, "yyyyMMdd", $null).Date } else { $raceFrom }
+  }
+  "fixed-results" {
+    if ($FromYmd -notmatch "^\d{8}$" -or $ToYmd -notmatch "^\d{8}$") {
+      throw "fixed-results では -FromYmd と -ToYmd（YYYYMMDD）が必須です。"
+    }
+    $raceFrom = [DateTime]::ParseExact($FromYmd, "yyyyMMdd", $null).Date
+    $raceTo = [DateTime]::ParseExact($ToYmd, "yyyyMMdd", $null).Date
+  }
 }
 # 出馬表は開催日より前に公開される。取得開始をレース当日にすると、確定前の公開分を読み落とす。
-$openFrom = if ($Mode -like "*-card") { $raceFrom.AddDays(-6).ToString("yyyyMMdd") } else { $today.ToString("yyyyMMdd") }
+$openFrom = if ($OpenFromYmd -match "^\d{8}$") {
+  $OpenFromYmd
+} elseif ($Mode -eq "fixed-card") {
+  $raceFrom.AddDays(-6).ToString("yyyyMMdd")
+} elseif ($Mode -eq "fixed-weights") {
+  $raceFrom.AddDays(-1).ToString("yyyyMMdd")
+} elseif ($Mode -eq "fixed-results") {
+  $raceFrom.ToString("yyyyMMdd")
+} elseif ($Mode -like "*-card") {
+  $raceFrom.AddDays(-6).ToString("yyyyMMdd")
+} else {
+  $today.ToString("yyyyMMdd")
+}
 $pyArgs = @(
   "-3-32",
   "scripts\import_jravan.py",
@@ -76,7 +113,7 @@ $pyArgs = @(
   "--from", $raceFrom.ToString("yyyyMMdd"),
   "--to", $raceTo.ToString("yyyyMMdd")
 )
-if ($Mode -eq "weights") {
+if ($Mode -eq "weights" -or $Mode -eq "fixed-weights") {
   $pyArgs += "--weights"
   if (-not $SkipAiInference) { $pyArgs += "--skip-freeze" }
 }
@@ -85,11 +122,12 @@ if ($Mode -eq "preview-odds") {
   $pyArgs += "--weights"
   $pyArgs += "--skip-freeze"
 }
-if ($Mode -like "*-card") {
+if ($Mode -like "*-card" -or $Mode -eq "fixed-card") {
   if ($SkipAiInference) { $pyArgs += "--freeze" } else { $pyArgs += "--skip-freeze" }
 }
-if ($Mode -like "*-results") { $pyArgs += "--freeze" }
+if ($Mode -like "*-results" -or $Mode -eq "fixed-results") { $pyArgs += "--freeze" }
 if ($Mode -eq "sunday-results") { $pyArgs += "--cleanup" }
+if ($Mode -eq "fixed-results" -and $CleanupAfterResults) { $pyArgs += "--cleanup" }
 
 Write-Host ("{0} 対象レース日 {1} から {2} 公開日 {3}" -f $Mode, $raceFrom.ToString("yyyyMMdd"), $raceTo.ToString("yyyyMMdd"), $openFrom)
 
@@ -193,10 +231,44 @@ function Invoke-JvImport([string[]]$Arguments) {
   return Invoke-CommandWithRetry "JRA-VAN取り込み・Supabase書き込み" "py $quoted"
 }
 
+function Test-JvCardImported {
+  param([int]$MinRaces = 1)
+  if ($MinRaces -le 0) { return $true }
+  try {
+    $tail = @(Get-Content -Path $log -Tail 80 -ErrorAction SilentlyContinue) -join "`n"
+    if ($tail -match "出馬表\s+(\d+)\s+頭、(\d+)\s+レース") {
+      return [int]$Matches[2] -ge $MinRaces
+    }
+  } catch { }
+  return $false
+}
+
 if ($WarmupOnly) {
   $code = 0
 } else {
   $code = Invoke-JvImport $pyArgs
+  if ($code -eq 0 -and ($Mode -eq "fixed-card" -or $Mode -like "*-card")) {
+    $expectRaces = if ($Mode -eq "fixed-card") { 1 } elseif ($Mode -eq "sunday-card" -and $today.DayOfWeek -eq [DayOfWeek]::Saturday) { 1 } else { 0 }
+    $retryCard = ($Mode -eq "fixed-card") -or ($Mode -eq "sunday-card" -and $today.DayOfWeek -eq [DayOfWeek]::Saturday)
+    if ($retryCard -and $expectRaces -gt 0 -and -not (Test-JvCardImported -MinRaces $expectRaces)) {
+      for ($emptyTry = 1; $emptyTry -le 2; $emptyTry += 1) {
+        $waitSec = 120 * $emptyTry
+        $emptyMsg = "出馬表がまだJV-Linkに無いか0レースでした。${waitSec}秒後に再取得します（${emptyTry}/2）。"
+        Write-Host $emptyMsg
+        Append-JvlinkLog "$emptyMsg`r`n"
+        Start-Sleep -Seconds $waitSec
+        $code = Invoke-JvImport $pyArgs
+        if ($code -ne 0) { break }
+        if (Test-JvCardImported -MinRaces $expectRaces) { break }
+      }
+      if ($code -eq 0 -and -not (Test-JvCardImported -MinRaces $expectRaces)) {
+        $failMsg = "${Mode}: 最大リトライ後も出馬表レースが0のままです。"
+        Write-Host $failMsg
+        Append-JvlinkLog "$failMsg`r`n"
+        $code = 2
+      }
+    }
+  }
 }
 if (-not $WarmupOnly -and $code -ne 0) {
   $tail = @(Get-Content -Path $log -Tail 40 -ErrorAction SilentlyContinue) -join "`n"
@@ -247,12 +319,12 @@ function Invoke-CardWarmup {
 }
 
 $cardWarmupCompleted = $false
-if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode -eq "weights")) {
+if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-card" -or $Mode -eq "fixed-card" -or $Mode -eq "weights" -or $Mode -eq "fixed-weights")) {
   $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
   $mlScript = Join-Path $root "ml\predict_upcoming.py"
   $woExtract = Join-Path $root "ml\extract_jravan_history.py"
   $woPrepare = Join-Path $root "ml\prepare_training_data.py"
-  if ($Mode -like "*-card" -and (Test-Path $woExtract) -and (Test-Path $woPrepare) -and (Test-Path $mlPy)) {
+  if (($Mode -like "*-card" -or $Mode -eq "fixed-card") -and (Test-Path $woExtract) -and (Test-Path $woPrepare) -and (Test-Path $mlPy)) {
     Write-Host "最新のJRA-VAN調教データ（坂路・ウッド）を取り込みます..."
     Append-JvlinkLog( "---- Workout Refresh ($Mode) ----`r`n")
     $prevErrWo = $ErrorActionPreference
@@ -305,7 +377,7 @@ if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -li
   }
 }
 
-if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and $Mode -like "*-results") {
+if (-not $WarmupOnly -and $code -eq 0 -and -not $SkipAiInference -and ($Mode -like "*-results" -or $Mode -eq "fixed-results")) {
   $mlPy = Join-Path $root "ml\.venv\Scripts\python.exe"
   $monScript = Join-Path $root "ml\monitor_production.py"
   $retScript = Join-Path $root "ml\retrain_pipeline.py"
