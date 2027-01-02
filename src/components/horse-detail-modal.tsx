@@ -276,18 +276,15 @@ function buildHorsePciDisplayRows(
   // 元のコース共通メモからコース好走PCI帯のみ抽出（例：45.0〜49.9(やや前傾)）
   const courseBandMatch = /同コース(?:好走は|の好走PCIは)([^\s、。]+?)(?:が多く|に寄っています)/.exec(originalText)
   const courseBand = courseBandMatch ? courseBandMatch[1] : null
-  const hasCourseRpci = typeof pciPace?.courseRpci === "number" && Number.isFinite(pciPace.courseRpci)
-  const hasCoursePci3 = typeof pciPace?.coursePci3 === "number" && Number.isFinite(pciPace.coursePci3)
-  const courseRefLabel =
-    hasCourseRpci && hasCoursePci3
-      ? `RPCI：${pciPace!.courseRpci!.toFixed(1)}・PCI3：${pciPace!.coursePci3!.toFixed(1)}`
-      : hasCourseRpci
-        ? `RPCI：${pciPace!.courseRpci!.toFixed(1)}`
-        : hasCoursePci3
-          ? `PCI3：${pciPace!.coursePci3!.toFixed(1)}`
-          : courseBand
-            ? `コース傾向：${courseBand}`
-            : null
+  const finitePciBand = (value: number | null | undefined): value is number =>
+    typeof value === "number" && Number.isFinite(value) && value > 20 && value < 85
+  const displayRpci =
+    (pciPace && finitePciBand(pciPace.horseRpci) ? pciPace.horseRpci : null) ??
+    (typeof horse.prevRpci === "number" && finitePciBand(horse.prevRpci) ? horse.prevRpci : null) ??
+    (pciPace && finitePciBand(pciPace.courseRpci) ? pciPace.courseRpci : null)
+  const displayPci3 =
+    (pciPace && finitePciBand(pciPace.horsePci3) ? pciPace.horsePci3 : null) ??
+    (pciPace && finitePciBand(pciPace.coursePci3) ? pciPace.coursePci3 : null)
 
   const style = formatRunningStyleLabel(horse)
   const rows: FactorNoteRow[] = []
@@ -299,18 +296,26 @@ function buildHorsePciDisplayRows(
       : [...minusItems, ...plusItems].reduce((sum, item) => sum + item.points, 0)
 
   // (1) 基本数値行（全馬でPCI・RPCI・PCI3行の右端にPCI補正点数バッジを統一表示）
-  if (primaryPci === null) {
-    const suffix = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
+  const pciStatParts: string[] = []
+  if (primaryPci !== null) {
+    pciStatParts.push(`PCI：${primaryPci.toFixed(1)}（${describePciType(primaryPci)}）`)
+  }
+  if (displayRpci !== null) {
+    pciStatParts.push(`RPCI：${displayRpci.toFixed(1)}`)
+  }
+  if (displayPci3 !== null) {
+    pciStatParts.push(`PCI3：${displayPci3.toFixed(1)}`)
+  }
+  if (pciStatParts.length === 0) {
+    const courseHint = courseBand ? ` ／ コース傾向：${courseBand}` : ""
     rows.push({
-      text: `PCI 個別データなし（初出走・過去走不足${suffix}）`,
+      text: `PCI 個別データなし（初出走・過去走不足${courseHint}）`,
       delta: pciDelta,
       showZeroDelta: true,
     })
   } else {
-    const pciType = describePciType(primaryPci)
-    const coursePart = courseRefLabel ? ` ／ ${courseRefLabel}` : ""
     rows.push({
-      text: `PCI：${primaryPci.toFixed(1)}（${pciType}）${coursePart}`,
+      text: pciStatParts.join(" ／ "),
       delta: pciDelta,
       showZeroDelta: true,
     })

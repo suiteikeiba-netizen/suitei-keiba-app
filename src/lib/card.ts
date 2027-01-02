@@ -320,6 +320,10 @@ export type PciPaceItem = {
 
 export type PciPaceSummary = {
   horsePci: number | null
+  /** 前走レースRPCI（厳密PIT・race_entries.rpci） */
+  horseRpci: number | null
+  /** 前走PCI3（厳密PIT・race_entries.pci3） */
+  horsePci3: number | null
   courseRpci: number | null
   coursePci3: number | null
   rpciGap: number | null
@@ -329,10 +333,16 @@ export type PciPaceSummary = {
   netPoints: number
 }
 
+function finitePciBand(value: number | null | undefined): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 20 && value < 85 ? value : null
+}
+
 export function resolvePciPaceBonus(args: {
   race: Pick<UpcomingRace, "surface" | "goingTurf" | "goingDirt" | "trackCondition">
   horse: Pick<UpcomingHorse, "runningStyle" | "prevPci">
   horsePci: number | null
+  horseRpci?: number | null
+  horsePci3?: number | null
   courseRpci: number | null
   coursePci3: number | null
   isSlowPaceExpected: boolean
@@ -383,8 +393,12 @@ export function resolvePciPaceBonus(args: {
   }
 
   const netPoints = items.reduce((sum, item) => sum + item.points, 0)
+  const roundedHorseRpci = finitePciBand(args.horseRpci ?? null)
+  const roundedHorsePci3 = finitePciBand(args.horsePci3 ?? null)
   return {
     horsePci: horsePci !== null ? Math.round(horsePci * 10) / 10 : null,
+    horseRpci: roundedHorseRpci !== null ? Math.round(roundedHorseRpci * 10) / 10 : null,
+    horsePci3: roundedHorsePci3 !== null ? Math.round(roundedHorsePci3 * 10) / 10 : null,
     courseRpci: courseRpci !== null ? Math.round(courseRpci * 10) / 10 : null,
     coursePci3: coursePci3 !== null ? Math.round(coursePci3 * 10) / 10 : null,
     rpciGap,
@@ -1064,6 +1078,7 @@ function previousRacePitMeta(
   broodmareSireLine: string | null
   prevSurface: Surface | null
   prevRpci: number | null
+  prevPci3: number | null
   prevFieldSize: number | null
   daysSincePrev: number | null
   prevRaceClass: string | null
@@ -1102,6 +1117,7 @@ function previousRacePitMeta(
       broodmareSireLine: fallbackBmsLine,
       prevSurface: fallbackPrevSurface,
       prevRpci: fallbackPrevRpci,
+      prevPci3: null,
       prevFieldSize: fallbackPrevFieldSize,
       daysSincePrev: fallbackDays,
       prevRaceClass: fallbackPrevClass,
@@ -1153,6 +1169,10 @@ function previousRacePitMeta(
     latest && typeof latest.rpci === "number" && Number.isFinite(latest.rpci) && latest.rpci > 15 && latest.rpci < 95
       ? latest.rpci
       : fallbackPrevRpci
+  const prevPci3 =
+    latest && typeof latest.pci3 === "number" && Number.isFinite(latest.pci3) && latest.pci3 > 20 && latest.pci3 < 85
+      ? latest.pci3
+      : null
   const prevFieldSize =
     latest && typeof latest.fieldSize === "number" && Number.isFinite(latest.fieldSize) && latest.fieldSize > 0
       ? latest.fieldSize
@@ -1197,6 +1217,7 @@ function previousRacePitMeta(
     broodmareSireLine,
     prevSurface,
     prevRpci,
+    prevPci3,
     prevFieldSize,
     daysSincePrev,
     prevRaceClass,
@@ -2542,6 +2563,8 @@ function buildTransparentScore(args: {
   trainingInfo?: TrainingMeta | null
   pciContext?: {
     horsePci: number | null
+    horseRpci: number | null
+    horsePci3: number | null
     courseRpci: number | null
     coursePci3: number | null
     isSlowPaceExpected: boolean
@@ -2793,6 +2816,8 @@ function buildTransparentScore(args: {
     race,
     horse,
     horsePci: resolvedHorsePci,
+    horseRpci: args.pciContext?.horseRpci ?? null,
+    horsePci3: args.pciContext?.horsePci3 ?? null,
     courseRpci: args.pciContext?.courseRpci ?? null,
     coursePci3: args.pciContext?.coursePci3 ?? null,
     isSlowPaceExpected: args.pciContext?.isSlowPaceExpected ?? fallbackSlowExpected,
@@ -2964,6 +2989,8 @@ export function applyStatBadgesToEvaluated(
       pciContext: entry.evaluation.pciPace
         ? {
             horsePci: entry.evaluation.pciPace.horsePci,
+            horseRpci: entry.evaluation.pciPace.horseRpci,
+            horsePci3: entry.evaluation.pciPace.horsePci3,
             courseRpci: entry.evaluation.pciPace.courseRpci,
             coursePci3: entry.evaluation.pciPace.coursePci3,
             isSlowPaceExpected: entry.evaluation.pciPace.isSlowPaceExpected,
@@ -3232,6 +3259,8 @@ export function evaluateRace(
       trainingInfo,
       pciContext: {
         horsePci: horsePciForBonus,
+        horseRpci: pitMeta.prevRpci,
+        horsePci3: pitMeta.prevPci3,
         courseRpci: racePciCtx.courseRpci,
         coursePci3: racePciCtx.coursePci3,
         isSlowPaceExpected: racePciCtx.isSlowPaceExpected,

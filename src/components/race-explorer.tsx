@@ -109,33 +109,18 @@ function spotlightShowsCompleteTen(data: { days?: SpotlightDayResult[] } | null 
 }
 
 function SpotlightTenExplainer() {
-  const [open, setOpen] = useState(false)
   return (
     <div className="text-left text-sm text-[#4A5568]">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className={cn(
-          "inline-flex min-h-8 w-full cursor-pointer items-center justify-center gap-1 rounded-full border px-2.5 text-[11px] font-semibold whitespace-nowrap transition-colors sm:px-3 sm:text-xs",
-          open
-            ? "border-[#1B4332] bg-[#E8F1EC] text-[#1B4332]"
-            : "border-[#DCE4DE] bg-[#F8F9F6] text-[#4A5568] hover:border-[#1B4332]/40 hover:text-[#1B4332]"
-        )}
-      >
-        <span className="truncate">厳選注目馬（最大10頭）の仕組み・公開タイミング {open ? "▲" : "▼"}</span>
-      </button>
-      {open ? (
-        <div className="mt-2.5 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3 leading-relaxed">
-          <p>
-            ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
-          </p>
-          <p>
-            ・【選出基準】平場・特別・重賞（新馬・障害を除く）の中から、8舞台ゼロベースモデルの単勝3.5倍以上の◎および○▲☆（単勝3.5〜25.0倍・予測3着内率35%以上・単複いずれか期待値100%以上・存続狙い目1軸以上・注意0軸）を最大10頭（水増しなしの可変枠）で厳選します。
-          </p>
-          <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
-        </div>
-      ) : null}
+      <p className="text-[11px] font-semibold text-[#1B4332] sm:text-xs">厳選注目馬（最大10頭）の仕組み・公開タイミング</p>
+      <div className="mt-2.5 space-y-2 rounded-xl border border-[#E2E8E4] bg-[#F8F9F6] p-3 leading-relaxed">
+        <p>
+          ・【公開タイミング】JRA公式オッズ発表後に自動算出・公開されます。根拠のない想定オッズ段階での表示や中途半端な公開を防ぐため、オッズ発表前は表示されません。
+        </p>
+        <p>
+          ・【選出基準】平場・特別・重賞（新馬・障害を除く）の中から、8舞台ゼロベースモデルの単勝3.5倍以上の◎および○▲☆（単勝3.5〜25.0倍・予測3着内率35%以上・単複いずれか期待値100%以上・存続狙い目1軸以上・注意0軸）を最大10頭（水増しなしの可変枠）で厳選します。
+        </p>
+        <p>・【確定ロック】発走10分前に最終ロックされ、以降の変動はありません。</p>
+      </div>
     </div>
   )
 }
