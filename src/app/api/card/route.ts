@@ -257,9 +257,38 @@ function staleOpenDrawPayload(payload: RacePayload): boolean {
   )
 }
 
+/** 過去走スライスに pci3 が無かった世代の完成／ウォームパック（RPCI だけ有効で PCI3 行が欠落）を再計算へ戻す。 */
+function isRacePayloadPci3DisplayStale(payload: RacePayload): boolean {
+  if (payload.analysis.lockStatus.locked) return false
+  if (!isOpenMeetingDate(payload.race.meetingDate)) return false
+  let horsePciCount = 0
+  let pci3Count = 0
+  for (const row of payload.analysis.evaluated ?? []) {
+    const pace = row.evaluation?.pciPace
+    if (!pace) continue
+    const horsePci = pace.horsePci
+    if (typeof horsePci === "number" && Number.isFinite(horsePci) && horsePci > 20 && horsePci < 85) {
+      horsePciCount += 1
+    }
+    const horsePci3 = pace.horsePci3
+    const coursePci3 = pace.coursePci3
+    if (
+      (typeof horsePci3 === "number" && Number.isFinite(horsePci3) && horsePci3 > 20 && horsePci3 < 85) ||
+      (typeof coursePci3 === "number" && Number.isFinite(coursePci3) && coursePci3 > 20 && coursePci3 < 85)
+    ) {
+      pci3Count += 1
+    }
+  }
+  return horsePciCount >= 3 && pci3Count === 0
+}
+
 async function acceptCachedRacePayload(raceId: string, payload: RacePayload): Promise<RacePayload | null> {
   if (staleOpenDrawPayload(payload)) return null
   if (isFastRaceCardFetch()) {
+    if (isRacePayloadPci3DisplayStale(payload)) {
+      await discardRaceCaches(raceId)
+      return null
+    }
     return fastRacePayloadHasHorseRows(payload) ? payload : null
   }
   if (!hasScoreHistory(payload)) return null
@@ -268,6 +297,10 @@ async function acceptCachedRacePayload(raceId: string, payload: RacePayload): Pr
     return null
   }
   if (await isRacePayloadAiStale(raceId, payload)) {
+    await discardRaceCaches(raceId)
+    return null
+  }
+  if (isRacePayloadPci3DisplayStale(payload)) {
     await discardRaceCaches(raceId)
     return null
   }

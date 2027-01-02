@@ -7179,6 +7179,13 @@ async function main() {
         "loadScoreEntriesForRaces の SCORE_COLUMNS に pci3 がなく、スライス過去走からコースPCI3・前走PCI3が常に null になる"
       )
     }
+    const cardRouteSrc42 = readFileSync(resolve(root, "src/app/api/card/route.ts"), "utf8")
+    if (
+      !cardRouteSrc42.includes("isRacePayloadPci3DisplayStale") ||
+      !cardRouteSrc42.includes("horsePciCount >= 3 && pci3Count === 0")
+    ) {
+      c42Failures.push("api/card/route.ts に PCI3 欠落ウォーム／完成パック破棄ガードがない")
+    }
     const pGap = resolvePciPaceBonus({
       race: { surface: "芝", goingTurf: "良", goingDirt: null, trackCondition: "良" },
       horse: { runningStyle: "差し", prevPci: 44.0 },
